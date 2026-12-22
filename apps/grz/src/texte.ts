@@ -129,6 +129,13 @@ export function gfOffenWas(n: Pick<Nachweis, 'raeume' | 'geschosse'>): string {
   return t.join(' und ') || 'Aufenthaltsräumen';
 }
 
+/** Was in der Spanne der GRZ I (BauNVO 1990) offen ist: Terrassen und Wege und/oder Geschosse, deren Decke nur vielleicht über Gelände liegt */
+export function grz1OffenWas(n: Pick<Nachweis, 'lageplan' | 'geschosse'>): string {
+  const flaechen = n.lageplan.some((l) => !l.nachbar && l.anrechnung === 'pruefen' && (l.nutzung === 'terrasse' || l.nutzung === 'weg') && l.flaecheEindeutig > 0.005);
+  const geschosse = n.geschosse.filter((g) => g.hauptanlageOffen).map((g) => g.name);
+  return [flaechen && 'Terrassen, Wege', ...geschosse].filter(Boolean).join(', ') || 'Terrassen, Wege';
+}
+
 /** Ergebnis der Vollgeschossprüfung in Worten – eine offene Einstufung heißt überall „prüfen“ */
 export const einstufungText = (g: VollgeschossPruefung): string => (einstufungOffen(g) ? 'Vollgeschoss prüfen' : g.vollgeschoss ? 'Vollgeschoss' : 'kein Vollgeschoss');
 

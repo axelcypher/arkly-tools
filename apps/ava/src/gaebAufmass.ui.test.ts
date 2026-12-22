@@ -96,7 +96,10 @@ describe('Aufmaß im GAEB-Austausch (X31)', () => {
     expect(mengenJeOz(a, (s) => s === 2)).toEqual(mengenJeOz(a, (s) => s === 1));
   });
 
-  it('Rechnung (X89) nur mit Mengen, kumuliert: neuer Stand mit dem Zuwachs, Vergleich mit dem Rechnungsbetrag', async () => {
+  it.each([
+    ['15', '5'],
+    ['0', '-10'],
+  ])('Rechnung (X89) nur mit Mengen, kumuliert (Menge %s): neuer Stand mit dem Zuwachs, Vergleich mit dem Rechnungsbetrag', async (menge, zuwachs) => {
     const ps = positionen(useAva.getState().lv!.lv).map(({ pos, pfad }) => ozVoll(pfad, pos));
     await act(() =>
       useAva.getState().avaAendern((ava) => {
@@ -113,7 +116,7 @@ describe('Aufmaß im GAEB-Austausch (X31)', () => {
       <BoQ><BoQInfo><Totals><TotalNet>100.00</TotalNet></Totals></BoQInfo>${teile
         .slice(0, -1)
         .map((t) => `<BoQBody><BoQCtgy RNoPart="${t}">`)
-        .join('')}<BoQBody><Itemlist><Item RNoPart="${teile.at(-1)}"><Qty>15</Qty></Item></Itemlist></BoQBody>${'</BoQCtgy></BoQBody>'.repeat(teile.length - 1)}</BoQ></Award></GAEB>`;
+        .join('')}<BoQBody><Itemlist><Item RNoPart="${teile.at(-1)}"><Qty>${menge}</Qty></Item></Itemlist></BoQBody>${'</BoQCtgy></BoQBody>'.repeat(teile.length - 1)}</BoQ></Award></GAEB>`;
     datei.gespeichert = { defaultName: 'Rechnung.X89', data: new TextEncoder().encode(xml) };
     await klick(await menuePunkt('GAEB-Aufmaß oder -Rechnung einlesen'));
     await warte(() => document.querySelector('.modal.rf')?.textContent?.includes('nur eine Menge'));
@@ -124,7 +127,7 @@ describe('Aufmaß im GAEB-Austausch (X31)', () => {
     expect(text).toContain('Abweichung');
     const a = aufmass();
     expect(a.staende.find((s) => s.nr === 2)?.bezeichnung).toBe('Rechnung R-7');
-    expect(a.zeilen.filter((z) => z.stand === 2).map((z) => z.ansatz)).toEqual(['5']);
+    expect(a.zeilen.filter((z) => z.stand === 2).map((z) => z.ansatz)).toEqual([zuwachs]);
   });
 
   it('Export gesperrt, solange der Stand keine Zeilen hat', async () => {

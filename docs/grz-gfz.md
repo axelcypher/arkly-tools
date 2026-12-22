@@ -124,7 +124,7 @@ sich übersteuern, maßgebend ist die Planurkunde. Ohne Datum gilt das aktuelle 
 **Geschoss darüber und darunter:** Als Geschoss über bzw. unter einem anderen gilt nur, was mindestens 1,50 m höher bzw.
 tiefer liegt und sich im Grundriss überdeckt (mindestens 10 % der kleineren Fläche). Ein Anbau daneben mit etwas anderem
 Fußboden (Höhenversatz, Split-Level) ist kein Geschoss darüber; mehrere Geschosse unmittelbar darunter zählen als
-Bezugsfläche zusammen. Die 1,50 m und 10 % sind Festlegungen des Tools, keine Werte der Bauordnung; sie dürfen deshalb
+Bezugsfläche zusammen; ein niedriger Keller, auf dem das Geschoss dazwischen ganz steht, zählt nicht dazu. Die 1,50 m und 10 % sind Festlegungen des Tools, keine Werte der Bauordnung; sie dürfen deshalb
 kein „eingehalten“ erzeugen:
 
 - **Vollgeschoss nicht eindeutig:** Überdecken sich zwei Geschosse nur teilweise (ab 0,5 m², z. B. ein OG, das etwas über die
@@ -133,10 +133,24 @@ kein „eingehalten“ erzeugen:
   einmal ein Vollgeschoss heraus und einmal keins, steht das Geschoss auf „prüfen“. GF und GFZ, Baumasse und Zahl der
   Vollgeschosse gelten dann als Spanne ohne und mit diesem Geschoss, die Begründung nennt beide Ergebnisse. Mit der
   Festlegung von Hand ist es entschieden.
-- **Kriechkeller mit Teilüberdeckung:** Liegt ein Fußboden weniger als 1,50 m über einem Geschoss und reicht dessen Höhe nicht
-  darüber hinaus, endet es dort, wenn er mindestens 95 % des Grundrisses überdeckt. Bei 50 bis 95 % rechnet die Prüfung beide Lesarten: Decke
-  an diesem Fußboden oder am nächsten geschosshohen Geschoss. Bei Plänen nach BauO NW 1962/1970 kann davon abhängen, ob das
-  Kellergeschoss mehr als 1,40 m über das Gelände ragt; dann steht es auf „prüfen“ mit Spanne.
+- **Lage der Decke:** Das Modell kennt nur Fußböden, Grundrisse und eingetragene Höhen. Der Nachweis bestimmt daraus alle
+  vertretbaren Lagen der Geschossdecke:
+  - der Fußboden **dicht darüber** (weniger als 1,50 m, mehrere Teile zusammen gemessen): Überdeckt er mindestens 95 % des
+    Grundrisses, ist er die Decke. Überdeckt er 50 bis 95 %, ist er eine Lesart; unter 50 % nur, wenn die
+    eingetragene Höhe höchstens 0,30 m (übliche Deckenstärke) darüber hinausreicht;
+  - der Fußboden des **nächsten geschosshohen Geschosses** – allein, wenn die eingetragene Höhe bis dorthin reicht (Podest,
+    Galerie dazwischen), auch bei einem Fußboden dicht darüber;
+  - der eigene Fußboden plus **eingetragene Höhe**, wenn kein Fußboden überwiegend darüberliegt oder sie zu ihm nicht passt. Eine bis zu 0,30 m
+    kleinere Höhe gilt als lichte Höhe und passt;
+  - der höchste Punkt von **Dach** bzw. eigener Höhe der Umrisse, wenn kein Geschoss darüberliegt.
+
+  Vollgeschoss, GF und GFZ, Baumasse, Hauptanlage und Unterbauung (GRZ I und II) werden für jede Lesart ausgewertet.
+  Stimmen sie überein, ist das Ergebnis eindeutig, sonst steht die Spanne da und das Ergebnis ist „prüfen“; Begründung und Hinweis nennen die Lagen. Beispiel:
+  Kriechkeller 120 m² auf −1,20 m unter EG und OG mit je 100 m², Gelände ±0,00: Die Decke liegt am EG (0,00 m über Gelände, unterirdisch)
+  oder am OG (3,00 m) – GR I 100 bis 120 m². **Von Hand** entscheidet die Auswahl in der Spalte „Vollgeschoss“, auch wenn
+  „nein (auto)“ dasteht: „nein“ = das Geschoss endet am Fußboden dicht darüber (ohne einen solchen nach der eingetragenen Höhe),
+  „ja“ = es reicht bis zur höchsten Lesart. Ist die Höhe unklar und liegt kein Fußboden dicht darüber, bleibt die Hauptanlage bei „nein“
+  offen; dann die Geschosshöhe in QUADRIO berichtigen.
 
 - **Zahl der Vollgeschosse nebeneinander:** Liegen Geschosse nebeneinander, zeigt der Nachweis die Zahl aller
   Vollgeschosse. Kommt die Prüfung mit den höchstens übereinanderliegenden zu einem anderen Ergebnis, steht „prüfen“ mit Hinweis.
@@ -201,7 +215,7 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   versetzt), die Pfeiltasten verschieben die Auswahl um 1 cm (mit Umschalt 10 cm). Nach einem Klick in den Lageplan
   wählt Tab bzw. Umschalt+Tab die nächste bzw. vorige Fläche.
 - **Beschriftung und Orientierung:** Jede eigene Fläche trägt im Plan „Nr · Nutzung · m²“ (eindeutiger Anteil, Nummern
-  wie im Druck), abschaltbar über „Beschriftung“; wo sich Texte überschneiden würden, steht nur die Nummer. Der Nordpfeil (Planoberkante = Projektnorden) steht immer
+  wie im Druck), abschaltbar über „Beschriftung“; wo sich Texte überschneiden würden, steht nur die Nummer. Im Druck stehen die Maßtexte der Teilflächen im freien Rest des Gebäudes, soweit dort Platz ist. Der Nordpfeil (Planoberkante = Projektnorden) steht immer
   im Plan, die Maßstabsleiste in der Fußzeile; ein Raster lässt sich zuschalten. Die Fußzeile nennt nur die wichtigsten Kürzel des Werkzeugs;
   alle stehen im Dialog „Tastenkürzel des Lageplans“ (Taste ?).
 - **Unterlage:** „Bild/PDF laden …“ legt einen amtlichen Lageplan (PNG, JPG oder die erste Seite eines PDF) unter den Plan;
@@ -300,7 +314,9 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
 ## Berechnung
 
 - **Hauptanlage:** Vereinigung aller Geschossgrundrisse (BGF-Umrisse abzüglich Abzugsflächen) der Geschosse, deren
-  Decke über dem Gelände liegt – als Überdeckung, nicht als Summe. Nach BauNVO 1968/1977 ohne S-Umrisse
+  Decke über dem Gelände liegt – als Überdeckung, nicht als Summe. Liegt sie nur in einzelnen Lesarten darüber (siehe „Lage der
+  Decke“; bei unklarer Geschosshöhe zählt auch die übliche Höhe), steht die GRZ I bzw. GRZ ohne und mit der Fläche
+  außerhalb der übrigen Hauptanlage; in der GRZ II (1990) ist sie immer enthalten. Nach BauNVO 1968/1977 ohne S-Umrisse
   (Balkone, Loggien, Terrassen).
 - **Überlagerungen:** Überlagern sich Lageplan-Flächen untereinander oder mit dem Gebäude, wird jeder Quadratmeter
   nur einmal angerechnet. Die Überdeckung wird der Fläche mit dem höheren Rang zugeschlagen (Gebäude vor Garage

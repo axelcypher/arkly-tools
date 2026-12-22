@@ -1590,4 +1590,36 @@ describe('Werkzeuge, Auswahl und offene Einstufung', () => {
     expect(host.querySelector('.lp-kanten')!.textContent).toContain('Kante 1 [m]');
     expect(host.querySelector('.lp-hint')!.nextElementSibling!.classList.contains('kuerzel-knopf')).toBe(true);
   });
+
+  it('offene Hauptanlage (Kriechkeller, Decke am EG oder am OG): Bildschirm, Druck und Excel nennen dieselben Werte und Gründe', () => {
+    const p = createProject('Kriechkeller');
+    const st = (name: string, e: number, h: number, x1: number) => ({ ...createStorey(name, h), elevation: e, shapes: [createOutline(rectPoints({ x: 0, y: 0 }, { x: x1, y: 10 }))] });
+    p.storeys = [st('KK', -1.2, 1, 12), st('EG', 0, 3, 10), st('OG', 3, 3, 10)];
+    p.meta.grundstueck.flaeche = 500;
+    p.massNutzung = { planDatum: '1995-05-01', gelaende: 0, grz: 0.2, gfz: 0.4 };
+    const n = massNachweis(p);
+    expect([n.grz.flaeche, n.grz.flaecheMitOffenen, n.grz.status, n.grz2!.flaeche]).toEqual([expect.closeTo(100, 6), expect.closeTo(120, 6), 'pruefen', expect.closeTo(120, 6)]);
+    const grund = n.geschosse[0].begruendung;
+    const hinweis = n.hinweise.find((h) => h.text.startsWith('Hauptanlage nicht eindeutig'))!;
+    const formel = 'GRZ I mit ungeklärten Flächen (KK) = 120,00 m² / 500,00 m²';
+    useGrz.getState().load(p);
+    const host = render(Ansicht);
+    act(() =>
+      [...host.querySelectorAll('label')]
+        .find((l) => l.textContent?.includes('Begründungen zeigen'))!
+        .querySelector('input')!
+        .click(),
+    );
+    const schirm = host.textContent!;
+    const ctx = buildGrzContext(p);
+    act(() => root!.unmount());
+    render(() => createElement(NachweisDruck, { onClose: () => {} }));
+    const blatt = document.querySelector<HTMLElement>('.druckansicht')!.textContent!;
+    const excel = [...ctx.collections.geschoss.map((g) => g.begruendung), ...ctx.collections.formel.map((f) => f.text), ctx.scalars.hinweise].join('\n');
+    for (const text of [schirm, blatt, excel]) for (const teil of [grund, hinweis.text, formel]) expect(text).toContain(teil);
+    expect(ctx.scalars).toMatchObject({ 'grz.status': 'prüfen', 'grz.flaeche_mit_offenen': 120 });
+    // von Hand „nein“: überall aufgelöst
+    p.storeys[0] = { ...p.storeys[0], vollgeschoss: false };
+    expect(massNachweis({ ...p, storeys: [...p.storeys] }).grz).toMatchObject({ status: 'ok', flaecheMitOffenen: undefined });
+  });
 });

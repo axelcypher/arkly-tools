@@ -225,7 +225,8 @@ export function AufmassAnsicht() {
       if (!d) return;
       const g = gaebAufmassLesen(d.bytes);
       const mitZeilen = g.positionen.filter((p) => p.zeilen.length).length;
-      const nurMenge = g.positionen.filter((p) => !p.zeilen.length && p.menge).length;
+      // Menge 0 in einer Rechnung zählt mit: kumuliert nimmt sie bisher Abgerechnetes zurück
+      const nurMenge = g.positionen.filter((p) => !p.zeilen.length && (g.dp === 89 ? p.menge !== null : p.menge)).length;
       if (!mitZeilen && !nurMenge) {
         await meldung('Nichts zu übernehmen', `${d.name} enthält weder Aufmaßzeilen noch Mengen.`);
         return;

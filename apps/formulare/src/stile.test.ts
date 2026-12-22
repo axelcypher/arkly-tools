@@ -22,6 +22,10 @@ describe('styles.css', () => {
     expect(ueberfahren.filter((s) => !s.includes(":not(:disabled):not([aria-disabled='true'])"))).toEqual([]);
   });
 
+  it('schmale Navigation: der Projektname bekommt die volle Breite – genauer als die spätere Grundregel `flex: 1`', () => {
+    expect(css).toMatch(/@container navigation \(max-width: 293px\) \{\s*\.fo-projektkopf > \.fo-projektkopf-text \{\s*flex-basis: 100%/);
+  });
+
   it('vorgemerkte Texte einer PDF liegen im hellen Blatt – auch ihr Fokusrahmen nimmt dessen Farben', () => {
     expect(lies('components/dokumente/PdfAnsicht.tsx')).toContain('`pdf-seite-rahmen papier-hell');
   });

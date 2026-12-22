@@ -212,6 +212,14 @@ describe('GRZ-Excel', () => {
     return typeof v === 'object' ? v.result : v;
   };
 
+  /** Kriechkeller 120 m² unter EG und OG mit je 100 m² auf 500 m² Grundstück */
+  const kriechkeller = (p: Project, hoehe: number, vollgeschoss?: boolean) => {
+    const st = (name: string, e: number, h: number, breite: number) => ({ ...createStorey(name, h), elevation: e, shapes: [createOutline(rectPoints({ x: 0, y: 0 }, { x: breite, y: 10 }))] });
+    p.storeys = [{ ...st('KK', -1.2, hoehe, 12), vollgeschoss }, st('EG', 0, 3, 10), st('OG', 3, 3, 10)];
+    p.lageplan = { flaechen: [] };
+    p.meta.grundstueck.flaeche = 500;
+  };
+
   it('Ergebnis im Excel ist das der App: eingehalten, prüfen, überschritten bei allen Kennzahlen – Standardlayout und Muster-Vorlage', async () => {
     const faelle: { name: string; aendern: (p: Project) => void; erwartet: Record<string, string> }[] = [
       // 135 m² Gebäude, offene Terrasse 15 m², Grundstück 612,50 m²
@@ -244,6 +252,30 @@ describe('GRZ-Excel', () => {
           p.lageplan!.flaechen[0].points = rectPoints({ x: 12, y: 0 }, { x: 22, y: 10 });
         },
         erwartet: { 'GR I (absolut)': 'prüfen', 'GR II absolut (§ 19 Abs. 4 S. 2)': 'überschritten' },
+      },
+      {
+        name: 'Hauptanlage offen (1990)',
+        aendern: (p) => {
+          kriechkeller(p, 1);
+          p.massNutzung = { planDatum: '1995-05-01', gelaende: 0, grz: 0.2, gfz: 0.4, grAbsolut: 100 };
+        },
+        erwartet: { 'GRZ I': 'prüfen', 'GRZ II (§ 19 Abs. 4)': 'eingehalten', GFZ: 'eingehalten', 'GR I (absolut)': 'prüfen' },
+      },
+      {
+        name: 'Hauptanlage offen (1975)',
+        aendern: (p) => {
+          kriechkeller(p, 1.2);
+          p.massNutzung = { planDatum: '1975-05-01', gelaende: 0, grz: 0.2, gfz: 0.4, grAbsolut: 100 };
+        },
+        erwartet: { GRZ: 'prüfen', GFZ: 'prüfen' },
+      },
+      {
+        name: 'Hauptanlage von Hand entschieden',
+        aendern: (p) => {
+          kriechkeller(p, 1.2, false);
+          p.massNutzung = { planDatum: '1995-05-01', gelaende: 0, grz: 0.2, gfz: 0.4, grAbsolut: 100 };
+        },
+        erwartet: { 'GRZ I': 'eingehalten', GFZ: 'eingehalten', 'GR I (absolut)': 'eingehalten' },
       },
     ];
     const muster = await buildSampleTemplate();

@@ -35,7 +35,7 @@ import {
 } from '../texte';
 import { bebauungsplanText, GEBIETSARTEN } from '@core/model';
 import { datumText, DruckKopf } from '@core/ui/DruckKopf';
-import { beschriftungsPunkt, massstabLaenge, PT, teilBeschriftung } from '../beschriftung';
+import { beschriftungsPunkt, massstabLaenge, PT, teilBeschriftung, textBreite } from '../beschriftung';
 import type { Rechenweg } from '../rechenweg';
 import { flaechenNummern, rechenweg as rechenwegVon, teilName } from '../rechenweg';
 import { teilFormel } from '@core/flaechenZerlegung';
@@ -648,12 +648,14 @@ export function LageplanSkizze({ n, project, nr, rechenweg }: { n: Nachweis; pro
           f.zerlegung.teile.length > 1 || f.nr === 'H'
             ? f.zerlegung.teile.map((t, i) => {
                 // Lageplan-Teilflächen (nicht H) liegen selbst in ihrer Fläche: dort bleibt der Text unter der Nummer
-                const { p: c, frei } = teilBeschriftung(t.punkte, f.nr === 'H' ? eigeneMP : []);
+                const text = `${f.nr}.${i + 1}: ${fmt2(t.laenge)} × ${fmt2(t.breite)}`;
+                const groesse = k * 7 * PT;
+                const { p: c, frei } = teilBeschriftung(t.punkte, f.nr === 'H' ? eigeneMP : [], { breite: textBreite(text, groesse) + k * 6, hoehe: groesse * 1.3 });
                 return (
                   <g key={`rw${f.nr}.${i}`} className="plan-teil">
                     <path d={d(t.punkte)} fill="none" stroke="var(--text)" strokeWidth={k * 0.6} strokeDasharray={`${k * 3} ${k * 2}`} />
-                    <text x={c.x} y={c.y + (frei ? schrift * 0.9 : 0)} fontSize={k * 7 * PT} className="plan-label" textAnchor="middle" dominantBaseline="middle">
-                      {`${f.nr}.${i + 1}: ${fmt2(t.laenge)} × ${fmt2(t.breite)}`}
+                    <text x={c.x} y={c.y + (frei ? schrift * 0.9 : 0)} fontSize={groesse} className="plan-label" textAnchor="middle" dominantBaseline="middle">
+                      {text}
                     </text>
                   </g>
                 );

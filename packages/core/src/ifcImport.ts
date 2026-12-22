@@ -164,7 +164,7 @@ function oberkanteUeblich(oberkanten: Oberkanten): number | undefined {
  * das Geschoss dort – gleich, ob es größer oder kleiner ist als das Geschoss darüber. Reichen sie weiter, endet es nur dort,
  * wenn es ganz überdeckt ist (durchlaufende Außenwände); weil das auch anders gemeint sein kann, steht es im Bericht.
  *
- * Ein niedriges Geschoss, von dem nur ein kleiner Teil überbaut ist, endet nur dann dort, wenn kein Geschoss unter ihm liegt
+ * Ein niedriges Geschoss, von dem nur ein kleiner Teil überbaut ist, endet nur dann dort, wenn kein Geschoss überwiegend unter ihm liegt
  * (Kriechkeller) – über dem Erdgeschoss wäre es z. B. ein Drempel mit Gauben auf einer Ebene „Traufe“.
  *
  * Ohne Grundriss (Dachspitze ohne Wände) entscheidet der Abstand, außer die Wände reichen bis zu einem höheren, überdeckenden
@@ -202,7 +202,7 @@ function geschossHoehe(
   type Kandidat = (typeof kandidaten)[number];
   const deckt = (k: Kandidat) => k.anteil !== undefined && (k.anteil >= GANZ_UEBERDECKT || (k.anteil >= 0.5 && !(k.niedrig && k.reichtWeiter)));
   // niedriges Geschoss, von dem nur ein kleiner Teil überbaut ist (Kriechkeller unter einem viel kleineren EG)
-  const unterstes = !darunter.some((u) => areaMP(intersectMP(grundriss, unionAll(u))) >= 0.01 * flaeche);
+  const unterstes = !darunter.some((u) => areaMP(intersectMP(grundriss, unionAll(u))) >= 0.5 * flaeche);
   const kleiner = unterstes ? kandidaten.filter((k) => k.niedrig && !k.reichtWeiter && k.stehtHier && k.anteil !== undefined && k.anteil >= 0.01) : [];
   const deckend = kandidaten.find(deckt);
   const voll = deckend?.niedrig || !kleiner.length ? deckend : kleiner.reduce((a, b) => (b.anteil! > a.anteil! ? b : a));
@@ -259,7 +259,8 @@ export function buildFromIfc(x: IfcExtract, o: IfcImportOptions): IfcImportResul
       s.elevation,
       umrisseVon(s.i),
       order.filter((o) => o.elevation > s.elevation + 1e-6).map((o) => ({ name: o.name, kote: o.elevation, umriss: umrisseVon(o.i) })),
-      order.filter((o) => o.elevation < s.elevation - 1e-6).map((o) => umrisseVon(o.i)),
+      // geschosshoch tiefer: „Fundament“ dicht unter dem Kriechkeller ist kein Geschoss
+      order.filter((o) => o.elevation <= s.elevation - GESCHOSSHOCH + 1e-6).map((o) => umrisseVon(o.i)),
       wandOben,
       oberkantenVon(x, s.i),
     );
