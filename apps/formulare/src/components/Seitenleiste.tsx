@@ -315,7 +315,7 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
                 title="Zum Kürzel wurde kein Projektordner gefunden – einen wählen oder anlegen"
                 onClick={() => useFormulare.getState().projektordnerZuordnen('Zum Kürzel wurde in den Stammordnern kein Projektordner gefunden. Dort liegt die Projektdatei (.oap) mit den Stammdaten und den Angaben zum Antrag.')}
               >
-                <Symbol name="ordner" /> Kein Projektordner – zuordnen …
+                <Symbol name="ordner" /> Kein Projektordner – {'zuordnen\u00a0…'}
               </button>
             ) : (
               oap === 'fehlt' &&
@@ -329,7 +329,7 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
                   title="Im Projektordner gibt es noch keine Projektdatei (.oap)"
                   onClick={() => void useFormulare.getState().stammdatenErfassen('Für dieses Projekt gibt es im Projektordner noch keine Projektdatei (.oap). Mit diesen Stammdaten wird sie angelegt.')}
                 >
-                  <Symbol name="tabelle" /> Keine Projektdatei – Stammdaten erfassen …
+                  <Symbol name="tabelle" /> Keine Projektdatei – Stammdaten {'erfassen\u00a0…'}
                 </button>
               ))
             )}

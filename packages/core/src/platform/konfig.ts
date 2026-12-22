@@ -723,6 +723,9 @@ const bereicheIn = async (ordner: string) => (await invoke<string[]>('konfig_dat
 /** derselbe Ordner? (Windows: ohne Rücksicht auf Groß-/Kleinschreibung und Schrägstrich am Ende) */
 export const gleicherPfad = (a: string, b: string) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
 
+/** dieselbe Datei? Schreibweise und Art des Trenners zählen nicht (Windows); null: noch keine Datei */
+export const gleicheDatei = (a: string | null, b: string): boolean => a !== null && gleicherPfad(a.replace(/\\/g, '/'), b.replace(/\\/g, '/'));
+
 function zielOrdner(o: Pick<KonfigOrt, 'basis'>, ziel: KonfigZiel): string {
   if (ziel.modus === 'einzelplatz') return o.basis;
   const p = ziel.ordner?.trim() ?? '';

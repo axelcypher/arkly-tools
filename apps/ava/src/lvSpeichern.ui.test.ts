@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HinweisHost } from '@core/ui/Hinweis';
 import { RueckfrageHost } from '@core/ui/Rueckfrage';
 import { avaAendern } from './avaDaten';
-import { lvSpeichernMitMeldung, lvWeiter } from './lvBefehle';
+import { lvAusGaeb, lvNeuAnlegen, lvSpeichernMitMeldung, lvWeiter } from './lvBefehle';
 import { GewerkAnsicht } from './components/GewerkAnsicht';
 import { demoLaden } from './demo';
 import type { SpeicherDateien } from './dateien';
@@ -13,7 +13,13 @@ import { aslvEntpacken, aslvLesen, aslvNeu } from './format/aslv';
 import { eigenLesen, eigenSchreiben } from './format/eigen';
 import { musterLv } from './__fixtures__/muster';
 import { nachtraegeSchwebend, nachtraegeVon } from './lv/vertrag';
-import { gewerkOrdner, lvGeaendert, useAva } from './store';
+import { gewerkOrdner, lvGeaendert, LvNichtGeoeffnet, useAva } from './store';
+
+vi.mock('./components/lv/Gaeb', async (original) => ({
+  ...(await original<typeof import('./components/lv/Gaeb')>()),
+  gaebWaehlen: async () => ({ name: 'Fenster.X83', g: { lv: musterLv(), phase: 83, hinweise: [] } }),
+  phasenName: () => 'X83',
+}));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -96,6 +102,84 @@ describe('geschrieben, aber nicht zurückgelesen', () => {
     expect(await st().lvSpeichern()).toBe(true);
     const daten = (await fs.lies(ordner, pfad))!.daten;
     expect((format === 'aslv' ? aslvLesen(daten) : eigenLesen(daten)).lv.kopf.vergabeart).toBe('zweite');
+  });
+});
+
+describe('LV angelegt, aber nicht eingelesen', () => {
+  /** nach dem Anlegen einer LV-Datei ist das Netzlaufwerk weg */
+  const wegNachAnlegen = () => {
+    const fs = st().fs as SpeicherDateien;
+    const { anlegen, lies } = fs;
+    const angelegt: string[] = [];
+    fs.anlegen = async (...a) => {
+      const ok = await anlegen.apply(fs, a);
+      if (ok) angelegt.push(a[1]);
+      return ok;
+    };
+    fs.lies = async (root, p) => {
+      if (angelegt.includes(p)) throw new Error('Netzlaufwerk weg');
+      return lies.call(fs, root, p);
+    };
+    return angelegt;
+  };
+
+  it.each([
+    ['Neues LV', lvNeuAnlegen],
+    ['LV aus GAEB', lvAusGaeb],
+  ] as const)('%s: die Meldung sagt, dass die Datei da ist', async (_, befehl) => {
+    const host = document.body.appendChild(document.createElement('div'));
+    root = createRoot(host);
+    await act(async () => root!.render(createElement(RueckfrageHost)));
+    const angelegt = wegNachAnlegen();
+    const dialog = () => document.querySelector('.modal')?.textContent ?? '';
+    const knopf = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.modal button')].find((b) => b.textContent === text)!;
+    const warte = (bis: () => void) =>
+      vi.waitFor(async () => {
+        await act(async () => new Promise((r) => setTimeout(r, 5)));
+        bis();
+      });
+    const lauf = befehl('G8');
+    // LV aus GAEB fragt womöglich zuerst nach dem Format
+    await warte(() => expect(knopf('Anlegen') ?? knopf('Als .oalv anlegen')).toBeTruthy());
+    if (!knopf('Anlegen')) {
+      await act(async () => knopf('Als .oalv anlegen').click());
+      await warte(() => expect(knopf('Anlegen')).toBeTruthy());
+    }
+    await act(async () => knopf('Anlegen').click());
+    await warte(() => expect(knopf('OK')).toBeTruthy());
+    expect(angelegt).toHaveLength(1);
+    expect(dialog()).toContain('LV angelegt, aber nicht geöffnet');
+    expect(dialog()).toContain(angelegt[0]);
+    expect(dialog()).not.toMatch(/ließ sich nicht anlegen|Import fehlgeschlagen/);
+    await act(async () => knopf('OK').click());
+    await lauf;
+  });
+
+  it('gibt es die Datei schon, bleibt es beim gewöhnlichen Fehler; ein Projektwechsel öffnet nichts im anderen Projekt', async () => {
+    const g = gewerkOrdner(st().projekt, 'G8');
+    await st().lvNeu(g, 'G8', 'oalv', 'Doppelt');
+    const fs = st().fs as SpeicherDateien;
+    const { anlegen } = fs;
+    fs.anlegen = async () => false;
+    const e = await st()
+      .lvNeu(g, 'G8', 'oalv', 'Doppelt')
+      .catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(e).not.toBeInstanceOf(LvNichtGeoeffnet);
+    const lvOeffnen = st().lvOeffnen;
+    const oeffnen = vi.fn(async () => undefined);
+    fs.anlegen = async (...a) => {
+      const ok = await anlegen.apply(fs, a);
+      useAva.setState({ projekt: { ...st().projekt!, ordner: 'P:/Anderes' } });
+      return ok;
+    };
+    useAva.setState({ lvOeffnen: oeffnen });
+    try {
+      await expect(st().lvNeu(g, 'G8', 'oalv', 'Woanders')).rejects.toBeInstanceOf(LvNichtGeoeffnet);
+      expect(oeffnen).not.toHaveBeenCalled();
+    } finally {
+      useAva.setState({ lvOeffnen });
+    }
   });
 });
 

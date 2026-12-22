@@ -4,6 +4,7 @@ import { eingabeAbschliessen } from '@core/platform/eingabe';
 import { ifcAktualisierenAblauf } from '@core/platform/ifcAktualisieren';
 import { useState } from 'react';
 import { isTauri } from '@core/platform/files';
+import { gleicheDatei } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
 import { istPfad } from '@core/platform/pfade';
 import { zwischenstandAbwarten } from '@core/platform/zwischenstand';
@@ -27,7 +28,7 @@ import { ExcelDialog } from '@core/ui/ExcelDialog';
 import { GrzGfzView } from './components/GrzGfzView';
 import { NachweisDruck } from './components/NachweisDruck';
 import type { IfcBericht } from './datei';
-import { gleicheDatei, IFC_OPTIONEN, ifcBericht, oeffnen, speichern } from './datei';
+import { IFC_OPTIONEN, ifcBericht, oeffnen, speichern } from './datei';
 import { useWerkzeugTeile } from './components/Werkzeuge';
 import { hatLageplan, useGrz, verwerfenFrageAnmelden } from './store';
 

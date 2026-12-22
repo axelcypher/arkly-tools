@@ -19,6 +19,7 @@ import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import { DirektExportKnopf, exportUntermenue, useDirektExport } from '@core/ui/DirektExportKnopf';
 import { logger } from '@core/platform/log';
 import { mitDatei } from '@core/platform/dateiFehler';
+import { gleicheDatei } from '@core/platform/konfig';
 import { zwischenstandAbwarten } from '@core/platform/zwischenstand';
 import { gespeichertMelden } from '@core/ui/gespeichertMelden';
 import { zeigeHinweis } from '@core/ui/Hinweis';
@@ -84,7 +85,7 @@ export async function zwischenstandVerwerfen(): Promise<void> {
  */
 function geleseneDateiOeffnen(p: Project, datei: string, vorher: { basis: Project | null; dokument: number }) {
   const jetzt = useEditor.getState();
-  if (jetzt.datei === datei && jetzt.dokument === vorher.dokument && jetzt.basis !== vorher.basis) {
+  if (gleicheDatei(jetzt.datei, datei) && jetzt.dokument === vorher.dokument && jetzt.basis !== vorher.basis) {
     // nach dem Speichern weitergearbeitet und „Nicht speichern“ gewählt: zurück zum gespeicherten Stand
     if (jetzt.dirty) jetzt.verwerfen();
     return;

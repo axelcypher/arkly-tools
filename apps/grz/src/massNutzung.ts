@@ -727,21 +727,23 @@ export function massNachweis(project: Project): Nachweis {
     const A = areaMP(gr);
     // Geschoss darüber: geschosshoch höher und über diesem Grundriss – ein Anbau daneben mit etwas höherem Fußboden ist keins
     const next = geschosse.slice(idx + 1).find((x) => x.e - e >= GESCHOSSHOCH && uebereinander(grundriss.get(st.id)!, grundriss.get(x.st.id)!));
+    // Höhenraster über dem Grundriss
+    const samples = rasterHoehen(project, st, e, gr);
+    const schraeg = samples.some((s) => s.schraeg);
     // Geschoss, dessen Fußboden die Decke dieses Geschosses ist: überdeckt es überwiegend. Ein niedriger Kriechkeller endet am
     // Geschoss, das ihn ganz überdeckt. Ohne ein solches gilt die Geschosshöhe
     const deckung = (x: (typeof geschosse)[number]) => deckungVon(grundriss.get(st.id)!, grundriss.get(x.st.id)!);
-    const darueber = geschosse
-      .slice(idx + 1)
-      .find((x) => (x.e - e >= GESCHOSSHOCH ? deckung(x) >= UEBERWIEGEND : x.e - e > 1e-6 && Math.abs(x.e - e - st.hoehe) < 0.02 && deckung(x) >= GANZ_UEBERDECKT));
+    const oben = geschosse.slice(idx + 1);
+    // Fußböden dicht darüber, über die weder die Geschosshöhe noch eine eigene Höhe bzw. das Dach hinausreicht
+    const hoechste = samples.reduce((h, s) => Math.max(h, s.h), st.hoehe);
+    const dichtDarueber = oben.filter((x) => x.e - e > 1e-6 && x.e - e < GESCHOSSHOCH && hoechste <= x.e - e + 0.02 && deckung(x) >= UEBERWIEGEND);
+    const darueber = oben.find((x) => (x.e - e >= GESCHOSSHOCH ? deckung(x) >= UEBERWIEGEND : dichtDarueber.includes(x) && deckung(x) >= GANZ_UEBERDECKT));
     const deckeHier = darueber ? darueber.e : e + st.hoehe;
     const gel = gelaendeVon(gr);
     // Geschoss darunter: alle Geschosse unmittelbar unter diesem Grundriss (nebeneinanderliegende zählen zusammen, auch mit
     // Höhenversatz); was selbst schon unter einem davon liegt, ist nicht mehr das Geschoss darunter
     const tiefer = geschosse.filter((x) => e - x.e >= GESCHOSSHOCH && uebereinander(gr, grundrissR.get(x.st.id)!));
     const unten = tiefer.filter((x) => !tiefer.some((y) => y.e - x.e >= GESCHOSSHOCH && uebereinander(grundrissR.get(x.st.id)!, grundrissR.get(y.st.id)!)));
-    // Höhenraster über dem Grundriss
-    const samples = rasterHoehen(project, st, e, gr);
-    const schraeg = samples.some((s) => s.schraeg);
     const anteilVon = (soll: number, licht: boolean, bezug: number) => {
       // Anteil der Rasterpunkte × Außenmaß-Fläche: Die Rasterfläche selbst weicht am Rand ab (sonst z. B. 100,4 %)
       const hoch = samples.length ? (samples.filter((s) => (licht ? s.h - aufbau : s.h) >= soll - 1e-9).length / samples.length) * A : 0;
@@ -852,6 +854,8 @@ export function massNachweis(project: Project): Nachweis {
     // ein Kriechkeller, den das Geschoss dicht darüber ganz überdeckt, endet dort – das nächste geschosshohe ist keine andere Lesart
     const endetTiefer = !!darueber && !!next && darueber.e < next.e;
     if (next && next !== darueber && !endetTiefer) deckenLesarten.push([next, next.e], [darueber, deckeHier]);
+    // Kriechkeller, den das Geschoss dicht darüber nur überwiegend überdeckt: Seine Decke kann auch dort liegen
+    for (const x of dichtDarueber) if (x !== darueber) deckenLesarten.push([x, x.e]);
     const lesarten = [...deckenLesarten.flatMap(([o, d]) => untenLesarten.map((u) => einstufen(u, o, d))), ...(ohneKeller ? [ohneKeller] : [])];
     const andere = lesarten.find((x) => x.vg !== p.vg);
     const bezugUnklar = st.vollgeschoss === undefined && !!andere;
@@ -865,7 +869,14 @@ export function massNachweis(project: Project): Nachweis {
         ]
           .filter(Boolean)
           .join(', ') || x.begruendung;
-      p.begruendung = `Einstufung offen, weil ${nurWegenKeller ? 'das Geschoss darunter größer und nicht oberirdisch ist' : 'Geschosse nur teilweise übereinanderliegen'}: Vollgeschoss (${lesart(ja)}) oder kein Vollgeschoss (${lesart(nein)})`;
+      // Kriechkeller: offen ist nur, an welchem Fußboden er endet
+      const dicht = Math.abs(ja.decke - nein.decke) > 0.005 ? dichtDarueber.find((x) => x !== darueber && Math.abs(x.e - nein.decke) < 0.005) : undefined;
+      const grund = nurWegenKeller
+        ? 'das Geschoss darunter größer und nicht oberirdisch ist'
+        : dicht && darueber
+          ? `„${dicht.st.name}“ dicht darüber nur einen Teil überdeckt und die Decke dort oder an „${darueber.st.name}“ liegen kann`
+          : 'Geschosse nur teilweise übereinanderliegen';
+      p.begruendung = `Einstufung offen, weil ${grund}: Vollgeschoss (${lesart(ja)}) oder kein Vollgeschoss (${lesart(nein)})`;
       p.vg = false;
     }
     if (st.vollgeschoss !== true && (nurWegenKeller || !bezugUnklar) && re.bauo === 'nrw2019' && p.oberirdisch && !p.vg && A > 0 && p.flaecheHoch / A > 0.75)

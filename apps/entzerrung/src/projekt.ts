@@ -1,4 +1,5 @@
 import { eingabeAbschliessen } from '@core/platform/eingabe';
+import { gleicheDatei } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
 import { zwischenstandErsetzt } from '@core/platform/startschutz';
 import { verzoegertesSchreiben, zwischenspeicherVorhanden, zwischenstandAbwarten, zwischenstandLaden } from '@core/platform/zwischenstand';
@@ -62,7 +63,7 @@ async function gespeicherterStand(): Promise<GespeicherterStand> {
  */
 function inzwischenGespeichert(pfad: string, vorher: GespeicherterStand): boolean {
   const s = useEntz.getState();
-  if (s.dateiname !== pfad || dokumentNr !== vorher.nr || (s.basis === vorher.basis && s.dateiStand === vorher.dateiStand)) return false;
+  if (!gleicheDatei(s.dateiname, pfad) || dokumentNr !== vorher.nr || (s.basis === vorher.basis && s.dateiStand === vorher.dateiStand)) return false;
   if (s.dirty) zumDateistand();
   return true;
 }

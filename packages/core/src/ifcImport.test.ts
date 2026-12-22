@@ -569,6 +569,8 @@ describe('IFC-Import: Geschosshöhe – Tabelle aller Lagen', () => {
     );
   const EG: Lage = ['EG', 0, 0, 10, 2.7];
   const OG: Lage = ['OG', 3, 0, 10, 5.7];
+  const DG: Lage = ['DG', 3, 0, 10, 4];
+  const TRAUFE: Lage = ['Traufe', 4, 0, 0.6, 5.4];
   const kk = (breite: number, oben = -0.2): Lage => ['KK', -1.2, 0, breite, oben];
 
   const faelle: [fall: string, lagen: Lage[], ziel: string, hoehe: number, hinweis: string | null][] = [
@@ -590,6 +592,7 @@ describe('IFC-Import: Geschosshöhe – Tabelle aller Lagen', () => {
     ['EG über dem Kriechkeller', [kk(12), EG, OG], 'EG', 3, null],
     // mehrdeutig: Außenwände laufen vom Kriechkeller bis zum OG durch
     ['Kriechkeller = EG, Außenwände laufen durch', [kk(10, 2.7), EG, OG], 'KK', 1.2, 'reichen aber darüber hinaus'],
+    ['Kriechkeller = EG, Außenwände laufen durch: andere Höhe im Bericht', [kk(10, 2.7), EG, OG], 'KK', 1.2, 'bitte prüfen (bis zur Oberkante der Wände wären es 3,90 m)'],
     ['Kriechkeller 120 m², Außenwände laufen durch', [kk(12, 2.7), EG, OG], 'KK', 4.2, 'bis zum Fußboden „EG“ wären es 1,20 m'],
     // Podest: Wände des EG reichen darüber hinaus
     ['Podest 20 % auf +1,20 m, mit OG', [EG, ['Podest', 1.2, 0, 2, 2.7], OG], 'EG', 3, 'Podest über 20 %'],
@@ -629,6 +632,21 @@ describe('IFC-Import: Geschosshöhe – Tabelle aller Lagen', () => {
       2.5,
       'Galerie über 60 %',
     ],
+    [
+      'Galerie 60 %: die Höhe bis Oberkante Wände steht im Bericht',
+      [
+        ['EG', 0, 0, 10, 5],
+        ['Galerie', 2.5, 0, 6, 5],
+      ],
+      'EG',
+      2.5,
+      'bitte prüfen (bis zur Oberkante der Wände wären es 5,00 m)',
+    ],
+    // Drempel des DG, Gaubenwände auf einer Ebene „Traufe“: kein Kriechkeller
+    ['Gaube auf Traufe, Spitzboden über 40 %', [EG, DG, TRAUFE, ['Spitzboden', 5.6, 3, 7, 7]], 'DG', 2.6, 'Traufe über 6 %'],
+    ['Gaube auf Traufe, Spitzboden über 60 %', [EG, DG, TRAUFE, ['Spitzboden', 5.6, 2, 8, 7]], 'DG', 2.6, 'Traufe über 6 %'],
+    ['Gaube auf Traufe, Spitzboden über dem ganzen DG', [EG, DG, TRAUFE, ['Spitzboden', 5.6, 0, 10, 7]], 'DG', 2.6, 'Traufe über 6 %'],
+    ['Kriechkeller neben einem tieferen Keller, EG viel kleiner', [['Keller', -2.8, 25, 35, -0.2], kk(25), EG, OG], 'KK', 1.2, 'EG über 40 %'],
     // Splitlevel: halbgeschossig versetzt nebeneinander
     [
       'Splitlevel, untere Hälfte',
@@ -694,6 +712,17 @@ describe('IFC-Import: Geschosshöhe – Tabelle aller Lagen', () => {
   it('Schornstein aus dem Kriechkeller bis übers Dach ändert nichts', () => {
     const r = importieren([kk(12), EG, OG], [part('IFCWALL', 0, box(4, 4, 4.5, 4.5, -1.2, 8))]);
     expect(r.storeys[0].hoehe).toBeCloseTo(1.2, 6);
+  });
+
+  it('Schornstein im EG mit Galerie über 60 %: die Oberkante im Bericht ist die der Wände', () => {
+    const r = importieren(
+      [
+        ['EG', 0, 0, 10, 5],
+        ['Galerie', 2.5, 0, 6, 5],
+      ],
+      [part('IFCWALL', 0, box(4, 4, 4.5, 4.5, 0, 9))],
+    );
+    expect(r.report.find((z) => z.startsWith('EG: '))).toContain('wären es 5,00 m');
   });
 
   it('Glasfassade über niedriger Brüstung: Stützen und Fenster zählen mit, das Podest bleibt ein Podest', () => {

@@ -765,7 +765,7 @@ die Mengenermittlung) und übernimmt die Zeilen über die OZ; Kommentarzeilen we
 „Aufmaß“ beginnt. Positionen, deren OZ im LV nicht vorkommt (etwa Positionen ohne Abschnitt), meldet die Meldung danach.
 Zwischen- und Positionssummen (Z, P) übergangen, Hilfswerte (H) und andere REB-Formeln als 91 gemeldet. Eine
 Rechnung (X89) ohne Aufmaßzeilen bringt ihre Mengen als je eine Zeile; vorher fragt FABRIO, ob sie kumuliert sind
-(dann zählt nur der Zuwachs gegenüber den Ständen davor). Die Meldung danach stellt den Rechnungsbetrag laut Datei
+(dann zählt nur der Zuwachs gegenüber den Ständen davor; Menge 0 nimmt bisher Abgerechnetes zurück). Die Meldung danach stellt den Rechnungsbetrag laut Datei
 der Summe nach Aufmaß mit den Preisen des Auftrags gegenüber. X89 gibt es nur zum Lesen, weil FABRIO keine
 Rechnungen ausstellt. **Ohne Schema und Musterdatei gebaut** (Elementnamen nach Fachdokumentation und REB-Buch);
 gekürzte Zeilen anderer Programme („ 910,25= 0001D0“) werden nach ihrem Aussehen gelesen.

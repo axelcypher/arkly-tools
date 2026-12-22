@@ -87,7 +87,7 @@ import { projektSchluessel } from './projekte';
 import type { FormularZustand, Zustaende } from './autofill';
 import { autoWerte } from './autofill';
 import type { DialogArt, Meldung, OapDatei } from './store';
-import { ablageVon, autofillAnbindung, dokumentDateiAnlegen, entwurfVon, formularDateiAnlegen, formularOrdner, karteMitAenderungen, mitAenderungen, profilFuer as wirksamesProfil, sperrAnbindung, unterordnerAnbindung, useFormulare, wertVon } from './store';
+import { ablageVon, autofillAnbindung, dokumentDateiAnlegen, entwurfVon, formularDateiAnlegen, formularOrdner, karteMitAenderungen, mitAenderungen, oeffnenStand, profilFuer as wirksamesProfil, sperrAnbindung, unterordnerAnbindung, useFormulare, wertVon } from './store';
 import { fragen } from '@core/ui/Rueckfrage';
 import { mitProjektAblage, projektAblageAus, projektAblageVon } from '@core/projektAblage';
 import { gleich } from './vorgabe';
@@ -1855,6 +1855,7 @@ export const useAntrag = create<AntragState>((set, get) => {
     formularHinzufuegen: async (v, inUmfang) => {
       const { ds, projekt } = ctx();
       if (!ds || !projekt || gesperrt(true, 'Formular nicht hinzugefügt')) return null;
+      const nr = oeffnenStand();
       let schreibenFertig = (): void => undefined;
       try {
         const bytes = await ds.lies(v.root, v.pfad);
@@ -1886,7 +1887,7 @@ export const useAntrag = create<AntragState>((set, get) => {
         const was = !aufnehmen ? ', aber nicht geöffnet' : info.geschrieben ? ' und in den Antragsumfang aufgenommen, aber nicht geöffnet' : ', aber nicht in den Antragsumfang aufgenommen und nicht geöffnet';
         if (angelegtImAnderen(name, projekt, was)) return null;
         const eintrag = await angelegtesFormular(pfad);
-        if (eintrag) await useFormulare.getState().formularOeffnen(eintrag);
+        const nichtOffen = await angelegtesOeffnen(eintrag, nr);
         // im selben Projekt nicht gespeichert (Projektdatei nicht lesbar): angelegt ist es – das Aufnehmen nachholen
         // im selben Projekt nicht aufgenommen: der Grund – und wo es nachzuholen ist, wenn das noch geht
         const nicht = aufnehmen && !info.geschrieben && !info.dialog;
@@ -1895,7 +1896,7 @@ export const useAntrag = create<AntragState>((set, get) => {
           : info.vorab === 'umfang'
             ? ` – ${klein(info.grund!)}`
             : `, aber nicht in den Antragsumfang aufgenommen – ${klein(info.grund ?? 'nicht gespeichert')}. Bitte später in den Antragsdaten${info.vorab === 'fassung' ? ` von ${fassung}` : ''} über „Dokument hinzufügen“ nachholen`;
-        meldung(!nicht ? 'ok' : info.vorab !== 'umfang' ? 'fehler' : 'info', `„${name}“ aus ${v.herkunft} angelegt${befuellt(neu.zustand)}${nachholen}.`);
+        meldung(!nicht ? 'ok' : info.vorab !== 'umfang' ? 'fehler' : 'info', `„${name}“ aus ${v.herkunft} angelegt${befuellt(neu.zustand)}${nachholen}.${nichtOffen}`);
         return pfad;
       } catch (e) {
         fehler(`Formular „${v.name}“ hinzufügen`, e);
@@ -1950,6 +1951,7 @@ export const useAntrag = create<AntragState>((set, get) => {
       }
       if (gesperrt(true, 'Formular nicht angelegt') || anlegenLaeuft.has(umfangId)) return null;
       anlegenLaeuft.add(umfangId);
+      const nr = oeffnenStand();
       // zugeordnet wird im Antragsumfang dieser Fassung
       const fassung = get().projektdatei?.ansicht;
       // die Suche kann bei vielen Projekten dauern – sofort sagen, was passiert
@@ -1981,21 +1983,21 @@ export const useAntrag = create<AntragState>((set, get) => {
         await useFormulare.getState().formulareNeuLesen();
         if (angelegtImAnderen(name, projekt, info.geschrieben ? ` und „${u.titel}“ zugeordnet, aber nicht geöffnet` : ', aber nicht zugeordnet und nicht geöffnet')) return null;
         const eintrag = await angelegtesFormular(pfad);
-        if (eintrag) await useFormulare.getState().formularOeffnen(eintrag);
+        const nichtOffen = await angelegtesOeffnen(eintrag, nr);
         // im selben Projekt nicht gespeichert (Projektdatei nicht lesbar): angelegt ist es – das Zuordnen nachholen
         if (info.geschrieben) {
-          meldung('ok', `„${name}“ aus ${vorlage.herkunft} angelegt${neu.zustand ? `, „${u.titel}“ zugeordnet${befuellt(neu.zustand)}` : ` (leer) und „${u.titel}“ zugeordnet`}.`);
+          meldung('ok', `„${name}“ aus ${vorlage.herkunft} angelegt${neu.zustand ? `, „${u.titel}“ zugeordnet${befuellt(neu.zustand)}` : ` (leer) und „${u.titel}“ zugeordnet`}.${nichtOffen}`);
         } else if (info.dialog) {
-          meldung('ok', `„${name}“ aus ${vorlage.herkunft} angelegt${befuellt(neu.zustand)}.`);
+          meldung('ok', `„${name}“ aus ${vorlage.herkunft} angelegt${befuellt(neu.zustand)}.${nichtOffen}`);
         } else if (info.vorab === 'eintrag' || info.vorab === 'umfang') {
           // den Eintrag gibt es nicht mehr – zuzuordnen ist nichts
-          meldung('info', `„${name}“ aus ${vorlage.herkunft} angelegt${befuellt(neu.zustand)} – ${info.vorab === 'eintrag' ? `der Eintrag „${u.titel}“ ist inzwischen nicht mehr im Antragsumfang` : klein(info.grund!)}.`);
+          meldung('info', `„${name}“ aus ${vorlage.herkunft} angelegt${befuellt(neu.zustand)} – ${info.vorab === 'eintrag' ? `der Eintrag „${u.titel}“ ist inzwischen nicht mehr im Antragsumfang` : klein(info.grund!)}.${nichtOffen}`);
         } else {
           // findet die Zeile (die Formulare gelten fürs ganze Projekt) es ohnehin über den Namen, ist nichts nachzuholen –
           // „Zuordnen“ gibt es dort dann auch nicht; findet sie ein anderes, führt nur der Weg über die Navigation hin
           const gefunden = formularVon(u, useFormulare.getState().formulare);
           const in_ = info.vorab === 'fassung' ? ` in ${fassung}` : '';
-          if (gefunden?.pfad === pfad) meldung('ok', `„${name}“ aus ${vorlage.herkunft} angelegt${befuellt(neu.zustand)} – „${u.titel}“${in_} findet es über den Namen.`);
+          if (gefunden?.pfad === pfad) meldung('ok', `„${name}“ aus ${vorlage.herkunft} angelegt${befuellt(neu.zustand)} – „${u.titel}“${in_} findet es über den Namen.${nichtOffen}`);
           else
             meldung(
               'fehler',
@@ -2003,7 +2005,7 @@ export const useAntrag = create<AntragState>((set, get) => {
                 gefunden
                   ? `Bitte später ${in_ ? `zu Antrag ${fassung} wechseln und ` : ''}per Rechtsklick auf „${name.replace(/\.frmsjf$/i, '')}“ in der Navigation › „Antragsdokument“ › „${u.titel}“ zuordnen.`
                   : `Bitte später in den Antragsdaten${in_ ? ` von ${fassung}` : ''} über „Zuordnen“ nachholen.`
-              }`,
+              }${nichtOffen}`,
             );
         }
         return pfad;
@@ -2202,6 +2204,16 @@ async function angelegtesFormular(pfad: string) {
   if (suchen()) return suchen();
   await useFormulare.getState().formulareNeuLesen();
   return suchen();
+}
+
+/**
+ * Das angelegte Formular öffnen – außer der Nutzer hat seit `nr` ({@link oeffnenStand}) etwas anderes gewählt. Liefert den
+ * Zusatz für die Meldung, wenn es nicht geöffnet ist.
+ */
+async function angelegtesOeffnen(eintrag: FormularEintrag | undefined, nr: number): Promise<string> {
+  if (!eintrag) return '';
+  if (nr === oeffnenStand()) await useFormulare.getState().formularOeffnen(eintrag);
+  return useFormulare.getState().offen?.pfad === eintrag.pfad ? '' : ' Es ist nicht geöffnet und steht links bei den Formularen.';
 }
 
 /* ---------- mit dem Formulare-Store verbinden ---------- */

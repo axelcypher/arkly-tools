@@ -390,6 +390,18 @@ describe('Dateistand, der sich währenddessen durch Speichern ändert (R5)', () 
     expect(name()).toBe('Alt');
   });
 
+  it('dieselbe Datei in anderer Schreibweise des Pfads (Windows): der gespeicherte Stand bleibt', async () => {
+    datei.oeffnen = async () => ({ name: 'A.entz', pfad: 'P:\\Haus\\A.entz', bytes: inhalt('Alt') });
+    await oeffnen();
+    datei.oeffnen = async () => (umbenennen('Neu'), { name: 'A.entz', pfad: 'p:/haus/a.entz', bytes: inhalt('Alt') });
+    datei.rueckfrageSpeichern = 1;
+    const lauf = oeffnen();
+    await vi.waitFor(() => expect(datei.rueckfrageSpeichern).toBe(0));
+    ende('P:\\Haus\\A.entz');
+    await lauf;
+    expect(name()).toBe('Neu');
+  });
+
   it('Öffnen während des Schreibens („Nicht speichern“): gelesen wird erst danach', async () => {
     datei.oeffnen = async () => ({ name: 'A.entz', pfad: PFAD, bytes: inhalt('Alt') });
     await oeffnen();

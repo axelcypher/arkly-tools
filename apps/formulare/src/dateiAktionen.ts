@@ -32,6 +32,7 @@ import {
   formularLokalVergessen,
   formularLokalVerschieben,
   hatEntwurf,
+  oeffnenStand,
   unterordnerAnbindung,
   useFormulare,
 } from './store';
@@ -397,12 +398,14 @@ export async function formularUmbenennen(f: FormularEintrag) {
   // hier geöffnet: schließen – wartet auf ein laufendes Speichern, die eigene Sperre fällt; ungespeicherte Eingaben
   // bleiben als Entwurf und ziehen unten mit um
   const warOffen = hier();
+  const nr = oeffnenStand();
   if (warOffen) {
     if (!(await dateiVerlassen())) return;
     await useFormulare.getState().schliessen();
   }
   const wiederOeffnen = async (pfad: string) => {
-    if (!warOffen || useFormulare.getState().projekt !== projekt) return;
+    // inzwischen etwas anderes gewählt (Ansicht, Dokument, Formular): nicht darüber springen
+    if (!warOffen || nr !== oeffnenStand() || useFormulare.getState().projekt !== projekt) return;
     const e = useFormulare.getState().formulare.find((x) => x.pfad === pfad);
     if (e) await useFormulare.getState().formularOeffnen(e);
   };
@@ -503,11 +506,12 @@ export async function formularUmbenennen(f: FormularEintrag) {
     await neuLesen();
     await useAntrag.getState().laden();
     await wiederOeffnen(ziel);
+    const nichtOffen = warOffen && useFormulare.getState().offen?.pfad !== ziel ? ' Es ist nicht mehr geöffnet und steht links bei den Formularen.' : '';
     if (fehlgeschlagen) fehler('Umbenennen', zuordnungPruefen);
     else
       useFormulare.getState().setMeldung({
         art: lokalOk ? 'ok' : 'fehler',
-        text: `„${f.name}“ in „${name}“ umbenannt${verweise ? ' – die Zuordnung im Antragsumfang ist erhalten geblieben' : ''}.${ohneEingaben}`,
+        text: `„${f.name}“ in „${name}“ umbenannt${verweise ? ' – die Zuordnung im Antragsumfang ist erhalten geblieben' : ''}.${ohneEingaben}${nichtOffen}`,
       });
   });
 }

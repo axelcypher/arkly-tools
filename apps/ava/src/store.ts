@@ -212,6 +212,22 @@ async function avaAuffrischen(projekt: OffenesProjekt): Promise<AvaProjekt> {
   }
 }
 
+/**
+ * Teilerfolg beim Anlegen eines LV: Die Datei liegt schon im Gewerkeordner, ließ sich danach aber nicht öffnen. Nicht noch
+ * einmal anlegen (sonst „gibt es schon“), sondern öffnen.
+ */
+export class LvNichtGeoeffnet extends Error {
+  constructor(
+    readonly pfad: string,
+    readonly ursache: unknown,
+  ) {
+    super(
+      `Das LV ist angelegt (${pfad}), ließ sich aber nicht öffnen: ${ursache instanceof Error ? ursache.message : String(ursache)}\n\nBitte nicht noch einmal anlegen, sondern im Menü „Datei“ erst „Aktualisieren“ und dann „LV öffnen“ wählen.`,
+    );
+    this.name = 'LvNichtGeoeffnet';
+  }
+}
+
 /** Die Projektdatei hat sich zwischen Lesen und Schreiben geändert: neu abgleichen */
 class NachtraegeVeraltet extends Error {}
 const ABGLEICH_VERSUCHE = 4;
@@ -635,10 +651,17 @@ export const useAva = create<AvaZustand>((set, get) => ({
         const pfad = neuesLvPfad(einstellungen.ablage, g, gewerk, name, bezeichnung, format);
         const daten = format === 'aslv' ? aslvNeu(lv) : eigenSchreiben(lv);
         if (!(await fs.anlegen(projekt.ordner, pfad, daten))) throw new Error(`${pfad}: Die Datei gibt es schon.`);
-        await get().neuLaden();
-        const r = await fs.lies(projekt.ordner, pfad);
-        const datei: LvDatei = { pfad, name: dateiname(pfad), groesse: daten.length, geaendert: r?.stand.geaendert ?? 0, archiv: false, format };
-        await get().lvOeffnen(gewerk, datei);
+        // ab hier gibt es die Datei: Scheitert das Einlesen, heißt das nicht „nicht angelegt“
+        try {
+          await get().neuLaden();
+          const r = await fs.lies(projekt.ordner, pfad);
+          const datei: LvDatei = { pfad, name: dateiname(pfad), groesse: daten.length, geaendert: r?.stand.geaendert ?? 0, archiv: false, format };
+          // sonst suchte „Öffnen“ den Pfad im inzwischen gewählten Projekt
+          if (get().projekt?.ordner !== projekt.ordner) throw new Error(`Inzwischen ist nicht mehr das Projekt „${projekt.name}“ offen.`);
+          await get().lvOeffnen(gewerk, datei);
+        } catch (e) {
+          throw new LvNichtGeoeffnet(pfad, e);
+        }
       })(),
     );
   },

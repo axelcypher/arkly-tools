@@ -11,7 +11,7 @@ import { createProject, leereMeta } from '@core/model';
 import { DateiVonAussenGeaendert, type SaveMergedOptions } from '@core/platform/files';
 import { nachKarteGespeichert, planAusfuehren, planFuer, uebernehmenOffen, unterlagenAktualisieren, useAktualisieren } from './aktualisieren';
 import { useAntrag } from './antragStore';
-import { duplizieren, formularLoeschen, umbenennen } from './dateiAktionen';
+import { duplizieren, formularLoeschen, formularUmbenennen, umbenennen } from './dateiAktionen';
 import { useDateiMerkmale } from './dateiMerkmale';
 import { SpeicherDateisystem } from './dateisystem';
 import { cp1252Schreiben } from './forma/cp1252';
@@ -41,6 +41,8 @@ import {
 
 /** Rückfragen beantwortet der Test: Kennung des Knopfs bzw. null (Esc) */
 const frage = vi.hoisted(() => ({ antwort: null as string | null, titel: [] as string[] }));
+/** im Textdialog eingegebener Name */
+const antwortName = vi.hoisted(() => ({ wert: 'Umbenannt.pdf' }));
 /** im Speicherdialog gewählter Pfad (null: abgebrochen) */
 const ziel = vi.hoisted(() => ({ pfad: null as string | null }));
 const datei = vi.hoisted(() => ({ bytes: new Uint8Array() as Uint8Array }));
@@ -51,7 +53,7 @@ vi.mock('@core/ui/Rueckfrage', async (original) => ({
     return frage.antwort;
   },
   bestaetigen: async () => true,
-  frageText: async () => 'Umbenannt.pdf',
+  frageText: async () => antwortName.wert,
   /** „Änderungen speichern?“: antwortet wie `fragen` */
   aenderungenSpeichern: async (name: string, speichern: () => Promise<boolean | void> | boolean | void) => {
     frage.titel.push(name);
@@ -149,6 +151,7 @@ beforeEach(async () => {
   frage.antwort = null;
   frage.titel = [];
   ziel.pfad = null;
+  antwortName.wert = 'Umbenannt.pdf';
   einstellungen.fehler = null;
   datei.bytes = MUSTER;
   ds = new SpeicherDateisystem({ benutzer: 't.test', computer: 'HELEN', prozess: 4242 });
@@ -623,6 +626,91 @@ describe('„Speichern unter …“ und weiterschreiben, während die neue Datei
     expect(S().meldung?.text).toContain('Zuletzt Eingegebenes steht nur in 001-Muster (nicht gespeichert)');
     // bleibt stehen, bis man sie schließt (nicht die befristete Rückmeldung)
     expect(S().meldung?.gespeichert).toBeUndefined();
+  });
+});
+
+describe('Andere Ansicht gewählt, während ein Vorgang läuft, der am Ende ein Formular öffnet', () => {
+  const NEU = 'BS9/002-Tektur.frmsjf';
+  const VORLAGE = { root: 'C:/Vorlagen', pfad: 'Tektur.frmsjf', datei: 'Tektur.frmsjf', name: 'Tektur', herkunft: 'Vorlagenordner', geaendert: 0 };
+  /** hält das nächste Lesen der Formularliste an, sobald es begonnen hat */
+  const listeAnhalten = () => {
+    const echt = S().formulareNeuLesen;
+    let weiter: () => void = () => undefined;
+    const tor = new Promise<void>((r) => (weiter = r));
+    const begonnen = { ja: false };
+    useFormulare.setState({
+      formulareNeuLesen: async (o) => {
+        begonnen.ja = true;
+        await tor;
+        return echt(o);
+      },
+    });
+    return { weiter, begonnen, zurueck: () => useFormulare.setState({ formulareNeuLesen: echt }) };
+  };
+  /** startet den Vorgang und wählt „Projektdaten“, während die Liste gelesen wird */
+  const mitWechsel = async (vorgang: () => Promise<unknown>) => {
+    const { weiter, begonnen, zurueck } = listeAnhalten();
+    try {
+      const lauf = vorgang();
+      await vi.waitFor(() => expect(begonnen.ja).toBe(true));
+      S().setHaupt('projektkarte');
+      weiter();
+      await lauf;
+      await warte();
+    } finally {
+      zurueck();
+    }
+    expect(S().haupt).toBe('projektkarte');
+    expect(S().formulare.map((f) => f.pfad)).toContain(NEU);
+    expect(S().meldung?.text).toContain('steht links bei den Formularen');
+  };
+  beforeEach(async () => {
+    ds.dateien.set('C:/Vorlagen/Tektur.frmsjf', MUSTER);
+    await waehlen('BS9');
+    await oeffnen('BS9');
+  });
+
+  it('„Speichern unter …“: das bisherige Formular bleibt samt Eingaben offen', async () => {
+    S().wertSetzen(memo(), 'Meins');
+    ziel.pfad = `${ROOT}/${NEU}`;
+    await mitWechsel(() => S().speichernUnter());
+    expect(S().offen).toMatchObject({ pfad: FORMULAR('BS9'), aenderungen: { [memo().schluessel]: 'Meins' } });
+  });
+
+  it('„Formular hinzufügen“', async () => {
+    await mitWechsel(() => useAntrag.getState().formularHinzufuegen(VORLAGE, false));
+    expect(S().offen?.pfad).toBe(FORMULAR('BS9'));
+  });
+
+  it('„Formular anlegen“ aus dem Antragsumfang', async () => {
+    const a = useAntrag.getState();
+    const vorher = a.einstellungen;
+    useAntrag.setState({
+      einstellungen: { ...a.einstellungen, vorlagenordner: 'C:/Vorlagen' },
+      projektdatei: { ...a.projektdatei, umfang: [{ id: 'tektur', titel: 'Tektur', art: 'intern', formular: 'Tektur' }] },
+    });
+    try {
+      await mitWechsel(() => useAntrag.getState().formularAnlegen('tektur'));
+    } finally {
+      useAntrag.setState({ einstellungen: vorher });
+    }
+    expect(S().offen?.pfad).toBe(FORMULAR('BS9'));
+  });
+
+  it('Umbenennen: das Formular bleibt geschlossen, seine Eingaben ziehen als Entwurf mit um', async () => {
+    S().wertSetzen(memo(), 'Meins');
+    antwortName.wert = '002-Tektur';
+    await mitWechsel(() => formularUmbenennen(S().formulare.find((f) => f.pfad === FORMULAR('BS9'))!));
+    expect(S().offen).toBeNull();
+    expect(Object.values(entwurfVon(S().projekt!, NEU)!.aenderungen)).toEqual(['Meins']);
+  });
+
+  it('Umbenennen ohne Wechsel: wieder geöffnet', async () => {
+    antwortName.wert = '002-Tektur';
+    await formularUmbenennen(S().formulare.find((f) => f.pfad === FORMULAR('BS9'))!);
+    await warte();
+    expect(S()).toMatchObject({ haupt: 'formular', offen: { pfad: NEU } });
+    expect(S().meldung?.text).not.toContain('steht links');
   });
 });
 

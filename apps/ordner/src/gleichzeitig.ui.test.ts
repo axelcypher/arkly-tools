@@ -199,6 +199,21 @@ describe('Rückfrage offen, währenddessen kommt eine fremde Fassung an', () => 
     expect(s.ordner).toEqual(STANDARD.ordner);
   });
 
+  it('… fragt nicht erneut, wenn nur der Vorlagenordner fremd geändert ist', async () => {
+    const host = zeige(StrukturView);
+    await klick(knopf(host, 'Vorgabe wiederherstellen …'));
+    const vorher = st().struktur;
+    await act(async () => {
+      await konfigAendern('projektordner', (roh) => ({ ...(roh as object), vorlagenordner: 'V:/Vorlagen' }));
+      await st().neuLesen();
+    });
+    expect(st().vorlagenordner).toBe('V:/Vorlagen');
+    expect(st().struktur).not.toBe(vorher);
+    await antworte(true);
+    expect(t.fragen).toEqual([]);
+    expect((await inDatei()).ordner).toEqual(STANDARD.ordner);
+  });
+
   it('Textansicht → Baum mit „Übernehmen“: eine fremd geänderte Ordnerliste wird nicht ungesehen ersetzt', async () => {
     useOrdner.setState({ ordnerAnsicht: 'text' });
     const host = zeige(StrukturView);

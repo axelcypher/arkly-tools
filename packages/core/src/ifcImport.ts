@@ -120,6 +120,8 @@ interface Hoehenermittlung {
   bis?: string;
   /** Höhe endet an einem Geschoss dicht darüber, obwohl die Bauteile deutlich über dessen Fußboden hinausreichen */
   reichtWeiter?: boolean;
+  /** Höhe endet an einem Fußboden, über den die Bauteile deutlich hinausreichen: Höhe bis zu ihrer Oberkante */
+  bisOberkante?: number;
   /** überwiegend überdeckender Fußboden dicht darüber, der als Podest galt, weil die Bauteile weiter reichen */
   podest?: { name: string; hoehe: number };
 }
@@ -142,6 +144,17 @@ function oberkantenVon(x: IfcExtract, storey: number): Oberkanten {
   });
 }
 
+/** Oberkante, bis zu der mehr als UEBERSTAND_ANTEIL der Bauteile (nach Länge) reichen – ein Schornstein allein zählt nicht */
+function oberkanteUeblich(oberkanten: Oberkanten): number | undefined {
+  const laenge = oberkanten.reduce((s, b) => s + b.laenge, 0);
+  let summe = 0;
+  for (const b of [...oberkanten].sort((a, c) => c.z - a.z)) {
+    summe += b.laenge;
+    if (summe > UEBERSTAND_ANTEIL * laenge) return b.z;
+  }
+  return undefined;
+}
+
 /**
  * Höhe eines Geschosses: Abstand zum nächsten Geschoss, das mindestens geschosshoch (1,50 m) darüber liegt und SEINEN
  * Grundriss überwiegend überdeckt – eine Galerie, ein Podest oder ein Anbau daneben ist kein Geschoss darüber.
@@ -151,11 +164,21 @@ function oberkantenVon(x: IfcExtract, storey: number): Oberkanten {
  * das Geschoss dort – gleich, ob es größer oder kleiner ist als das Geschoss darüber. Reichen sie weiter, endet es nur dort,
  * wenn es ganz überdeckt ist (durchlaufende Außenwände); weil das auch anders gemeint sein kann, steht es im Bericht.
  *
+ * Ein niedriges Geschoss, von dem nur ein kleiner Teil überbaut ist, endet nur dann dort, wenn kein Geschoss unter ihm liegt
+ * (Kriechkeller) – über dem Erdgeschoss wäre es z. B. ein Drempel mit Gauben auf einer Ebene „Traufe“.
+ *
  * Ohne Grundriss (Dachspitze ohne Wände) entscheidet der Abstand, außer die Wände reichen bis zu einem höheren, überdeckenden
  * Geschoss. Gibt es keines, zählt die Oberkante der Wände; reichen sie bis zu einem Geschoss, das nur auf einem Teil
  * steht (kleines Haus auf großer Tiefgarage), dessen Fußboden. Alle Fälle stehen als Tabelle in ifcImport.test.ts.
  */
-function geschossHoehe(kote: number, umriss: Point[][], darueber: { name: string; kote: number; umriss: Point[][] }[], wandOben: number, oberkanten: Oberkanten): Hoehenermittlung {
+function geschossHoehe(
+  kote: number,
+  umriss: Point[][],
+  darueber: { name: string; kote: number; umriss: Point[][] }[],
+  darunter: Point[][][],
+  wandOben: number,
+  oberkanten: Oberkanten,
+): Hoehenermittlung {
   const grundriss = unionAll(umriss);
   const flaeche = areaMP(grundriss);
   const laenge = oberkanten.reduce((s, b) => s + b.laenge, 0);
@@ -179,7 +202,8 @@ function geschossHoehe(kote: number, umriss: Point[][], darueber: { name: string
   type Kandidat = (typeof kandidaten)[number];
   const deckt = (k: Kandidat) => k.anteil !== undefined && (k.anteil >= GANZ_UEBERDECKT || (k.anteil >= 0.5 && !(k.niedrig && k.reichtWeiter)));
   // niedriges Geschoss, von dem nur ein kleiner Teil überbaut ist (Kriechkeller unter einem viel kleineren EG)
-  const kleiner = kandidaten.filter((k) => k.niedrig && !k.reichtWeiter && k.stehtHier && k.anteil !== undefined && k.anteil >= 0.01);
+  const unterstes = !darunter.some((u) => areaMP(intersectMP(grundriss, unionAll(u))) >= 0.01 * flaeche);
+  const kleiner = unterstes ? kandidaten.filter((k) => k.niedrig && !k.reichtWeiter && k.stehtHier && k.anteil !== undefined && k.anteil >= 0.01) : [];
   const deckend = kandidaten.find(deckt);
   const voll = deckend?.niedrig || !kleiner.length ? deckend : kleiner.reduce((a, b) => (b.anteil! > a.anteil! ? b : a));
   const wandBisVoll = !!voll && voll.kote <= wandOben + DECKE_MAX;
@@ -189,7 +213,10 @@ function geschossHoehe(kote: number, umriss: Point[][], darueber: { name: string
   const teilweise = teile.map((k) => ({ name: k.name, anteil: k.anteil! }));
   const p = teile.find((k) => k !== next && k.niedrig && k.reichtWeiter && k.anteil! >= 0.5);
   const podest = p && { name: p.name, hoehe: p.abstand };
-  if (next) return { hoehe: next.abstand, teilweise, bis: next.name, reichtWeiter: next.niedrig && next.reichtWeiter, podest };
+  if (next) {
+    const oberkante = next.reichtWeiter ? oberkanteUeblich(oberkanten) : undefined;
+    return { hoehe: next.abstand, teilweise, bis: next.name, reichtWeiter: next.niedrig && next.reichtWeiter, bisOberkante: oberkante === undefined ? undefined : oberkante - kote, podest };
+  }
   const hoch = teile.filter((k) => k.stehtHier && !k.niedrig);
   const wand = wandOben - kote > GESCHOSSHOCH ? wandOben - kote : undefined;
   const amTeil = wand === undefined ? hoch[0] : hoch.find((k) => Math.abs(k.abstand - wand) <= DECKE_MAX);
@@ -232,19 +259,21 @@ export function buildFromIfc(x: IfcExtract, o: IfcImportOptions): IfcImportResul
       s.elevation,
       umrisseVon(s.i),
       order.filter((o) => o.elevation > s.elevation + 1e-6).map((o) => ({ name: o.name, kote: o.elevation, umriss: umrisseVon(o.i) })),
+      order.filter((o) => o.elevation < s.elevation - 1e-6).map((o) => umrisseVon(o.i)),
       wandOben,
       oberkantenVon(x, s.i),
     );
     const st = createStorey(s.name, round(Math.max(h.hoehe, 0.1), 3));
+    const oberkante = h.bisOberkante !== undefined ? ` (bis zur Oberkante der Wände wären es ${fmt(h.bisOberkante)} m)` : '';
     if (h.teilweise.length)
       hoehenHinweise.push({
         geschoss: st.id,
-        text: `${s.name}: Darüber liegt teilweise ein anderes Geschoss (${h.teilweise.map((t) => `${t.name} über ${fmt(t.anteil * 100, 0)} %`).join(', ')}) – Geschosshöhe ${fmt(st.hoehe)} m ${h.bis ? `bis zum Fußboden „${h.bis}“` : 'aus dem Modell geschätzt (Oberkante der Wände, sonst 3 m)'} angesetzt, bitte prüfen${h.podest ? ` (bis zum Fußboden „${h.podest.name}“ wären es ${fmt(h.podest.hoehe)} m, z. B. bei einem Kriechkeller)` : ''}.`,
+        text: `${s.name}: Darüber liegt teilweise ein anderes Geschoss (${h.teilweise.map((t) => `${t.name} über ${fmt(t.anteil * 100, 0)} %`).join(', ')}) – Geschosshöhe ${fmt(st.hoehe)} m ${h.bis ? `bis zum Fußboden „${h.bis}“` : 'aus dem Modell geschätzt (Oberkante der Wände, sonst 3 m)'} angesetzt, bitte prüfen${h.podest ? ` (bis zum Fußboden „${h.podest.name}“ wären es ${fmt(h.podest.hoehe)} m, z. B. bei einem Kriechkeller)` : ''}${oberkante}.`,
       });
     else if (h.reichtWeiter)
       hoehenHinweise.push({
         geschoss: st.id,
-        text: `${s.name}: Der Fußboden „${h.bis}“ liegt nur ${fmt(st.hoehe)} m höher, die Bauteile reichen aber darüber hinaus – Geschosshöhe ${fmt(st.hoehe)} m bis zu diesem Fußboden angesetzt, bitte prüfen.`,
+        text: `${s.name}: Der Fußboden „${h.bis}“ liegt nur ${fmt(st.hoehe)} m höher, die Bauteile reichen aber darüber hinaus – Geschosshöhe ${fmt(st.hoehe)} m bis zu diesem Fußboden angesetzt, bitte prüfen${oberkante}.`,
       });
     st.elevation = round(s.elevation, 3);
     if (s.globalId) st.ifcId = s.globalId;

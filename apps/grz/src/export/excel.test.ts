@@ -53,6 +53,30 @@ describe('GRZ-Excel', () => {
     expect(ctx.collections.raum.filter((r) => ctx.filters!.gf(r)).map((r) => r.name)).toEqual(['Zimmer I']);
   });
 
+  it('Kriechkeller mit offener Decke (BauO NW 1970): GF, Spanne und „prüfen“ wie im Nachweis', async () => {
+    const p = projekt();
+    const st = (name: string, e: number, h: number, breite: number) => ({ ...createStorey(name, h), elevation: e, shapes: [createOutline(rectPoints({ x: 0, y: 0 }, { x: breite, y: 10 }))] });
+    p.storeys = [st('KK', -1.2, 1.2, 10.6), st('EG', 0, 3, 10), st('OG', 3, 3, 10)];
+    p.lageplan = { flaechen: [] };
+    p.meta.grundstueck.flaeche = 500;
+    p.massNutzung = { planDatum: '1975-05-01', grz: 0.4, gfz: 0.5, gelaende: -0.2 };
+    const n = massNachweis(p);
+    expect([n.gf, n.gfz.flaecheMitOffenen, n.gfz.status]).toEqual([expect.closeTo(200, 6), expect.closeTo(306, 6), 'pruefen']);
+    const ctx = buildGrzContext(p, new Date(2026, 8, 30));
+    expect(ctx.scalars['gfz.offen.flaeche']).toBeCloseTo(306, 4);
+    expect(ctx.collections.geschoss[0]).toMatchObject({ vollgeschoss: '', gf: 0, begruendung: n.geschosse[0].begruendung });
+    const ws = (await lesen(await exportDefault(p, new Date(2026, 8, 30)))).getWorksheet('GRZ GFZ')!;
+    const werte = (label: string) => {
+      const z = zeileMit(ws, label);
+      return [3, 4, 7].map((s) => {
+        const v = ws.getCell(z, s).value as { result?: unknown } | number | string;
+        return v && typeof v === 'object' ? v.result : v;
+      });
+    };
+    expect(werte('GFZ')).toEqual([expect.closeTo(200, 4), expect.closeTo(0.4, 6), 'prüfen']);
+    expect(werte(ctx.scalars['gfz.offen.bezeichnung'] as string).slice(0, 2)).toEqual([expect.closeTo(306, 4), expect.closeTo(0.612, 6)]);
+  });
+
   it('Standardlayout: alle Platzhalter ersetzt, Zeilen je Geschoss, Summen über die erzeugten Zeilen', async () => {
     const p = projekt();
     const wb = await lesen(await exportDefault(p, new Date(2026, 8, 30)));

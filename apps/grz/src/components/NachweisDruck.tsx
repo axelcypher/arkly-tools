@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { fmt2, fmtPercent, zahlText } from '@core/format';
 import type { Point } from '@core/geometry';
-import { bounds, centroid, polygonArea } from '@core/geometry';
+import { bounds, polygonArea } from '@core/geometry';
+import { unionAll } from '@core/polygon';
 import { nutzungLabel, VERSIEGELUNGEN, versiegelungInfo } from '@core/lageplan';
 import type { Project, RoomShape } from '@core/model';
 import type { Anrechnung, Kennzahl, Nachweis, Status } from '../massNutzung';
@@ -34,7 +35,7 @@ import {
 } from '../texte';
 import { bebauungsplanText, GEBIETSARTEN } from '@core/model';
 import { datumText, DruckKopf } from '@core/ui/DruckKopf';
-import { beschriftungsPunkt, massstabLaenge, PT } from '../beschriftung';
+import { beschriftungsPunkt, massstabLaenge, PT, teilBeschriftung } from '../beschriftung';
 import type { Rechenweg } from '../rechenweg';
 import { flaechenNummern, rechenweg as rechenwegVon, teilName } from '../rechenweg';
 import { teilFormel } from '@core/flaechenZerlegung';
@@ -599,6 +600,8 @@ export function LageplanSkizze({ n, project, nr, rechenweg }: { n: Nachweis; pro
   const schrift = k * SCHRIFT_PT * PT;
   const d = (p: Point[]) => `M${p.map((q) => `${q.x} ${q.y}`).join('L')}Z`;
   const posten = new Map(n.lageplan.map((l) => [l.id, l]));
+  // eigene Lageplanflächen im Gebäude: Maßtexte der Teilflächen daneben setzen
+  const eigeneMP = unionAll(flaechen.filter((f) => nr.has(f.id)).map((f) => f.points));
   const ml = massstabLaenge(vb0.w);
   const mx = vb.x + k * 12;
   const my = vb.y + vb.h - k * 14;
@@ -644,11 +647,12 @@ export function LageplanSkizze({ n, project, nr, rechenweg }: { n: Nachweis; pro
         {rechenweg?.flaechen.flatMap((f) =>
           f.zerlegung.teile.length > 1 || f.nr === 'H'
             ? f.zerlegung.teile.map((t, i) => {
-                const c = centroid(t.punkte);
+                // Lageplan-Teilflächen (nicht H) liegen selbst in ihrer Fläche: dort bleibt der Text unter der Nummer
+                const { p: c, frei } = teilBeschriftung(t.punkte, f.nr === 'H' ? eigeneMP : []);
                 return (
                   <g key={`rw${f.nr}.${i}`} className="plan-teil">
                     <path d={d(t.punkte)} fill="none" stroke="var(--text)" strokeWidth={k * 0.6} strokeDasharray={`${k * 3} ${k * 2}`} />
-                    <text x={c.x} y={c.y + schrift * 0.9} fontSize={k * 7 * PT} className="plan-label" textAnchor="middle" dominantBaseline="middle">
+                    <text x={c.x} y={c.y + (frei ? schrift * 0.9 : 0)} fontSize={k * 7 * PT} className="plan-label" textAnchor="middle" dominantBaseline="middle">
                       {`${f.nr}.${i + 1}: ${fmt2(t.laenge)} × ${fmt2(t.breite)}`}
                     </text>
                   </g>

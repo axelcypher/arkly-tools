@@ -55,7 +55,7 @@ Die Ampel steht nie nur als Farbe da, immer auch als Wort.
   Rechtsstand“; Einzelheiten im Tooltip und ihre Zahl als Hinweis an „Rechtsstand prüfen“), die die Befehle aus „Mehr“
   (Lage abfragen, Rechtsstand prüfen) öffnet. Reicht der Platz auch mit dem Antrag im Menü nicht, werden mehrere Marken
   zu Gemeinde und Lage ebenfalls eine („4 Hinweise“, rot, wenn ein Widerspruch dabei ist); ihr Menü führt sie einzeln
-  auf. Maßgebend ist der gemessene Platz, keine feste Breite. Unter 1200 px stehen „Antrag“ und „Einreichung“ nur noch im Feld. Reicht
+  auf. Ein Tastaturfokus auf einer Marke geht beim Zusammenfassen auf die Sammelmarke über und umgekehrt. Maßgebend ist der gemessene Platz, keine feste Breite. Unter 1200 px stehen „Antrag“ und „Einreichung“ nur noch im Feld. Reicht
   der Platz auch dann nicht, wird die Leiste kompakt (`tb-text`, Kompaktstufe der
   Werkzeugleiste): „Speichern“ zeigt nur das Symbol, der Name bleibt in `aria-label` und `title`. So läuft die Leiste
   ab 1000 px Breite nicht über; kompakt wird die Leiste nur im ungünstigsten Fall (viele Marken).

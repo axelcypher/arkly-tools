@@ -351,4 +351,60 @@ describe('Kopf (Desktop): Menü „Mehr“ und Sammelmarke', () => {
       inhalt.mockRestore();
     }
   });
+
+  it('Stufenwechsel beim Verkleinern und Vergrößern: der Fokus geht auf das sichtbare Gegenstück, nicht verloren', () => {
+    let platz = 1920;
+    const bedarf = { 'br-marken-0': 1660, 'br-marken-1': 1150, 'br-marken-2': 900 };
+    const breiten = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => platz);
+    const inhalt = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return Math.max(platz, Object.entries(bedarf).find(([k]) => this.classList.contains(k))?.[1] ?? 0);
+    });
+    const beobachter = new Set<() => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private f: () => void) {}
+        observe() {
+          beobachter.add(this.f);
+        }
+        unobserve() {}
+        disconnect() {
+          beobachter.delete(this.f);
+        }
+      },
+    );
+    try {
+      const host = render([], false, undefined, neuesOhneAlles, {}, {});
+      const aufBreite = (b: number) => {
+        platz = b;
+        act(() => [...beobachter].forEach((f) => f()));
+      };
+      const sammel = host.querySelector<HTMLElement>('.br-marken-gesammelt button')!;
+      const [erste, zweite] = einzeln(host);
+      const kopf = host.querySelector('.br-kopf')!;
+      act(() => zweite.focus());
+      // Stufe 1 lässt die einzelnen Marken stehen
+      aufBreite(1200);
+      expect(kopf.classList.contains('br-marken-1')).toBe(true);
+      expect(document.activeElement).toBe(zweite);
+      aufBreite(1100);
+      expect(kopf.classList.contains('br-marken-2')).toBe(true);
+      expect(document.activeElement).toBe(sammel);
+      aufBreite(1200);
+      expect(document.activeElement).toBe(erste);
+      // Sammelmarke der Warnungen: einzeln sind sie keine Knöpfe – „Mehr“ öffnet dasselbe Menü
+      act(() => host.querySelector<HTMLElement>('.br-warnungen-gesammelt button')!.focus());
+      aufBreite(1920);
+      expect(document.activeElement).toBe(host.querySelector('.werkzeugleiste-mehr > button'));
+      // Fokus außerhalb der Marken bleibt, wo er ist
+      const datei = host.querySelector<HTMLElement>('[data-eintrag="einreichung"] input')!;
+      act(() => datei.focus());
+      aufBreite(1100);
+      expect(document.activeElement).toBe(datei);
+    } finally {
+      vi.unstubAllGlobals();
+      breiten.mockRestore();
+      inhalt.mockRestore();
+    }
+  });
 });

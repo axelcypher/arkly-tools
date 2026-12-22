@@ -9,7 +9,6 @@ import { hinweiseLeeren } from '@core/ui/Hinweis';
 import type { GewaehltesProjekt } from '@core/ui/ProjektWahl';
 import { App } from './App';
 import type { Geoeffnet } from './datei';
-import { gleicheDatei } from './datei';
 import { useGrz } from './store';
 
 /** Speichern ohne Dateisystem: jeder Aufruf hängt, bis der Test ihn freigibt; Öffnen aus ATLAS von Hand auslösen */
@@ -150,9 +149,6 @@ describe('Speichern und Verwerfen, während ein Speichern läuft', () => {
   });
 
   it('dieselbe Datei in anderer Schreibweise des Pfads gilt als dieselbe', async () => {
-    expect(gleicheDatei('P:\\Haus\\A.oap', 'p:/haus/a.oap')).toBe(true);
-    expect(gleicheDatei('P:\\Haus\\A.oap', 'P:\\Haus\\B.oap')).toBe(false);
-    expect(gleicheDatei(null, 'P:\\Haus\\A.oap')).toBe(false);
     const alt = structuredClone(st().project);
     act(() => st().load(alt, 'P:\\Haus\\A.oap', alt));
     umbenennen('A1');

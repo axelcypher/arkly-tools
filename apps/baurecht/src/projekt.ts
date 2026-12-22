@@ -10,6 +10,7 @@ import { merkmaleAusRoh, merkmalSetzen, pruefungSetzen } from '@core/baurecht/pr
 import type { Project } from '@core/model';
 import { createProject } from '@core/model';
 import { isTauri, saveBinaryFile, saveMergedFile } from '@core/platform/files';
+import { gleicheDatei } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
 import { dateiname, ohneEndung, ordnerVon, relativ } from '@core/platform/pfade';
 import { projektDateiWaehlen } from '@core/platform/projektDatei';
@@ -185,9 +186,6 @@ async function zielWaehlen(defaultName: string, defaultDir: string | null): Prom
   return invoke<string | null>('pick_save_path', { defaultName, defaultDir, filterName: DATEITYP.filterName, extensions: [DATEITYP.extension] });
 }
 
-/** derselbe Pfad unter Windows: Groß-/Kleinschreibung und Schreibweise der Trenner zählen nicht */
-const gleicherPfad = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
-
 /** Desktop: Ziel im Speichern-Dialog wählen, danach ist es die offene Datei. Web: Datei herunterladen. */
 async function inNeueDatei(beginn: Zustand, q: Projektquelle, konflikte: string[], unter: boolean): Promise<SpeicherErgebnis> {
   const name = q.art === 'ordner' ? dateiname(q.datei) : q.name;
@@ -208,7 +206,7 @@ async function inNeueDatei(beginn: Zustand, q: Projektquelle, konflikte: string[
     return ok ? gespeichertUebernehmen(seit, projektdateiRoh(bytes), { art: 'datei', name, bytes }) : 'abgebrochen';
   }
   // die offene Datei selbst gewählt: wie „Speichern“ mit ihrem jetzigen Inhalt zusammenführen, nicht ersetzen
-  const dieselbe = q.art === 'ordner' && gleicherPfad(ziel, q.datei);
+  const dieselbe = q.art === 'ordner' && gleicheDatei(ziel, q.datei);
   let ersetzt = false;
   const pfad = await saveMergedFile({
     pfad: ziel,

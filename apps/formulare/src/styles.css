@@ -253,6 +253,10 @@ li.active > .nav-eintrag .symbol {
 /* Projektdaten | Antragsdaten untereinander statt gekürzt („Projektda…“) – schon knapp unter der Vorgabe von 300px: In
    einem 1000px breiten Fenster gibt die Navigation neben Formular und Gliederung nach */
 @container navigation (max-width: 293px) {
+  /* Projektname über die volle Breite, „Wechseln“ und Schließen darunter (sonst bliebe „2026-00…“) */
+  .fo-projektkopf-text {
+    flex-basis: 100%;
+  }
   .fo-daten {
     grid-template-columns: minmax(0, 1fr);
   }

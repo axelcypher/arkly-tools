@@ -359,7 +359,8 @@ export function aufmassAusGaeb(lv: Lv, a: Aufmass, g: GaebAufmassGelesen, stand:
     }
     const vorher = neu.length;
     if (p.zeilen.length) for (const z of p.zeilen) neu.push({ id: neueId('m'), oz, stand, ansatz: z.ansatz, ...(z.text ? { text: z.text } : {}) });
-    else if (p.menge) {
+    else if (p.menge !== null) {
+      // auch Menge 0: kumuliert nimmt sie bisher Abgerechnetes zurück
       const menge = o.kumuliert && stand > 0 ? Math.round((p.menge - (bisher.get(key) ?? 0)) * 1000) / 1000 : p.menge;
       if (menge) neu.push({ id: neueId('m'), oz, stand, ansatz: zahlDe(menge), text: o.quelle ?? (o.kumuliert ? 'laut Rechnung (abzüglich bisher)' : 'laut Rechnung') });
     }

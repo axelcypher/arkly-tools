@@ -20,7 +20,7 @@ import { ASLV_NICHT_GESPEICHERT, aslvVerluste } from './format/aslv';
 import { leeresLv } from './lv/modell';
 import { NachtragKonflikt } from './lv/vertrag';
 import type { LvDatei, LvFormat } from './projekt';
-import { gewerkOrdner, lvGeaendert, lvSpeichernAbwarten, useAva, type GewerkTab } from './store';
+import { gewerkOrdner, lvGeaendert, LvNichtGeoeffnet, lvSpeichernAbwarten, useAva, type GewerkTab } from './store';
 
 const log = logger('lv');
 
@@ -114,6 +114,10 @@ function gewerkAngaben(gewerk: string) {
 }
 const formatText = (f: LvFormat) => (f === 'aslv' ? 'LV-Datei (.aslv)' : 'eigene LV-Datei (.oalv)');
 
+/** Meldung zu einem gescheiterten Anlegen – liegt die Datei schon da, sagt sie das statt „nicht angelegt“ */
+const anlegenGescheitert = (titel: string, e: unknown) =>
+  e instanceof LvNichtGeoeffnet ? meldung('LV angelegt, aber nicht geöffnet', e.message, e.ursache) : meldung(titel, String(e instanceof Error ? e.message : e), e);
+
 /** neues, leeres LV im Gewerk anlegen und öffnen */
 export async function lvNeuAnlegen(gewerk: string): Promise<void> {
   if (!(await lvWeiter())) return;
@@ -124,7 +128,7 @@ export async function lvNeuAnlegen(gewerk: string): Promise<void> {
   try {
     await useAva.getState().lvNeu(g, gewerk, neuesFormat, bez);
   } catch (e) {
-    await meldung('LV ließ sich nicht anlegen', String(e instanceof Error ? e.message : e), e);
+    await anlegenGescheitert('LV ließ sich nicht anlegen', e);
   }
 }
 
@@ -154,7 +158,7 @@ export async function lvAusGaeb(gewerk: string): Promise<void> {
     if (!bez) return;
     await useAva.getState().lvNeu(g, gewerk, format, bez, r.g.lv);
   } catch (e) {
-    await meldung('GAEB-Import fehlgeschlagen', String(e instanceof Error ? e.message : e), e);
+    await anlegenGescheitert('GAEB-Import fehlgeschlagen', e);
   }
 }
 

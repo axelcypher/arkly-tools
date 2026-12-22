@@ -1118,6 +1118,41 @@ describe('Geschosse nebeneinander, absolute GR mit offenen Flächen', () => {
     }
   });
 
+  it.each(['1965-05-01', '1975-05-01'].flatMap((datum) => [10.6, 12].flatMap((breite) => [1.2, 1].map((hoehe) => [datum, breite, hoehe] as const))))(
+    'H1: Kriechkeller, vom EG nur zum Teil überdeckt (Plan %s, Breite %s m, Höhe %s m) – Decke am EG oder am OG: „prüfen“ mit Spanne',
+    (datum, breite, hoehe) => {
+      const p = bau(datum, geschoss('KK', -1.2, hoehe, 0, breite), geschoss('EG', 0, 3, 0, 10), geschoss('OG', 3, 3, 0, 10));
+      p.massNutzung = { ...p.massNutzung, gfz: 0.5 };
+      const n = massNachweis(p);
+      expect(n.geschosse[0]).toMatchObject({ vollgeschoss: false, bezugUnklar: true });
+      expect(n.geschosse[0].begruendung).toContain('„EG“ dicht darüber nur einen Teil überdeckt und die Decke dort oder an „OG“ liegen kann');
+      expect(n.geschosse[0].begruendung).toContain('Vollgeschoss (Decke 3,20 m über Gelände) oder kein Vollgeschoss (Decke 0,20 m über Gelände)');
+      expect(n.gf).toBeCloseTo(200, 6);
+      expect(n.gfz.flaecheMitOffenen).toBeCloseTo(200 + breite * 10, 6);
+      expect(n.gfz.status).toBe('pruefen');
+      expect(n.vollgeschosse.anzahl).toBe(2);
+      // von Hand entschieden
+      p.storeys[0].vollgeschoss = false;
+      expect(massNachweis(p).gfz).toMatchObject({ status: 'ok', flaecheMitOffenen: undefined });
+    },
+  );
+
+  it('H1-Gegenproben: ganz überdeckter Kriechkeller ist eindeutig, auch mit etwas kleinerer Höhe; reicht die Höhe weiter, zählt das OG', () => {
+    for (const datum of ['1965-05-01', '1975-05-01']) {
+      const n = (hoehe: number, breite: number) => {
+        const p = bau(datum, geschoss('KK', -1.2, hoehe, 0, breite), geschoss('EG', 0, 3, 0, 10), geschoss('OG', 3, 3, 0, 10));
+        p.massNutzung = { ...p.massNutzung, gfz: 0.5 };
+        return massNachweis(p);
+      };
+      for (const hoehe of [1.2, 1]) {
+        expect(n(hoehe, 10).geschosse[0]).toMatchObject({ vollgeschoss: false, bezugUnklar: undefined, autoOffen: undefined });
+        expect(n(hoehe, 10).gfz).toMatchObject({ status: 'ok', flaecheMitOffenen: undefined });
+      }
+      // Geschoss mit Podest, dessen Höhe bis zum OG reicht: keine Lesart am Podest
+      expect(n(4.2, 12).geschosse[0]).toMatchObject({ vollgeschoss: true, bezugUnklar: undefined });
+    }
+  });
+
   it('T2: autoOffen nennt das Ergebnis der Automatik auch nach einer Festlegung von Hand', () => {
     const p = mitGarage(0.5);
     const og = () => massNachweis(p).geschosse.find((g) => g.name === 'OG')!;

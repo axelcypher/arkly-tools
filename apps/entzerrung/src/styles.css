@@ -282,6 +282,9 @@
 }
 .ef-methoden button {
   flex: 1;
+  /* schmale Karte (Fensterbreite 1000px): „Fluchtlinien“ ragt sonst über den Rahmen */
+  min-width: 0;
+  padding-inline: var(--s1);
 }
 .ef-wert {
   white-space: nowrap;

@@ -15,7 +15,7 @@ import { ablageLeer, addFlaeche, auswahlVerschieben, flaechenDuplizieren, flaech
 import type { MenuePunkt } from '@core/ui/Menue';
 import { MenueKnopf, zeigeMenue } from '@core/ui/Menue';
 import { Symbol } from '@core/ui/Symbol';
-import { beschriftungsPunkt, massstabLaenge } from '../beschriftung';
+import { beschriftungsPunkt, massstabLaenge, zuEng } from '../beschriftung';
 import { unterlageKalibrieren, unterlageVerschieben } from '@core/kalibrierung';
 import { EinpassenKnopf } from '@core/ui/Ansicht3D';
 import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
@@ -755,9 +755,10 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
         .map(({ l, nr }) => {
           const f = flaechen.find((x) => x.id === l.id);
           const umriss = f?.points ?? l.polygone?.[0] ?? [];
-          return { id: l.id, p: beschriftungsPunkt(l.eindeutig, umriss), text: `${nr} · ${nutzungLabel(l.nutzung)} · ${fmt2(l.flaecheEindeutig)} m²` };
+          return { id: l.id, nr, p: beschriftungsPunkt(l.eindeutig, umriss), text: `${nr} · ${nutzungLabel(l.nutzung)} · ${fmt2(l.flaecheEindeutig)} m²` };
         })
     : [];
+  const nurNummer = zuEng(beschriftungen, k * 11);
   const rw = rasterWeite(k);
   const ml = massstabLaenge(vb.w);
   const werkzeugInfo = WERKZEUGE.find((w) => w.id === werkzeug);
@@ -1028,7 +1029,7 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
           {grenzeAuswahl && <path d={d(punkteVon(grenzeAuswahl.id, grenzeAuswahl.points))} fill="none" stroke="var(--sel)" strokeWidth={k * 3} pointerEvents="none" />}
           {beschriftungen.map((b) => (
             <text key={`b${b.id}`} x={b.p.x} y={b.p.y} fontSize={k * 11} className="lp-beschriftung" textAnchor="middle" dominantBaseline="middle" pointerEvents="none">
-              {b.text}
+              {nurNummer.has(b.id) ? b.nr : b.text}
             </text>
           ))}
           <g className="lp-nordpfeil" pointerEvents="none" transform={`translate(${vb.x + vb.w - k * 20} ${vb.y + k * 10})`}>

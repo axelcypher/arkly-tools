@@ -133,6 +133,10 @@ kein „eingehalten“ erzeugen:
   einmal ein Vollgeschoss heraus und einmal keins, steht das Geschoss auf „prüfen“. GF und GFZ, Baumasse und Zahl der
   Vollgeschosse gelten dann als Spanne ohne und mit diesem Geschoss, die Begründung nennt beide Ergebnisse. Mit der
   Festlegung von Hand ist es entschieden.
+- **Kriechkeller mit Teilüberdeckung:** Liegt ein Fußboden weniger als 1,50 m über einem Geschoss und reicht dessen Höhe nicht
+  darüber hinaus, endet es dort, wenn er mindestens 95 % des Grundrisses überdeckt. Bei 50 bis 95 % rechnet die Prüfung beide Lesarten: Decke
+  an diesem Fußboden oder am nächsten geschosshohen Geschoss. Bei Plänen nach BauO NW 1962/1970 kann davon abhängen, ob das
+  Kellergeschoss mehr als 1,40 m über das Gelände ragt; dann steht es auf „prüfen“ mit Spanne.
 
 - **Zahl der Vollgeschosse nebeneinander:** Liegen Geschosse nebeneinander, zeigt der Nachweis die Zahl aller
   Vollgeschosse. Kommt die Prüfung mit den höchstens übereinanderliegenden zu einem anderen Ergebnis, steht „prüfen“ mit Hinweis.
@@ -197,7 +201,7 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   versetzt), die Pfeiltasten verschieben die Auswahl um 1 cm (mit Umschalt 10 cm). Nach einem Klick in den Lageplan
   wählt Tab bzw. Umschalt+Tab die nächste bzw. vorige Fläche.
 - **Beschriftung und Orientierung:** Jede eigene Fläche trägt im Plan „Nr · Nutzung · m²“ (eindeutiger Anteil, Nummern
-  wie im Druck), abschaltbar über „Beschriftung“. Der Nordpfeil (Planoberkante = Projektnorden) steht immer
+  wie im Druck), abschaltbar über „Beschriftung“; wo sich Texte überschneiden würden, steht nur die Nummer. Der Nordpfeil (Planoberkante = Projektnorden) steht immer
   im Plan, die Maßstabsleiste in der Fußzeile; ein Raster lässt sich zuschalten. Die Fußzeile nennt nur die wichtigsten Kürzel des Werkzeugs;
   alle stehen im Dialog „Tastenkürzel des Lageplans“ (Taste ?).
 - **Unterlage:** „Bild/PDF laden …“ legt einen amtlichen Lageplan (PNG, JPG oder die erste Seite eines PDF) unter den Plan;

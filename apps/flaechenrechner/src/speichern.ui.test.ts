@@ -82,6 +82,17 @@ describe('dieselbe Datei erneut öffnen (Q6)', () => {
     expect(stand()).toMatchObject({ dirty: false, datei: '/büro/A.oap', project: { name: 'A1' } });
   });
 
+  it('andere Schreibweise des Pfads (Windows) gilt als dieselbe Datei', async () => {
+    const alt = structuredClone(stand().basis!);
+    stand().loadProject(alt, alt, 'P:\\Haus\\A.oap');
+    umbenennen('A1');
+    d.antworten = [true];
+    const lauf = projektUebernehmen(alt, 'p:/haus/a.oap');
+    await ende(0, 'P:\\Haus\\A.oap');
+    expect(await lauf).toBe(true);
+    expect(stand()).toMatchObject({ dirty: false, project: { name: 'A1' } });
+  });
+
   it('auch, wenn das Speichern schon läuft; ohne Rückfrage', async () => {
     const alt = structuredClone(stand().basis!);
     const speichern = projektSpeichernAktion();

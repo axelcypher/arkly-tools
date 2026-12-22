@@ -1237,7 +1237,7 @@
   /* je Chip eine Zeile: gekürzt wird nur der Name, die Zahl bleibt stehen */
   .br-klaeren .marke {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--s1);
     white-space: nowrap;
   }

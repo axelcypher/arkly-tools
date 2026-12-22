@@ -31,6 +31,24 @@ type MarkenStufe = 0 | 1 | 2;
 const STUFEN = ['br-marken-0', 'br-marken-1', 'br-marken-2'];
 
 /**
+ * Lag der Fokus in einer Markengruppe, die der Stufenwechsel verbirgt, auf ihr Gegenstück setzen (sonst fiele er auf die
+ * Seite): einzelne Marken ↔ Sammelmarke; die Warnungen zum Rechtsstand sind einzeln keine Knöpfe – dann „Mehr“ (dasselbe Menü)
+ */
+function fokusNachStufe(leiste: HTMLElement, gruppe: HTMLElement, stufe: MarkenStufe) {
+  const ziel =
+    stufe === 2 && gruppe.matches('.br-marken-einzeln')
+      ? '.br-marken-gesammelt button'
+      : stufe !== 2 && gruppe.matches('.br-marken-gesammelt')
+        ? '.br-marken-einzeln > :is(button:not(:disabled), [tabindex])'
+        : stufe === 0 && gruppe.matches('.br-warnungen-gesammelt')
+          ? '.werkzeugleiste-mehr > button'
+          : null;
+  const aktiv = document.activeElement;
+  // inzwischen steht der Fokus woanders: dort lassen
+  if (ziel && (!aktiv || aktiv === document.body || gruppe.contains(aktiv))) leiste.querySelector<HTMLElement>(ziel)?.focus();
+}
+
+/**
  * Wie weit die Marken zusammengefasst werden – nach dem Platz, nicht nach einer festen Breite: Stufe 0, wenn alles
  * ungekürzt passt; Stufe 1, wenn es mit gesammelten Warnungen, gekürzten Texten und den Einträgen mit Rang im Menü passt
  * (dann bleibt „Speichern“ beschriftet); sonst 2. Gemessen wird am Element selbst, im selben Takt und ohne dass gezeichnet
@@ -38,10 +56,14 @@ const STUFEN = ['br-marken-0', 'br-marken-1', 'br-marken-2'];
  */
 function useMarkenStufe(anker: RefObject<HTMLElement | null>, inhalt: string): MarkenStufe {
   const [stufe, setStufe] = useState<MarkenStufe>(0);
+  /** Markengruppe mit dem Fokus bei der letzten Messung – gemerkt, bevor etwas verborgen wird */
+  const fokusGruppe = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const leiste = anker.current?.closest<HTMLElement>('.br-kopf');
     if (!leiste) return;
     const messen = () => {
+      const fokus = document.activeElement?.closest<HTMLElement>('.br-kopf-marken') ?? null;
+      fokusGruppe.current = fokus && leiste.contains(fokus) ? fokus : null;
       const klasse = leiste.className;
       const teile = [...leiste.querySelectorAll<HTMLElement>(':scope > [data-eintrag], :scope > .werkzeugleiste-mehr')];
       const versteckt = teile.map((t) => t.hidden);
@@ -66,6 +88,10 @@ function useMarkenStufe(anker: RefObject<HTMLElement | null>, inhalt: string): M
       ro?.disconnect();
     };
   }, [anker, inhalt]);
+  useLayoutEffect(() => {
+    const leiste = anker.current?.closest<HTMLElement>('.br-kopf');
+    if (leiste && fokusGruppe.current) fokusNachStufe(leiste, fokusGruppe.current, stufe);
+  }, [anker, stufe]);
   return stufe;
 }
 

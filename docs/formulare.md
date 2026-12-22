@@ -276,6 +276,9 @@ Unveränderte bleibt Byte für Byte erhalten. Was sich nicht verlustfrei zurück
   wird nie überschrieben. Liegt die neue bei den Formularen des Projekts, ist sie danach geöffnet, sonst bleibt es das
   bisherige Formular samt Eingaben. Was im bisherigen noch eingegeben wird, während die neue gelesen wird, bleibt dort als
   nicht gespeicherte Eingabe stehen; die Meldung nennt es.
+- **Inzwischen etwas anderes gewählt:** Dauert „Speichern unter …“, Anlegen, Hinzufügen oder Umbenennen (Netzlaufwerk) und
+  wählt man derweil eine andere Ansicht, ein Dokument oder ein anderes Formular, bleibt es dabei. Das neue bzw. umbenannte
+  Formular öffnet sich dann nicht von selbst, es steht links bei den Formularen.
 - **Neue Datei an einem früher schon benutzten Namen** (Speichern unter …, Formular anlegen oder hinzufügen, Kopie,
   Umbenennen, Dokument aus Vorlage): Sie beginnt ohne die nicht gespeicherten Eingaben und ohne den Verlauf der früheren,
   die außerhalb von PERMIO gelöscht oder umbenannt wurde. Eingaben im gerade offenen Formular bleiben.

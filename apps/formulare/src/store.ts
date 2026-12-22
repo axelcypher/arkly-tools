@@ -800,6 +800,13 @@ let formulareLeseNr = 0;
 let oeffnenNr = 0;
 
 /**
+ * Für Vorgänge, die erst am Ende ein Formular öffnen (anlegen, hinzufügen, umbenennen): zu Beginn merken und vor dem Öffnen
+ * vergleichen – hat sich die Nummer geändert, hat der Nutzer inzwischen etwas anderes gewählt (Ansicht, Dokument, Formular),
+ * dann nicht darüber springen
+ */
+export const oeffnenStand = () => oeffnenNr;
+
+/**
  * Lauf des Ansehens eines Dokuments – was danach gewählt wird (anderes Dokument, Formular, Projekt, andere Ansicht), gilt:
  * ein überholtes zeigt sein Dokument nicht mehr
  */
@@ -1953,6 +1960,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
 
     speichernUnter: () =>
       vorgang(async () => {
+        const nr = oeffnenNr;
         while (laufendFormular) await laufendFormular;
         const o = get().offen;
         if (!o?.projekt || !get().ds) return;
@@ -1976,9 +1984,9 @@ export const useFormulare = create<FormulareState>()((set, get) => {
         const eintrag = get().projekt === projekt && rel ? get().formulare.find((f) => f.pfad.toLowerCase() === rel) : undefined;
         if (!eintrag) return kopie(`außerhalb der Formulare des Projekts, geöffnet bleibt ${o.name}`);
         if (danach) autofillAnbindung.speichern(formularDatei(eintrag.pfad), danach);
-        // währenddessen ein anderes Formular gewählt oder weitergeschrieben: nicht dazwischenfunken
+        // währenddessen ein anderes Formular oder eine andere Ansicht gewählt oder weitergeschrieben: nicht dazwischenfunken
         const jetzt = get().offen;
-        if (jetzt?.pfad !== o.pfad || jetzt.projekt !== projekt || jetzt.aenderungen !== o.aenderungen) return kopie('steht links bei den Formularen');
+        if (nr !== oeffnenNr || jetzt?.pfad !== o.pfad || jetzt.projekt !== projekt || jetzt.aenderungen !== o.aenderungen) return kopie('steht links bei den Formularen');
         await get().formularOeffnen(eintrag);
         if (get().projekt !== projekt) return;
         if (get().offen?.pfad !== eintrag.pfad) {

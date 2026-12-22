@@ -116,7 +116,8 @@ reicht bis zu diesem Fußboden – auch wenn er größer ist als das EG. Reichen
 bestimmt; nur wenn der Fußboden den Grundriss ganz überdeckt, endet das Geschoss trotzdem dort. Ein Anbau daneben, ein Podest
 oder eine Galerie bestimmt die Höhe also nicht – ohne ein Geschoss darüber zählt die Oberkante der Wände. Überdeckt ein Geschoss
 nur einen Teil des Grundrisses oder reichen die Bauteile über einen so nahen Fußboden hinaus, nennt der Importbericht die
-angesetzte Höhe zum Prüfen; beim Aktualisieren nur, wenn sie ins Projekt kam (nicht bei einer Höhe von Hand). Die 1,50 m und die
+angesetzte Höhe zum Prüfen; beim Aktualisieren nur, wenn sie ins Projekt kam (nicht bei einer Höhe von Hand). Reichen die Wände
+über den angesetzten Fußboden hinaus, steht auch die Höhe bis zu ihrer Oberkante dabei. Die 1,50 m und die
 Hälfte sind Festlegungen des Tools. Geschosse auf gleicher Kote (z. B. „Lageplan“ neben „UG“) zählen nicht.
 
 ## Lageplan-Geschoss

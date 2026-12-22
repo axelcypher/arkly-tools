@@ -1,9 +1,15 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { schliessenVorbereiten } from './rahmen';
-import { allgemeinAendern, allgemeinLaden, konfigBeobachten, konfigLesen, konfigSchreiben, konfigSchreibenWennUnveraendert, konfigStand, zuletztLesen, zuletztMerken, zuletztVergessen } from './konfig';
+import { allgemeinAendern, allgemeinLaden, gleicheDatei, konfigBeobachten, konfigLesen, konfigSchreiben, konfigSchreibenWennUnveraendert, konfigStand, zuletztLesen, zuletztMerken, zuletztVergessen } from './konfig';
 
 beforeEach(() => localStorage.clear());
+
+it('gleicheDatei: Schreibweise und Trenner zählen nicht, ohne Datei nie gleich', () => {
+  expect(gleicheDatei('P:\\Haus\\A.oap', 'p:/haus/a.oap')).toBe(true);
+  expect(gleicheDatei('P:\\Haus\\A.oap', 'P:\\Haus\\B.oap')).toBe(false);
+  expect(gleicheDatei(null, 'P:\\Haus\\A.oap')).toBe(false);
+});
 
 describe('Gemeinsame Einstellungen im Browser', () => {
   it('Bereiche gemeinsam und lokal getrennt; Änderungen kurz hintereinander gehen nicht verloren', async () => {

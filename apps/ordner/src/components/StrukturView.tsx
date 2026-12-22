@@ -131,7 +131,8 @@ export function StrukturView() {
       );
       if (!ok) return false;
       const s = useOrdner.getState();
-      if (s.struktur === struktur && s.strukturFehler === strukturFehler) break;
+      // nach Inhalt: Ändert ein anderer Rechner nur den Vorlagenordner, ist das Objekt neu, die Struktur aber dieselbe
+      if (s.strukturFehler === strukturFehler && strukturAlsJson(s.struktur) === strukturAlsJson(struktur)) break;
     }
     try {
       await strukturErsetzen(neuAus, grund);
