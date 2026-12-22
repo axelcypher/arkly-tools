@@ -1589,7 +1589,7 @@ describe('Werkzeuge, Auswahl und offene Einstufung', () => {
     expect(render(Ansicht).querySelector('.grz-kennzahlen')!.textContent).toContain('Räume nicht erfasst, siehe Hinweise');
     text = druck();
     expect(text).toContain('Räume nicht erfasst, siehe Hinweise');
-    expect(text).toContain('BMZ: Baumasse bis zu');
+    expect(text).toContain('Baumasse bis zu');
   });
 
   it('Offene Höhe für die Baumasse: Marke „Höhe prüfen“ steht in der Spalte „Vollgeschoss“', () => {

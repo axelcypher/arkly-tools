@@ -96,7 +96,7 @@ Nicht-Vollgeschossen“ und lässt sich dort je Raum festlegen; bei BauNVO 1990 
 Geschossfläche. Offene Lagen der Decke, Geschosse und Räume auf „prüfen“ stehen als Spanne da. Ohne Fußboden darüber kann die eingetragene
 Höhe nur bis Unterkante Decke reichen: Wäre die Baumassenzahl erst mit dem Decken-/Dachaufbau überschritten, ist das Ergebnis „prüfen“;
 mit der Einstufung des Geschosses von Hand gilt die eingetragene Höhe (ist es erst mit dem Aufbau ein Vollgeschoss, bei „ja“ die Höhe mit Aufbau).
-Was sich zwei Geschosse oder ein Raum und ein Geschoss in Grundriss und Höhe teilen (Galerie in der Halle), zählt einmal. Unter geneigtem Dach rechnet die
+Was sich zwei Geschosse oder ein Raum und ein Geschoss in Grundriss und Höhe teilen (Galerie in der Halle), zählt einmal. Nebenanlagen und freigestellte Garagen in Vollgeschossen bleiben wie bei der GF außer Betracht (§ 21 Abs. 3, § 21a Abs. 4). Unter geneigtem Dach rechnet die
 Baumasse mit der Geschosshöhe, nicht mit der mittleren Höhe des Dachraums; das ist im Grenzfall von Hand nachzuweisen.
 
 **Geschosse ohne erfasste Räume:** Zählen Aufenthaltsräume in Nicht-Vollgeschossen zur GF oder Baumasse und hat ein solches Geschoss (hoch genug,

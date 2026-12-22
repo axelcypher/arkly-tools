@@ -365,6 +365,8 @@ export interface RaumPruefung {
   erfuellt: boolean;
   /** nach Nutzung Aufenthaltsraum, aber lichte Höhe nicht erfüllt: nicht still „kein Aufenthaltsraum“, sondern zu prüfen */
   zuPruefen: boolean;
+  /** zu prüfen, ändert aber weder Geschossfläche noch Baumasse */
+  ohneEinfluss?: boolean;
   /** Ergebnis: Angabe am Raum, sonst Vorschlag (Aufenthaltsraum nur, wenn die lichte Höhe erfüllt ist) */
   ergebnis: 'ja' | 'nein' | 'treppe';
   automatisch: boolean;
@@ -419,7 +421,7 @@ function raeumePruefenRechnen(project: Project, st: Storey, floorZ: number, bauo
         : nachName === 'ja'
           ? erfuellt
             ? `Aufenthaltsraum nach Nutzung; ${anf.text} auf ${pctNah(anteil, anf.anteil)} erfüllt`
-            : `${anf.text} nur auf ${pctNah(anteil, anf.anteil)} – zählt als zum Aufenthalt bestimmter Raum in der Spanne mit`
+            : `${anf.text} nur auf ${pctNah(anteil, anf.anteil)} – nach der Nutzung trotzdem zum Aufenthalt bestimmt, daher zu prüfen`
           : nachName === 'treppe'
             ? 'Treppenraum'
             : 'kein Aufenthaltsraum nach Nutzung';
@@ -1356,20 +1358,18 @@ export function massNachweis(project: Project): Nachweis {
   const garageFreiMin = garageGfFrei(Math.max(...garagenAnteile));
   let gfOhneNeben = 0;
   let gfOhneGarage = 0;
-  const gfVollgeschoss = (st: Storey, frei = garageFreiMax) => {
+  /** Grundriss der Geschossfläche und darin die nicht oder nur teilweise zählenden Anlagen */
+  const anlagenVon = (st: Storey) => {
     const r = geschossFlaeche(st, true);
     const nurAnlagen = diffMP(r, geschossFlaeche(st, true, true));
-    const neben = areaMP(
-      intersectMP(
-        nurAnlagen,
-        unionAll(
-          outlinesOf(st)
-            .filter((o) => o.anlage === 'nebenanlage' && !o.subtract)
-            .map((o) => o.points),
-        ),
-      ),
-    );
-    const garage = (areaMP(nurAnlagen) - neben) * frei;
+    const nebenUmrisse = outlinesOf(st).filter((o) => o.anlage === 'nebenanlage' && !o.subtract);
+    const neben = intersectMP(nurAnlagen, unionAll(nebenUmrisse.map((o) => o.points)));
+    return { r, neben, garage: diffMP(nurAnlagen, neben) };
+  };
+  const gfVollgeschoss = (st: Storey, frei = garageFreiMax) => {
+    const { r, neben: nebenMP, garage: garageMP } = anlagenVon(st);
+    const neben = areaMP(nebenMP);
+    const garage = areaMP(garageMP) * frei;
     return { flaeche: areaMP(r) - neben - garage, neben, garage };
   };
   const gfJeGeschoss: Nachweis['gfJeGeschoss'] = geschosse.map(({ st }) => {
@@ -1407,27 +1407,38 @@ export function massNachweis(project: Project): Nachweis {
     );
   // Baumasse als vereinigte Körper: Vollgeschosse, dann die Aufenthaltsräume der übrigen Geschosse samt Treppenräumen,
   // Umfassungswänden und Decken (§ 21 Abs. 2 Satz 2 BauNVO). bis: höchste Lesart, offene Geschosse und zu prüfende Räume zählen
-  // mit; aufbau: Höhen ohne Fußboden darüber reichen nur bis Unterkante Decke; ganz: diese Geschosse mit dem ganzen Grundriss
+  // mit; mitAufbau: Höhen ohne Fußboden darüber reichen nur bis Unterkante Decke; ganz: diese Geschosse mit dem ganzen Grundriss
   const mitBmz = m.bmz !== undefined;
   const volumen = ({ bis = false, mitAufbau = false, ganz = new Set<string>() }) => {
     const lesart = bis ? 'bis' : 'von';
-    const koerper: { voll: boolean; k: Koerper }[] = geschosse.map(({ st, e }) => {
+    // Nebenanlagen und freigestellte Garagen bleiben wie bei der GF außer Betracht (§ 21 Abs. 3, § 21a Abs. 4 BauNVO)
+    const garageFrei = bis ? garageFreiMin : garageFreiMax;
+    const koerper = geschosse.map(({ st, e }): Koerper & { voll: boolean } => {
+      const mp = grundriss.get(st.id)!;
       const u = uebrigeHoehen.get(st.id);
-      const voll = !u || ganz.has(st.id) || (bis && u.offen);
-      const pruefung = raeumeVon(st.id).map((x) => (bis && x.zuPruefen ? { ...x, ergebnis: 'ja' as const } : x));
-      const flaeche = (mp: MultiPolygon, mit: string) => (voll ? areaMP(mp) : mitBmz ? aufenthaltsFlaeche(st, mp, wand, pruefung, mit ? { mit, storeys: project.storeys } : undefined) : 0);
-      return { voll, k: { id: st.id, e, h: (u ?? vollHoehen.get(st.id)!)[lesart] + (mitAufbau ? (bisOberkante.get(st.id) ?? 0) : 0), mp: grundriss.get(st.id)!, flaeche } };
+      const h = (u ?? vollHoehen.get(st.id)!)[lesart] + (mitAufbau ? (bisOberkante.get(st.id) ?? 0) : 0);
+      if (!u || ganz.has(st.id) || (bis && u.offen)) {
+        const { neben, garage } = anlagenVon(st);
+        const flaeche = (x: MultiPolygon) => areaMP(x) - areaMP(intersectMP(x, neben)) - areaMP(intersectMP(x, garage)) * garageFrei;
+        return { voll: true, id: st.id, e, h, mp, belegt: diffMP(mp, neben, ...(garageFrei > 0 ? [garage] : [])), schluessel: `${st.id}:${garageFrei > 0}`, flaeche };
+      }
+      const pruefung = mitBmz ? raeumeVon(st.id).map((x) => (bis && x.zuPruefen ? { ...x, ergebnis: 'ja' as const } : x)) : [];
+      const zaehlt = new Set(gezaehlteRaeume(pruefung));
+      const raeumeMP = unionAll(st.shapes.filter((x): x is RoomShape => x.kind === 'room' && zaehlt.has(x.id)).map((x) => x.points));
+      const flaeche = (x: MultiPolygon, mit: string) => aufenthaltsFlaeche(st, x, wand, pruefung, mit ? { mit, storeys: project.storeys } : undefined);
+      return { voll: false, id: st.id, e, h, mp, belegt: intersectMP(raeumeMP, mp), schluessel: `${st.id}:${[...zaehlt].join(',')}`, flaeche };
     });
     // Räume zuletzt: ihr Anteil ist, was die Vollgeschosse nicht schon enthalten
-    return baumassen([...koerper.filter((x) => x.voll), ...koerper.filter((x) => !x.voll)].map((x) => x.k));
+    return baumassen([...koerper.filter((x) => x.voll), ...koerper.filter((x) => !x.voll)]);
   };
   const summe = (v: Map<string, number>, nur: (id: string) => boolean = () => true) => [...v].reduce((a, [id, x]) => (nur(id) ? a + x : a), 0);
   const vonJe = volumen({});
   const bisJe = mitBmz ? volumen({ bis: true }) : vonJe;
   const baumasse = summe(vonJe);
   const baumasseBis = summe(bisJe);
-  /** ändert ein Raum auf „prüfen“ die Baumasse (nicht, wenn er ganz in einer Halle liegt)? */
-  const raeumeInSpanne = mitBmz && zuPruefen.some((r) => bisJe.get(r.storeyId)! - vonJe.get(r.storeyId)! > 0.005);
+  /** ändert ein Raum auf „prüfen“ GF oder Baumasse (nicht, wenn er bei BauNVO 1990 ganz in einer Halle liegt)? */
+  const raumInBaumasse = (r: RaumPruefung) => mitBmz && bisJe.get(r.storeyId)! - vonJe.get(r.storeyId)! > 0.005;
+  const raeumeInSpanne = zuPruefen.some(raumInBaumasse);
 
   // Oberer Wert der GF: Geschosse mit offener Einstufung zählen nach Außenmaßen wie ein Vollgeschoss
   const obereFlaeche = (g: Nachweis['gfJeGeschoss'][number]): number => {
@@ -1459,7 +1470,7 @@ export function massNachweis(project: Project): Nachweis {
       gfOhneGarage > 0.005 &&
         `Garagen ${fmtA(gfOhneGarage)} (${m.garagenGfFrei && re.baunvo !== '1962' ? '§ 21a Abs. 4 Nr. 3 BauNVO, festgesetzt' : re.baunvo === '1962' ? 'nicht auf die Grundfläche angerechnet, § 20 Abs. 3 i. V. m. § 19 Abs. 5 BauNVO 1962' : 'nicht auf die Grundfläche angerechnet, § 21a Abs. 4 Nr. 2 BauNVO 1968/1977'})`,
     ].filter(Boolean);
-    hinweise.push({ text: `Nicht zur Geschossfläche gerechnet (Gebäudeteile in Vollgeschossen): ${teile.join('; ')}.`, art: 'sachlich' });
+    hinweise.push({ text: `Nicht zur Geschossfläche${mitBmz ? ' und zur Baumasse (§ 21 Abs. 3 BauNVO)' : ''} gerechnet (Gebäudeteile in Vollgeschossen): ${teile.join('; ')}.`, art: 'sachlich' });
   }
   const gfz = kennzahl(gf, G, m.gfz, gfMitPruefen);
 
@@ -1518,7 +1529,10 @@ export function massNachweis(project: Project): Nachweis {
   const m3 = (v: number) => fmtA(v).replace('m²', 'm³');
   const baumasseRaeume = summe(vonJe, (id) => uebrigeHoehen.has(id));
   const bmz = mitBmz ? kennzahl(baumasse, G, m.bmz, baumasseBis) : undefined;
-  if (bmz?.status === 'ok' && (ohneHoehe.length || hoeheOffen.some((x) => (x.vollgeschoss ? x.automatisch : bisJe.get(x.storeyId)! > 0.005)))) bmz.status = 'pruefen';
+  if (bmz?.status === 'ok' && (ohneHoehe.length || hoeheOffen.some((x) => (x.vollgeschoss ? x.automatisch : bisJe.get(x.storeyId)! > 0.005)))) {
+    bmz.status = 'pruefen';
+    bmz.grund = 'Geschosshöhe unsicher, siehe Hinweise';
+  }
   if (bmz) {
     const namen = project.storeys.filter((s) => uebrigeHoehen.has(s.id) && vonJe.get(s.id)! > 0.005).map((s) => s.name);
     hinweise.push({
@@ -1551,12 +1565,12 @@ export function massNachweis(project: Project): Nachweis {
       k.grund = 'Räume nicht erfasst, siehe Hinweise';
       kippt.push(`${name} bis zu ${mass(bis)}`);
     };
-    pruefeBis('GFZ: GF', gfz, gfBis, gfz.zulaessigFlaeche, fmtA);
+    pruefeBis('GF', gfz, gfBis, gfz.zulaessigFlaeche, fmtA);
     pruefeBis('GF', gfAbsolut, gfBis, m.gfAbsolut, fmtA);
-    pruefeBis('BMZ: Baumasse', bmz, bmBis, bmz?.zulaessigFlaeche, m3);
+    pruefeBis('Baumasse', bmz, bmBis, bmz?.zulaessigFlaeche, m3);
     const groessen = [vorher1990 && 'Geschossfläche', bmz && 'Baumasse'].filter(Boolean).join(' und zur ');
     hinweise.push({
-      text: `Keine Räume erfasst: ${ohne.map(({ st }) => st.name).join(', ')}. Aufenthaltsräume dort zählten zur ${groessen}; gerechnet ist ohne sie.${kippt.length ? ` Mit dem ganzen Grundriss wäre das Höchstmaß überschritten (${kippt.join(', ')}), daher „prüfen“.` : ''}`,
+      text: `Keine Räume erfasst: ${ohne.map(({ st }) => st.name).join(', ')}. Aufenthaltsräume dort zählten zur ${groessen}; gerechnet ist ohne sie.${kippt.length ? ` Mit dem ganzen Grundriss wäre das Höchstmaß überschritten (${[...new Set(kippt)].join(', ')}), daher „prüfen“.` : ''}`,
       art: 'sachlich',
       tipp: 'Räume in QUADRIO erfassen oder das Geschoss von Hand einstufen; „nein (von Hand)“ heißt hier auch: keine weiteren Aufenthaltsräume.',
     });
@@ -1569,7 +1583,7 @@ export function massNachweis(project: Project): Nachweis {
     const hohe = geschosse.filter(({ st }) => Math.max(st.hoehe, vollHoehen.get(st.id)?.bis ?? 0) > 3.5 + 1e-6);
     if (hohe.length)
       hinweise.push({
-        text: `Geschosse über 3,50 m Höhe: ${hohe.map(({ st }) => st.name).join(', ')}. Ohne festgesetzte Baumassenzahl${re.baunvo === '1990' ? ' oder Höhe baulicher Anlagen' : ''} darf sie höchstens das Dreieinhalbfache der zulässigen GFZ betragen: ${zahlText(3.5 * m.gfz, 4, 2)} (${re.baunvo === '1990' ? '§ 21 Abs. 4 BauNVO' : `§ 17 Abs. 3 ${baunvoLabel(re.baunvo)}`}) – hier nicht geprüft.`,
+        text: `Geschosse über 3,50 m Höhe: ${hohe.map(({ st }) => st.name).join(', ')}. Ohne festgesetzte Baumassenzahl${re.baunvo === '1990' ? ' oder Höhe baulicher Anlagen' : ''} darf die BMZ höchstens das Dreieinhalbfache der zulässigen GFZ betragen: ${zahlText(3.5 * m.gfz, 4, 2)} (${re.baunvo === '1990' ? '§ 21 Abs. 4 BauNVO' : `§ 17 Abs. 3 ${baunvoLabel(re.baunvo)}`}) – hier nicht geprüft.`,
         art: 'sachlich',
         tipp: 'Zum Prüfen diesen Wert als BMZ eintragen; ist eine Höhe baulicher Anlagen festgesetzt, unter Trauf- bzw. Firsthöhe eintragen.',
       });
@@ -1624,7 +1638,7 @@ export function massNachweis(project: Project): Nachweis {
     gfJeGeschoss,
     lageplan: posten,
     ueberlagerungen,
-    raeume,
+    raeume: raeume.map((r) => (r.zuPruefen && !vorher1990 && !raumInBaumasse(r) ? { ...r, ohneEinfluss: true } : r)),
     bilanz,
     hinweise,
   };

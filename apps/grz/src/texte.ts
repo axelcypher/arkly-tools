@@ -37,7 +37,8 @@ export const GRUNDSTUECK_QUELLE = { projektdaten: 'Projektdaten (Kataster)', gre
 export const AUFENTHALT = { ja: 'Aufenthaltsraum', nein: 'kein Aufenthaltsraum', treppe: 'Treppenraum' } as const;
 
 /** Einstufung eines geprüften Raums; „prüfen“: zählt nur im oberen Wert der Spanne */
-export const raumEinstufung = (r: { ergebnis: keyof typeof AUFENTHALT; zuPruefen: boolean }): string => (r.zuPruefen ? 'prüfen – nur im oberen Wert der Spanne' : AUFENTHALT[r.ergebnis]);
+export const raumEinstufung = (r: { ergebnis: keyof typeof AUFENTHALT; zuPruefen: boolean; ohneEinfluss?: boolean }): string =>
+  r.zuPruefen ? `prüfen – ${r.ohneEinfluss ? 'ohne Einfluss auf das Ergebnis' : 'nur im oberen Wert der Spanne'}` : AUFENTHALT[r.ergebnis];
 
 /** kurz für die schmale Tabelle der App (Langfassung im Tooltip) */
 export const GF_ART_KURZ: Record<Nachweis['gfJeGeschoss'][number]['art'], string> = {

@@ -1042,6 +1042,7 @@ function AbsolutTabelle({ zeilen }: { zeilen: { titel: string; a: Absolut | unde
               <div>
                 <StatusMarke s={z.a.status} />
               </div>
+              {z.a.grund && <div className="muted small-text">{z.a.grund}</div>}
             </td>
             <td className="num">
               {fmt2(z.a.flaeche)} m²

@@ -551,7 +551,7 @@ function AbsolutZeile({ titel, a }: { titel: string; a: NonNullable<Nachweis['gr
       <td className="num" />
       <td className="num">{fmt2(a.zulaessig)} m²</td>
       <td className="num">{fmt2(a.zulaessig - a.flaeche)}</td>
-      <StatusZelle s={a.status} />
+      <StatusZelle s={a.status}>{a.grund && <div className="report-note">{a.grund}</div>}</StatusZelle>
     </tr>
   );
 }

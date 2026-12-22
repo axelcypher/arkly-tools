@@ -856,7 +856,7 @@ describe('Folgerunde: Grenzwerte, absolute GR II, Gemeinschaftsanlagen, Aufentha
     const n = massNachweis(p);
     const r = n.raeume.find((x) => x.name === '9 Kinderzimmer')!;
     expect(r.zuPruefen).toBe(true);
-    expect(r.begruendung).toContain('Spanne');
+    expect(r.begruendung).toContain('daher zu prüfen');
     // absolute GF: mit dem Raum überschritten → „prüfen“
     const q0 = structuredClone(p);
     q0.massNutzung = { ...q0.massNutzung, gfAbsolut: n.gf + 0.01 };

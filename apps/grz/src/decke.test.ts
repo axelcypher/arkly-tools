@@ -6,7 +6,7 @@ import type { Project, Storey } from '@core/model';
 import { createOutline, createProject, createRoom, createStorey } from '@core/model';
 import type { Nachweis } from './massNutzung';
 import { einstufungOffen, massNachweis } from './massNutzung';
-import { bmzOffenWas, gfOffenWas } from './texte';
+import { bmzOffenWas, gfOffenWas, raumEinstufung } from './texte';
 
 /**
  * Lage der Geschossdecke: Testmatrix. Die Erwartungen folgen aus Bauordnung und BauNVO, nicht aus dem Programm:
@@ -538,10 +538,48 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
     expect(n.bmz!.status).toBe('ok');
   });
 
+  describe('zwei Nicht-Vollgeschosse in derselben Höhe: abgezogen wird nur, was im unteren angerechnet ist', () => {
+    const galerie = (x1: number) => mitRaum({ ...g('Galerie', 7, 3, [0, x1]), vollgeschoss: false }, 'Büro', 0, x1, 'ja');
+    const sg = (...raeume: [string, number, number][]) => raeume.reduce((s, [name, a, b]) => mitRaum(s, name, a, b), { ...g('SG', 4, 6, [0, 10]), vollgeschoss: false } as Storey);
+    it.each(PLAENE)('%s', (datum) => {
+      // nur Abstellraum darunter: das Büro der Galerie zählt ganz (20 bzw. 50 m² × 3 m)
+      for (const [x1, soll] of [
+        [2, 860],
+        [5, 950],
+      ]) {
+        const n = rechne([eg, sg(['Abstellraum', 0, 10]), galerie(x1)], datum, 850);
+        expect(Math.abs(n.bmz!.flaeche - soll), datum).toBeLessThan(1.5);
+        expect(n.bmz!.status, datum).toBe('ueberschritten');
+        expect(n.bmz!.flaecheMitOffenen ?? n.bmz!.flaeche).toBeGreaterThanOrEqual(n.bmz!.flaeche);
+      }
+      // Büro in der anderen Hälfte des SG: 800 + 50 × 6 + 20 × 3
+      const daneben = rechne([eg, sg(['Bad', 0, 5], ['Büro', 5, 10]), galerie(2)], datum, 1120);
+      expect(Math.abs(daneben.bmz!.flaeche - 1160), datum).toBeLessThan(4);
+      expect(daneben.bmz!.status, datum).toBe('ueberschritten');
+      // Büro unter der Galerie: deren Volumen steckt schon darin (bis auf den Wandzuschlag)
+      const darunter = rechne([eg, sg(['Büro', 0, 5]), galerie(5)], datum, 1200);
+      expect(darunter.bmz!.flaeche, datum).toBeGreaterThan(1095);
+      expect(darunter.bmz!.flaeche, datum).toBeLessThan(1115);
+    });
+  });
+
+  it('Nebenanlage und freigestellte Garage in einem Vollgeschoss bleiben außer Betracht (§ 21 Abs. 3, § 21a Abs. 4)', () => {
+    const mit = (anlage: 'nebenanlage' | 'garage', m: Project['massNutzung']) => {
+      const s = g('EG', 0, 4, [0, 14], [14, 20]);
+      s.shapes = s.shapes.map((o, i) => (o.kind === 'outline' && i === 1 ? { ...o, anlage } : o));
+      return massNachweis(projekt([s], '2020-05-01', -0.2, { bmz: 1.4, ...m }));
+    };
+    expect(mit('nebenanlage', {}).bmz).toMatchObject({ status: 'ok' });
+    expect(mit('nebenanlage', {}).bmz!.flaeche).toBeCloseTo(560, 6);
+    expect(mit('garage', {}).bmz!.flaeche).toBeCloseTo(800, 6);
+    expect(mit('garage', { garagenGfFrei: true }).bmz!.flaeche).toBeCloseTo(560, 6);
+  });
+
   it('Raum auf „prüfen“ ganz in der Halle: ohne Einfluss auf die Baumasse, also kein Hinweis auf eine Spanne', () => {
     const n = rechne([g('Halle', 0, 6, [0, 20]), mitRaum({ ...g('Galerie', 3.9, 2.1, [0, 6]), vollgeschoss: false }, 'Büro', 0, 6)], '2020-05-01', 1300);
     expect(n.bmz!.flaecheMitOffenen).toBeUndefined();
     expect(n.hinweise.some((h) => h.text.includes('ohne und mit ihnen'))).toBe(false);
+    for (const r of n.raeume.filter((x) => x.zuPruefen)) expect(raumEinstufung(r)).toBe('prüfen – ohne Einfluss auf das Ergebnis');
   });
 
   it('Geschoss ohne Räume: auch der Aufbau über einer lichten Höhe zählt zum oberen Wert', () => {
