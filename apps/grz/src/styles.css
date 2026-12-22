@@ -92,6 +92,11 @@
 .grz-raum-tabelle select {
   margin: 2px 0;
 }
+/* lange Wörter der Begründung trennen, damit die Spalte „lichte Höhe“ auch in der schmalen Karte Platz hat */
+.grz-raum-tabelle .small-text {
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
 /* Einstufung von Hand: kursiv und mit Warnrand, damit sie sich von „automatisch“ abhebt */
 .grz-tabelle select.grz-von-hand {
   font-style: italic;

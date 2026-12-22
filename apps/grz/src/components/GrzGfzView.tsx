@@ -24,6 +24,7 @@ import {
   GF_ART,
   GF_ART_KURZ,
   gfzArt,
+  raeumeZaehlenZur,
   HAFTUNG,
   kennzahlWert,
   roemisch,
@@ -845,9 +846,7 @@ export function GrzGfzView() {
                 <HilfeKnopf thema={['aufenthaltsraum', 'gfz']} titel="Aufenthaltsräume" />
               </h3>
               <p className="muted small-text">
-                {baunvoLabel(n.recht.baunvo)}: Aufenthaltsräume samt Treppenräumen zählen zur{' '}
-                {n.aufenthaltZaehlt ? (n.bmz ? 'Geschossfläche und zur Baumasse' : 'Geschossfläche') : 'Baumasse, nicht zur Geschossfläche'}. Vorschlag aus Nutzung und lichter Höhe nach{' '}
-                {bauoLabel(n.recht.bauo)}.
+                {baunvoLabel(n.recht.baunvo)}: Aufenthaltsräume samt Treppenräumen zählen zur {raeumeZaehlenZur(n)}. Vorschlag aus Nutzung und lichter Höhe nach {bauoLabel(n.recht.bauo)}.
               </p>
               <table className="summary-table text felder grz-tabelle grz-raum-tabelle">
                 <thead>

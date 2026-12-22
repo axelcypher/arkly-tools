@@ -228,7 +228,7 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
       s.shapes
         .filter((r): r is RoomShape => r.kind === 'room' && !r.subtract)
         .map((r) => {
-          // vor 1990 aus der Prüfung nach Nutzung und lichter Höhe, sonst nach Nutzung
+          // in Nicht-Vollgeschossen aus der Prüfung nach Nutzung und lichter Höhe (vor 1990 bzw. mit BMZ), sonst nach Nutzung
           const pr = n.raeume.find((x) => x.roomId === r.id);
           const a = pr?.ergebnis ?? istAufenthaltsraum(r);
           return {

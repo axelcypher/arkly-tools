@@ -101,6 +101,10 @@ export interface KennzahlArt {
 /** Baumassenzahl: Baumasse in m³ (§ 21 BauNVO); offen sind Aufenthaltsräume bzw. Geschosse, nicht Flächen */
 export const bmzArt = (n: Pick<Nachweis, 'raeume' | 'geschosse'>): KennzahlArt => ({ einheit: 'm³', offen: `zu prüfenden ${bmzOffenWas(n)}` });
 
+/** Wozu Aufenthaltsräume in Nicht-Vollgeschossen zählen: Geschossfläche, Baumasse oder beides (nach „zählen zur“) */
+export const raeumeZaehlenZur = (n: Pick<Nachweis, 'aufenthaltZaehlt' | 'bmz'>): string =>
+  n.aufenthaltZaehlt ? (n.bmz ? 'Geschossfläche und zur Baumasse' : 'Geschossfläche') : 'Baumasse, nicht zur Geschossfläche';
+
 /** Geschossflächenzahl: offen sind Aufenthaltsräume bzw. Geschosse */
 export const gfzArt = (n: Pick<Nachweis, 'raeume' | 'geschosse' | 'aufenthaltZaehlt'>): KennzahlArt => ({ offen: `zu prüfenden ${gfOffenWas(n)}` });
 

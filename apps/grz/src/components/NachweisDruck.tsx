@@ -24,6 +24,7 @@ import {
   garagenFreiText,
   gfOffenWas,
   gfzArt,
+  raeumeZaehlenZur,
   GELAENDE_QUELLE,
   GF_ART,
   HAFTUNG,
@@ -59,8 +60,8 @@ export function NachweisDruck({ onClose }: { onClose: () => void }) {
   const eigene = n.lageplan.filter((l) => !l.nachbar);
   const nr = useMemo(() => flaechenNummern(n), [n]);
   const vor1990 = n.recht.baunvo !== '1990';
-  // Aufenthaltsräume in Nicht-Vollgeschossen: vor 1990, 1990 nur bei Festsetzung (§ 20 Abs. 3 S. 2)
-  const mitRaeumen = n.aufenthaltZaehlt;
+  // Aufenthaltsräume in Nicht-Vollgeschossen: GF vor 1990, 1990 nur bei Festsetzung (§ 20 Abs. 3 S. 2); Baumasse immer (§ 21 Abs. 2 S. 2)
+  const mitRaeumen = n.aufenthaltZaehlt || !!n.bmz;
   const aufenthalt = mitRaeumen ? aufenthaltsraeume(project, n) : [];
   const hinweise = sachlicheHinweise(n);
   const grLabel = vor1990 ? 'GR' : 'GR II';
@@ -371,7 +372,7 @@ export function NachweisDruck({ onClose }: { onClose: () => void }) {
         <>
           <h2>Aufenthaltsräume in Nicht-Vollgeschossen</h2>
           <p className="report-note">
-            {baunvoLabel(n.recht.baunvo)}: Aufenthaltsräume in anderen Geschossen einschließlich der zugehörigen Treppenräume und Umfassungswände zählen zur Geschossfläche.
+            {baunvoLabel(n.recht.baunvo)}: Aufenthaltsräume in anderen Geschossen einschließlich der zugehörigen Treppenräume und Umfassungswände zählen zur {raeumeZaehlenZur(n)}.
           </p>
           <table className="report-table narrow">
             <thead>

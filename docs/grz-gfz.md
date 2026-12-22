@@ -95,7 +95,15 @@ und Decken (Satz 2): ihre Fläche mit Wandzuschlag × Geschosshöhe. Welche Räu
 Nicht-Vollgeschossen“ und lässt sich dort je Raum festlegen; bei BauNVO 1990 ff. gilt das nur für die Baumasse, nicht für die
 Geschossfläche. Offene Lagen der Decke, Geschosse und Räume auf „prüfen“ stehen als Spanne da. Ohne Fußboden darüber kann die eingetragene
 Höhe nur bis Unterkante Decke reichen: Wäre die Baumassenzahl erst mit dem Decken-/Dachaufbau überschritten, ist das Ergebnis „prüfen“;
-mit der Einstufung des Geschosses von Hand gilt die eingetragene Höhe.
+mit der Einstufung des Geschosses von Hand gilt die eingetragene Höhe (ist es erst mit dem Aufbau ein Vollgeschoss, bei „ja“ die Höhe mit Aufbau).
+Was ein Raum in Grundriss und Höhe mit einem Vollgeschoss teilt (Galerie in der Halle), zählt nicht doppelt. Unter geneigtem Dach rechnet die
+Baumasse mit der Geschosshöhe, nicht mit der mittleren Höhe des Dachraums; das ist im Grenzfall von Hand nachzuweisen.
+
+**Geschosse ohne erfasste Räume:** Zählen Aufenthaltsräume in Nicht-Vollgeschossen zur GF oder Baumasse und hat ein solches Geschoss (hoch genug,
+nicht ganz unter Gelände) keine Räume, nennt ein Hinweis es. Wäre das Höchstmaß mit seinem ganzen Grundriss überschritten, steht GFZ, GF
+bzw. BMZ auf „prüfen“, bis Räume erfasst sind oder das Geschoss von Hand eingestuft ist. **Hohe Geschosse:** Ist weder BMZ noch Höhe festgesetzt
+und ein Geschoss höher als 3,50 m, nennt ein Hinweis die Obergrenze 3,5 × GFZ (§ 21 Abs. 4 BauNVO, § 17 Abs. 3 BauNVO 1977); gerechnet wird sie
+erst, wenn sie als BMZ eingetragen ist.
 
 ## Welches Recht gilt
 

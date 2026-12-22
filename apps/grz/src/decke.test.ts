@@ -485,7 +485,7 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
     expect(n.gfz.flaecheMitOffenen).toBeUndefined();
     expect(n.hinweise.some((h) => h.text.includes('§ 21 Abs. 2 Satz 2'))).toBe(true);
     // ohne Aufenthaltsraum bzw. von Hand ausgenommen bleibt es bei den Vollgeschossen
-    for (const s of [staffel, mitRaum(staffel, 'Abstellraum', 0, 10), mitRaum(staffel, 'Büro', 0, 10, 'nein')]) {
+    for (const s of [mitRaum(staffel, 'Abstellraum', 0, 10), mitRaum(staffel, 'Büro', 0, 10, 'nein')]) {
       const ohne = rechne([eg, s], datum, 840);
       expect(ohne.bmz).toMatchObject({ flaeche: 800, flaecheMitOffenen: undefined, status: 'ok' });
     }
@@ -518,5 +518,47 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
     const flach = g('EG', 0, 2.5, [0, 10]);
     expect(spanne(rechne([flach], '2020-05-01', 265).bmz!)).toEqual([0, 280]);
     expect(spanne(rechne(festgelegt([flach], 'EG', true), '2020-05-01', 265).bmz!)).toEqual([280, 280]);
+  });
+
+  it.each(['1995-05-01', '2020-05-01'])('Galerie mit Büro in der Halle, %s: Volumen zählt nicht doppelt', (datum) => {
+    const halle = g('Halle', 0, 6, [0, 20]);
+    const galerie = mitRaum(g('Galerie', 3, 3, [0, 6]), 'Büro', 0, 6);
+    expect(rechne([halle, galerie], datum, 1300).bmz).toMatchObject({ status: 'ok', flaecheMitOffenen: undefined });
+    expect(rechne([halle, galerie], datum, 1300).bmz!.flaeche).toBeCloseTo(1200, 6);
+  });
+
+  it('Galerie unter einem OG: 1800 m³', () => {
+    const n = rechne([g('Halle', 0, 6, [0, 20]), mitRaum(g('Galerie', 3, 3, [0, 6]), 'Büro', 0, 6), g('OG', 6, 3, [0, 20])], '2020-05-01', 1900);
+    expect(n.bmz!.flaeche).toBeCloseTo(1800, 6);
+  });
+
+  it('Geschoss ohne erfasste Räume: Hinweis, „prüfen“ nur, wenn der ganze Grundriss das Höchstmaß überschritte', () => {
+    const hinweis = (n: Nachweis) => n.hinweise.some((h) => h.text.startsWith('Keine Räume erfasst: SG'));
+    for (const datum of ['1995-05-01', '2020-05-01']) {
+      const knapp = rechne([eg, staffel], datum, 840);
+      expect([knapp.bmz!.flaeche, knapp.bmz!.status, hinweis(knapp)], datum).toEqual([800, 'pruefen', true]);
+      expect(rechne([eg, staffel], datum, 1200).bmz!.status, datum).toBe('ok');
+      expect(rechne([eg, mitRaum(staffel, 'Abstellraum', 0, 10)], datum, 840).bmz!.status, datum).toBe('ok');
+      const vonHand = rechne(festgelegt([eg, staffel], 'SG', false), datum, 840);
+      expect([vonHand.bmz!.status, hinweis(vonHand)], datum).toEqual(['ok', false]);
+    }
+    // GFZ vor 1990: Dachgeschoss unter 45° ohne Räume
+    const dg = g('DG', 3, 2.8, [0, 12]);
+    dg.shapes = dg.shapes.map((o) => (o.kind === 'outline' ? { ...o, dach: { typ: 'sattel' as const, traufhoehe: 0, neigung: 45, firstrichtung: 0 } } : o));
+    const gfz = (gf: number, s: Storey[]) => massNachweis(projekt(s, '1975-05-01', -0.2, { gfz: gf / 500, gfAbsolut: gf }));
+    const n = gfz(150, [g('EG', 0, 3, [0, 12]), dg]);
+    if (!pruefe(n, 'DG').vollgeschoss) expect([n.gfz.status, n.gfAbsolut!.status]).toEqual(['pruefen', 'pruefen']);
+    expect(pruefe(n, 'DG').vollgeschoss).toBe(false);
+    expect(gfz(150, [g('EG', 0, 3, [0, 12]), mitRaum(dg, 'Abstellraum', 0, 12)]).gfz.status).toBe('ok');
+  });
+
+  it('Geschoss über 3,50 m ohne BMZ: Hinweis auf 3,5 × GFZ (§ 21 Abs. 4)', () => {
+    const texte = (datum: string, m: Project['massNutzung']) =>
+      massNachweis(projekt([g('Halle', 0, 12, [0, 20])], datum, -0.2, { gfz: 0.8, ...m }))
+        .hinweise.map((h) => h.text)
+        .join(' ');
+    expect(texte('2020-05-01', {})).toContain('2,80 (§ 21 Abs. 4 BauNVO)');
+    expect(texte('1980-05-01', { firsthoeheMax: 12 })).toContain('2,80 (§ 17 Abs. 3 BauNVO 1977)');
+    for (const m of [{ bmz: 3 }, { firsthoeheMax: 12 }]) expect(texte('2020-05-01', m)).not.toContain('Dreieinhalbfache');
   });
 });
