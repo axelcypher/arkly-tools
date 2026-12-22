@@ -50,6 +50,20 @@ const NACHBAR_GRUND = 'Erst „Nachbar“ abwählen';
 
 const Gelaende3D = lazy(() => import('./Gelaende3D'));
 
+/** Bedeutung der Wahl „Garagen neben dem Haus“ */
+const GARAGEN_WAHL = {
+  ab1990: {
+    offen: 'Geschossfläche und Baumasse ohne und mit den Garagen',
+    frei: 'in den Abstandsflächen zulässig (§ 20 Abs. 4) oder nach § 21a Abs. 4 außer Betracht',
+    zaehlt: 'weder in den Abstandsflächen zulässig noch nach § 21a Abs. 4 außer Betracht',
+  },
+  vor1990: {
+    offen: 'Geschossfläche und Baumasse ohne und mit den Garagen',
+    frei: 'in den Abstandsflächen zulässig bzw. nicht auf die Grundfläche angerechnet',
+    zaehlt: 'zählen mit, soweit sie auf die Grundfläche angerechnet werden',
+  },
+};
+
 /**
  * GRZ/GFZ-Nachweis: Festsetzungen des Bebauungsplans, Lageplan mit Flächen und der Nachweis
  * nach der für das Plandatum maßgebenden BauNVO und Bauordnung NRW.
@@ -270,11 +284,15 @@ export function GrzGfzView() {
               Garagen in Vollgeschossen zählen nicht zur Geschossfläche und Baumasse (festgesetzt bzw. als Ausnahme zugelassen, § 21a Abs. 4 Nr. 3)
             </label>
           )}
-          {n.recht.baunvo === '1990' && !m.garagenGfFrei && gebaeudeteile.some(({ o }) => o.anlage === 'garage') && (
-            <Field label="Garagen neben dem Haus" hint="Geschossfläche und Baumasse (§ 20 Abs. 4)">
-              <select value={m.garagenAbstand ?? ''} onChange={(e) => setM({ garagenAbstand: (e.target.value || undefined) as MassNutzung['garagenAbstand'] })}>
+          {n.garagenWaehlbar && (
+            <Field label="Garagen neben dem Haus" hint="für Geschossfläche und Baumasse">
+              <select
+                value={m.garagenAbstand ?? ''}
+                title={GARAGEN_WAHL[n.recht.baunvo === '1990' ? 'ab1990' : 'vor1990'][m.garagenAbstand ?? 'offen']}
+                onChange={(e) => setM({ garagenAbstand: (e.target.value || undefined) as MassNutzung['garagenAbstand'] })}
+              >
                 <option value="">offen – beides angeben</option>
-                <option value="frei">in den Abstandsflächen zulässig – zählen nicht</option>
+                <option value="frei">zählen nicht</option>
                 <option value="zaehlt">zählen mit</option>
               </select>
             </Field>

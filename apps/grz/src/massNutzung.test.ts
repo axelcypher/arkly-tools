@@ -767,6 +767,7 @@ describe('Fachliche Pflichtbefunde Baurecht (P2–P10)', () => {
     expect(egGf(g77).flaeche).toBeCloseTo(135, 6);
     // Gegenprobe: nur 15 von 18 m² frei → 3 m² zählen zur GF
     g77.meta.grundstueck.flaeche = 150;
+    g77.massNutzung = { ...g77.massNutzung, garagenAbstand: 'zaehlt' };
     expect(egGf(g77).flaeche).toBeCloseTo(138, 6);
     // Gegenprobe: ohne Kennzeichnung zählt der Anbau voll
     const ohne = haus('2020-05-01');

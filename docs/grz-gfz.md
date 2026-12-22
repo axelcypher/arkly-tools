@@ -391,11 +391,13 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   Garagen zählen nach BauNVO 1962 und 1968/1977 nicht, soweit sie nicht auf die Grundfläche angerechnet werden
   (§ 20 Abs. 3 i. V. m. § 19 Abs. 5 BauNVO 1962, § 21a Abs. 4 Nr. 2 BauNVO 1968/1977). Nach BauNVO 1990 zählen sie
   nicht, soweit sie in den Abstandsflächen zulässig sind (§ 20 Abs. 4; heute § 6 Abs. 8 BauO NRW) oder unter § 21a
-  Abs. 4 Nr. 2 fallen: GF und Baumasse stehen als Spanne ohne und mit der Garage da, bis unter „Maß der baulichen
-  Nutzung“ bei „Garagen neben dem Haus“ festgelegt ist, ob sie zählt.
+  Abs. 4 Nr. 2 fallen; für den angerechneten Teil gilt das nach BauNVO 1968/1977 ebenso (§ 20 Abs. 3). GF und
+  Baumasse stehen deshalb als Spanne ohne und mit der Garage da, bis unter „Maß der baulichen Nutzung“ bei „Garagen
+  neben dem Haus“ festgelegt ist, ob sie zählt (die Auswahl erscheint nur, wenn sie das Ergebnis ändert).
   Unter dem OG sind Garagen und Räume Teil des Hauptgebäudes und zählen mit, auch wenn sie als „Nebenanlage“
   gekennzeichnet sind (BVerwG, 14.12.2017, 4 C 9.16); ein Balkon darüber macht sie nicht dazu. Stehen sie neben dem
-  Haus auf einer Tiefgarage oder einem Keller, der zur Hauptanlage zählt, gilt ebenfalls die Spanne ohne und mit ihnen.
+  Haus auf einer Tiefgarage oder einem Keller, der zur Hauptanlage zählt, gilt ebenfalls die Spanne ohne und mit
+  ihnen, bei Garagen bis zur Festlegung.
   Nach BauNVO 1968/1977 und 1990 zählen Garagen gar nicht, wenn der Bebauungsplan das nach § 21a Abs. 4 Nr. 3
   festsetzt (Kästchen „Garagen in Vollgeschossen zählen nicht zur Geschossfläche und Baumasse (festgesetzt bzw. als
   Ausnahme zugelassen)“ unter „Maß der baulichen Nutzung“ in den Festsetzungen, ab BauNVO 1968).

@@ -594,7 +594,7 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
     it.each(faelle)('$anlage, $datum, OG bis $ogBis m', ({ anlage, datum, ogBis }) => {
       const soll = gf[anlage][ogBis as 20 | 15 | 10];
       for (const garagenGfFrei of anlage === 'nebenanlage' ? [undefined, true] : [undefined]) {
-        const n = massNachweis(projekt(bau(anlage, ogBis), datum, -0.2, { gfz: 0.68, bmz: 1040 / 500, garagenGfFrei }));
+        const n = massNachweis(projekt(bau(anlage, ogBis), datum, -0.2, { gfz: 0.68, bmz: 1040 / 500, garagenGfFrei, garagenAbstand: 'zaehlt' }));
         expect(n.gf).toBeCloseTo(soll, 6);
         expect(n.bmz!.flaeche).toBeCloseTo(soll * 3, 6);
         expect([n.gfz.status, n.bmz!.status]).toEqual(soll > 340 ? ['ueberschritten', 'ueberschritten'] : ['ok', 'ok']);
@@ -653,12 +653,21 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
         expect([spanne(n.gfz), spanne(n.bmz!), n.gfz.status, n.bmz!.status]).toEqual([[gf, gf], [gf * 3, gf * 3], status, status]);
         expect(hinweis(n)).toBe(false);
       }
+      // auf einer Tiefgarage mit Decke über Gelände entscheidet die Wahl ebenso
+      const tg = { ...g('TG', -3, 3, [0, 30]), vollgeschoss: false };
+      const aufTg = ([undefined, 'frei', 'zaehlt'] as const).map((garagenAbstand) => mit([tg, eg, og], datum, { garagenAbstand }));
+      expect(aufTg.map((n) => [spanne(n.gfz), n.gfz.status, hinweis(n), n.garagenWaehlbar])).toEqual([
+        [[200, 250], 'pruefen', true, true],
+        [[200, 200], 'ok', false, true],
+        [[250, 250], 'ueberschritten', false, true],
+      ]);
       // unter dem OG Teil des Hauses, auch wenn „frei“ festgelegt ist
       const unter = mit([eg, g('OG', 3, 3, [0, 15])], datum, { garagenAbstand: 'frei' });
       expect([spanne(unter.gfz), spanne(unter.bmz!)]).toEqual([
         [300, 300],
         [900, 900],
       ]);
+      expect(unter.garagenWaehlbar).toBe(false);
     });
 
     it('vor 1990: im Gewerbegebiet 1962 und auf einer Tiefgarage als Spanne, unter einem Balkon frei', () => {
@@ -667,8 +676,21 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
       for (const n of [mit([eg, og], '1965-05-01', { gebietsart: 'GE' }), mit([tg, eg, og], '1965-05-01'), mit([tg, eg, og], '1975-05-01')]) {
         expect([spanne(n.gfz), n.gfz.status, hinweis(n)]).toEqual([[200, 250], 'pruefen', true]);
       }
+      expect(mit([tg, eg, og], '1975-05-01', { garagenAbstand: 'frei' }).gfz).toMatchObject({ status: 'ok', flaecheMitOffenen: undefined });
       const balkon = mit([eg, mitTeil(og, 10, 12, { umschliessung: 'S' })], '1965-05-01');
       expect([spanne(balkon.gfz), balkon.gfz.status, hinweis(balkon)]).toEqual([[200, 200], 'ok', false]);
+    });
+
+    it('1975: Teil über 0,1 der Grundstücksfläche offen (§ 20 Abs. 3), 1965 zählt er', () => {
+      const klein = (datum: string, m: Project['massNutzung'] = {}) => {
+        const p = projekt(festgelegt([eg], 'EG', true), datum, -0.2, m);
+        return massNachweis({ ...p, meta: { ...p.meta, grundstueck: { ...p.meta.grundstueck, flaeche: 200 } } }).gfz;
+      };
+      expect([klein('1975-05-01'), klein('1975-05-01', { garagenAbstand: 'zaehlt' }), klein('1965-05-01')].map(spanne)).toEqual([
+        [100, 130],
+        [130, 130],
+        [130, 130],
+      ]);
     });
   });
 

@@ -5,7 +5,7 @@
   },
   "grz": {
     "stufe": "minor",
-    "notiz": "Lageplan als Zeichenkarte, einheitliche Kopfleiste; Vollgeschosse, GRZ und GFZ bei Kriechkeller, Galerie und Höhenversatz zeigen offene Fälle als Spanne mit „prüfen“; die Baumasse zählt Aufenthaltsräume in anderen Geschossen mit."
+    "notiz": "Lageplan als Zeichenkarte, einheitliche Kopfleiste; Vollgeschosse, GRZ und GFZ bei Kriechkeller, Galerie und Höhenversatz zeigen offene Fälle als Spanne mit „prüfen“; die Baumasse zählt Aufenthaltsräume in anderen Geschossen mit; Garagen neben dem Haus zählen ohne und mit, bis es festgelegt ist."
   },
   "kosten": {
     "stufe": "minor",
