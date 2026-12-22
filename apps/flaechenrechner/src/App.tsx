@@ -10,7 +10,7 @@ import { PlanLadenHost } from './components/BackgroundPanel';
 import { katalogLaden } from './core/katalog';
 import { LogDialog } from '@core/ui/LogDialog';
 import { TitleBar } from '@core/ui/TitleBar';
-import { projektDateiOeffnen, projektNeu, projektSpeichernAktion, projektSpeichernBefehl, projektUebernehmen, Toolbar } from './components/Toolbar';
+import { projektDateiOeffnen, projektNeu, projektSpeichernAktion, projektSpeichernBefehl, projektUebernehmen, Toolbar, zwischenstandVerwerfen } from './components/Toolbar';
 import { isTauri } from '@core/platform/files';
 import type { GewaehltesProjekt } from '@core/ui/ProjektWahl';
 import { ProjektEinstieg, ProjektWahl } from '@core/ui/ProjektWahl';
@@ -82,7 +82,7 @@ export function App() {
       />
       <Toolbar geaendert={geaendert} />
       {wiederhergestellt !== null && dirty && (
-        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void projektSpeichernBefehl()} onVerwerfen={() => useEditor.getState().verwerfen()} />
+        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void projektSpeichernBefehl()} onVerwerfen={() => void zwischenstandVerwerfen()} />
       )}
       {/* Kartenlayout (docs/design.md „Fläche und Karten“): links Projekt, Mitte Zeichenfläche, rechts Geschoss und Auswertung */}
       {einstieg ? (

@@ -31,8 +31,11 @@ interface KostenState extends VerlaufStand<Project> {
   /** Zeitpunkt des ungespeicherten Zwischenstands, der beim Start wiederhergestellt wurde (Leiste „Speichern / Verwerfen“) */
   wiederhergestellt: number | null;
 
-  /** basis: Stand der Datei, aus der das Projekt stammt (null bei IFC-Import bzw. neuem Projekt) */
-  load: (p: Project, datei?: string | null, basis?: Project | null) => void;
+  /**
+   * basis: Stand der Datei, aus der das Projekt stammt (null bei IFC-Import bzw. neuem Projekt); ungespeichert: Projekt aus
+   * einem IFC-Modell – es gibt noch keine Projektdatei, vor „Neu“ und „Öffnen“ wird gefragt
+   */
+  load: (p: Project, datei?: string | null, basis?: Project | null, ungespeichert?: boolean) => void;
   /**
    * Zwischenstand nach dem Neuladen wiederherstellen: ungespeichert, wenn er von der Datei abweicht (bzw. ohne Datei
    * nicht leer ist) – sonst ginge er beim nächsten Öffnen ohne Rückfrage verloren
@@ -57,9 +60,9 @@ export const useKosten = create<KostenState>()((set, get) => ({
   ...leererVerlauf<Project>(),
   wiederhergestellt: null,
 
-  load: (p, datei = null, basis = null) => {
+  load: (p, datei = null, basis = null, ungespeichert = false) => {
     log.info(`Projekt geladen: ${p.name}`, { geschosse: p.storeys.length, positionen: p.kosten?.positionen.length ?? 0 });
-    set({ project: p, datei, basis, dirty: false, dokument: get().dokument + 1, ...leererVerlauf<Project>(), wiederhergestellt: null });
+    set({ project: p, datei, basis, dirty: ungespeichert, dokument: get().dokument + 1, ...leererVerlauf<Project>(), wiederhergestellt: null });
   },
   wiederherstellen: (p, datei, basis, zeit) => {
     get().load(p, datei, basis);

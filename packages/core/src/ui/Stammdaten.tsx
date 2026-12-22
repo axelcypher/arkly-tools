@@ -581,7 +581,7 @@ export function PlanphaseWahl({
   if (kompakt)
     return (
       <span className="sd-phase-kopf">
-        <label htmlFor={id} className="small-text">
+        <label htmlFor={id} className="field-label">
           Planungsphase
         </label>
         {auswahl}

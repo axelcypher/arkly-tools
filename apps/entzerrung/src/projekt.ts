@@ -47,6 +47,26 @@ async function weiterhinOk(beiFrage: Dokument): Promise<boolean> {
   return useEntz.getState().doc === beiFrage || verwerfenOk();
 }
 
+type GespeicherterStand = Pick<ReturnType<typeof useEntz.getState>, 'basis' | 'dateiStand'> & { nr: number };
+
+/** vor dem Lesen einer Datei: ein laufendes Speichern abwarten (es kann dieselbe Datei schreiben) und den Dateistand merken */
+async function gespeicherterStand(): Promise<GespeicherterStand> {
+  while (speichertGerade) await speichertGerade;
+  const { basis, dateiStand } = useEntz.getState();
+  return { basis, dateiStand, nr: dokumentNr };
+}
+
+/**
+ * Wurde das offene Dokument seit `vorher` in dieselbe Datei gespeichert, ist das Gelesene der ältere Stand: Das offene
+ * bleibt (true), was danach noch geändert und mit „Nicht speichern“ beantwortet wurde, entfällt.
+ */
+function inzwischenGespeichert(pfad: string, vorher: GespeicherterStand): boolean {
+  const s = useEntz.getState();
+  if (s.dateiname !== pfad || dokumentNr !== vorher.nr || (s.basis === vorher.basis && s.dateiStand === vorher.dateiStand)) return false;
+  if (s.dirty) zumDateistand();
+  return true;
+}
+
 export async function neu() {
   if (!(await verwerfenOk())) return;
   dokumentLaden({ fotos: [] }, {}, null);
@@ -57,6 +77,7 @@ export async function neu() {
 export async function oeffnen(datei?: File) {
   if (!(await verwerfenOk())) return;
   const beiFrage = useEntz.getState().doc;
+  const vorher = await gespeicherterStand();
   let name = datei?.name ?? '';
   try {
     let gewaehlt: { name: string; pfad: string | null; bytes: Uint8Array } | null;
@@ -73,6 +94,7 @@ export async function oeffnen(datei?: File) {
     const stand = gewaehlt.pfad ? await dateiStandLesen(gewaehlt.pfad) : undefined;
     if (gewaehlt.pfad && stand === undefined) log.warn('Stand der Datei unbekannt – beim Speichern keine Prüfung auf Änderungen von außen', gewaehlt.pfad);
     if (!(await weiterhinOk(beiFrage))) return;
+    if (gewaehlt.pfad && inzwischenGespeichert(gewaehlt.pfad, vorher)) return;
     dokumentLaden(doc, fotos, gewaehlt.pfad ?? gewaehlt.name, false, stand);
     for (const [id, d] of Object.entries(fotos)) await fotoSchreiben(id, d);
     log.info(`Geöffnet: ${gewaehlt.pfad ?? gewaehlt.name}`, { fotos: doc.fotos.length });
@@ -285,6 +307,7 @@ const enthaeltFoto = (fotos: Record<string, Uint8Array>, daten: Uint8Array) => O
 export async function fotoImProjektOeffnen(fs: ProjektordnerZugriff, root: string, pfad: string, projekt: string | null = null): Promise<void> {
   if (!(await verwerfenOk())) return;
   const beiFrage = useEntz.getState().doc;
+  const vorher = await gespeicherterStand();
   const name = pfad.split('/').pop()!;
   try {
     // die eigene Datei mit Endung gibt es nur nach einer solchen Rückfrage; sie geht vor
@@ -316,9 +339,15 @@ export async function fotoImProjektOeffnen(fs: ProjektordnerZugriff, root: strin
       }
     }
     const ziel = verbinde(root, entz);
+    /** dieselbe .entz ist offen und inzwischen gespeichert: sie bleibt, der Plankopf nennt das gewählte Projekt */
+    const bleibt = () => {
+      if (!inzwischenGespeichert(ziel, vorher)) return false;
+      useEntz.setState({ projekt });
+      return true;
+    };
     if (vorhanden) {
       const { doc, fotos } = entpacken(vorhanden.daten);
-      if (!(await weiterhinOk(beiFrage))) return;
+      if (!(await weiterhinOk(beiFrage)) || bleibt()) return;
       dokumentLaden(doc, fotos, ziel, false, vorhanden.stand, { projekt });
       for (const [id, d] of Object.entries(fotos)) await fotoSchreiben(id, d);
       log.info(`Geöffnet: ${ziel}`, { fotos: doc.fotos.length });
@@ -327,7 +356,7 @@ export async function fotoImProjektOeffnen(fs: ProjektordnerZugriff, root: strin
     daten ??= await fs.lies(root, pfad);
     const b = await fotoEinlesen(new File([daten as BlobPart], name));
     const id = neueId();
-    if (!(await weiterhinOk(beiFrage))) return;
+    if (!(await weiterhinOk(beiFrage)) || bleibt()) return;
     // die .entz gibt es noch nicht (Stand null): legt sie inzwischen jemand anders an, wird sie nicht überschrieben
     dokumentLaden({ fotos: [neuesFoto(id, b.name, b.mime, b.breite, b.hoehe)] }, { [id]: b.daten }, ziel, false, null, { projekt });
     await fotoSchreiben(id, b.daten);
@@ -365,11 +394,20 @@ function zwischenstandUebernehmen({ stand, bilder }: Gelesen) {
   log.info('Zwischenstand geladen', { fotos: stand.doc.fotos.length });
 }
 
-/** wiederhergestellten Zwischenstand verwerfen: zurück zum Stand der Datei bzw. zum leeren Projekt */
-export function zwischenstandVerwerfen() {
+/** zurück zum Stand der Datei bzw. zum leeren Projekt */
+function zumDateistand() {
   const s = useEntz.getState();
   if (s.basis?.fotos.length) dokumentLaden(s.basis, s.bilder, s.dateiname, false, s.dateiStand, { projekt: s.projekt });
   else dokumentLaden({ fotos: [] }, {}, null);
+}
+
+/** wiederhergestellten Zwischenstand verwerfen; ein laufendes Speichern abwarten – ist er danach gespeichert, gibt es nichts zu verwerfen */
+export async function zwischenstandVerwerfen(): Promise<void> {
+  const nr = dokumentNr;
+  const { wiederhergestellt } = useEntz.getState();
+  while (speichertGerade) await speichertGerade;
+  if (nr !== dokumentNr || useEntz.getState().wiederhergestellt !== wiederhergestellt) return;
+  zumDateistand();
   log.info('Zwischenstand verworfen');
 }
 

@@ -202,7 +202,7 @@ export function App() {
           stand={wiederhergestellt}
           datei={mitBasis && dateiname ? dateinameAus(dateiname) : null}
           onSpeichern={() => void speichernBefehl()}
-          onVerwerfen={zwischenstandVerwerfen}
+          onVerwerfen={() => void zwischenstandVerwerfen()}
         />
       )}
       <Flaeche className="ef-arbeit">

@@ -134,6 +134,25 @@ describe('Excel-Dialog', () => {
     });
   });
 
+  it('nicht lesbar: auch eine früher gelesene Bürovorlage ist nicht mehr vorgewählt, aber wählbar', async () => {
+    let scheitern!: (e: Error) => void;
+    const speicher: VorlagenSpeicher = {
+      ...vorlagenSpeicher('vorlage', 'test-vorlage'),
+      aktuelle: () => ({ name: 'Büro.xlsx', daten: new Uint8Array([9]), datum: '16.11.2026', ausProjekt: false }),
+      aktuelleLesen: () => new Promise((_, x) => (scheitern = x)),
+    };
+    const { host, exportWithTemplate } = zeigen(undefined, undefined, undefined, speicher);
+    const felder = () => [...host.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    const enter = () => act(async () => host.querySelector('form')!.requestSubmit());
+    await act(async () => scheitern(new Error('gesperrt')));
+    expect(felder().map((f) => f.checked)).toEqual([false, false]);
+    await enter();
+    expect(exportWithTemplate).not.toHaveBeenCalled();
+    act(() => felder()[1].click());
+    await enter();
+    expect(exportWithTemplate).toHaveBeenCalledTimes(1);
+  });
+
   it('Vorlagen-Knöpfe nur bei „Eigene Vorlage“; ohne Vorlage ist „Exportieren“ gesperrt', async () => {
     const { host } = zeigen();
     await act(() => new Promise<void>((r) => setTimeout(r, 10)));

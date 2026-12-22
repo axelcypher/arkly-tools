@@ -12,6 +12,7 @@
 
 import { dateiname } from '@core/platform/pfade';
 import { umsatzsteuerVorgabe } from '@core/platform/konfig';
+import { logger } from '@core/platform/log';
 import type { ProjectMeta } from '@core/model';
 import { xlsxAendern } from '@core/dokumente/xlsx';
 import type { AvaProjekt, RechnungsDatensatz } from '../avaDaten';
@@ -35,6 +36,8 @@ import { emlBauen, vorlageFuellen } from './mail';
 import type { Pruefung } from './pruefung';
 import { pruefen } from './pruefung';
 import { datumDE, euro } from '../anzeige';
+
+const log = logger('rechnung');
 
 export interface Kontext {
   fs: AvaDateien;
@@ -137,6 +140,20 @@ export async function kkLaden(fs: AvaDateien, ordner: string, pfad: string): Pro
 }
 
 /**
+ * Kostenkontrolle nach dem Schreiben neu einlesen. Lässt sie sich gerade nicht lesen, gilt der geschriebene Inhalt: Der
+ * Eintrag steht schon in der Datei, ein Fehler hier führte sonst zum zweiten Eintrag.
+ */
+export async function kkNachSchreiben(fs: AvaDateien, ordner: string, vorher: KkStand, geschrieben: Uint8Array): Promise<KkStand> {
+  try {
+    return await kkLaden(fs, ordner, vorher.pfad);
+  } catch (e) {
+    log.warn('Kostenkontrolle geschrieben, aber nicht zurückgelesen', e);
+    // geändert wird immer auf frisch gelesenem Stand – der alte Zeitstempel schadet nicht
+    return { ...vorher, bytes: geschrieben, kk: kostenkontrolleLesen(geschrieben) };
+  }
+}
+
+/**
  * Schritt 1: Rechnung erfassen – Eintrag in die Kostenkontrolle (frisch gelesen, damit keine Nummer doppelt
  * vergeben wird) und in die Projektdatei. Liefert Datensatz, neuen Stand der Kostenkontrolle und Projekt.
  */
@@ -154,7 +171,7 @@ export async function rechnungErfassen(k: Kontext, kkPfad: string | null, er: Er
     beschreibung.push(...a.beschreibung);
     const neu = xlsxAendern(frisch.bytes, a.aenderungen, { ergebnisseAuffrischen: true, heute: jetzt });
     await k.fs.ersetzen(k.ordner, kkPfad, neu, frisch.stand);
-    kkNeu = await kkLaden(k.fs, k.ordner, kkPfad);
+    kkNeu = await kkNachSchreiben(k.fs, k.ordner, frisch, neu);
   }
   const datensatz: RechnungsDatensatz = {
     id: neueId('r'),
@@ -321,6 +338,14 @@ export function empfaengerListe(s: string): string[] {
   return out.filter(Boolean);
 }
 
+/** Teilerfolg: Der Mailentwurf ist geöffnet, nur „versendet“ steht nicht in der Projektdatei – keinen zweiten Entwurf erstellen */
+export class VersandNichtVermerkt extends Error {
+  constructor(readonly ursache: unknown) {
+    super(`Der Mailentwurf ist geöffnet und kann gesendet werden. Nur der Vermerk „versendet“ ließ sich nicht in der Projektdatei speichern (${ursache instanceof Error ? ursache.message : String(ursache)}).`);
+    this.name = 'VersandNichtVermerkt';
+  }
+}
+
 /** Mailentwurf mit der abgelegten Rechnung als Anhang öffnen */
 export async function mailEntwurf(k: Kontext, d: RechnungsDatensatz, ava: AvaProjekt, vorlage: MailVorlage, jetzt = new Date()): Promise<AvaProjekt> {
   if (!d.datei) throw new Error('Die Rechnung ist noch nicht abgelegt – zuerst den Scan übernehmen.');
@@ -332,8 +357,12 @@ export async function mailEntwurf(k: Kontext, d: RechnungsDatensatz, ava: AvaPro
   const name = dateiname(d.datei);
   const eml = emlBauen({ an, cc: liste(vorlage.cc), betreff: vorlageFuellen(vorlage.betreff, w), text: vorlageFuellen(vorlage.text, w), anhaenge: [{ name, daten: pdf.daten }] }, jetzt);
   await k.fs.mailEntwurf(name.replace(/\.pdf$/i, ''), eml);
-  return avaAendern(k.fs.projektordner, k.ordner, k.oap, (a) => ({
-    ...a,
-    rechnungen: a.rechnungen.map((r) => (r.id === d.id ? { ...r, status: 'versendet', versendet: { an: an.join(', '), am: jetzt.toISOString() } } : r)),
-  }));
+  try {
+    return await avaAendern(k.fs.projektordner, k.ordner, k.oap, (a) => ({
+      ...a,
+      rechnungen: a.rechnungen.map((r) => (r.id === d.id ? { ...r, status: 'versendet', versendet: { an: an.join(', '), am: jetzt.toISOString() } } : r)),
+    }));
+  } catch (e) {
+    throw new VersandNichtVermerkt(e);
+  }
 }

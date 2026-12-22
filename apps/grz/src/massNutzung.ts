@@ -849,7 +849,9 @@ export function massNachweis(project: Project): Nachweis {
     const untenOhneKeller = unten.filter((x) => pruefungen.find((q) => q.storeyId === x.st.id)?.oberirdisch);
     const ohneKeller = re.bauo === 'nrw2019' && !p.vg && untenOhneKeller.length < unten.length ? einstufen(untenOhneKeller, next, deckeHier) : undefined;
     const deckenLesarten: [typeof next, number][] = [[next, deckeHier]];
-    if (next && next !== darueber) deckenLesarten.push([next, next.e], [darueber, deckeHier]);
+    // ein Kriechkeller, den das Geschoss dicht darüber ganz überdeckt, endet dort – das nächste geschosshohe ist keine andere Lesart
+    const endetTiefer = !!darueber && !!next && darueber.e < next.e;
+    if (next && next !== darueber && !endetTiefer) deckenLesarten.push([next, next.e], [darueber, deckeHier]);
     const lesarten = [...deckenLesarten.flatMap(([o, d]) => untenLesarten.map((u) => einstufen(u, o, d))), ...(ohneKeller ? [ohneKeller] : [])];
     const andere = lesarten.find((x) => x.vg !== p.vg);
     const bezugUnklar = st.vollgeschoss === undefined && !!andere;

@@ -222,10 +222,13 @@
   stroke-width: 1.5;
 }
 
-/* Fußzeile der Zeichenkarte: Hinweis (bricht um), rechts die Koordinaten */
+/* Fußzeile der Zeichenkarte: Hinweis (einzeilig, voller Text im Tooltip), rechts die Koordinaten */
 .ef-hinweis-text {
-  min-width: 0;
   padding: var(--s1) 0;
+}
+/* Exportdialog: Papier und Maßstab mit Abstand zur Formatkarte darüber */
+.ef-export-pdf {
+  margin-top: var(--s2);
 }
 /* Platzhalter und Wert liegen übereinander: die Breite hängt nicht davon ab, ob die Maus auf dem Foto ist */
 .ef-koord {

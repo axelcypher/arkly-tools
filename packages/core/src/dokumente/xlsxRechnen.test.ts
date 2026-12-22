@@ -18,6 +18,10 @@ describe('Zahlformate', () => {
     expect(formatieren(0.195, '0.0%')).toBe('19,5 %');
     expect(formatieren(19, 'General "%"')).toBe('19 %');
     expect(formatieren(8.1, 'General "%"')).toBe('8,1 %');
+    expect(formatieren(8.1, '0.0 "%"')).toBe('8,1 %');
+    expect(formatieren(19, '0"%"')).toBe('19 %');
+    expect(formatieren(1234.5, '#,##0.00\\ \\%')).toBe('1.234,50 %');
+    expect(formatieren(8.1, '0.0" %"')).toBe('8,1 %');
   });
 });
 

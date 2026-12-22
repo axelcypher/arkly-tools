@@ -77,12 +77,16 @@ interface MailState extends MailEinstellungen {
 
 /** laufende eigene Schreibvorgänge – solange liest die Änderungsmeldung nicht nach: Die angezeigte Änderung gilt schon */
 let schreibt = 0;
+/** zählt begonnene und beendete eigene Schreibvorgänge – was `laden` davor las, ist überholt */
+let schreibStand = 0;
 async function schreiben<T>(aendern: (roh: unknown) => T): Promise<T> {
   schreibt++;
+  schreibStand++;
   try {
     return await konfigAendern(BEREICH_MAILS, aendern);
   } finally {
     schreibt--;
+    schreibStand++;
   }
 }
 
@@ -94,7 +98,12 @@ export const useMails = create<MailState>()((set, get) => ({
   fehler: null,
   laden: async () => {
     try {
-      const roh = await konfigLesen(BEREICH_MAILS);
+      let roh: unknown;
+      let stand: number;
+      do {
+        stand = schreibStand;
+        roh = await konfigLesen(BEREICH_MAILS);
+      } while (stand !== schreibStand);
       set({ ...aus(roh), korrekturen: korrekturenAus((roh as Record<string, unknown> | null)?.korrekturen), geladen: true });
       // „nicht gespeichert“ bleibt stehen: ein Wegfall des Netzlaufwerks stößt sofort dieses Neuladen an
       if (get().fehler?.startsWith(NICHT_LESBAR)) set({ fehler: null });

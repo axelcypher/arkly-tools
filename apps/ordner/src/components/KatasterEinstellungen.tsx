@@ -107,7 +107,7 @@ function PlanKarte({ plan, info, erster, letzter }: { plan: KatasterPlan; info: 
           <NumberField value={plan.massstab} digits={0} min={1} max={1000000} label="Maßstab" onChange={(v) => v && setzen({ massstab: v })} />
         </label>
         <label>
-          <span className="field-label">Ausschnitt Breite (m)</span>
+          <span className="field-label">Ausschnitt Breite [m]</span>
           <NumberField
             value={plan.breite}
             digits={0}
@@ -120,7 +120,7 @@ function PlanKarte({ plan, info, erster, letzter }: { plan: KatasterPlan; info: 
           />
         </label>
         <label>
-          <span className="field-label">Höhe (m)</span>
+          <span className="field-label">Höhe [m]</span>
           <NumberField
             value={plan.hoehe}
             digits={0}
@@ -134,7 +134,7 @@ function PlanKarte({ plan, info, erster, letzter }: { plan: KatasterPlan; info: 
         </label>
         {plan.art === 'pdf' ? (
           <label>
-            <span className="field-label">Auflösung (dpi)</span>
+            <span className="field-label">Auflösung [dpi]</span>
             <NumberField value={plan.dpi} digits={0} min={72} max={1200} label="Auflösung" onChange={(v) => v && setzen({ dpi: v })} />
           </label>
         ) : (

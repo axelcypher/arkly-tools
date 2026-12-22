@@ -122,6 +122,7 @@ export function OrdnerEditor({
   onChange,
   bausteine,
   onBausteine,
+  aktuell,
   aktionen,
   vorspann,
   gesperrt = false,
@@ -130,6 +131,11 @@ export function OrdnerEditor({
   onChange: (ordner: OrdnerRegel[]) => void;
   bausteine: Baustein[];
   onBausteine: (b: Baustein[]) => void;
+  /**
+   * der jetzige Stand – nach einer Rückfrage zu lesen: Inzwischen kann eine fremde Fassung angekommen sein (anderes
+   * Fenster, anderer Rechner), die der Stand der Darstellung überschriebe
+   */
+  aktuell: () => { ordner: OrdnerRegel[]; bausteine: Baustein[]; gesperrt: boolean };
   /** rechts im Kopf der Karte „Ordner“ (Umschalter Baum/Text) */
   aktionen?: ReactNode;
   /** über dem Baum (z. B. die Zahl der Ordner) */
@@ -183,11 +189,14 @@ export function OrdnerEditor({
   const knoten = useMemo(() => knotenAus(zeilen), [zeilen]);
   const offen = useMemo(() => new Set(zeilen.filter((z) => z.hatKinder && !zu.has(klein(z.pfad))).map((z) => z.pfad)), [zeilen, zu]);
 
-  /** neue Liste übernehmen (mit Rückgängig); `waehlen` = danach gewählte Ordner – der Fokus folgt ihnen, wenn er im Baum steht */
-  const aendern = (neu: OrdnerRegel[], waehlen?: string[], fokus = true) => {
+  /**
+   * neue Liste übernehmen (mit Rückgängig); `waehlen` = danach gewählte Ordner – der Fokus folgt ihnen, wenn er im Baum
+   * steht. `von`: der Stand, aus dem `neu` entstand (nach einer Rückfrage der aktuelle)
+   */
+  const aendern = (neu: OrdnerRegel[], waehlen?: string[], fokus = true, von = ordner) => {
     if (gesperrt) return false;
-    if (neu === ordner || JSON.stringify(neu) === JSON.stringify(ordner)) return false;
-    setVerlauf((v) => ({ zurueck: [...v.zurueck.slice(-VERLAUF + 1), ordner], vor: [] }));
+    if (neu === von || JSON.stringify(neu) === JSON.stringify(von)) return false;
+    setVerlauf((v) => ({ zurueck: [...v.zurueck.slice(-VERLAUF + 1), von], vor: [] }));
     eigene.current = neu;
     onChange(neu);
     if (waehlen) {
@@ -257,7 +266,13 @@ export function OrdnerEditor({
       ))
     )
       return;
-    aendern(alleLoeschen(ordner, oben), []);
+    // auf dem jetzigen Stand löschen; hat sich an diesen Ordnern selbst etwas geändert, galt die Rückfrage etwas anderem
+    const jetzt = aktuell();
+    if (jetzt.gesperrt) return gesperrtMelden();
+    const betroffen = (liste: OrdnerRegel[]) => JSON.stringify(liste.filter((o) => oben.some((p) => klein(o.pfad) === klein(p) || klein(o.pfad).startsWith(`${klein(p)}/`))));
+    if (betroffen(jetzt.ordner) !== betroffen(ordner))
+      return fehler(`Nicht gelöscht: ${oben.length === 1 ? `„${oben[0]}“ wurde` : 'Die gewählten Ordner wurden'} inzwischen auf einem anderen Rechner geändert. Bitte prüfen und erneut löschen.`);
+    aendern(alleLoeschen(jetzt.ordner, oben), [], true, jetzt.ordner);
   };
   const kopieren = (pfade: string[]) => {
     const t = teilbaumVon(ordner, pfade);
@@ -285,9 +300,22 @@ export function OrdnerEditor({
     if (wo === 'in') aufZu(zielPfad, true);
     aendern(r.ordner, r.pfade);
   };
-  /** Bausteine ändern – gesperrt nicht */
-  const bausteineSetzen = (b: Baustein[]) => {
-    if (!gesperrt) onBausteine(b);
+  /** Bausteine ändern (auf dem jetzigen Stand) – gesperrt nicht; true = übernommen */
+  const bausteineSetzen = (f: (alt: Baustein[]) => Baustein[]): boolean => {
+    const jetzt = aktuell();
+    if (jetzt.gesperrt) {
+      gesperrtMelden();
+      return false;
+    }
+    onBausteine(f(jetzt.bausteine));
+    return true;
+  };
+  /** Baustein im jetzigen Stand – null, wenn er inzwischen anderswo geändert oder entfernt wurde (mit Meldung) */
+  const bausteinJetzt = (b: Baustein): Baustein | null => {
+    const da = aktuell().bausteine.find((x) => klein(x.name) === klein(b.name));
+    if (da && JSON.stringify(da) === JSON.stringify(b)) return da;
+    fehler(`Nichts geändert: Der Baustein „${b.name}“ wurde inzwischen auf einem anderen Rechner ${da ? 'geändert' : 'entfernt'}.`);
+    return null;
   };
   const alsBaustein = async (pfad: string) => {
     const teil = unterordnerVon(ordner, pfad);
@@ -301,7 +329,7 @@ export function OrdnerEditor({
       )
     )?.trim();
     if (!name) return;
-    const da = bausteine.find((b) => klein(b.name) === klein(name));
+    const da = aktuell().bausteine.find((b) => klein(b.name) === klein(name));
     if (
       da &&
       !(await bestaetigen(
@@ -311,8 +339,9 @@ export function OrdnerEditor({
       ))
     )
       return;
-    bausteineSetzen(da ? bausteine.map((b) => (b === da ? { name: da.name, ordner: teil } : b)) : [...bausteine, { name, ordner: teil }]);
-    ok(`Baustein „${name}“ gespeichert.`);
+    const ziel = da && bausteinJetzt(da);
+    if (da && !ziel) return;
+    if (bausteineSetzen((alt) => (ziel ? alt.map((b) => (b === ziel ? { name: ziel.name, ordner: teil } : b)) : [...alt, { name, ordner: teil }]))) ok(`Baustein „${name}“ gespeichert.`);
   };
   const lphSetzen = (pfade: string[], nr: number) => {
     const alle = pfade.every((p) => zeile(p)?.regel?.lph?.includes(nr));
@@ -770,7 +799,7 @@ export function OrdnerEditor({
               {!bausteine.length && (
                 <>
                   <p className="muted small-text">Noch keine. Ein Baustein entsteht aus den Unterordnern eines Ordners: Rechtsklick → „Unterordner als Baustein speichern …“.</p>
-                  <button className="small" onClick={() => bausteineSetzen([BEISPIEL_GEWERK])}>
+                  <button className="small" onClick={() => bausteineSetzen((alt) => [...alt, BEISPIEL_GEWERK])}>
                     Beispiel „Gewerk“ anlegen
                   </button>
                 </>
@@ -806,8 +835,10 @@ export function OrdnerEditor({
                         onClick={async () => {
                           const n = (await frageText('Baustein umbenennen', b.name, 'Umbenennen'))?.trim();
                           if (!n || n === b.name) return;
-                          if (bausteine.some((x) => x !== b && klein(x.name) === klein(n))) return fehler(`Einen Baustein „${n}“ gibt es schon.`);
-                          bausteineSetzen(bausteine.map((x) => (x === b ? { ...b, name: n } : x)));
+                          const ziel = bausteinJetzt(b);
+                          if (!ziel) return;
+                          if (aktuell().bausteine.some((x) => x !== ziel && klein(x.name) === klein(n))) return fehler(`Einen Baustein „${n}“ gibt es schon.`);
+                          bausteineSetzen((alt) => alt.map((x) => (x === ziel ? { ...ziel, name: n } : x)));
                         }}
                       >
                         <Symbol name="stift" />
@@ -817,8 +848,9 @@ export function OrdnerEditor({
                         title={grund ?? 'Baustein löschen – die Struktur bleibt unverändert'}
                         aria-label={`Baustein ${b.name} löschen`}
                         onClick={async () => {
-                          if (await bestaetigen(`Baustein „${b.name}“ löschen?`, 'Eingefügte Ordner bleiben in der Struktur – nur der Baustein entfällt.', 'Löschen', true))
-                            bausteineSetzen(bausteine.filter((x) => x !== b));
+                          if (!(await bestaetigen(`Baustein „${b.name}“ löschen?`, 'Eingefügte Ordner bleiben in der Struktur – nur der Baustein entfällt.', 'Löschen', true))) return;
+                          const ziel = bausteinJetzt(b);
+                          if (ziel) bausteineSetzen((alt) => alt.filter((x) => x !== ziel));
                         }}
                       >
                         <Symbol name="muell" />

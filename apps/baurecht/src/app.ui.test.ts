@@ -5,6 +5,7 @@ import type { MockInstance } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_NAMEN } from '@core/appNamen';
 import { readProjectFile } from '@core/archive';
+import { createProject } from '@core/model';
 import { baurechtAusRoh } from '@core/baurecht/projekt';
 import { projektdateiRoh } from '@core/projektdatei';
 import { farbschemaWechseln } from '@core/ui/rauchtest';
@@ -559,6 +560,20 @@ describe('Baurecht – Oberfläche', () => {
     act(() => knopf(host, 'Rückgängig')!.click());
     expect(useBaurecht.getState().pruefung.festlegungen[id]).toEqual(vorher);
     expect(host.querySelector('.br-aufgehoben')).toBeNull();
+  });
+
+  it('Prüfprotokoll: fehlende Ebenen in Worten, nicht als Kennung; die Spalte „Anzahl“ rechtsbündig', () => {
+    const host = render();
+    act(() => useBaurecht.setState((s) => ({ project: { ...s.project!, meta: createProject().meta }, pruefung: { ...s.pruefung, fakten: {} } })));
+    act(() => knopf(host, 'Prüfprotokoll …')!.click());
+    const d = document.querySelector<HTMLElement>('.br-protokoll')!;
+    const zeile = [...d.querySelectorAll('tr')].find((z) => z.firstElementChild?.textContent === 'Ohne Modul')!;
+    expect(zeile.lastElementChild!.textContent).toBe('Land, Kreis, Gemeinde – von Hand zu prüfen');
+    const offen = d.querySelector('.br-protokoll-offen')!;
+    expect(offen.querySelector('thead th:nth-child(2)')!.classList.contains('num')).toBe(true);
+    const zellen = [...offen.querySelectorAll('tbody td:nth-child(2)')];
+    expect(zellen.length).toBeGreaterThan(0);
+    expect(zellen.every((z) => z.classList.contains('num'))).toBe(true);
   });
 
   it('Prüfprotokoll: Name des Dialogs, Festlegungen und gesicherte Angaben vor den offenen Punkten, Sperrgrund sichtbar', () => {

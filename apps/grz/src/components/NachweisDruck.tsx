@@ -574,6 +574,9 @@ function aufenthaltsraeume(project: Project, n: Nachweis): { geschoss: string; r
 /** Größe der Planfläche im Druck (CSS-Pixel): Breite der Seite, Höhe wie .grz-report .plan-svg (120 mm) */
 const DRUCK_B = 680;
 const DRUCK_H = (120 / 25.4) * 96;
+/** Platz rechts für den Nordpfeil und unten für die Maßstabsleiste (CSS-Pixel) */
+const NORDPFEIL_B = 40;
+const MASSSTAB_H = 34;
 /** Mindestschriftgröße der Nummern im Druck */
 const SCHRIFT_PT = 10;
 
@@ -588,17 +591,18 @@ export function LageplanSkizze({ n, project, nr, rechenweg }: { n: Nachweis; pro
   const b = bounds(pts);
   const pad = Math.max(b.maxX - b.minX, b.maxY - b.minY) * 0.04 + 0.5;
   const vb0 = { x: b.minX - pad, y: b.minY - pad, w: b.maxX - b.minX + 2 * pad, h: b.maxY - b.minY + 2 * pad };
-  // Weltmeter je Druckpixel – die Planfläche ist durch Breite oder Höhe begrenzt (meet); unten Platz für die Maßstabsleiste
-  const k0 = Math.max(vb0.w / DRUCK_B, vb0.h / DRUCK_H);
-  const vb = { ...vb0, h: vb0.h + k0 * 34 };
+  // Weltmeter je Druckpixel – die Planfläche ist durch Breite oder Höhe begrenzt (meet); unten Platz für die Maßstabsleiste,
+  // rechts für den Nordpfeil – beide liegen neben dem Plan, nie auf der Grundstücksgrenze
+  const k0 = Math.max(vb0.w / (DRUCK_B - NORDPFEIL_B), vb0.h / (DRUCK_H - MASSSTAB_H));
+  const vb = { ...vb0, w: vb0.w + k0 * NORDPFEIL_B, h: vb0.h + k0 * MASSSTAB_H };
   const k = Math.max(vb.w / DRUCK_B, vb.h / DRUCK_H);
   const schrift = k * SCHRIFT_PT * PT;
   const d = (p: Point[]) => `M${p.map((q) => `${q.x} ${q.y}`).join('L')}Z`;
   const posten = new Map(n.lageplan.map((l) => [l.id, l]));
-  const ml = massstabLaenge(vb.w);
+  const ml = massstabLaenge(vb0.w);
   const mx = vb.x + k * 12;
   const my = vb.y + vb.h - k * 14;
-  const nx = vb.x + vb.w - k * 22;
+  const nx = vb.x + vb.w - (k * NORDPFEIL_B) / 2;
   const ny = vb.y + k * 10;
   return (
     <figure className="plan-figure">
@@ -611,10 +615,15 @@ export function LageplanSkizze({ n, project, nr, rechenweg }: { n: Nachweis; pro
           {VERSIEGELUNGEN.map((v) => (
             <VersiegelungsMuster key={v.id} id={`grz-druck-${v.id}`} v={v} u={k} />
           ))}
+          {/* Nachbarflächen reichen oft weit über das Grundstück: nicht unter Nordpfeil und Maßstabsleiste */}
+          <clipPath id="grz-druck-ausschnitt">
+            <rect x={vb0.x} y={vb0.y} width={vb0.w} height={vb0.h} />
+          </clipPath>
         </defs>
         {flaechen.map((f) => (
           <path
             key={f.id}
+            clipPath={f.nachbar ? 'url(#grz-druck-ausschnitt)' : undefined}
             d={d(f.points)}
             // Farbe und Muster: auch im Graustufendruck unterscheidbar (Legende gleich)
             fill={f.nachbar ? versiegelungInfo(f.versiegelung).color : `url(#grz-druck-${f.versiegelung})`}

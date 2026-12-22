@@ -103,7 +103,7 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
         st.update(() => (original.current ? ifcDateiErsetzen(a.project, file, original.current) : a.project), 'IFC aktualisieren');
         st.setIfcModel(ifcReference(x, file));
         log.info('IFC abgeglichen', { datei: file, ...a.zaehler });
-        setStep({ kind: 'done', report: [...a.bericht, ...r.report.filter((z) => !/übernommen\.$/.test(z))] });
+        setStep({ kind: 'done', report: [...a.bericht, ...a.hoehenHinweise, ...r.report.filter((z) => !/übernommen\.$/.test(z) && !r.hoehenHinweise.some((h) => h.text === z))] });
         return;
       }
       if (opts.modus === 'neu') {
@@ -113,7 +113,7 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
         }
         // samt Lageplan (Geschoss „Lageplan“, IFC-Gelände) für den GRZ/GFZ-Nachweis
         const p = projektAusIfc(x.projectName || file.replace(/\.ifc$/i, ''), r);
-        st.loadProject(original.current ? addDatei(p, file, 'ifc', original.current).project : p);
+        st.importiertesLaden(original.current ? addDatei(p, file, 'ifc', original.current).project : p);
       } else {
         st.update((p) => {
           const next = ifcHinzufuegen(p, r);

@@ -548,3 +548,163 @@ describe('IFC-Import: Geschosshöhe bei Geschossen nebeneinander', () => {
     ).toBe(3);
   });
 });
+
+/**
+ * Alle bisher strittigen Lagen auf einen Blick. Jede Änderung an geschossHoehe muss ALLE Zeilen erfüllen – mehrfach wurde ein
+ * Fall gegen einen anderen getauscht. Geschoss: [Name, Fußboden, von x, bis x, Oberkante der Wände]; ohne x = ohne Bauteile.
+ * Haustiefe 10 m, Fläche also 10 × Breite. hinweis: Text der Berichtszeile zu `ziel`, null = keine.
+ */
+describe('IFC-Import: Geschosshöhe – Tabelle aller Lagen', () => {
+  type Lage = [name: string, kote: number, x0?: number, x1?: number, wandOben?: number];
+  const wand = (storey: number, x0: number, x1: number, z0: number, z1: number) =>
+    part('IFCWALL', storey, [...box(x0, 0, x1, 0.3, z0, z1), ...box(x0, 9.7, x1, 10, z0, z1), ...box(x0, 0.3, x0 + 0.3, 9.7, z0, z1), ...box(x1 - 0.3, 0.3, x1, 9.7, z0, z1)]);
+  const importieren = (lagen: Lage[], dazu: IfcMeshPart[] = []) =>
+    buildFromIfc(
+      {
+        ...extract(false),
+        storeys: lagen.map(([name, elevation], i) => ({ name, elevation, expressId: i + 1 })),
+        elements: [...lagen.flatMap(([, kote, x0, x1, oben], i) => (x0 === undefined ? [] : [wand(i, x0, x1!, kote, oben!)])), ...dazu],
+      },
+      { rooms: false, outlines: true, roof: false, wohnflaeche: false },
+    );
+  const EG: Lage = ['EG', 0, 0, 10, 2.7];
+  const OG: Lage = ['OG', 3, 0, 10, 5.7];
+  const kk = (breite: number, oben = -0.2): Lage => ['KK', -1.2, 0, breite, oben];
+
+  const faelle: [fall: string, lagen: Lage[], ziel: string, hoehe: number, hinweis: string | null][] = [
+    // Kriechkeller: endet am EG
+    ['Kriechkeller = EG, mit OG', [kk(10), EG, OG], 'KK', 1.2, null],
+    ['Kriechkeller = EG, ohne OG', [kk(10), EG], 'KK', 1.2, null],
+    ['Kriechkeller 106 zu 100 m², mit OG', [kk(10.6), EG, OG], 'KK', 1.2, 'EG über 94 %'],
+    ['Kriechkeller 106 zu 100 m², ohne OG', [kk(10.6), EG], 'KK', 1.2, 'EG über 94 %'],
+    ['Kriechkeller 120 zu 100 m², mit OG', [kk(12), EG, OG], 'KK', 1.2, 'EG über 83 %'],
+    ['Kriechkeller 120 zu 100 m², ohne OG', [kk(12), EG], 'KK', 1.2, 'EG über 83 %'],
+    ['Kriechkeller 120, EG 100, OG 50 m²', [kk(12), EG, ['OG', 3, 0, 5, 5.7]], 'KK', 1.2, 'EG über 83 %'],
+    ['Kriechkeller mehr als doppelt so groß wie das EG, mit OG', [kk(25), EG, OG], 'KK', 1.2, 'EG über 40 %'],
+    ['Kriechkeller mehr als doppelt so groß wie das EG, ohne OG', [kk(25), EG], 'KK', 1.2, 'EG über 40 %'],
+    ['Kriechkeller doppelt so groß, OG kragt über das EG aus', [kk(25), EG, ['OG', 3, 0, 20, 5.7]], 'KK', 1.2, 'EG über 40 %'],
+    ['Kriechkeller mit niedrigen Streifen (0,30 m) statt Wänden', [kk(12, -0.9), EG, OG], 'KK', 1.2, 'EG über 83 %'],
+    ['Kriechkeller, Terrasse auf −0,15 m daneben', [kk(12), ['Terrasse', -0.15, 10, 12, 0.8], EG, OG], 'KK', 1.2, 'Terrasse über 17 %'],
+    ['Kriechkeller nur unter einem Teil des EG', [kk(4), EG, OG], 'KK', 1.2, null],
+    ['Wände bis Oberkante Fußboden EG (+0,10 m)', [kk(12, 0.1), EG, OG], 'KK', 1.2, 'EG über 83 %'],
+    ['EG über dem Kriechkeller', [kk(12), EG, OG], 'EG', 3, null],
+    // mehrdeutig: Außenwände laufen vom Kriechkeller bis zum OG durch
+    ['Kriechkeller = EG, Außenwände laufen durch', [kk(10, 2.7), EG, OG], 'KK', 1.2, 'reichen aber darüber hinaus'],
+    ['Kriechkeller 120 m², Außenwände laufen durch', [kk(12, 2.7), EG, OG], 'KK', 4.2, 'bis zum Fußboden „EG“ wären es 1,20 m'],
+    // Podest: Wände des EG reichen darüber hinaus
+    ['Podest 20 % auf +1,20 m, mit OG', [EG, ['Podest', 1.2, 0, 2, 2.7], OG], 'EG', 3, 'Podest über 20 %'],
+    ['Podest 20 % auf +1,20 m, ohne OG', [EG, ['Podest', 1.2, 0, 2, 2.7]], 'EG', 2.7, 'Podest über 20 %'],
+    ['Podest 60 % auf +1,20 m, mit OG', [EG, ['Podest', 1.2, 0, 6, 2.7], OG], 'EG', 3, 'Podest über 60 %'],
+    ['Podest 60 % auf +1,20 m, ohne OG', [EG, ['Podest', 1.2, 0, 6, 2.7]], 'EG', 2.7, 'Podest über 60 %'],
+    ['Podest 90 % auf +0,45 m, mit OG', [EG, ['Podest', 0.45, 0, 9, 2.7], OG], 'EG', 3, 'Podest über 90 %'],
+    // Galerie
+    [
+      'Galerie 20 % auf +2,50 m, Luftraum bis 5,00 m',
+      [
+        ['EG', 0, 0, 10, 5],
+        ['Galerie', 2.5, 0, 2, 5],
+      ],
+      'EG',
+      5,
+      'Galerie über 20 %',
+    ],
+    [
+      'Galerie 30 %, darüber OG',
+      [
+        ['EG', 0, 0, 10, 5],
+        ['Galerie', 2.5, 0, 3, 5],
+        ['OG', 5.3, 0, 10, 8],
+      ],
+      'EG',
+      5.3,
+      'Galerie über 30 %',
+    ],
+    [
+      'Galerie 60 %: überwiegend, gilt als Geschoss darüber',
+      [
+        ['EG', 0, 0, 10, 5],
+        ['Galerie', 2.5, 0, 6, 5],
+      ],
+      'EG',
+      2.5,
+      'Galerie über 60 %',
+    ],
+    // Splitlevel: halbgeschossig versetzt nebeneinander
+    [
+      'Splitlevel, untere Hälfte',
+      [
+        ['EG links', 0, 0, 10, 2.6],
+        ['EG rechts', 1.4, 10, 20, 4],
+        ['OG links', 2.9, 0, 10, 5.5],
+        ['OG rechts', 4.3, 10, 20, 7],
+      ],
+      'EG links',
+      2.9,
+      null,
+    ],
+    [
+      'Splitlevel, obere Hälfte',
+      [
+        ['EG links', 0, 0, 10, 2.6],
+        ['EG rechts', 1.4, 10, 20, 4],
+        ['OG links', 2.9, 0, 10, 5.5],
+        ['OG rechts', 4.3, 10, 20, 7],
+      ],
+      'EG rechts',
+      2.9,
+      null,
+    ],
+    // Tiefgarage, Anbau
+    ['Tiefgarage dreimal so groß wie das EG, ohne OG', [['TG', -3, 0, 30, -0.3], EG], 'TG', 3, 'EG über 33 %'],
+    ['Tiefgarage dreimal so groß wie das EG, mit OG', [['TG', -3, 0, 30, -0.3], EG, OG], 'TG', 3, 'EG über 33 %'],
+    ['Tiefgarage = EG', [['TG', -2.6, 0, 10, -0.3], EG], 'TG', 2.6, null],
+    ['Anbau daneben auf +0,30 m', [EG, ['Anbau', 0.3, 10, 16, 3]], 'EG', 2.7, null],
+    // Ebenen ohne Bauteile
+    [
+      'Bezugsebene „Traufe“ über dem Drempel des DG',
+      [
+        ['DG', 3, 0, 10, 4],
+        ['Traufe', 4],
+      ],
+      'DG',
+      3,
+      null,
+    ],
+    [
+      'Dachspitze ohne Wände',
+      [
+        ['DG', 3, 0, 10, 4.2],
+        ['Spitzboden', 5.5],
+      ],
+      'DG',
+      2.5,
+      null,
+    ],
+    ['oberstes Geschoss mit Drempel: Vorgabe 3 m', [['DG', 3, 0, 10, 4]], 'DG', 3, null],
+  ];
+
+  it.each(faelle)('%s', (_, lagen, ziel, hoehe, hinweis) => {
+    const r = importieren(lagen);
+    expect(r.storeys.find((s) => s.name === ziel)!.hoehe).toBeCloseTo(hoehe, 6);
+    const zeilen = r.report.filter((z) => z.startsWith(`${ziel}: `) && z.includes('bitte prüfen'));
+    expect(zeilen).toHaveLength(hinweis === null ? 0 : 1);
+    if (hinweis !== null) expect(zeilen[0]).toContain(hinweis);
+  });
+
+  it('Schornstein aus dem Kriechkeller bis übers Dach ändert nichts', () => {
+    const r = importieren([kk(12), EG, OG], [part('IFCWALL', 0, box(4, 4, 4.5, 4.5, -1.2, 8))]);
+    expect(r.storeys[0].hoehe).toBeCloseTo(1.2, 6);
+  });
+
+  it('Glasfassade über niedriger Brüstung: Stützen und Fenster zählen mit, das Podest bleibt ein Podest', () => {
+    const r = importieren([['EG', 0, 0, 10, 0.9], ['Podest', 1.2, 0, 6, 2.7], OG], [part('IFCWINDOW', 0, box(0, 0, 10, 0.3, 0.9, 2.7)), part('IFCWINDOW', 0, box(0, 9.7, 10, 10, 0.9, 2.7))]);
+    expect(r.storeys[0].hoehe).toBeCloseTo(3, 6);
+  });
+
+  it('BRI: Kriechkeller 120 m² unter EG und OG 100 m² (Beispiel des Prüfers)', () => {
+    const p = createProject();
+    p.storeys = importieren([kk(12), EG, OG]).storeys;
+    // 120 × 1,20 + 100 × 3,00 + 100 × 2,70
+    expect(computeProject(p).total.bri.total).toBeCloseTo(714, 1);
+  });
+});

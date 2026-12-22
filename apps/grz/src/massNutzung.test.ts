@@ -1106,6 +1106,16 @@ describe('Geschosse nebeneinander, absolute GR mit offenen Flächen', () => {
     const kk = massNachweis(bau('1975-05-01', geschoss('KK', -0.6, 1.2, 0, 10), geschoss('EG', 0.6, 3, 0, 10), geschoss('OG', 3.6, 3, 0, 10))).geschosse[0];
     expect(kk).toMatchObject({ vollgeschoss: false });
     expect(kk.ueberGelaende).toBeCloseTo(0.8, 6);
+    // … und das ist eindeutig: keine Lesart bis zum OG, keine Spanne (BauO NW 1962 und 1970)
+    for (const datum of ['1965-05-01', '1975-05-01']) {
+      const p = bau(datum, geschoss('KK', -1.2, 1.2, 0, 10), geschoss('EG', 0, 3, 0, 10), geschoss('OG', 3, 3, 0, 10));
+      p.massNutzung = { ...p.massNutzung, gfz: 0.5 };
+      const n = massNachweis(p);
+      expect(n.geschosse[0]).toMatchObject({ vollgeschoss: false, bezugUnklar: undefined, autoOffen: undefined });
+      expect(n.gf).toBeCloseTo(200, 6);
+      expect(n.gfz.flaecheMitOffenen).toBeUndefined();
+      expect(n.hinweise.some((h) => h.text.startsWith('Vollgeschoss nicht eindeutig'))).toBe(false);
+    }
   });
 
   it('T2: autoOffen nennt das Ergebnis der Automatik auch nach einer Festlegung von Hand', () => {

@@ -174,7 +174,8 @@ function Seite({
  */
 export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
   const { dateiSpeichern } = useFormulare.getState();
-  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
+  /** eingelesenes Dokument mit der Fassung, zu der es gehört */
+  const [geladen, setGeladen] = useState<{ doc: PDFDocumentProxy; bytes: Uint8Array; runde: number } | null>(null);
   const [felder, setFelder] = useState(0);
   const [geaendert, setGeaendert] = useState(false);
   const [fehler, setFehler] = useState('');
@@ -190,25 +191,33 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
   const laufend = useRef<Promise<boolean> | null>(null);
   const flaeche = useRef<HTMLDivElement>(null);
   const zaehler = useRef(0);
+  // Nach dem Speichern und nach „Verwerfen“ steht bis zum Ende des Einlesens noch das alte, schon geschlossene Dokument
+  // da: Was dort eingegeben würde, fehlte im neuen – bis dahin gibt es kein Dokument zum Bearbeiten, die Fläche ruht
+  const doc = geladen && geladen.bytes === datei.bytes && geladen.runde === runde ? geladen.doc : null;
+  const liest = !doc && !fehler;
 
   useEffect(() => {
     let d: PDFDocumentProxy | null = null;
     let aus = false;
+    setFehler('');
     pdfOeffnen(datei.bytes)
       .then(async (x) => {
         d = x;
         if (aus) return void pdfSchliessen(x);
         // pdf.js meldet Eingaben in Formularfeldern über diese Rückrufe (in den Typen als null deklariert)
         const speicher = x.annotationStorage as unknown as { onSetModified: (() => void) | null; onResetModified: (() => void) | null };
-        speicher.onSetModified = () => setGeaendert(true);
-        speicher.onResetModified = () => setGeaendert(false);
+        speicher.onSetModified = () => void (aus || setGeaendert(true));
+        speicher.onResetModified = () => void (aus || setGeaendert(false));
         const erste = await x.getPage(1);
+        const anzahlFelder = (await pdfFelder(x)).length;
+        // inzwischen überholt (noch einmal verworfen): das spätere Einlesen gilt
+        if (aus) return;
         setSeitenBreite(erste.getViewport({ scale: 1 }).width);
-        setFelder((await pdfFelder(x)).length);
+        setFelder(anzahlFelder);
         setVorgemerkt([]);
-        setDoc(x);
+        setGeladen({ doc: x, bytes: datei.bytes, runde });
       })
-      .catch((e: unknown) => setFehler(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => void (aus || setFehler(e instanceof Error ? e.message : String(e))));
     return () => {
       aus = true;
       if (d) void pdfSchliessen(d);
@@ -252,14 +261,14 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
     if (!doc || !geaendert) return true;
     setSpeichert(true);
     setWerkzeug(null);
-    laufend.current = pdfSpeichern(() => doc.saveDocument(), dateiSpeichern, setGeaendert, setFehler);
+    laufend.current = pdfSpeichern(() => doc.saveDocument(), (neu) => dateiSpeichern(neu, datei), setGeaendert, setFehler);
     try {
       return await laufend.current;
     } finally {
       laufend.current = null;
       setSpeichert(false);
     }
-  }, [doc, geaendert, dateiSpeichern]);
+  }, [doc, geaendert, dateiSpeichern, datei]);
   useSpeichernTaste(() => (geaendert || speichert ? void speichern() : schonGespeichert()), true);
 
   // Ungespeicherte Eingaben dem Store melden (● in der Titelleiste, Rückfrage beim Verlassen und Beenden); mit der
@@ -297,8 +306,8 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
         datei={datei}
         geaendert={geaendert}
         bearbeitbar
-        beschaeftigt={speichert}
-        hinweis={speichert ? 'Wird gespeichert …' : hinweis}
+        beschaeftigt={speichert || (liest && !!geladen)}
+        hinweis={speichert ? 'Wird gespeichert …' : liest && geladen ? 'PDF wird gelesen …' : hinweis}
         onVerwerfen={() => {
           setGeaendert(false);
           setWerkzeug(null);
@@ -316,12 +325,13 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
           </>
         }
       />
-      <div className="dok-flaeche pdf-flaeche" ref={flaeche} inert={speichert} aria-busy={speichert}>
-        {doc &&
-          Array.from({ length: doc.numPages }, (_, i) => (
+      <div className="dok-flaeche pdf-flaeche" ref={flaeche} inert={speichert || !doc} aria-busy={speichert || liest}>
+        {/* das alte Dokument bleibt beim Einlesen sichtbar (gesperrt) – so springt die Ansicht nicht */}
+        {geladen &&
+          Array.from({ length: geladen.doc.numPages }, (_, i) => (
             <Seite
-              key={`${runde}-${i}`}
-              doc={doc}
+              key={`${geladen.runde}-${i}`}
+              doc={geladen.doc}
               nr={i + 1}
               massstab={massstab}
               werkzeug={werkzeug}
@@ -330,7 +340,7 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
               onEntfernen={entfernen}
             />
           ))}
-        {!doc && !fehler && <p className="muted">PDF wird gelesen …</p>}
+        {!geladen && !fehler && <p className="muted">PDF wird gelesen …</p>}
       </div>
     </div>
   );

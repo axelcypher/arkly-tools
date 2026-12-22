@@ -69,6 +69,62 @@ describe('IFC-Import (Dialog)', () => {
     expect(useEditor.getState()).toMatchObject({ project: vorher, dirty: false });
   });
 
+  it('neu angelegtes Projekt gilt als ungespeichert, bis es eine Datei hat (Q8)', async () => {
+    act(() => useEditor.getState().newProject());
+    lesen.ergebnis = { schema: 'IFC4', projectName: 'Aus IFC', storeys: [{ expressId: 1, name: 'EG', elevation: 0 }], spaces: [], elements: [] };
+    const host = oeffnen();
+    await dateiWaehlen(host);
+    await act(async () => {
+      host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    expect(useEditor.getState()).toMatchObject({ dirty: true, datei: null, basis: null, wiederhergestellt: null, project: { name: 'Aus IFC' } });
+    act(() => useEditor.getState().newProject());
+  });
+
+  it('Aktualisieren: von Hand gesetzte Geschosshöhe bleibt, der Bericht nennt keine „angesetzte“ Höhe', async () => {
+    const wand = (storey: number, x1: number, z0: number, z1: number) => {
+      const tris: number[] = [];
+      const e = [[0, 0], [x1, 0], [x1, 10], [0, 10]]; // prettier-ignore
+      e.forEach(([ax, ay], i) => {
+        const [bx, by] = e[(i + 1) % 4];
+        tris.push(ax, ay, z0, bx, by, z0, bx, by, z1, ax, ay, z0, bx, by, z1, ax, ay, z1);
+      });
+      for (const z of [z0, z1]) tris.push(0, 0, z, x1, 0, z, x1, 10, z, 0, 0, z, x1, 10, z, 0, 10, z);
+      return { type: 'IFCWALL', storey, tris: new Float32Array(tris) };
+    };
+    const einlesen = async () => {
+      const host = oeffnen();
+      await dateiWaehlen(host);
+      await act(async () => {
+        host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await new Promise((r) => setTimeout(r, 60));
+      });
+      const text = host.textContent ?? '';
+      act(() => root?.unmount());
+      document.body.innerHTML = '';
+      return text;
+    };
+    act(() => useEditor.getState().newProject());
+    lesen.ergebnis = {
+      schema: 'IFC4',
+      projectName: 'Galerie',
+      storeys: [
+        { name: 'EG', elevation: 0, expressId: 1, globalId: 'eg' },
+        { name: 'Galerie', elevation: 2.5, expressId: 2, globalId: 'galerie' },
+      ],
+      spaces: [],
+      elements: [wand(0, 10, 0, 5), wand(1, 2, 2.5, 5)],
+    };
+    expect(await einlesen()).toContain('teilweise ein anderes Geschoss');
+    act(() => useEditor.getState().update((p) => ({ ...p, storeys: p.storeys.map((s) => (s.name === 'EG' ? { ...s, hoehe: 4.2 } : s)) }), 'Höhe'));
+    const zweiter = await einlesen();
+    expect(useEditor.getState().project.storeys.find((s) => s.name === 'EG')!.hoehe).toBe(4.2);
+    expect(zweiter).toContain('aktualisiert');
+    expect(zweiter).not.toContain('angesetzt');
+    act(() => useEditor.getState().newProject());
+  });
+
   it('ist ein Dialog mit Namen; der Hauptknopf „IFC-Datei wählen …“ hat den Fokus, nicht „Abbrechen“', () => {
     const host = oeffnen();
     const dlg = host.querySelector('[role="dialog"]');

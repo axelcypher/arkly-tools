@@ -291,6 +291,9 @@ sie nicht, sondern meldet „Die Struktur wurde inzwischen von einem anderen Rec
 kommt die Fassung des anderen Rechners vorher in die Sicherungen (siehe unten), mit Eintrag im Protokoll. Beim
 Wechsel in „Struktur“ und „Vorlagen“ und nach Änderungen in den zentralen Einstellungen liest die App die Datei frisch
 – eine eigene, noch nicht geschriebene Änderung schreibt sie vorher; gelingt das nicht, bleibt die eigene Fassung stehen.
+Kommt eine fremde Fassung an, während eine Rückfrage offen ist (Ordner, Baustein oder Preset löschen, Struktur ersetzen),
+gilt die Antwort dem neuen Stand: Das Übrige der fremden Fassung bleibt; ist gerade das geändert, wonach gefragt wurde,
+ändert ATLAS nichts und meldet es bzw. fragt erneut.
 Fällt das Netzlaufwerk weg, bleibt eine noch nicht gespeicherte Änderung der Struktur mit der Meldung „Einstellungen nicht
 gespeichert“ stehen. Ist es wieder da, schreibt ATLAS sie; hat inzwischen ein anderer Rechner die Struktur geändert,
 kommt die Meldung oben.

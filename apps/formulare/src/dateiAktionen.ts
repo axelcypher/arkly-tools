@@ -28,6 +28,7 @@ import {
   dateiSchluessel,
   dateiSpeichernAbwarten,
   dateiVerlassen,
+  dateiKopieren,
   formularLokalVergessen,
   formularLokalVerschieben,
   hatEntwurf,
@@ -97,7 +98,7 @@ export async function duplizieren(basis: string, pfad: string) {
   try {
     const ordner = ordnerVon(pfad);
     const ziel = zusammen(ordner, freierName(await namenIn(basis, ordner), nameVon(pfad)));
-    await ds.kopieren(basis, pfad, ziel);
+    await dateiKopieren(ds, basis, pfad, ziel);
     geaendert();
   } catch (e) {
     fehler('Duplizieren', e);
@@ -210,7 +211,7 @@ export async function einfuegen(basis: string, ordner: string) {
   if (z.basis !== basis) return fehler('Einfügen', new Error('Nur innerhalb desselben Projektordners'));
   try {
     const ziel = zusammen(ordner, freierName(await namenIn(basis, ordner), nameVon(z.pfad)));
-    await ds.kopieren(basis, z.pfad, ziel);
+    await dateiKopieren(ds, basis, z.pfad, ziel);
     geaendert();
   } catch (e) {
     fehler('Einfügen', e);
@@ -257,7 +258,7 @@ export async function verknuepfen(basis: string, pfad: string, umfangId: string,
     let name = nameVon(pfad);
     if (kopiert) {
       name = freierName(await namenIn(basis, ziel), name);
-      await ds.kopieren(basis, pfad, zusammen(ziel, name));
+      await dateiKopieren(ds, basis, pfad, zusammen(ziel, name));
       // inzwischen ein anderes Projekt: kopiert ist im bisherigen, verknüpft wird nicht (sonst im falschen Projekt)
       if (useFormulare.getState().projekt !== projekt) {
         melde('info', `„${name}“ in ${fassung} von ${projekt.ordner} kopiert, aber nicht verknüpft – inzwischen ist ein anderes Projekt offen.`);
@@ -477,7 +478,7 @@ export async function formularUmbenennen(f: FormularEintrag) {
       // zurück zum alten Namen – sonst verlöre das Formular seine Zuordnung (am neuen Namen liegt noch die eigene Sperre)
       try {
         await ds.formularUmbenennen(projekt.root, ziel, f.pfad, sperre);
-        formularLokalVerschieben(projekt, ziel, f.pfad);
+        formularLokalVerschieben(projekt, ziel, f.pfad, true);
         await zielFrei();
         fehler('Umbenennen', new Error(`Die Projektdatei (.oap) ließ sich nicht schreiben – „${f.name}“ heißt weiter so`));
         await neuLesen();

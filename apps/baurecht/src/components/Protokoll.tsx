@@ -13,7 +13,7 @@ import { benutzer } from '../benutzer';
 import type { Pruefstand } from '../pruefung';
 import { aktuelleLage, anUngespeichertem, gleicheFassungen, OHNE_LAGEBEZUG, verwendeteFassungen } from '../pruefung';
 import { istGeaendert, offeneBestaetigungen, offeneFestlegungen, PLANUNGSRECHT, useBaurecht } from '../store';
-import { AMPEL_TEXT, aufzaehlen, datum, nb, uhrzeit } from './Ampel';
+import { AMPEL_TEXT, aufzaehlen, datum, EBENE_TEXT, nb, uhrzeit } from './Ampel';
 import { rueckfrageOffen } from './Angaben';
 import { frageGestellt, RUECKFRAGEN } from '@core/baurecht/fragen';
 
@@ -519,7 +519,7 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
           {pruefstand.fehlend.length > 0 && (
             <tr>
               <td>Ohne Modul</td>
-              <td>{pruefstand.fehlend.join(', ')} – von Hand zu prüfen</td>
+              <td>{pruefstand.fehlend.map((e) => EBENE_TEXT[e]).join(', ')} – von Hand zu prüfen</td>
             </tr>
           )}
           <tr>
@@ -724,7 +724,9 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
             <thead>
               <tr>
                 <th style={{ width: '32%' }}>Was fehlt bzw. zu klären ist</th>
-                <th style={{ width: '9%' }}>Anzahl</th>
+                <th className="num" style={{ width: '9%' }}>
+                  Anzahl
+                </th>
                 <th>Paragrafen</th>
               </tr>
             </thead>
@@ -732,7 +734,7 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
               {ohneRegel.length > 0 && (
                 <tr>
                   <td className="strong">Keine Regeldatei – von Hand beurteilen</td>
-                  <td>{ohneRegel.length}</td>
+                  <td className="num">{ohneRegel.length}</td>
                   <td>{nb(ohneRegel.map((n) => normVoll(n.def)).join(' · '))}</td>
                 </tr>
               )}
@@ -746,7 +748,7 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
                   <tr>
                     {/* die Spalte heißt schon „Was fehlt“ – ohne den Vorsatz je Zeile */}
                     <td className="strong">{nb(k.replace(/^Es fehlt: /, ''))}</td>
-                    <td>{ps.length}</td>
+                    <td className="num">{ps.length}</td>
                     <td>{nachNorm(ps, a.normen)}</td>
                   </tr>
                 </Fragment>
@@ -754,7 +756,7 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
               {weitereZeilen.length > 0 && (
                 <tr>
                   <td className="strong">Weitere (je ein Paragraf)</td>
-                  <td>{weitereZeilen.length}</td>
+                  <td className="num">{weitereZeilen.length}</td>
                   <td>siehe Tabelle „Weitere offene Punkte“</td>
                 </tr>
               )}

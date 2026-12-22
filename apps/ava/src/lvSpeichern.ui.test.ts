@@ -10,6 +10,7 @@ import { GewerkAnsicht } from './components/GewerkAnsicht';
 import { demoLaden } from './demo';
 import type { SpeicherDateien } from './dateien';
 import { aslvEntpacken, aslvLesen, aslvNeu } from './format/aslv';
+import { eigenLesen, eigenSchreiben } from './format/eigen';
 import { musterLv } from './__fixtures__/muster';
 import { nachtraegeSchwebend, nachtraegeVon } from './lv/vertrag';
 import { gewerkOrdner, lvGeaendert, useAva } from './store';
@@ -63,6 +64,38 @@ describe('LV speichern', () => {
     await expect(st().lvSpeichern()).rejects.toThrow('Netzlaufwerk weg');
     fs.ersetzen = ersetzen;
     expect(await st().lvSpeichern()).toBe(true);
+  });
+});
+
+describe('geschrieben, aber nicht zurückgelesen', () => {
+  it.each(['aslv', 'oalv'] as const)('%s: gilt als gespeichert, das nächste Speichern meldet keinen fremden Stand', async (format) => {
+    const fs = st().fs as SpeicherDateien;
+    const { ordner } = st().projekt!;
+    if (format === 'oalv') {
+      const datei = { ...st().lv!.datei, pfad: 'Gewerke/G08 Fenster/Eigen.oalv', name: 'Eigen.oalv', format };
+      fs.setze(ordner, datei.pfad, eigenSchreiben(musterLv()));
+      await st().lvOeffnen('G8', datei);
+    }
+    const { pfad } = st().lv!.datei;
+    const { ersetzen, lies } = fs;
+    let geschrieben = false;
+    fs.ersetzen = async (...a) => {
+      await ersetzen.apply(fs, a);
+      if (a[1] === pfad) geschrieben = true;
+    };
+    fs.lies = async (root, p) => {
+      if (geschrieben && p === pfad) throw new Error('Netzlaufwerk weg');
+      return lies.call(fs, root, p);
+    };
+    vergabeart('erste');
+    expect(await st().lvSpeichern()).toBe(true);
+    expect(lvGeaendert(st().lv)).toBe(false);
+    fs.lies = lies;
+    fs.ersetzen = ersetzen;
+    vergabeart('zweite');
+    expect(await st().lvSpeichern()).toBe(true);
+    const daten = (await fs.lies(ordner, pfad))!.daten;
+    expect((format === 'aslv' ? aslvLesen(daten) : eigenLesen(daten)).lv.kopf.vergabeart).toBe('zweite');
   });
 });
 

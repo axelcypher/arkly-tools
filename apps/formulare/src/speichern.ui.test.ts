@@ -412,7 +412,7 @@ describe('Dokumente: Bearbeitungen gehen nicht still verloren', () => {
       await new Promise<void>((r) => (weiter = r));
       return ersetzen(...args);
     };
-    const lauf = useFormulare.getState().dateiSpeichern(new Uint8Array([37, 80, 68, 70, 49]));
+    const lauf = useFormulare.getState().dateiSpeichern(new Uint8Array([37, 80, 68, 70, 49]), useFormulare.getState().datei!);
     await kurz();
     useFormulare.getState().setDateiEntwurf('zweiter');
     weiter();
@@ -447,7 +447,7 @@ describe('Dokumente: Bearbeitungen gehen nicht still verloren', () => {
     useFormulare.setState({ datei: pdf(ds), haupt: 'datei', dateiEntwuerfe: { [`${ROOT}|BS9/Plan.pdf`]: PDF_ENTWURF } });
     // inzwischen außerhalb geändert
     ds.dateien.set(`${ROOT}/BS9/Plan.pdf`, new Uint8Array([37, 80, 68, 70, 50]));
-    expect(await useFormulare.getState().dateiSpeichern(new Uint8Array([1]))).toBe(false);
+    expect(await useFormulare.getState().dateiSpeichern(new Uint8Array([1]), useFormulare.getState().datei!)).toBe(false);
     expect(useFormulare.getState().dateiEntwuerfe).toEqual({ [`${ROOT}|BS9/Plan.pdf`]: PDF_ENTWURF });
     expect(useFormulare.getState().meldung?.text).toContain('„Neu laden“ verwirft die Eingaben in dieser PDF');
   });

@@ -8,7 +8,7 @@ import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import { meldung } from '@core/ui/Rueckfrage';
 import type { Rechnung } from '../../abrechnung/aggregat';
 import { alleGewerke, gewerkAbrechnung } from '../../abrechnung/aggregat';
-import { deckblattErzeugen, mailEntwurf, rechnungsDateiname } from '../../abrechnung/ablauf';
+import { deckblattErzeugen, mailEntwurf, rechnungsDateiname, VersandNichtVermerkt } from '../../abrechnung/ablauf';
 import { gewerkZweistellig } from '../../abrechnung/gewerk';
 import { prozentText } from '@core/format';
 import { pruefen } from '../../abrechnung/pruefung';
@@ -64,7 +64,7 @@ export function RechnungenAnsicht({ gewerk }: { gewerk?: string }) {
       useAva.setState((s) => (s.projekt?.ordner === projekt.ordner ? { projekt: { ...s.projekt, ava } } : {}));
       zeigeHinweis({ id: 'mail', text: `Mailentwurf für Nr. ${String(nr ?? '')} geöffnet – bitte im Mailprogramm prüfen und senden.` });
     } catch (x) {
-      await meldung('Mailentwurf nicht erstellt', String(x instanceof Error ? x.message : x), x);
+      await meldung(x instanceof VersandNichtVermerkt ? 'Versand nicht vermerkt' : 'Mailentwurf nicht erstellt', String(x instanceof Error ? x.message : x), x);
     }
   };
   const a1 = gewerk ? abrechnungen[0] : null;

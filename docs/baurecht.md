@@ -46,16 +46,19 @@ Die Ampel steht nie nur als Farbe da, immer auch als Wort.
   geändert, neue Fassung, nicht abgelegt: geholte Texte, die sich nicht im Konfigurationsordner ablegen ließen – sie
   gelten bis zum Schließen der App, der Grund steht im Tooltip), rechts **Zusammenhänge …** (siehe unten) und der Hauptknopf **Prüfprotokoll …** und zuletzt **Mehr** (Symbol ⋯) mit den seltenen
   Befehlen **Lage abfragen** und **Rechtsstand prüfen** (Desktop; die Web-Version hat keine). „Gemeinde unbestätigt“
-  bzw. „widersprüchlich“ ist ein Knopf und springt zum Gemeindeschlüssel. Reicht die Breite nicht, kürzen sich die
+  bzw. „widersprüchlich“ ist ein Knopf und springt zum Gemeindeschlüssel, ebenso „Gemeindeschlüssel fehlt“ – eine Marke
+  für Land, Kreis und Gemeinde (die Ebenen nennt der Tooltip). Reicht die Breite nicht, kürzen sich die
   Liste der Module und der Rechtsstand (ganz im Tooltip); danach wandert die Wahl des Antrags als Einfachauswahl ins
   Menü „Mehr“. Marken, Einreichung, „Speichern“ und „Prüfprotokoll …“ bleiben immer sichtbar; eine laufende Abfrage
-  der Lage steht als „Lage wird abgefragt …“ beim Rechtsstand. Ist die App schmaler als
-  1600 px, stehen die Warnungen zum Rechtsstand als eine Sammelmarke da („2 Warnungen“, vorgelesen „2 Warnungen zum
+  der Lage steht als „Lage wird abgefragt …“ beim Rechtsstand. Passt nicht alles ungekürzt in
+  die Leiste, stehen zuerst die Warnungen zum Rechtsstand als eine Sammelmarke da („2 Warnungen“, vorgelesen „2 Warnungen zum
   Rechtsstand“; Einzelheiten im Tooltip und ihre Zahl als Hinweis an „Rechtsstand prüfen“), die die Befehle aus „Mehr“
-  (Lage abfragen, Rechtsstand prüfen) öffnet. Unter 1200 px stehen „Antrag“ und „Einreichung“ nur noch im Feld. Reicht
-  der Platz auch dann nicht, wenn der Antrag im Menü steht, wird die Leiste kompakt (`tb-text`, Kompaktstufe der
-  Werkzeugleiste): „Speichern“ zeigt nur das Symbol, der Name bleibt in `aria-label` und `title`. So passen auch bei
-  1000 px alle Einträge ohne Rang neben „Mehr“; kompakt wird die Leiste nur im ungünstigsten Fall (viele Marken).
+  (Lage abfragen, Rechtsstand prüfen) öffnet. Reicht der Platz auch mit dem Antrag im Menü nicht, werden mehrere Marken
+  zu Gemeinde und Lage ebenfalls eine („4 Hinweise“, rot, wenn ein Widerspruch dabei ist); ihr Menü führt sie einzeln
+  auf. Maßgebend ist der gemessene Platz, keine feste Breite. Unter 1200 px stehen „Antrag“ und „Einreichung“ nur noch im Feld. Reicht
+  der Platz auch dann nicht, wird die Leiste kompakt (`tb-text`, Kompaktstufe der
+  Werkzeugleiste): „Speichern“ zeigt nur das Symbol, der Name bleibt in `aria-label` und `title`. So läuft die Leiste
+  ab 1000 px Breite nicht über; kompakt wird die Leiste nur im ungünstigsten Fall (viele Marken).
   „Fehlerprotokoll …“ im Menü „Darstellung und Hilfe“ der Titelleiste ist die Fehlersuche der App.
 - **Koordinaten:** Ergebnisse der Geodienste und Bestätigungen zur Lage gelten nur, solange die Koordinaten zur Adresse
   in den Stammdaten passen. Fehlen sie oder wurde die Adresse geändert (auch zu einer ohne Straße, für die

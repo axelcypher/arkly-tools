@@ -140,7 +140,9 @@ kein „eingehalten“ erzeugen:
   1,80 m) als Geschosshöhe ein, ebenso den Abstand zu einer Galerie oder einem Podest über nur einem Teil des Grundrisses.
   Entspricht die Höhe (auf 2 cm) dem Versatz zu einem höheren Geschoss, das weniger als die Hälfte des unteren
   Grundrisses überdeckt, und ist sie kleiner als die eines üblichen Geschosses, steht das Geschoss auf „prüfen“; die
-  Geschossfläche wird ohne und mit ihm angegeben. Grenze: 2,40 m lichte Höhe für Aufenthaltsräume (BauO NW 1962/1970:
+  Geschossfläche wird ohne und mit ihm angegeben. Überdeckt das höhere Geschoss 50 bis 95 %, gilt dasselbe, wenn der Versatz
+  unter 1,50 m liegt oder das untere Geschoss allein der Höhe wegen kein Vollgeschoss wäre (z. B. Galerie über 60 % bei
+  2,50 m Geschosshöhe); ab 95 % gilt der Grundriss als ganz überdeckt und die Höhe als richtig. Grenze: 2,40 m lichte Höhe für Aufenthaltsräume (BauO NW 1962/1970:
   2,50 m) zuzüglich Decken-/Dachaufbau – darüber ist die geforderte Höhe ohnehin erreicht. Geschosshöhe in QUADRIO
   berichtigen oder das Vollgeschoss festlegen.
 
@@ -168,12 +170,12 @@ zählen nirgends mit.
 
 Bedienung im Lageplan – wie in QUADRIO: Werkzeug „Polygon“ (P; Punkte setzen, Startpunkt, Doppelklick
 oder Enter schließt, Rücktaste löscht den letzten Punkt, Esc bricht ab) oder „Rechteck“ (R; zwei Ecken); Ecken von
-Gebäude und Flächen werden gefangen. „Auswahl“ (V): Klicken wählt eine Fläche, Ziehen verschiebt sie, Punkte
+Gebäude und Flächen werden gefangen. „Auswählen“ (V): Klicken wählt eine Fläche, Ziehen verschiebt sie, Punkte
 ziehen ändert sie, ◇ in der Kantenmitte ziehen fügt einen Punkt ein, Entf/Rück löscht die Fläche. Rechtsklick (oder
 die Kontextmenütaste) öffnet das gemeinsame Menü der Suite: auf einem Punkt „Punkt löschen“ (gesperrt mit Grund „Nur noch 3 Punkte“, wenn
 nur noch drei Punkte da sind), auf einer Fläche bzw. der Auswahl „kopieren“, „duplizieren“, „Einfügen“ und „löschen“
 (dieselben Befehle wie Strg+C/D/V und Entf; die Kürzel stehen rechts im Menü), auf der Kante eines Flurstücks „Flurstück löschen“, im Leeren
-„Einfügen“ und „Einpassen“. Das Menü gibt es nur im Werkzeug „Auswahl“ und nicht während des Zeichnens.
+„Einfügen“ und „Einpassen“. Das Menü gibt es nur im Werkzeug „Auswählen“ und nicht während des Zeichnens.
 Im dunklen Schema mit „Zeichenfläche abdunkeln“ werden die Füllungen der Lageplanflächen vorgerechnet
 (`planFuellungDunkel`), damit sie nach dem Filter der Zeichenfläche im Ton der Farbmarken der Flächenbilanz erscheinen;
 die Farbmarken bleiben in der Originalfarbe. Über einer Unterlage (Bild, PDF) weicht der Ton dort etwas ab, weil der Grund nicht die helle Planfarbe ist. Mausrad zoomt (nur den Plan), mittlere Maustaste,
@@ -207,7 +209,7 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   Unterlage und dann den Zielpunkt im Plan klicken (Pfeil zeigt die Verschiebung). Ein Zug am Regler „Deckkraft“ ist
   ein Rückgängig-Schritt; „Entfernen“ nimmt sie heraus (rückgängig mit Strg+Z).
 - **Grundstücksgrenze:** Das Werkzeug „Grenze“ (G) zeichnet das Flurstück als Polygon (mehrere nacheinander möglich,
-  der Entwurf erscheint strichpunktiert ohne Füllung). Im Werkzeug „Auswahl“ wählt ein Klick auf die Kante ein
+  der Entwurf erscheint strichpunktiert ohne Füllung). Im Werkzeug „Auswählen“ wählt ein Klick auf die Kante ein
   Flurstück; seine Punkte lassen sich ziehen, über ◇ einfügen und per Rechtsklick-Menü löschen, Entf löscht das
   Flurstück. Die Leiste „Grenze“ (sobald es ein Flurstück gibt) listet die Flurstücke mit Fläche
   und entfernt sie einzeln. Die strichpunktierte Linie in Plan und Druck ist dann die gezeichnete Grenze;

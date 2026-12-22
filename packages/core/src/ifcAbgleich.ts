@@ -86,6 +86,8 @@ export function ifcHinzufuegen(p: Project, r: IfcImportResult): Project {
 export interface AbgleichErgebnis {
   project: Project;
   bericht: string[];
+  /** Hinweise des Imports auf unsichere Geschosshöhen, soweit die Höhe wirklich ins Projekt kam (nicht bei einer Höhe von Hand) */
+  hoehenHinweise: string[];
   zaehler: { aktualisiert: number; neu: number; entfernt: number; behalten: number; konflikte: number; uebersprungen: number };
 }
 
@@ -321,7 +323,11 @@ export function ifcAbgleichen(p: Project, r: IfcImportResult, o: AbgleichOptione
   bericht.unshift(
     `Abgleich mit der IFC: ${z.aktualisiert} aktualisiert, ${z.neu} neu, ${z.entfernt} entfernt${z.behalten ? `, ${z.behalten} von Hand geänderte behalten` : ''}${z.konflikte ? `, ${z.konflikte} mit Konflikt (Ihre Angabe bleibt)` : ''}${z.uebersprungen ? `, ${z.uebersprungen} von Hand gelöschte nicht wieder angelegt` : ''}.`,
   );
-  return { project, bericht, zaehler: z };
+  const hoeheUebernommen = (id: string) => {
+    const ns = r.storeys.find((s) => s.id === id);
+    return !!ns && ergebnis.get(ns)?.hoehe === ns.hoehe;
+  };
+  return { project, bericht, hoehenHinweise: r.hoehenHinweise.filter((h) => hoeheUebernommen(h.geschoss)).map((h) => h.text), zaehler: z };
 }
 
 function formenAbgleichen(os: Storey, ns: Storey, k: Kontext): Shape[] {

@@ -107,6 +107,8 @@ interface EditorState extends VerlaufStand<Project> {
   /** wiederhergestellten Zwischenstand verwerfen: zurück zum Stand der Datei bzw. zum leeren Projekt */
   verwerfen: () => void;
   newProject: () => void;
+  /** aus einem IFC-Modell neu angelegtes Projekt: hat noch keine Datei und gilt deshalb als ungespeichert */
+  importiertesLaden: (p: Project) => void;
   /** nach dem Speichern: Datei und das gespeicherte (ggf. mit der Datei zusammengeführte) Projekt */
   markSaved: (gespeichert: Project, datei: string, vorher: Project, dokument: number) => void;
 
@@ -219,6 +221,10 @@ export const useEditor = create<EditorState>((set, get) => {
     newProject: () => {
       get().loadProject(createProject());
       set({ begonnen: true });
+    },
+    importiertesLaden: (p) => {
+      get().loadProject(p);
+      set({ dirty: true });
     },
     markSaved: (gespeichert, datei, vorher, dokument) => {
       // inzwischen ein anderes Projekt geladen: Ergebnis nicht auf das neue Dokument übertragen

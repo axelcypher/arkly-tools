@@ -127,7 +127,7 @@ export function AntragEinstellungen() {
 
       <Karte
         titel="Antragsmerkmale"
-        text="Merkmale eines Antrags, von denen Formularteile und Dokumente abhängen können (z. B. Gebäudeklasse). Jeder Antrag hat seine eigenen Werte (in den Antragsdaten unter „Antragsmerkmale“ gewählt); ein neuer Antrag übernimmt einmalig die Vorgabe – spätere Änderungen hier ändern bestehende Anträge nicht. Bedingungen stellst du im Formular über „Einrichten“ und bei den Antragsdokumenten ein."
+        text="Merkmale eines Antrags, von denen Formularteile und Dokumente abhängen können (z. B. Gebäudeklasse). Jeder Antrag hat seine eigenen Werte (in den Antragsdaten unter „Antragsmerkmale“ gewählt); ein neuer Antrag übernimmt einmalig die Vorgabe – spätere Änderungen hier ändern bestehende Anträge nicht. Bedingungen lassen sich im Formular über „Einrichten“ und bei den Antragsdokumenten einstellen."
       >
         <table className="summary-table text felder es-katalog" data-sortier-liste="">
           <thead>

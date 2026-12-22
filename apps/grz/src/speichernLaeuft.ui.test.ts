@@ -4,18 +4,23 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '@core/model';
 import { createProject } from '@core/model';
+import { zwischenstandLaden } from '@core/platform/zwischenstand';
 import { hinweiseLeeren } from '@core/ui/Hinweis';
 import type { GewaehltesProjekt } from '@core/ui/ProjektWahl';
 import { App } from './App';
+import type { Geoeffnet } from './datei';
+import { gleicheDatei } from './datei';
 import { useGrz } from './store';
 
 /** Speichern ohne Dateisystem: jeder Aufruf hängt, bis der Test ihn freigibt; Öffnen aus ATLAS von Hand auslösen */
 const mock = vi.hoisted(() => ({
   laeufe: [] as { project: Project; fertig: (ok?: boolean) => void }[],
+  oeffnen: null as null | ((r: Geoeffnet | null) => void),
   ausAtlas: null as null | ((g: GewaehltesProjekt) => Promise<boolean>),
 }));
 vi.mock('./datei', async (original) => ({
   ...(await original<typeof import('./datei')>()),
+  oeffnen: () => new Promise<Geoeffnet | null>((r) => (mock.oeffnen = r)),
   speichern: (project: Project, datei: string | null) => new Promise((resolve) => mock.laeufe.push({ project, fertig: (ok = true) => resolve(ok ? { datei: datei ?? 'Neu.oap', project } : null) })),
 }));
 vi.mock('@core/ui/dateiAusAtlas', async (original) => ({
@@ -66,6 +71,7 @@ afterEach(async () => {
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = '';
+  vi.unstubAllGlobals();
 });
 
 describe('Speichern und Verwerfen, während ein Speichern läuft', () => {
@@ -141,6 +147,81 @@ describe('Speichern und Verwerfen, während ein Speichern läuft', () => {
     await fertig(0);
     expect(await ergebnis!).toBe(true);
     expect(st()).toMatchObject({ dirty: false, project: { name: 'A1' } });
+  });
+
+  it('dieselbe Datei in anderer Schreibweise des Pfads gilt als dieselbe', async () => {
+    expect(gleicheDatei('P:\\Haus\\A.oap', 'p:/haus/a.oap')).toBe(true);
+    expect(gleicheDatei('P:\\Haus\\A.oap', 'P:\\Haus\\B.oap')).toBe(false);
+    expect(gleicheDatei(null, 'P:\\Haus\\A.oap')).toBe(false);
+    const alt = structuredClone(st().project);
+    act(() => st().load(alt, 'P:\\Haus\\A.oap', alt));
+    umbenennen('A1');
+    await act(async () => void mock.ausAtlas!({ project: alt, datei: 'p:/haus/a.oap', ordner: '', neu: false }));
+    await warten();
+    await klick('Speichern');
+    await fertig(0);
+    expect(st().project.name).toBe('A1');
+  });
+
+  it.each([
+    ['unverändert', null, 'Stand heute'],
+    ['ungespeichert, „Nicht speichern“', 'Nicht speichern', 'Stand heute'],
+    ['ungespeichert, „Speichern“', 'Speichern', 'Gestern geändert'],
+  ])('Datei aus ATLAS beim Start, ihr Zwischenstand wird noch gelesen – %s: es gilt der neueste Stand', async (fall, antwort, name) => {
+    const alt = { ...createProject(), name: 'Stand gestern' };
+    const neu = { ...structuredClone(alt), name: 'Stand heute' };
+    act(() => useGrz.setState({ project: createProject(), datei: null, basis: null, dirty: false, dokument: 0 }));
+    // ohne IndexedDB liest zwischenstandLaden nicht
+    vi.stubGlobal('indexedDB', {});
+    let frei!: (roh: unknown) => void;
+    const laden = zwischenstandLaden({
+      app: `test-${fall}`,
+      lesen: () => new Promise((r) => (frei = r)),
+      pruefen: () => ({ project: antwort ? { ...alt, name: 'Gestern geändert' } : alt }),
+      darf: () => st().dokument === 0,
+      uebernehmen: (r) => st().wiederherstellen(r.project, '/P/a.oap', alt),
+      abgelehnt: () => undefined,
+    });
+    let ergebnis!: Promise<boolean>;
+    await act(async () => void (ergebnis = mock.ausAtlas!({ project: neu, datei: '/P/a.oap', ordner: '/P', neu: false })));
+    await act(async () => {
+      frei({});
+      await laden;
+    });
+    await warten();
+    if (antwort) await klick(antwort);
+    if (antwort === 'Speichern') await fertig(0);
+    expect(await ergebnis).toBe(true);
+    expect(st()).toMatchObject({ dirty: false, datei: '/P/a.oap', project: { name } });
+  });
+
+  it('„Öffnen“ derselben Datei, beim Lesen weitergearbeitet und dann gespeichert: der ältere Stand ersetzt den gespeicherten nicht', async () => {
+    const alt = structuredClone(st().project);
+    act(() => st().load(alt, '/P/a.oap', alt));
+    await taste('o');
+    umbenennen('A1');
+    await act(async () => mock.oeffnen!({ project: alt, datei: '/P/a.oap', basis: alt, bericht: [] }));
+    await warten();
+    await klick('Speichern');
+    await fertig(0);
+    expect(st()).toMatchObject({ dirty: false, project: { name: 'A1' } });
+    // Gegenprobe: eine andere Datei wird geladen
+    await taste('o');
+    const andere = { ...createProject(), name: 'Andere' };
+    await act(async () => mock.oeffnen!({ project: andere, datei: '/P/b.oap', basis: andere, bericht: [] }));
+    await warten();
+    expect(st()).toMatchObject({ dirty: false, project: { name: 'Andere' }, datei: '/P/b.oap' });
+  });
+
+  it('aus einem IFC-Modell geöffnet: gilt als ungespeichert, „Neu“ fragt nach', async () => {
+    await taste('o');
+    await act(async () => mock.oeffnen!({ project: { ...createProject(), name: 'Aus IFC' }, datei: '/P/Haus.oap', basis: null, bericht: [] }));
+    await warten();
+    expect(st()).toMatchObject({ dirty: true, wiederhergestellt: null, project: { name: 'Aus IFC' } });
+    await taste('n');
+    expect(frage()?.textContent).toContain('Aus IFC');
+    await klick('Abbrechen');
+    expect(st().project.name).toBe('Aus IFC');
   });
 
   it('Rückmeldung „Gespeichert“ nur nach gelungenem Speichern', async () => {

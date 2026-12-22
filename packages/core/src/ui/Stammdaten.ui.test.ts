@@ -294,7 +294,7 @@ describe('Planungsphase', () => {
       root.render(createElement(StammdatenKnopf, { project: { name: 'Test', meta: { ...leereMeta(), projektcode: 'BS9' } }, onAendern: geaendert }));
     });
     const sel = host.querySelector('.sd-phase-kopf select') as HTMLSelectElement;
-    expect(host.querySelector(`label[for="${sel.id}"]`)!.textContent).toBe('Planungsphase');
+    expect(host.querySelector(`label.field-label[for="${sel.id}"]`)!.textContent).toBe('Planungsphase');
     waehle(sel, 'AP');
     expect(geaendert).toHaveBeenCalledWith(expect.objectContaining({ planphase: 'AP', projektcode: 'BS9' }), 'Test');
   });

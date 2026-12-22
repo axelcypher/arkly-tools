@@ -7,8 +7,10 @@ import { Symbol } from '@core/ui/Symbol';
 import { eingabeAbschliessen } from '@core/platform/eingabe';
 import { ifcAktualisierenAblauf } from '@core/platform/ifcAktualisieren';
 import { useEffect, useState } from 'react';
+import type { Project } from '@core/model';
 import { isTauri } from '@core/platform/files';
 import { logger } from '@core/platform/log';
+import { istPfad } from '@core/platform/pfade';
 import { zwischenstandAbwarten } from '@core/platform/zwischenstand';
 import { LogDialog } from '@core/ui/LogDialog';
 import { TitleBar } from '@core/ui/TitleBar';
@@ -26,7 +28,7 @@ import { KostenDruck } from './components/KostenDruck';
 import { KostenView } from './components/KostenView';
 import { MengenView } from './components/MengenView';
 import { bauteileAusModell, bauteileLaden } from './bauteile';
-import { IFC_OPTIONEN, oeffnen, speichern } from './datei';
+import { gleicheDatei, IFC_OPTIONEN, oeffnen, speichern } from './datei';
 import type { MengenBezug } from './mengen';
 import { katalogUebernehmen } from './katalogSpeicher';
 import { neuesProjekt, useKosten, verwerfenFrageAnmelden, vorgabeAbwarten } from './store';
@@ -95,6 +97,18 @@ async function zwischenstandVerwerfen(): Promise<void> {
 
 verwerfenFrageAnmelden(verwerfenOk);
 
+/**
+ * Gelesene Projektdatei öffnen. `vorher`: Stand der App, bevor nach ungespeicherten Änderungen gefragt wurde. Wurde dieselbe
+ * Datei seitdem gespeichert, ist `p` der ältere Stand – dann bleibt das offene Projekt.
+ */
+function gelesenesOeffnen(p: Project, datei: string, vorher: { basis: Project | null; dokument: number }) {
+  const jetzt = useKosten.getState();
+  const gespeichert = jetzt.dokument === vorher.dokument && jetzt.basis !== vorher.basis;
+  if (!gespeichert || !gleicheDatei(jetzt.datei, datei)) jetzt.load(p, datei, p);
+  // nach dem Speichern weitergearbeitet und „Nicht speichern“ gewählt: zurück zum gespeicherten Stand
+  else if (jetzt.dirty) jetzt.verwerfen();
+}
+
 export function App() {
   const name = useKosten((s) => s.project.name);
   const dirty = useKosten((s) => s.dirty);
@@ -142,12 +156,11 @@ export function App() {
   const [begonnen, setBegonnen] = useState(false);
   /** Projekt aus der Projektübersicht bzw. aus dem Projektbrowser von ATLAS übernehmen – false, wenn abgebrochen */
   const projektGewaehlt = async (g: GewaehltesProjekt) => {
-    const vorher = useKosten.getState().basis;
+    // erst den Zwischenstand der letzten Sitzung lesen lassen: er bringt seinen eigenen Dateistand mit
+    await zwischenstandAbwarten();
+    const vorher = useKosten.getState();
     if (!(await verwerfenOk())) return false;
-    // dieselbe Datei, die eben noch gespeichert wurde: g.project ist der ältere Stand – das offene Projekt bleibt
-    const jetzt = useKosten.getState();
-    if (jetzt.datei !== g.datei || jetzt.basis === vorher) jetzt.load(g.project, g.datei, g.project);
-    else if (jetzt.dirty) jetzt.verwerfen();
+    gelesenesOeffnen(g.project, g.datei, vorher);
     setBericht([]);
     setBegonnen(true);
     setProjekteOffen(false);
@@ -181,7 +194,9 @@ export function App() {
         if ((jetzt.dokument !== vorher.dokument || jetzt.project !== vorher.project) && !(await verwerfenOk())) return;
         // Wände des neuen Modells erst jetzt: nach „Abbrechen“ bleibt das offene Projekt mit seinen eigenen
         if (r.extract) bauteileAusModell(r.project, r.extract);
-        useKosten.getState().load(r.project, r.datei, r.basis);
+        // aus einem IFC-Modell (ohne Dateistand): noch nirgends gespeichert. Ohne Pfad (Browser) sagt der Name nicht, ob es dieselbe Datei ist
+        if (r.basis && istPfad(r.datei)) gelesenesOeffnen(r.project, r.datei, vorher);
+        else useKosten.getState().load(r.project, r.datei, r.basis, !r.basis);
         setBericht(r.bericht);
         setBegonnen(true);
       }

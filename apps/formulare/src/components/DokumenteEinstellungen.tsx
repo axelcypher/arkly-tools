@@ -167,7 +167,7 @@ export function DokumenteEinstellungen() {
     <>
       <Karte
         titel="Antragsvorlagen"
-        text="Zusammenstellungen der Antragsdokumente je Art von Antrag. Beim Festlegen des Antragsumfangs wird die Vorlage zur Antragsart der aktiven Fassung vorgeschlagen (z. B. BAUA → Bauantrag). Welche Dokumente dazugehören, legst du unten bei den Antragsdokumenten fest – „Dokumente“ führt dorthin."
+        text="Zusammenstellungen der Antragsdokumente je Art von Antrag. Beim Festlegen des Antragsumfangs wird die Vorlage zur Antragsart der aktiven Fassung vorgeschlagen (z. B. BAUA → Bauantrag). Welche Dokumente dazugehören, wird unten bei den Antragsdokumenten festgelegt – „Dokumente“ führt dorthin."
       >
         <table className="summary-table text felder es-katalog es-vorlagen" data-sortier-liste="">
           <thead>

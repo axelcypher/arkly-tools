@@ -455,7 +455,8 @@ code.po-pfad,
 }
 
 /* Vorschau: abwählen, Warnungen */
-.po-wahl {
+/* spezifischer als `.summary-table input:is([type=checkbox] …)` in base.css, das den Rand sonst auf 0 setzt */
+.po-plan .summary-table input.po-wahl {
   margin: 0 var(--s1) 0 0;
   vertical-align: -2px;
 }

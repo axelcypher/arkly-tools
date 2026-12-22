@@ -3637,6 +3637,7 @@ button.ungespeichert::after {
 /* Knopf neben einer Liste bleibt oben, statt mit der Liste zu wachsen */
 .einst-feldzeile > button {
   align-self: flex-start;
+  min-height: var(--ctl-h);
 }
 /* Platzhalter-Chips nur am Eintrag mit dem Fokus (wie die kompakten Namensfelder): die lange Seite bleibt ruhig */
 .einst-eintrag:not(:focus-within) .ph-chips {
@@ -3998,6 +3999,9 @@ button.marke:hover:not(:disabled) {
   color: var(--text);
   white-space: nowrap;
   vertical-align: top;
+  /* Abstand und durchgehende Zeilenlinie wie am td daneben */
+  padding-block: 3px;
+  border-top: 1px solid var(--line-soft);
 }
 
 /* Balken.tsx: Fortschritt und Verteilung */

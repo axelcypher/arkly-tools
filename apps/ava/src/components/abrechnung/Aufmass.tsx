@@ -366,11 +366,11 @@ export function AufmassAnsicht() {
           id: 'neu',
           rang: 2,
           inhalt: (
-            <button onClick={() => void standNeu()} title="Nächste Abschlags- bzw. die Schlussrechnung anlegen">
-              <Symbol name="plus" /> Abrechnungsstand hinzufügen
+            <button onClick={() => void standNeu()} title="Abrechnungsstand hinzufügen – die nächste Abschlagsrechnung">
+              <Symbol name="plus" /> Abrechnungsstand
             </button>
           ),
-          menue: { text: 'Neuer Abrechnungsstand', symbol: 'plus', aktion: () => void standNeu() },
+          menue: { text: 'Abrechnungsstand hinzufügen', symbol: 'plus', aktion: () => void standNeu() },
         },
         {
           id: 'filter',

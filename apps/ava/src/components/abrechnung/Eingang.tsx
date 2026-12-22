@@ -7,9 +7,10 @@ import { Karte } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
 import { useCallback, useEffect, useState } from 'react';
 import { bestaetigen, fehlerText, frageText, meldung } from '@core/ui/Rueckfrage';
+import { logger } from '@core/platform/log';
 import { ordnerWaehlen } from '@core/platform/projektordner';
 import type { OrdnerEintrag } from '@core/projektdatei';
-import { ablageNachtragen, mailEntwurf, rechnungsDateiname, scanAblegen, auftragsordner, TeilweiseAbgelegt } from '../../abrechnung/ablauf';
+import { ablageNachtragen, mailEntwurf, rechnungsDateiname, scanAblegen, auftragsordner, TeilweiseAbgelegt, VersandNichtVermerkt } from '../../abrechnung/ablauf';
 import { regexText } from '@core/namensschema';
 import { dateinameSicher } from '../../abrechnung/benennung';
 import { gewerkZweistellig } from '../../abrechnung/gewerk';
@@ -22,6 +23,7 @@ import { RechnungPruefen } from './RechnungPruefen';
 import { ListenEintrag } from '@core/ui/ListenEintrag';
 import { listenTasten } from '../tastatur';
 
+const log = logger('rechnung');
 
 /**
  * Rechnungseingang: die frischen Scans aus dem Scanordner (neueste zuerst) mit Vorschau und die erfassten
@@ -109,7 +111,11 @@ export function Eingang() {
       setGewaehlt(null);
       setDatensatz(null);
       await laden();
-      await useAva.getState().neuLaden();
+      // der Scan ist abgelegt: scheitert nur das Einlesen des Projekts, ist das kein „nicht abgelegt“
+      await useAva
+        .getState()
+        .neuLaden()
+        .catch((x) => log.warn('Projekt nach dem Ablegen nicht neu gelesen', x));
       const abgelegt = r.ava.rechnungen.find((x) => x.id === d.id)!;
       // abgelegt, aber der Scan liegt noch im Scanordner: bleibt als Warnung stehen – sonst wird er noch einmal erfasst
       if (r.warnung)
@@ -148,7 +154,7 @@ export function Eingang() {
       avaSetzen(ava);
       zeigeHinweis({ id: 'mail', text: `Mailentwurf für Nr. ${String(r.nr)} geöffnet – bitte im Mailprogramm prüfen und senden.` });
     } catch (x) {
-      await meldung('Mailentwurf nicht erstellt', x instanceof Error ? x.message : String(x), x);
+      await meldung(x instanceof VersandNichtVermerkt ? 'Versand nicht vermerkt' : 'Mailentwurf nicht erstellt', x instanceof Error ? x.message : String(x), x);
     }
   };
 

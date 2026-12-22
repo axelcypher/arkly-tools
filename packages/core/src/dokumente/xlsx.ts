@@ -118,8 +118,9 @@ export function formatieren(wert: number, format: string, datum1904 = false): st
     const hatZeit = /h/i.test(f);
     return [hatDatum ? datum : '', hatZeit ? zeit : ''].filter(Boolean).join(' ') || datum;
   }
-  // wörtliches "%" (Zahl ist schon in Prozent) rechnet Excel nicht um
-  if (/^General\s*"%"$/i.test(f)) return `${zahlDE(wert)} %`;
+  // wörtliches "%" bzw. \% am Ende (Zahl ist schon in Prozent) rechnet Excel nicht um
+  const vorProzent = /^(.*?[0#?]|General)(?:\s|\\ )*(?:"\s*%\s*"|\\%)\s*$/i.exec(f)?.[1];
+  if (vorProzent) return `${formatieren(wert, vorProzent)} %`;
   if (/%/.test(f.replace(/"[^"]*"|\\./g, ''))) return `${zahlDE(wert * 100, (/0\.(0+)/.exec(f)?.[1].length ?? 0))} %`;
   const nach = /0\.(0+)/.exec(f)?.[1].length;
   if (/#,##0|0,0/.test(f)) return wert.toLocaleString('de-DE', { minimumFractionDigits: nach ?? 0, maximumFractionDigits: nach ?? 0 });

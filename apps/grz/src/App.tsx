@@ -5,6 +5,7 @@ import { ifcAktualisierenAblauf } from '@core/platform/ifcAktualisieren';
 import { useState } from 'react';
 import { isTauri } from '@core/platform/files';
 import { logger } from '@core/platform/log';
+import { istPfad } from '@core/platform/pfade';
 import { zwischenstandAbwarten } from '@core/platform/zwischenstand';
 import { LogDialog } from '@core/ui/LogDialog';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
@@ -16,6 +17,7 @@ import { gespeichertMelden } from '@core/ui/gespeichertMelden';
 import type { GewaehltesProjekt } from '@core/ui/ProjektWahl';
 import { ProjektEinstieg, ProjektWahl } from '@core/ui/ProjektWahl';
 import { useProjektdateiAusAtlas } from '@core/ui/dateiAusAtlas';
+import type { Project } from '@core/model';
 import { createProject } from '@core/model';
 import { aenderungenSpeichern, meldung, oeffnenFehlgeschlagen } from '@core/ui/Rueckfrage';
 import { Bericht, ZwischenstandHinweis } from '@core/ui/Bericht';
@@ -25,7 +27,7 @@ import { ExcelDialog } from '@core/ui/ExcelDialog';
 import { GrzGfzView } from './components/GrzGfzView';
 import { NachweisDruck } from './components/NachweisDruck';
 import type { IfcBericht } from './datei';
-import { IFC_OPTIONEN, ifcBericht, oeffnen, speichern } from './datei';
+import { gleicheDatei, IFC_OPTIONEN, ifcBericht, oeffnen, speichern } from './datei';
 import { useWerkzeugTeile } from './components/Werkzeuge';
 import { hatLageplan, useGrz, verwerfenFrageAnmelden } from './store';
 
@@ -90,6 +92,18 @@ async function zwischenstandVerwerfen(): Promise<void> {
 
 verwerfenFrageAnmelden(verwerfenOk);
 
+/**
+ * Gelesene Projektdatei öffnen. `vorher`: Stand der App, bevor nach ungespeicherten Änderungen gefragt wurde. Wurde dieselbe
+ * Datei seitdem gespeichert, ist `p` der ältere Stand – dann bleibt das offene Projekt.
+ */
+function gelesenesOeffnen(p: Project, datei: string, vorher: { basis: Project | null; dokument: number }) {
+  const jetzt = useGrz.getState();
+  const gespeichert = jetzt.dokument === vorher.dokument && jetzt.basis !== vorher.basis;
+  if (!gespeichert || !gleicheDatei(jetzt.datei, datei)) jetzt.load(p, datei, p);
+  // nach dem Speichern weitergearbeitet und „Nicht speichern“ gewählt: zurück zum gespeicherten Stand
+  else if (jetzt.dirty) jetzt.verwerfen();
+}
+
 export function App() {
   const name = useGrz((s) => s.project.name);
   const dirty = useGrz((s) => s.dirty);
@@ -128,12 +142,11 @@ export function App() {
   const werkzeuge = useWerkzeugTeile(einstieg ? 'Erst Projekt öffnen oder neu beginnen' : undefined);
   /** Projekt aus der Projektübersicht bzw. aus dem Projektbrowser von ATLAS übernehmen – false, wenn abgebrochen */
   const projektGewaehlt = async (g: GewaehltesProjekt) => {
-    const vorher = useGrz.getState().basis;
+    // erst den Zwischenstand der letzten Sitzung lesen lassen: er bringt seinen eigenen Dateistand mit
+    await zwischenstandAbwarten();
+    const vorher = useGrz.getState();
     if (!(await verwerfenOk())) return false;
-    // dieselbe Datei, die eben noch gespeichert wurde: g.project ist der ältere Stand – das offene Projekt bleibt
-    const jetzt = useGrz.getState();
-    if (jetzt.datei !== g.datei || jetzt.basis === vorher) jetzt.load(g.project, g.datei, g.project);
-    else if (jetzt.dirty) jetzt.verwerfen();
+    gelesenesOeffnen(g.project, g.datei, vorher);
     setBericht(null);
     setNeuBegonnen(true);
     setProjekteOffen(false);
@@ -157,7 +170,9 @@ export function App() {
         // während der Dateiwahl bzw. des Lesens weitergearbeitet: erst nach Rückfrage ersetzen
         const jetzt = useGrz.getState();
         if ((jetzt.dokument !== vorher.dokument || jetzt.project !== vorher.project) && !(await verwerfenOk())) return;
-        useGrz.getState().load(r.project, r.datei, r.basis);
+        // aus einem IFC-Modell (ohne Dateistand): noch nirgends gespeichert. Ohne Pfad (Browser) sagt der Name nicht, ob es dieselbe Datei ist
+        if (r.basis && istPfad(r.datei)) gelesenesOeffnen(r.project, r.datei, vorher);
+        else useGrz.getState().load(r.project, r.datei, r.basis, !r.basis);
         setBericht(r.basis === null ? ifcBericht(r.project, r.bericht, 'import') : null);
         setNeuBegonnen(true);
       }

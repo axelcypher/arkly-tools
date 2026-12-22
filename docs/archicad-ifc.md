@@ -110,10 +110,14 @@ Beim **Dachgeschoss** reicht der Umriss bis dorthin, wo die Dachhaut die Fußbod
 [Dachform und Gauben](dach-und-gauben.md).
 
 Geschosshöhen ergeben sich aus der Kote des nächsten Geschosses *darüber*. Darüber liegt nur, was mindestens 1,50 m höher
-ist und mindestens die Hälfte des unteren Grundrisses überdeckt; weniger als 1,50 m genügt nur, wenn es ihn ganz überdeckt
-(Kriechkeller). Ein Anbau daneben, ein Podest oder eine Galerie bestimmt die Höhe also nicht – dann zählt die Oberkante der
-Wände. Überdeckt ein Geschoss einen Teil des Grundrisses, nennt der Importbericht die angesetzte Höhe zum Prüfen. Die 1,50 m
-und die Hälfte sind Festlegungen des Tools. Geschosse auf gleicher Kote (z. B. „Lageplan“ neben „UG“) zählen nicht.
+ist und mindestens die Hälfte des unteren Grundrisses überdeckt. Liegt ein Fußboden weniger als 1,50 m höher, entscheiden die
+Bauteile (Wände, Stützen, Fenster, Türen, Räume) des unteren Geschosses: Enden sie dort, ist es ein Kriechkeller und seine Höhe
+reicht bis zu diesem Fußboden – auch wenn er größer ist als das EG. Reichen sie weiter, ist es ein Podest, das die Höhe nicht
+bestimmt; nur wenn der Fußboden den Grundriss ganz überdeckt, endet das Geschoss trotzdem dort. Ein Anbau daneben, ein Podest
+oder eine Galerie bestimmt die Höhe also nicht – ohne ein Geschoss darüber zählt die Oberkante der Wände. Überdeckt ein Geschoss
+nur einen Teil des Grundrisses oder reichen die Bauteile über einen so nahen Fußboden hinaus, nennt der Importbericht die
+angesetzte Höhe zum Prüfen; beim Aktualisieren nur, wenn sie ins Projekt kam (nicht bei einer Höhe von Hand). Die 1,50 m und die
+Hälfte sind Festlegungen des Tools. Geschosse auf gleicher Kote (z. B. „Lageplan“ neben „UG“) zählen nicht.
 
 ## Lageplan-Geschoss
 

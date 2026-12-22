@@ -101,7 +101,7 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
     if (bearbeiten) setBearbeiten(null);
     if (![...alle.values()].some((m) => m.size)) return schonGespeichert();
     try {
-      await dateiSpeichern(xlsxAendern(datei.bytes, alle));
+      await dateiSpeichern(xlsxAendern(datei.bytes, alle), datei);
     } catch (e) {
       setFehler(e instanceof Error ? e.message : String(e));
     }

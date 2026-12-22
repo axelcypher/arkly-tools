@@ -544,7 +544,8 @@ Gemeinsamer Satz in `ui/Symbol.tsx` (Raster 24, Linie 2, runde Enden, Farbe des 
 `aria-label`); mit `titel` ist es ein benanntes Bild.
 
 - Werkzeuge: `auswahl`, `polygon`, `rechteck`, `erkennen` (Fläche aus dem Plan), `lineal` (Messen), `kalibrieren`, `einpassen`, `raster`,
-  `grenze` (Grundstücksgrenze mit Grenzpunkten), `ausrichten` (Unterlage auf einen Punkt schieben).
+  `grenze` (Grundstücksgrenze mit Grenzpunkten), `ausrichten` (Unterlage auf einen Punkt schieben). Das Werkzeug
+  `auswahl` (Taste V) heißt in jeder App „Auswählen“.
 - Befehle: `speichern`, `drucken`, `export`, `kopie`, `einfuegen`, `muell`, `rueckgaengig`, `wiederholen`, `plus`,
   `suche`, `stift`, `neuLaden` (neu einlesen), `zahnrad` (einstellen), `stapel` (Duplizieren).
 - Ausgaben, in jeder App gleich: PDF `formular`, Excel `tabelle`, Drucken `drucken` (auch der Hauptknopf, der die
@@ -661,8 +662,9 @@ Zurücksetzen, Sonderfunktionen. Feste Namen, in allen Apps gleich:
   - Wer Vorlage oder Ziel wählen will, nimmt „Datei → Exportieren → Excel …“.
 - Weitere sprechende Menünamen („Unterlage“, „Einrichtung“, „LV“) nur für eine Gruppe von mindestens drei
   zusammengehörigen Befehlen. Menüknöpfe zum selben Gegenstand zusammenlegen („Neues LV ▾“ und „LV ▾“ → „LV ▾“).
-  Keine geteilten Knöpfe (Befehl plus Pfeil in einem): Hauptbefehl als Knopf, Varianten im Menü daneben – etwa
-  „Position hinzufügen“ (mit Symbol `plus`) und „Weitere … ▾“ mit Kostenrisiko und Gliederung.
+  Keine geteilten Knöpfe (Befehl plus Pfeil in einem): Hauptbefehl als Knopf, Varianten im Menü daneben – in einer
+  Leiste etwa „Position“ (mit Symbol `plus`) und „Hinzufügen ▾“, außerhalb einer Leiste (`.button-row`) mit Verb
+  „Position hinzufügen“ und „Weitere … ▾“ mit Kostenrisiko und Gliederung (siehe „Listen“).
 - Menüknöpfe tragen Text und Aufklapp-Pfeil (`MenueKnopf`), „Mehr“ nur das Symbol `mehr` (`className="icon"`,
   `pfeil={false}`, `ariaLabel="Mehr"`, `title` „Mehr – weitere Befehle“); Größe siehe „Zielgrößen“.
 - Schaltet ein Menü zwischen Ansichten um (ATLAS: „Einrichtung“ mit Struktur, Vorlagen, Einstellungen), zeigt der
@@ -827,7 +829,8 @@ Werkzeugleiste liegt mit auf der Fläche (gleicher Grund, keine Linie). Baustein
 - `ZeichenKarte` (`.zeichen-karte`): Die Zeichenfläche füllt die Karte und bleibt hell (`.canvas`); Bedienhinweis,
   Koordinaten und Maßstab stehen in der Fußzeile der Karte, nicht über dem Plan: aus `fuss` oder, wenn sie tief in der
   Zeichenkomponente entstehen, über `ZeichenFussInhalt` (Portal in die Fußzeile der umgebenden Karte). „?“
-  (`KuerzelKnopf`) steht direkt nach dem Bedienhinweis. Ohne Inhalt
+  (`KuerzelKnopf`) steht direkt nach dem Bedienhinweis; sein Dialog hängt als Portal unter `.app`, nicht in der
+  Fußzeile (sonst erbte er deren gedämpfte Schrift). Ohne Inhalt
   bleibt die Fußzeile unsichtbar; was über `ZeichenFussInhalt` kommt, bleibt deshalb dauerhaft eingehängt (Koordinaten
   außerhalb des Plans als „–“, nicht ausgehängt), sonst springt die Höhe der Zeichenfläche. Je Fußzeile möglichst nur
   eine Einhängung: mehrere stehen in der Reihenfolge des Einhängens. `als="main"`, wenn die Zeichenfläche der
@@ -907,6 +910,10 @@ für Rückmeldungen, `role="alert"` für Fehler. `.warning` bleibt als Hinweis i
 jede App den Erfolg gleich über `gespeichertMelden()` – ein Hinweis „Gespeichert“ (siehe unten), der den vorigen ersetzt.
 Ein eigener Text nur, wenn das nicht reicht („Gespeichert – keine Änderungen“); keine eigene Meldung in der Leiste. Nicht
 gemeldet werden automatisches Speichern und ein Abbruch. Ein Fehler steht wie bisher als Fehlermeldung mit Grund.
+Dieser Hinweis ist als einziger befristet, denn er kommt bei jedem Speichern, nennt nichts zum Nachlesen und stimmt nach
+der nächsten Änderung nicht mehr: Er schließt nach 4 Sekunden – angehalten, solange Maus oder Fokus auf den Hinweisen
+liegt – und sofort bei der nächsten Eingabe außerhalb (Mausklick oder Taste; Umschalttasten allein, gehaltene Tasten und
+F6, das in den Hinweis führt, zählen nicht).
 
 **Hinweis nach einer Aktion** (`zeigeHinweis`, z. B. „Gespeichert unter …“ nach dem direkten Export):
 
@@ -919,7 +926,8 @@ gemeldet werden automatisches Speichern und ein Abbruch. Ein Fehler steht wie bi
   und öffnet die Liste in einem `Modal`; der Hinweis bleibt dabei stehen, damit der Dialog den Fokus an den Knopf
   zurückgeben kann und „Ordner öffnen“ erreichbar bleibt. Abschließende Aktionen wie „Ordner öffnen“ schließen ihn
   (`schliesst: true`).
-- **Dauer:** Er hält nichts auf, nimmt keinen Fokus und verschwindet nicht von selbst (WCAG 2.2.1). Er bleibt, bis man
+- **Dauer:** Er hält nichts auf, nimmt keinen Fokus und verschwindet nicht von selbst (WCAG 2.2.1; einzige Ausnahme:
+  „Gespeichert“ aus `gespeichertMelden()`, siehe „Rückmeldung nach ‚Speichern‘“). Er bleibt, bis man
   ihn schließt oder ein neuer Hinweis mit demselben Schlüssel (`id`, z. B. `'export'`) ihn ersetzt; der neue Text wird
   wieder angesagt.
 - **Stapel:** Verschiedene Hinweise stapeln sich, der neueste unten. Ab dem vierten fällt der älteste weg, aber nie
@@ -1044,7 +1052,7 @@ Baustein erweitert.
 | wählbare Zeile in `.list`                   | `ListenEintrag` (`.list-btn`); `mehrfach`, wenn mehrere Zeilen gewählt sein können           |
 | Wahl mit Titel und Erklärung                | `Auswahlkarten` (Breite über `--auswahlkarte-min`); `wert` `null`, solange nichts gewählt ist |
 | Zeile entfernen                             | `EntfernenKnopf` (Name „… entfernen“, `gesperrt` mit Grund, `hinweis` zur Folge)             |
-| Rückmeldung nach „Speichern“                | `gespeichertMelden(text?)` (siehe „Meldungen im Inhalt“)                                     |
+| Rückmeldung nach „Speichern“                | `gespeichertMelden(text?)`, befristet (siehe „Meldungen im Inhalt“)                          |
 | Maßstab in der Fußzeile, Werkzeuggruppe     | `Massstabsleiste`, `.tb-werkzeuge`                                                           |
 | Tastenkürzel der Zeichenfläche              | `KuerzelKnopf` (Knopf, Taste „?“ und Liste), in der Fußzeile direkt nach dem Bedienhinweis   |
 | Ordner, Gliederung                          | `Baum`                                                                                       |

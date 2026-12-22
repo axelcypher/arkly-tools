@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act, createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -255,6 +258,16 @@ describe('Kürzelhilfe, Entfernen, Auswahlkarten', () => {
     expect(dialog()).toHaveLength(0);
     act(() => knopf(host, 'Alle Tastenkürzel …').click());
     expect(dialog()).toHaveLength(1);
+  });
+
+  it('KuerzelKnopf: Der Dialog hängt unter .app statt in der Fußzeile, mit durchgehenden Zeilenlinien', () => {
+    const host = render(createElement('div', { className: 'karte-fuss' }, createElement(KuerzelKnopf, { kuerzel: [{ tasten: 'Strg+Z', text: 'rückgängig' }] })));
+    act(() => knopf(host, 'Alle Tastenkürzel …').click());
+    const ebene = document.querySelector('.modal-backdrop')!;
+    expect(ebene.closest('.karte-fuss')).toBeNull();
+    expect(ebene.parentElement).toBe(host);
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'base.css'), 'utf8');
+    expect(css).toMatch(/\.kuerzel-tabelle th\[scope='row'\] \{[^}]*border-top: 1px solid var\(--line-soft\)/);
   });
 
   it('EntfernenKnopf: nennt den Gegenstand, löst die Zeile nicht mit aus; gesperrt mit Grund, aber erreichbar', () => {

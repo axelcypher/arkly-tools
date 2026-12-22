@@ -375,13 +375,13 @@ export function Arbeitsflaeche() {
       fuss={
         <>
           {foto && hinweis && (
-            <span className="ef-hinweis-text" aria-live="polite">
+            <span className="ef-hinweis-text kuerzen" title={hinweis} aria-live="polite">
               {hinweis}
             </span>
           )}
           <KuerzelKnopf kuerzel={KUERZEL} />
-          {/* Koordinaten nehmen ihren Platz auch ohne Maus ein (unsichtbarer Platzhalter gleicher Länge): sonst bräche der
-              Hinweis je nach Mausposition um und die Fläche änderte ihre Höhe */}
+          {/* Koordinaten nehmen ihren Platz auch ohne Maus ein (unsichtbarer Platzhalter gleicher Länge): sonst würde der
+              Hinweis je nach Mausposition anders gekürzt und die Fläche änderte ihre Höhe */}
           {foto && (
             <span className="ef-koord">
               <span className="ef-platzhalter" aria-hidden="true">

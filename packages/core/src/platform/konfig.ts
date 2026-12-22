@@ -452,11 +452,20 @@ export interface KonfigOptionen {
   still?: boolean;
 }
 
+/**
+ * Nummer des zuletzt begonnenen Lesens bzw. beendeten Schreibens und je Bereich die des gemerkten Stands: Ein vor einer
+ * Änderung begonnenes, langsames Lesen (Netzlaufwerk) überholt den neueren Stand nicht.
+ */
+let vorgaenge = 0;
+const gemerkt = new Map<string, number>();
+
 /** Rohtext gelesen bzw. geschrieben: Stand für das Nachlesen und für `bueroName` & Co. (immer derselbe Inhalt) */
-function standMerken(bereich: string, optionen: KonfigOptionen, text: string | null, wert: unknown) {
+function standMerken(bereich: string, optionen: KonfigOptionen, text: string | null, wert: unknown, nr: number) {
   if (optionen.lokal && !LOKALE_BEREICHE.includes(bereich)) return;
   // wer noch auf dem Lesefehler steht, liest jetzt neu – gleich, welcher Aufrufer den Bereich wieder lesen konnte
   if (gescheitert.delete(bereich)) queueMicrotask(() => bereicheMelden([bereich]));
+  if (nr < (gemerkt.get(bereich) ?? 0)) return;
+  gemerkt.set(bereich, nr);
   if (!beobachteterStand.has(bereich)) beobachteterStand.set(bereich, text);
   if (bereich === ALLGEMEIN) allgemeinRoh = wert;
   else if (bereich === BENUTZER) benutzerRoh = wert;
@@ -479,6 +488,7 @@ function browserText(bereich: string, optionen: KonfigOptionen): string | null {
 }
 
 function browserLesen(bereich: string, optionen: KonfigOptionen): unknown {
+  const nr = ++vorgaenge;
   const text = browserText(bereich, optionen);
   let wert: unknown = null;
   try {
@@ -486,14 +496,15 @@ function browserLesen(bereich: string, optionen: KonfigOptionen): unknown {
   } catch {
     // unbrauchbarer Inhalt zählt im Browser wie keiner
   }
-  standMerken(bereich, optionen, text, wert);
+  standMerken(bereich, optionen, text, wert, nr);
   return wert;
 }
 
 /** Rohinhalt eines Bereichs mit Ort (Desktop) */
 async function lesenMitOrt(o: KonfigOrt, bereich: string, optionen: KonfigOptionen): Promise<Roh | null> {
+  const nr = ++vorgaenge;
   const r = await lesenVonPlatte(o, bereich, optionen);
-  standMerken(bereich, optionen, r?.b64 ?? null, r?.wert ?? null);
+  standMerken(bereich, optionen, r?.b64 ?? null, r?.wert ?? null, nr);
   return r;
 }
 
@@ -590,7 +601,7 @@ function browserSchreiben(bereich: string, optionen: KonfigOptionen, wert: unkno
     log.warn(`Einstellungen „${bereich}“ nicht gespeichert`, e);
     throw new Error('Die Einstellungen ließen sich nicht speichern: Der Speicher des Browsers ist voll oder gesperrt.', { cause: e });
   }
-  standMerken(bereich, optionen, text, wert);
+  standMerken(bereich, optionen, text, wert, ++vorgaenge);
 }
 
 async function schreibenJetzt(bereich: string, wert: unknown, optionen: KonfigOptionen = {}): Promise<void> {
@@ -623,7 +634,7 @@ async function schreibenWenn(o: KonfigOrt, bereich: string, optionen: KonfigOpti
   } catch (e) {
     await schreibfehler(o, bereich, optionen, e);
   }
-  if (ok) standMerken(bereich, optionen, b64, wert);
+  if (ok) standMerken(bereich, optionen, b64, wert, ++vorgaenge);
   if (ok && !istLokal(bereich, optionen)) void spiegeln(o, bereich, b64);
   return ok;
 }

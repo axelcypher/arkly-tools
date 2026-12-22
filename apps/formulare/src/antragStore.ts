@@ -87,7 +87,7 @@ import { projektSchluessel } from './projekte';
 import type { FormularZustand, Zustaende } from './autofill';
 import { autoWerte } from './autofill';
 import type { DialogArt, Meldung, OapDatei } from './store';
-import { ablageVon, autofillAnbindung, entwurfVon, formularOrdner, karteMitAenderungen, mitAenderungen, profilFuer as wirksamesProfil, sperrAnbindung, unterordnerAnbindung, useFormulare, wertVon } from './store';
+import { ablageVon, autofillAnbindung, dokumentDateiAnlegen, entwurfVon, formularDateiAnlegen, formularOrdner, karteMitAenderungen, mitAenderungen, profilFuer as wirksamesProfil, sperrAnbindung, unterordnerAnbindung, useFormulare, wertVon } from './store';
 import { fragen } from '@core/ui/Rueckfrage';
 import { mitProjektAblage, projektAblageAus, projektAblageVon } from '@core/projektAblage';
 import { gleich } from './vorgabe';
@@ -101,7 +101,7 @@ import { zielpfadWirksam } from '@core/einstellungen/zielordner';
 import { pfadeUebernehmen } from '@core/einstellungen/uebernahme';
 import type { PfadWert } from '@core/einstellungen/verzeichnis';
 import { anzahl } from '@core/format';
-import { verbinde } from '@core/platform/pfade';
+import { ordnerRelativ, verbinde } from '@core/platform/pfade';
 import { heuteIso } from '@core/datum';
 
 const log = logger('formulare');
@@ -1087,7 +1087,7 @@ export const useAntrag = create<AntragState>((set, get) => {
               const { pdf, fehlend } = await pdfErzeugen(projekt, f.pfad);
               if (fehlend.length) throw new Error(`Zeichen lassen sich nicht drucken (${fehlend.join('; ')}) – bitte einzeln exportieren`);
               if (da) await ds.dokumentErsetzen(basis, pfad, pdf, da);
-              else await ds.dokumentAnlegen(basis, pfad, pdf);
+              else await dokumentDateiAnlegen(ds, basis, pfad, pdf);
               fertig.push({ pfad: f.pfad, name: ziel.name, ordner: ziel.ordner });
               log.info(`Exportiert: ${f.pfad} → ${verbinde(basis, pfad)}`);
             }
@@ -1784,7 +1784,7 @@ export const useAntrag = create<AntragState>((set, get) => {
         const da = await ds.projektordner.liesMitStand(basis, pfad).catch(() => null);
         if (da && !ersetzen) throw new Error(`${ziel.name} gibt es in ${ziel.ordner || 'diesem Ordner'} schon`);
         if (da) await ds.dokumentErsetzen(basis, pfad, pdf, da.stand);
-        else await ds.dokumentAnlegen(basis, pfad, pdf);
+        else await dokumentDateiAnlegen(ds, basis, pfad, pdf);
         log.info(`Exportiert: ${formularPfad} → ${verbinde(basis, pfad)}`);
         // im Ordner der aktiven Fassung: mit dem Dokument des Antragsumfangs verknüpfen
         const st = get();
@@ -1853,7 +1853,6 @@ export const useAntrag = create<AntragState>((set, get) => {
     },
 
     formularHinzufuegen: async (v, inUmfang) => {
-      const s = useFormulare.getState();
       const { ds, projekt } = ctx();
       if (!ds || !projekt || gesperrt(true, 'Formular nicht hinzugefügt')) return null;
       let schreibenFertig = (): void => undefined;
@@ -1861,10 +1860,11 @@ export const useAntrag = create<AntragState>((set, get) => {
         const bytes = await ds.lies(v.root, v.pfad);
         if (!bytes) throw new Error(`${v.datei} nicht gefunden`);
         if (nichtAngelegt(v.name, projekt)) return null;
-        const name = neuerName(v.datei, s.formulare);
         // im Sammelprojekt in den Unterordner des Antrags, der jetzt angezeigt ist (auch wenn danach ein anderer aktiv wird)
         const fassung = get().projektdatei?.ansicht;
-        const pfad = `${formularOrdner(useFormulare.getState(), projekt, fassung)}/${name}`;
+        const ordner = formularOrdner(useFormulare.getState(), projekt, fassung);
+        const name = neuerName(v.datei, belegteNamen(ordner));
+        const pfad = `${ordner}/${name}`;
         const schluessel = formularSchluessel(pfad);
         const neu = await mitAutofill(geleert(bytes), projekt);
         if (nichtAngelegt(v.name, projekt)) return null;
@@ -1872,7 +1872,7 @@ export const useAntrag = create<AntragState>((set, get) => {
         const aufnehmen = inUmfang && !!get().projektdatei?.umfang;
         // Anlegen und Aufnehmen gehören zusammen: vor dem Schließen abgewartet
         schreibenFertig = klammer();
-        await ds.formularAnlegen(projekt.root, pfad, neu.bytes);
+        await formularDateiAnlegen(ds, projekt.root, pfad, neu.bytes);
         log.info(`Formular angelegt: ${pfad} (Vorlage: ${v.herkunft}, ${v.pfad})`);
         if (angelegtImAnderen(name, projekt, aufnehmen ? ', aber nicht in den Antragsumfang aufgenommen und nicht geöffnet' : ', aber nicht geöffnet')) return null;
         if (neu.zustand) await get().zustaendeSetzen({ [schluessel]: neu.zustand });
@@ -1937,7 +1937,6 @@ export const useAntrag = create<AntragState>((set, get) => {
     },
 
     formularAnlegen: async (umfangId, o = {}) => {
-      const s = useFormulare.getState();
       const { ds, projekt } = ctx();
       // aus einem lange offenen Menü: inzwischen eine andere Fassung – dann nicht für deren gleichnamigen Eintrag
       if (o.ansicht !== undefined && get().projektdatei?.ansicht !== o.ansicht) {
@@ -1960,16 +1959,17 @@ export const useAntrag = create<AntragState>((set, get) => {
         const vorlage = await vorlageSuchen(u);
         if (!vorlage) throw new Error(`Keine Vorlage für „${u.titel}“ gefunden – bitte in den Einstellungen einen Vorlagenordner mit leeren Formularen angeben`);
         if (nichtAngelegt(u.titel, projekt)) return null;
-        const name = neuerName(vorlage.name, s.formulare);
         // im Sammelprojekt in den Unterordner des Antrags, für den angelegt wird (beim Klick festgehalten – die
         // Vorlagensuche kann dauern, inzwischen kann ein anderer aktiv sein)
-        const pfad = `${formularOrdner(useFormulare.getState(), projekt, fassung)}/${name}`;
+        const ordner = formularOrdner(useFormulare.getState(), projekt, fassung);
+        const name = neuerName(vorlage.name, belegteNamen(ordner));
+        const pfad = `${ordner}/${name}`;
         const schluessel = formularSchluessel(pfad);
         const neu = await mitAutofill(geleert(vorlage.bytes), projekt);
         if (nichtAngelegt(u.titel, projekt)) return null;
         // Anlegen und Zuordnen gehören zusammen: vor dem Schließen abgewartet
         schreibenFertig = klammer();
-        await ds.formularAnlegen(projekt.root, pfad, neu.bytes);
+        await formularDateiAnlegen(ds, projekt.root, pfad, neu.bytes);
         log.info(`Formular angelegt: ${pfad} (Vorlage: ${vorlage.herkunft})`);
         if (angelegtImAnderen(name, projekt, ', aber nicht zugeordnet und nicht geöffnet')) return null;
         if (neu.zustand) await get().zustaendeSetzen({ [schluessel]: neu.zustand });
@@ -2170,7 +2170,7 @@ async function vorlageSuchen(u: UmfangEintrag): Promise<{ name: string; bytes: U
 }
 
 /** Name im Projekt: mit der nächsten laufenden Nummer, wenn die Formulare des Projekts so heißen („006-…“) */
-export function neuerName(vorlage: string, formulare: FormularEintrag[]): string {
+export function neuerName(vorlage: string, formulare: Pick<FormularEintrag, 'name'>[]): string {
   const nummern = formulare.map((f) => /^(\d+)\s*-/.exec(f.name)?.[1]).filter((n): n is string => !!n);
   const rest = vorlage.replace(/^\s*\d+\s*-\s*/, '');
   let name = rest;
@@ -2182,6 +2182,15 @@ export function neuerName(vorlage: string, formulare: FormularEintrag[]): string
   let kandidat = name;
   for (let i = 2; vorhanden.has(kandidat.toLowerCase()); i++) kandidat = name.replace(/\.frmsjf$/i, ` (${i}).frmsjf`);
   return kandidat;
+}
+
+/**
+ * Formulare, deren Namen vergeben sind: die der Liste und das offene aus `ordner` – außerhalb gelöscht fehlt es in der
+ * Liste, seine Eingaben gehören aber nicht in ein neues gleichen Namens
+ */
+function belegteNamen(ordner: string): Pick<FormularEintrag, 'name'>[] {
+  const { formulare, offen, projekt } = useFormulare.getState();
+  return offen?.projekt && offen.projekt === projekt && ordnerRelativ(offen.pfad).toLowerCase() === ordner.toLowerCase() ? [...formulare, offen] : formulare;
 }
 
 /**

@@ -9,6 +9,7 @@ import { addDatei } from '@core/model';
 import type { ProjektGespeichert } from '@core/platform/projektDatei';
 import { projektDateiWaehlen, projektSpeichern, safeFileName } from '@core/platform/projektDatei';
 import { endung, ohneEndung, ordnerVon, verbinde } from '@core/platform/pfade';
+import { gleicherPfad } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
 import { DateiLesenFehler, mitDatei } from '@core/platform/dateiFehler';
 import { mitUmsatzsteuer, vorgabeAbwarten } from './store';
@@ -18,6 +19,9 @@ const log = logger('datei');
 
 /** was aus einem IFC-Modell übernommen wird – beim Öffnen und bei „IFC aktualisieren …“ gleich */
 export const IFC_OPTIONEN: IfcImportOptions = { rooms: true, outlines: true, roof: true, wohnflaeche: true, dachform: true };
+
+/** dieselbe Projektdatei? Schreibweise und Art des Trenners zählen nicht (Windows) */
+export const gleicheDatei = (a: string | null, b: string): boolean => a !== null && gleicherPfad(a.replace(/\\/g, '/'), b.replace(/\\/g, '/'));
 
 export interface Geoeffnet {
   project: Project;

@@ -13,7 +13,7 @@ import { leererVerlauf, verlauf, weichtAb, type VerlaufStand } from '@core/verla
 import type { ZellAenderungen } from '@core/dokumente/xlsx';
 import { xlsxAendern } from '@core/dokumente/xlsx';
 import type { Kontext, KkStand } from './abrechnung/ablauf';
-import { kkLaden } from './abrechnung/ablauf';
+import { kkLaden, kkNachSchreiben } from './abrechnung/ablauf';
 import type { AvaProjekt } from './avaDaten';
 import { avaAendern, avaAus, leeresAvaProjekt } from './avaDaten';
 import type { AvaDateien, DateiStand } from './dateien';
@@ -32,6 +32,7 @@ import {
   inhaltKennzeichen,
   nachtraegeAbgleichen,
   nachtraegeEintrag,
+  nachtraegeAusstehend,
   nachtraegeInDatei,
   nachtraegeSchwebend,
   nachtraegeSetzen,
@@ -336,7 +337,7 @@ export const useAva = create<AvaZustand>((set, get) => ({
         if (await fs.inOffice(projekt.ordner, frisch.pfad)) throw new Error('Die Kostenkontrolle ist gerade in Excel geöffnet – bitte dort schließen, dann erneut versuchen.');
         const neu = xlsxAendern(frisch.bytes, f(frisch), { ergebnisseAuffrischen: true, heute: new Date() });
         await fs.ersetzen(projekt.ordner, frisch.pfad, neu, frisch.stand);
-        const kk = await kkLaden(fs, projekt.ordner, frisch.pfad);
+        const kk = await kkNachSchreiben(fs, projekt.ordner, frisch, neu);
         // inzwischen ein anderes Projekt geöffnet: nicht in dessen Zustand schreiben
         const p = get().projekt;
         if (p?.ordner === projekt.ordner) set({ projekt: { ...p, kk, kkFehler: null } });
@@ -493,10 +494,19 @@ export const useAva = create<AvaZustand>((set, get) => ({
         return neu;
       };
 
+      /** Stand nach dem Schreiben; nicht lesbar heißt nicht „nicht gespeichert“ – das nächste Speichern erkennt den eigenen Inhalt */
+      const geschriebenLesen = (o: string, p: string) =>
+        fs.lies(o, p).catch((e) => {
+          log.warn('LV gespeichert, aber nicht zurückgelesen', e);
+          return null;
+        });
+
       if (lv.format !== 'aslv') {
         const daten = eigenSchreiben(lv.lv, lv.roh);
-        await fs.ersetzen(ordner, pfad, daten, lv.stand);
-        const r = await fs.lies(ordner, pfad);
+        // derselbe Inhalt mit anderem Zeitstempel (etwa nach eigenem Schreiben, das sich nicht zurücklesen ließ) ist kein fremder Stand
+        const jetzt = await fs.lies(ordner, pfad).catch(() => null);
+        await fs.ersetzen(ordner, pfad, daten, jetzt && gleicheBytes(jetzt.daten, lv.bytes) ? jetzt.stand : lv.stand);
+        const r = await geschriebenLesen(ordner, pfad);
         zuletztGespeichert = [lv.lv];
         const basis = lv.lv;
         // schon wieder von jemand anderem geschrieben: den alten Stand behalten – das nächste Speichern meldet es
@@ -545,13 +555,16 @@ export const useAva = create<AvaZustand>((set, get) => ({
           dateiNeu && !gleicheNachtraege(inDatei, nachtraege)
             ? { vorher: inDatei, datei: inhaltKennzeichen(daten), summen: { vorher: auftragssummen(lv.bytes), nachher: auftragssummen(daten) } }
             : undefined;
-        if (vermerk || !gleicheNachtraege(frisch, nachtraege) || nachtraegeSchwebend(liste, gewerk, pfad)) {
+        // Hat ein anderer die LV-Datei geändert, sagt der eigene alte Inhalt nichts darüber, ob ein stehengebliebener Vermerk
+        // erledigt ist: Das entscheidet die Datei, wie sie jetzt ist. Fehlen die Nachträge dort noch, bleibt der Vermerk stehen.
+        const ausstehend = fremdGeaendert ? nachtraegeAusstehend(liste, gewerk, pfad, jetzt.daten) : undefined;
+        if (vermerk || !gleicheNachtraege(frisch, nachtraege) || (nachtraegeSchwebend(liste, gewerk, pfad) && !ausstehend)) {
           try {
             await get().avaAendern((a) => {
               // `daten` und Vermerk beruhen auf `liste` – inzwischen geändert: noch einmal abgleichen
               if (JSON.stringify(nachtraegeEintrag(a.nachtraege, gewerk, pfad)) !== JSON.stringify(nachtraegeEintrag(liste, gewerk, pfad)))
                 throw new NachtraegeVeraltet('Die Nachträge in der Projektdatei ändern sich gerade – bitte erneut speichern');
-              return { ...a, nachtraege: nachtraegeSetzen(a.nachtraege, gewerk, pfad, nachtraege, vermerk) };
+              return { ...a, nachtraege: nachtraegeSetzen(a.nachtraege, gewerk, pfad, nachtraege, vermerk ?? ausstehend) };
             }, projekt);
           } catch (e) {
             if (e instanceof NachtraegeVeraltet && versuch < ABGLEICH_VERSUCHE) continue;
@@ -573,7 +586,7 @@ export const useAva = create<AvaZustand>((set, get) => ({
           fuehren((o) => ({ ...o, basis: gespeichert }));
           break;
         }
-        const r = await fs.lies(ordner, pfad);
+        const r = await geschriebenLesen(ordner, pfad);
         const gelesen = aslvLesen(daten).lv;
         fuehren((o) => {
           // neue Elemente kennen jetzt ihre Kennung in der Datei; weitergearbeitet, während gespeichert wurde? Dann bleibt

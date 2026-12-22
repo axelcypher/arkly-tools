@@ -3,9 +3,10 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readProjectFile } from '@core/archive';
+import { serializeProject } from '@core/serialize';
 import { createProject } from '@core/model';
 import { hinweiseLeeren, HinweisHost } from '@core/ui/Hinweis';
-import { projektNeu, projektSpeichernAktion, projektSpeichernBefehl } from './components/Toolbar';
+import { projektDateiOeffnen, projektNeu, projektSpeichernAktion, projektSpeichernBefehl, projektUebernehmen, zwischenstandVerwerfen } from './components/Toolbar';
 import { useEditor } from './store/store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -18,6 +19,9 @@ const d = vi.hoisted(() => ({
   antworten: [] as boolean[],
   rueckfragen: 0,
   lesen: (_b: Uint8Array): string => '',
+  /** Dateidialog: gewählte Datei; `waehrend` läuft, solange er offen ist */
+  gewaehlt: null as null | { name: string; pfad: string | null; bytes: Uint8Array },
+  waehrend: null as null | (() => void),
 }));
 vi.mock('@core/platform/files', async (original) => ({
   ...(await original<typeof import('@core/platform/files')>()),
@@ -25,6 +29,7 @@ vi.mock('@core/platform/files', async (original) => ({
     d.geschrieben.push(d.lesen(o.build(null)));
     return new Promise((r) => d.enden.push(r));
   },
+  openFileWithPath: async () => (d.waehrend?.(), d.gewaehlt),
 }));
 vi.mock('@core/ui/Rueckfrage', async (original) => ({
   ...(await original<typeof import('@core/ui/Rueckfrage')>()),
@@ -38,7 +43,7 @@ const ende = async (i: number, pfad: string | null = '/büro/A.oap') => {
   d.enden[i](pfad);
 };
 beforeEach(() => {
-  Object.assign(d, { geschrieben: [], enden: [], antworten: [], rueckfragen: 0 });
+  Object.assign(d, { geschrieben: [], enden: [], antworten: [], rueckfragen: 0, gewaehlt: null, waehrend: null });
   const p = createProject('Bestand');
   useEditor.getState().loadProject(p, p, '/büro/A.oap');
   umbenennen('A1');
@@ -63,6 +68,83 @@ describe('Speichern in der Rückfrage vor „Neu“ (Q4)', () => {
     expect(await lauf).toBe(true);
     expect(d.rueckfragen).toBe(1);
     expect(useEditor.getState().begonnen).toBe(true);
+  });
+});
+
+describe('dieselbe Datei erneut öffnen (Q6)', () => {
+  const stand = () => useEditor.getState();
+  it('Übersicht bzw. ATLAS, vorher gespeichert: der ältere Stand ersetzt den gespeicherten nicht', async () => {
+    const alt = structuredClone(stand().basis!);
+    d.antworten = [true];
+    const lauf = projektUebernehmen(alt, '/büro/A.oap');
+    await ende(0);
+    expect(await lauf).toBe(true);
+    expect(stand()).toMatchObject({ dirty: false, datei: '/büro/A.oap', project: { name: 'A1' } });
+  });
+
+  it('auch, wenn das Speichern schon läuft; ohne Rückfrage', async () => {
+    const alt = structuredClone(stand().basis!);
+    const speichern = projektSpeichernAktion();
+    const lauf = projektUebernehmen(alt, '/büro/A.oap');
+    await ende(0);
+    expect(await Promise.all([speichern, lauf])).toEqual([true, true]);
+    expect(d.rueckfragen).toBe(0);
+    expect(stand()).toMatchObject({ dirty: false, project: { name: 'A1' } });
+  });
+
+  it('Gegenproben: „Nicht speichern“ lädt die Datei neu, eine andere Datei ersetzt das gespeicherte Projekt', async () => {
+    const andere = createProject('B');
+    d.antworten = [true];
+    const lauf = projektUebernehmen(andere, '/büro/B.oap');
+    await ende(0);
+    await lauf;
+    expect(stand()).toMatchObject({ datei: '/büro/B.oap', project: { name: 'B' } });
+    // nichts geändert: dieselbe Datei wird neu geladen (z. B. inzwischen außen geändert)
+    await projektUebernehmen({ ...andere, name: 'B außen' }, '/büro/B.oap');
+    expect(stand().project.name).toBe('B außen');
+  });
+
+  it.each([
+    ['/büro/A.oap', 'A2'],
+    [null, 'Bestand'],
+  ])('Dateidialog (Pfad %s): beim Lesen weitergearbeitet und dann gespeichert', async (pfad, erwartet) => {
+    stand().loadProject(stand().basis!, stand().basis, pfad ?? 'A.oap');
+    d.gewaehlt = { name: 'A.oap', pfad, bytes: new TextEncoder().encode(serializeProject(stand().basis!)) };
+    d.waehrend = () => umbenennen('A2');
+    d.antworten = [true];
+    const lauf = projektDateiOeffnen();
+    await ende(0, pfad ?? 'A.oap');
+    await lauf;
+    // ohne Pfad (Browser) kann es eine andere Datei gleichen Namens sein: das Gewählte gilt
+    expect(stand()).toMatchObject({ dirty: false, project: { name: erwartet } });
+  });
+});
+
+describe('„Verwerfen“, während die Datei geschrieben wird (Q7)', () => {
+  const wieder = () => useEditor.getState().wiederherstellen(createProject('Wiederhergestellt'), createProject('Datei'), '/büro/A.oap');
+  it('gespeichert: der Stand bleibt; abgebrochen: verworfen', async () => {
+    wieder();
+    void projektSpeichernAktion();
+    let lauf = zwischenstandVerwerfen();
+    await ende(0);
+    await lauf;
+    expect(useEditor.getState()).toMatchObject({ dirty: false, wiederhergestellt: null, project: { name: 'Wiederhergestellt' }, basis: { name: 'Wiederhergestellt' } });
+    wieder();
+    void projektSpeichernAktion();
+    lauf = zwischenstandVerwerfen();
+    await ende(1, null);
+    await lauf;
+    expect(useEditor.getState()).toMatchObject({ dirty: false, project: { name: 'Datei' } });
+  });
+
+  it('inzwischen ein anderes Projekt offen: es bleibt', async () => {
+    wieder();
+    void projektSpeichernAktion();
+    const lauf = zwischenstandVerwerfen();
+    useEditor.getState().wiederherstellen(createProject('Anderes'), createProject('B'), '/büro/B.oap');
+    await ende(0);
+    await lauf;
+    expect(useEditor.getState().project.name).toBe('Anderes');
   });
 });
 

@@ -42,8 +42,9 @@ Unveränderte bleibt Byte für Byte erhalten. Was sich nicht verlustfrei zurück
   Ansicht „Antrag“) steht kurz, wann zuletzt geändert wurde („heute 14:30“, „gestern 09:05“, „03.03.“) – beim Formular
   auch nicht gespeicherte Eingaben; der volle Zeitpunkt steht im Tooltip (`zeit.ts`). In einer schmalen Navigation
   (unter 260 px – schmaler als die Vorgabe von 300 px) entfällt die Angabe, damit die Namen lesbar bleiben – der
-  Tooltip zeigt sie weiter. Dort stehen auch „Projektdaten“ und „Antragsdaten“ untereinander statt gekürzt, und die
-  Knöpfe eines Abschnittskopfs (etwa beim Projektordner) rücken bei Bedarf in die nächste Zeile.
+  Tooltip zeigt sie weiter. „Projektdaten“ und „Antragsdaten“ stehen schon knapp unter der Vorgabe (unter 294 px)
+  untereinander statt gekürzt, und die Knöpfe eines Abschnittskopfs (etwa beim Projektordner) rücken bei Bedarf in die
+  nächste Zeile.
 - **Menüs** (Kontextmenü, Knöpfe mit ▾ bzw. +; das gemeinsame Menü aller Apps, `@core/ui/Menue`) lassen sich mit der
   Tastatur bedienen: ↑/↓ wandern, Enter bzw. → öffnet ein Untermenü (der Fokus geht hinein), ← bzw. Esc führt zurück
   zum Punkt darüber, Esc oder Tab im Hauptmenü schließt – Esc nur das Menü, ein Dialog darunter bleibt offen. Nach Esc,
@@ -275,6 +276,9 @@ Unveränderte bleibt Byte für Byte erhalten. Was sich nicht verlustfrei zurück
   wird nie überschrieben. Liegt die neue bei den Formularen des Projekts, ist sie danach geöffnet, sonst bleibt es das
   bisherige Formular samt Eingaben. Was im bisherigen noch eingegeben wird, während die neue gelesen wird, bleibt dort als
   nicht gespeicherte Eingabe stehen; die Meldung nennt es.
+- **Neue Datei an einem früher schon benutzten Namen** (Speichern unter …, Formular anlegen oder hinzufügen, Kopie,
+  Umbenennen, Dokument aus Vorlage): Sie beginnt ohne die nicht gespeicherten Eingaben und ohne den Verlauf der früheren,
+  die außerhalb von PERMIO gelöscht oder umbenannt wurde. Eingaben im gerade offenen Formular bleiben.
 - **Rückmeldung:** Nach „Speichern“ steht unten rechts „Gespeichert“ (ohne Änderung „Gespeichert – keine Änderungen“) wie in
   allen Apps – für Formular, Projektdaten und Dokumente.
 - **Öffnen einer falschen Datei** (z. B. keine `.frmsjf`): Die App prüft die Datei, bevor sie das geöffnete Formular
@@ -318,7 +322,8 @@ Neustarts übersteht. In die FORMA-Datei kommt sie erst mit „Speichern“; Kol
   nacheinander angeklickt: Offen ist das zuletzt angeklickte, die anderen lösen ihre schon gesetzte Sperre wieder – und
   die Liste wird danach neu gelesen, damit an ihnen kein Schloss „anderswo geöffnet“ stehen bleibt (auf dem
   Netzlaufwerk kann das Lösen länger dauern als das Öffnen des anderen). Während ein Dokument (PDF, Excel, Word)
-  gespeichert wird, nimmt seine Ansicht keine Eingaben an; „Neu laden“, Umbenennen und Löschen warten darauf.
+  gespeichert wird, nimmt seine Ansicht keine Eingaben an; „Neu laden“, Umbenennen und Löschen warten darauf. Eine PDF
+  ruht nach dem Speichern und nach „Verwerfen“, bis die neue Fassung eingelesen ist.
 - **Dokument oder Formular angeklickt, das langsam lädt:** Es gilt das zuletzt Gewählte – ein anderes Dokument, Formular,
   Projekt oder eine andere Ansicht macht das frühere hinfällig. Wird bis dahin in der offenen PDF geschrieben, kommt vor dem
   Wechsel die Rückfrage.
@@ -1321,7 +1326,8 @@ einer Sicherungskopie – Formulare nur ohne Sperrdatei daneben, Sperrdateien, P
 Antragsumfang und die Schlüssel der Autofill-Zustände (`felder`) in allen Anträgen – Schlüssel nach
 `formularSchluessel`; im Unterordner eines Sammelprojekts gilt in den Anträgen dieses Unterordners auch eine ältere
 Zuordnung nur mit dem Dateinamen (`formularVerweiseUmbenennen`, `antrag.ts`) –, sein Platz in `reihenfolge`, Entwurf und Verlauf (lokal, Schlüssel
-`root|pfad`, `formularLokalVerschieben`), die eigenen Einstellungen bei Formularen ohne Kennung (`name|…`,
+`root|pfad`, `formularLokalVerschieben`; neue Dateien schreiben nur `formularDateiAnlegen`, `dokumentDateiAnlegen`,
+`dateiKopieren` und „Speichern unter …“ in `store.ts` – sie entfernen, was dort noch von einer früheren Datei liegt), die eigenen Einstellungen bei Formularen ohne Kennung (`name|…`,
 `profilSchluessel`) und die Sperrdatei (`.frmtmp` mit gleichem Namen).
 
 **Farbpunkt ohne Zuordnung** (Sammelprojekt, oberste Ebene, `stammStatus` in `antragStore.ts`): Die PDF wird nach dem

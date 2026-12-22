@@ -331,6 +331,101 @@ describe('Speichern während eines laufenden Speicherns (R3)', () => {
   });
 });
 
+describe('Dateistand, der sich währenddessen durch Speichern ändert (R5)', () => {
+  const foto = (name: string) => ({ id: 'a1', name, mime: 'image/png', breite: 10, hoehe: 8, linse: { k1: 0, k2: 0 }, hilfslinien: [], ebenen: [] });
+  const inhalt = (name: string) => packen({ fotos: [foto(name)] }, { a1: bytes(4) });
+  const PFAD = '/büro/A.entz';
+  const s = () => useEntz.getState();
+  const name = () => s().doc.fotos[0]?.name;
+  const umbenennen = (n: string) => s().aendern((d) => ({ fotos: d.fotos.map((f) => ({ ...f, name: n })) }));
+  let ende: (pfad: string | null) => void;
+  beforeEach(() => {
+    datei.staende.set(PFAD, { groesse: 1, geaendert: 1 });
+    datei.speichern = (o) => (o.build(), new Promise((r) => (ende = (pfad) => (datei.staende.set(PFAD, { groesse: 2, geaendert: 2 }), r(pfad)))));
+  });
+  const wieder = () =>
+    s().laden({ fotos: [foto('Wiederhergestellt')] }, { a1: bytes(4) }, PFAD, true, { groesse: 1, geaendert: 1 }, { basis: { fotos: [foto('Datei')] }, zeit: '2026-01-02T10:00:00.000Z' });
+
+  it('„Verwerfen“ während des Schreibens: gespeichert bleibt der Stand, nach Abbruch wird verworfen', async () => {
+    wieder();
+    let speichert = speichern();
+    let lauf = zwischenstandVerwerfen();
+    ende(PFAD);
+    await Promise.all([speichert, lauf]);
+    expect(name()).toBe('Wiederhergestellt');
+    expect(s()).toMatchObject({ dirty: false, wiederhergestellt: null, dateiStand: { geaendert: 2 } });
+    wieder();
+    speichert = speichern();
+    lauf = zwischenstandVerwerfen();
+    ende(null);
+    await Promise.all([speichert, lauf]);
+    expect(name()).toBe('Datei');
+    expect(s().dirty).toBe(false);
+  });
+
+  it('inzwischen ein anderes Dokument offen: „Verwerfen“ lässt es', async () => {
+    wieder();
+    const speichert = speichern();
+    const lauf = zwischenstandVerwerfen();
+    await neu();
+    s().fotoHinzufuegen('b', 'B', 'image/png', 10, 8, bytes(4));
+    ende(PFAD);
+    await Promise.all([speichert, lauf]);
+    expect(name()).toBe('B');
+  });
+
+  it('dieselbe Datei öffnen, beim Lesen weitergearbeitet und „Speichern“: der gespeicherte Stand bleibt, nicht der ältere gelesene', async () => {
+    datei.oeffnen = async () => ({ name: 'A.entz', pfad: PFAD, bytes: inhalt('Alt') });
+    await oeffnen();
+    datei.oeffnen = async () => (umbenennen('Neu'), { name: 'A.entz', pfad: PFAD, bytes: inhalt('Alt') });
+    datei.rueckfrageSpeichern = 1;
+    const lauf = oeffnen();
+    await vi.waitFor(() => expect(datei.rueckfrageSpeichern).toBe(0));
+    ende(PFAD);
+    await lauf;
+    expect(name()).toBe('Neu');
+    expect(s()).toMatchObject({ dirty: false, dateiStand: { geaendert: 2 } });
+    // Gegenprobe: „Nicht speichern“ lädt das Gelesene
+    await oeffnen();
+    expect(name()).toBe('Alt');
+  });
+
+  it('Öffnen während des Schreibens („Nicht speichern“): gelesen wird erst danach', async () => {
+    datei.oeffnen = async () => ({ name: 'A.entz', pfad: PFAD, bytes: inhalt('Alt') });
+    await oeffnen();
+    umbenennen('Neu');
+    const speichert = speichern();
+    const gelesen = vi.fn(async () => ({ name: 'A.entz', pfad: PFAD, bytes: inhalt('Neu') }));
+    datei.oeffnen = gelesen;
+    const lauf = oeffnen();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(gelesen).not.toHaveBeenCalled();
+    ende(PFAD);
+    await Promise.all([speichert, lauf]);
+    expect(gelesen).toHaveBeenCalledTimes(1);
+    expect(s()).toMatchObject({ dirty: false, dateiStand: { geaendert: 2 } });
+  });
+
+  it('Foto aus dem Projekt mit derselben .entz: ebenso, der Plankopf nennt das Projekt', async () => {
+    const fs = new SpeicherProjektordner();
+    await fs.dateiAnlegen('/p/09 Fotos', 'Nord.entz', inhalt('Alt'));
+    await fotoImProjektOeffnen(fs, '/p/09 Fotos', 'Nord.jpg');
+    const lies = fs.liesMitStand.bind(fs);
+    fs.liesMitStand = async (root, pfad) => {
+      const r = await lies(root, pfad);
+      if (r) umbenennen('Neu');
+      return r;
+    };
+    datei.rueckfrageSpeichern = 1;
+    const lauf = fotoImProjektOeffnen(fs, '/p/09 Fotos', 'Nord.jpg', 'P1 · Haus A');
+    await vi.waitFor(() => expect(datei.rueckfrageSpeichern).toBe(0));
+    ende('/p/09 Fotos/Nord.entz');
+    await lauf;
+    expect(name()).toBe('Neu');
+    expect(s()).toMatchObject({ dirty: false, projekt: 'P1 · Haus A' });
+  });
+});
+
 describe('Projekt im Plankopf (R4)', () => {
   const z = () => packen({ fotos: [{ id: 'a1', name: 'Nord', mime: 'image/png', breite: 10, hoehe: 8, linse: { k1: 0, k2: 0 }, hilfslinien: [], ebenen: [] }] }, { a1: bytes(4) });
   const ausProjekt = async () => {

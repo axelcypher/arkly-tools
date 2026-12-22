@@ -64,6 +64,13 @@ describe('IFC aktualisieren (gemeinsamer Ablauf)', () => {
       }) as unknown as IfcExtract;
     expect(await los()).toBe(true);
     expect(uebernehmen.mock.calls[0][0].bericht.join()).toContain('teilweise ein anderes Geschoss');
+    // Höhe danach von Hand gesetzt: sie bleibt, und der Bericht nennt keine „angesetzte“ Höhe, die nicht im Projekt steht
+    const p = uebernehmen.mock.calls[0][0].project;
+    stand = { ...stand, project: { ...p, storeys: p.storeys.map((s: { name: string }) => (s.name === 'EG' ? { ...s, hoehe: 4.2 } : s)) } };
+    expect(await los()).toBe(true);
+    const zweiter = uebernehmen.mock.calls[1][0];
+    expect(zweiter.project.storeys.find((s: { name: string }) => s.name === 'EG').hoehe).toBe(4.2);
+    expect(zweiter.bericht.join()).not.toContain('angesetzt');
   });
 
   it('während des Lesens geändert oder ein anderes Dokument geöffnet: nichts überschrieben, Meldung', async () => {

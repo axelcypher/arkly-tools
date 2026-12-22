@@ -27,6 +27,9 @@ export function inBereichZeigen(innerhalb: HTMLElement | null, el: HTMLElement |
   else if (e.bottom > b.bottom) bereich.scrollTop += e.bottom - b.bottom + 8;
 }
 
+/** Ebenen der Regelmodule in Worten (Kopf, Prüfprotokoll) – nie die Kennung zeigen */
+export const EBENE_TEXT = { land: 'Land', kreis: 'Kreis', gemeinde: 'Gemeinde' } as const;
+
 /** Ampel in Worten – nie nur Farbe */
 export const AMPEL_TEXT: Record<Ampel, string> = { rot: 'gilt', gelb: 'prüfen', gruen: 'entfällt' };
 export const AMPEL_LANG: Record<Ampel, string> = {

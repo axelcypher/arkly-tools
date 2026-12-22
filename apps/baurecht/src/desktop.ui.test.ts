@@ -60,7 +60,7 @@ vi.mock('@core/ui/Rueckfrage', async (original) => ({
   oeffnenFehlgeschlagen: async (_e: unknown, datei?: string) => void d.fehler.push(datei ?? ''),
 }));
 
-const { App, speichern, verwerfenOk } = await import('./App');
+const { App, speichern, verwerfenOk, wiederhergestelltVerwerfen } = await import('./App');
 const { ausProjektwahl, dateiOeffnen, neuesProjekt } = await import('./projekt');
 const { beispielOap } = await import('./beispiel.test');
 const { istGeaendert, useBaurecht } = await import('./store');
@@ -71,6 +71,19 @@ vi.setConfig({ testTimeout: 30000 });
 const st = () => useBaurecht.getState();
 const inDatei = (pfad: string) => projektdateiRoh(fs().eintraege.get(pfad)!);
 const einreichung = (pfad: string) => baurechtAusRoh(inDatei(pfad)).pruefungen['BAUA 1']?.einreichung;
+
+const HAUS = '/p/Haus/Haus.oap';
+/** das nächste Lesen der Projektdatei hält an, bis `weiter` aufgerufen wird */
+const lesenAnhalten = () => {
+  const lies = fs().liesMitStand.bind(fs());
+  let weiter = () => {};
+  const tor = new Promise<void>((r) => (weiter = r));
+  vi.spyOn(fs(), 'liesMitStand').mockImplementationOnce(async (root, pfad) => {
+    await tor;
+    return lies(root, pfad);
+  });
+  return () => weiter();
+};
 
 beforeEach(() => {
   fs().eintraege.clear();
@@ -231,18 +244,6 @@ describe('LEXIO auf dem Desktop: Projektdatei', () => {
 });
 
 describe('LEXIO auf dem Desktop: Projektwechsel während des Lesens und Schreibens', () => {
-  /** das nächste Lesen der Projektdatei hält an, bis `weiter` aufgerufen wird */
-  const lesenAnhalten = () => {
-    const lies = fs().liesMitStand.bind(fs());
-    let weiter = () => {};
-    const tor = new Promise<void>((r) => (weiter = r));
-    vi.spyOn(fs(), 'liesMitStand').mockImplementationOnce(async (root, pfad) => {
-      await tor;
-      return lies(root, pfad);
-    });
-    return () => weiter();
-  };
-  const HAUS = '/p/Haus/Haus.oap';
   const HALLE = '/p/Halle/Halle.oap';
   const halle = () => fs().setze(HALLE, projektdateiAendern(beispielOap(), (roh) => ({ ...roh, name: 'Halle' }))!);
   afterEach(() => vi.restoreAllMocks());
@@ -408,5 +409,64 @@ describe('LEXIO auf dem Desktop: Oberfläche', () => {
     act(() => st().einreichungSetzen('2027-05-01'));
     await taste('s');
     expect(einreichung('/p/Kopie.oap')).toBe('2027-05-01');
+  });
+
+  const app = () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    act(() => {
+      root = createRoot(host);
+      root.render(createElement(App));
+    });
+    return host;
+  };
+  const wiederhergestellt = (zeit: number) => st().wiederherstellen({ ...(st() as Required<ReturnType<typeof st>>), quelle: st().quelle!, project: st().project!, roh: st().roh!, zeit });
+
+  it('Strg+S, während des Schreibens „Neu“: am neuen Projekt erscheint kein Hinweis des vorigen Speicherns', async () => {
+    await dateiOeffnen();
+    wiederhergestellt(1);
+    app();
+    const hinweise = () => [...document.querySelectorAll('[data-hinweis="gespeichert"]')].map((x) => x.textContent);
+    await taste('s');
+    expect(hinweise()).toEqual([expect.stringContaining('Gespeichert')]);
+    act(() => document.querySelector<HTMLElement>('[data-hinweis="gespeichert"] button')!.click());
+    act(() => st().einreichungSetzen('2027-03-01'));
+    const los = lesenAnhalten();
+    await taste('s');
+    act(() => neuesProjekt());
+    los();
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(einreichung(HAUS)).toBe('2027-03-01');
+    expect(st().project?.name).not.toBe('EFH Musterweg');
+    expect(hinweise()).toEqual([]);
+  });
+
+  it('Zwischenstand verwerfen, während gespeichert wird: erst abwarten – gespeichert bleibt gespeichert, inzwischen Eingetragenes bleibt', async () => {
+    await dateiOeffnen();
+    st().einreichungSetzen('2027-03-01');
+    wiederhergestellt(5);
+    const los = lesenAnhalten();
+    const laeuft = speichern();
+    st().merkmalSetzen('Bundesland', 'Test');
+    const verwirft = wiederhergestelltVerwerfen(st());
+    los();
+    await laeuft;
+    await verwirft;
+    expect(einreichung(HAUS)).toBe('2027-03-01');
+    expect(st().pruefung.einreichung).toBe('2027-03-01');
+    expect(st().merkmale.Bundesland).toBe('Test');
+  });
+
+  it('Zwischenstand verwerfen: nur der Stand, für den gefragt wurde; Gegenprobe', async () => {
+    await dateiOeffnen();
+    st().einreichungSetzen('2027-03-01');
+    wiederhergestellt(5);
+    const gefragt = st();
+    // inzwischen ist etwas anderes offen
+    wiederhergestellt(6);
+    await wiederhergestelltVerwerfen(gefragt);
+    expect(st().pruefung.einreichung).toBe('2027-03-01');
+    await wiederhergestelltVerwerfen(st());
+    expect(st().pruefung.einreichung).toBeUndefined();
+    expect(st().wiederhergestellt).toBeNull();
   });
 });

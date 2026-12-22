@@ -57,6 +57,8 @@ export async function verwerfenOk(): Promise<boolean> {
   // erst wenn der Zwischenstand der letzten Sitzung gelesen ist, stimmt „ungespeichert“
   await zwischenstandAbwarten();
   for (;;) {
+    // ein laufendes Speichern entscheidet erst am Ende, was noch ungespeichert ist
+    while (speichernLaeuft()) await speichernAbwarten();
     eingabeAbschliessen();
     if (!useEditor.getState().dirty) return true;
     let gespeichert = false;
@@ -68,22 +70,45 @@ export async function verwerfenOk(): Promise<boolean> {
 
 verwerfenFrageAnmelden(verwerfenOk);
 
+/** „Verwerfen“ des wiederhergestellten Stands: ein laufendes Speichern abwarten – ist er danach gespeichert, gibt es nichts zu verwerfen */
+export async function zwischenstandVerwerfen(): Promise<void> {
+  const { dokument } = useEditor.getState();
+  while (speichernLaeuft()) await speichernAbwarten();
+  const s = useEditor.getState();
+  if (s.dokument === dokument && s.wiederhergestellt !== null) s.verwerfen();
+}
+
+/**
+ * Gelesenes Projekt öffnen. `vorher`: Stand der App, bevor `p` gelesen bzw. die Rückfrage gestellt wurde. Wurde dieselbe
+ * Datei seitdem gespeichert, ist `p` der ältere Stand – das offene Projekt bleibt.
+ */
+function geleseneDateiOeffnen(p: Project, datei: string, vorher: { basis: Project | null; dokument: number }) {
+  const jetzt = useEditor.getState();
+  if (jetzt.datei === datei && jetzt.dokument === vorher.dokument && jetzt.basis !== vorher.basis) {
+    // nach dem Speichern weitergearbeitet und „Nicht speichern“ gewählt: zurück zum gespeicherten Stand
+    if (jetzt.dirty) jetzt.verwerfen();
+    return;
+  }
+  jetzt.loadProject(p, p, datei);
+  void restoreIfcModel(p);
+}
+
 /** Projektdatei über den Dateidialog öffnen (Strg+O, auch aus der Projektübersicht) */
 export async function projektDateiOeffnen() {
   if (!(await verwerfenOk())) return;
-  const beiFrage = useEditor.getState().project;
+  const vorher = useEditor.getState();
   let name = '';
   try {
-    const f = await projektDateiWaehlen({ datei: useEditor.getState().datei });
+    const f = await projektDateiWaehlen({ datei: vorher.datei });
     if (!f) return;
     name = f.pfad ?? f.name;
     const done = log.time(`Öffnen: ${name}`);
     const p = mitDatei(f.name, () => readProjectFile(f.bytes));
     // während des Dialogs kam etwas dazu (weitergearbeitet, Zwischenstand geladen): erneut fragen, sonst ginge es verloren
-    if (useEditor.getState().project !== beiFrage && !(await verwerfenOk())) return;
-    useEditor.getState().loadProject(p, p, name);
+    if (useEditor.getState().project !== vorher.project && !(await verwerfenOk())) return;
+    // ohne Pfad (Browser) sagt der Name nicht, ob es dieselbe Datei ist: dann immer das Gelesene
+    geleseneDateiOeffnen(p, name, f.pfad ? vorher : useEditor.getState());
     done({ bytes: f.bytes.byteLength, geschosse: p.storeys.length, dateien: p.dateien?.length ?? 0 });
-    void restoreIfcModel(p);
   } catch (e) {
     log.error(`Öffnen fehlgeschlagen: ${name}`, e);
     await oeffnenFehlgeschlagen(e, name);
@@ -99,9 +124,11 @@ export async function projektNeu(): Promise<boolean> {
 
 /** Projekt aus der Projektübersicht übernehmen; false, wenn abgebrochen wurde (ungespeicherte Änderungen) */
 export async function projektUebernehmen(p: Project, datei: string): Promise<boolean> {
+  // erst den Zwischenstand der letzten Sitzung lesen lassen: er bringt seinen eigenen Dateistand mit
+  await zwischenstandAbwarten();
+  const vorher = useEditor.getState();
   if (!(await verwerfenOk())) return false;
-  useEditor.getState().loadProject(p, p, datei);
-  void restoreIfcModel(p);
+  geleseneDateiOeffnen(p, datei, vorher);
   return true;
 }
 

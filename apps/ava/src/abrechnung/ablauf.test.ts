@@ -10,7 +10,7 @@ import { SpeicherDateien } from '../dateien';
 import { VORGABE } from '../einstellungen';
 import { projektLesen } from '../projekt';
 import type { Kontext } from './ablauf';
-import { datensatzNachtragen, deckblattDaten, kkLaden, mailEntwurf, rechnungErfassen, scanAblegen, TeilweiseErfasst } from './ablauf';
+import { datensatzNachtragen, deckblattDaten, kkLaden, mailEntwurf, rechnungErfassen, scanAblegen, TeilweiseErfasst, VersandNichtVermerkt } from './ablauf';
 import { neuePruefung, VORGABE_PRUEFUNG } from './pruefung';
 
 const P = '/server/Projekte/P99 Musterhaus';
@@ -110,6 +110,36 @@ describe('Rechnungsprüfung – Fehlerfälle ohne doppelte Einträge', () => {
     expect(ava.rechnungen.map((r) => r.nr)).toEqual([3]);
     expect((await kkLaden(fs, P, kkPfad)).kk.rechnungsliste!.rechnungen.filter((r) => r.nr === 3)).toHaveLength(1);
     expect((await kkLaden(fs, P, kkPfad)).kk.rechnungsliste!.naechsteNr).toBe(4);
+  });
+
+  it('Kostenkontrolle geschrieben, aber nicht zurücklesbar: erfasst mit dem geschriebenen Stand', async () => {
+    const { fs, k } = await aufbau();
+    const kkPfad = (await projektLesen(fs, P, k.e)).kostenkontrolle!.pfad;
+    const { ersetzen, lies } = fs;
+    let geschrieben = false;
+    fs.ersetzen = async (...a) => {
+      await ersetzen.apply(fs, a);
+      geschrieben = true;
+    };
+    fs.lies = async (root, pfad) => {
+      if (geschrieben && pfad === kkPfad) throw new Error('Netzlaufwerk weg');
+      return lies.call(fs, root, pfad);
+    };
+    const r = await rechnungErfassen(k, kkPfad, erfassung);
+    expect(r.datensatz.nr).toBe(3);
+    expect(r.ava.rechnungen).toHaveLength(1);
+    expect(r.kk!.kk.rechnungsliste!.naechsteNr).toBe(4);
+  });
+
+  it('Mailentwurf geöffnet, „versendet“ nicht gespeichert: eigener Fehler, kein „nicht erstellt“', async () => {
+    const { fs, k } = await aufbau();
+    const s = await projektLesen(fs, P, k.e);
+    const r = await rechnungErfassen(k, s.kostenkontrolle!.pfad, erfassung);
+    const { ava } = await scanAblegen(k, r.datensatz, s.gewerke[1], { ordner: SCANS, datei: 'Scan_20261112_093000.pdf' });
+    const fehler = await mailEntwurf({ ...k, oap: 'Organisation/fehlt.oap' }, ava.rechnungen[0], ava, k.e.mail.vorlagen[0]).catch((e: unknown) => e);
+    expect(fs.mails).toHaveLength(1);
+    expect(fehler).toBeInstanceOf(VersandNichtVermerkt);
+    expect((fehler as Error).message).toContain('Der Mailentwurf ist geöffnet');
   });
 
   it('Kostenkontrolle inzwischen geändert: nichts eingetragen, Projektdatei unverändert', async () => {

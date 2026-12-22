@@ -238,6 +238,7 @@ describe('Speicherort der Einstellungen', () => {
     await klick(warn);
     expect(dialog()!.querySelector('.sp-notbetrieb')?.textContent).toContain('nicht erreichbar');
     expect(knopf('Ordner öffnen', dialog()!)?.disabled).toBe(true);
+    expect(knopf('Ordner öffnen', dialog()!)?.querySelector('svg')).not.toBeNull();
     await klick(knopf('Erneut versuchen', dialog()!));
     expect(dialog()!.querySelector('[role="alert"]')?.textContent).toContain('weiterhin nicht erreichbar');
     attrappe.nasErreichbar = true;

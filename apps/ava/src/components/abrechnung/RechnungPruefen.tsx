@@ -148,8 +148,12 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
       uebernehmen(ergebnis);
       setErfasst({ d: ergebnis.datensatz, beschreibung: ergebnis.beschreibung });
       onErfasst?.(ergebnis.datensatz);
-      // Firma für das nächste Mal merken
-      if (!projekt.ava.gewerke[gewerk]?.firma && er.firma) await useAva.getState().avaAendern((a) => ({ ...a, gewerke: { ...a.gewerke, [gewerk]: { ...a.gewerke[gewerk], firma: er.firma } } }));
+      // Firma für das nächste Mal merken; die Rechnung ist schon erfasst – scheitert nur das, ist es kein Fehler beim Erfassen
+      if (!ergebnis.ava.gewerke[gewerk]?.firma && er.firma)
+        await useAva
+          .getState()
+          .avaAendern((a) => (a.gewerke[gewerk]?.firma ? a : { ...a, gewerke: { ...a.gewerke, [gewerk]: { ...a.gewerke[gewerk], firma: er.firma } } }), projekt)
+          .catch((x) => log.warn('Firma des Gewerks nicht gemerkt', x));
     } catch (x) {
       log.error('Erfassen fehlgeschlagen', x);
       if (x instanceof TeilweiseErfasst) {

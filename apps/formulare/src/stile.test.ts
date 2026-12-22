@@ -16,6 +16,12 @@ describe('styles.css', () => {
     expect(regeln.find((r) => r.selektoren.join() === '.pu-zeile.entfaellt')?.rumpf).toContain('border-left-style: dashed');
   });
 
+  it('Projektdaten | Antragsdaten: die Tönung beim Überfahren ist so genau wie `button:hover` im Kern, sonst gälte dessen hellere', () => {
+    const ueberfahren = regeln.flatMap((r) => r.selektoren).filter((s) => /^\.fo-eintrag-karte.*:hover/.test(s));
+    expect(ueberfahren.length).toBeGreaterThan(0);
+    expect(ueberfahren.filter((s) => !s.includes(":not(:disabled):not([aria-disabled='true'])"))).toEqual([]);
+  });
+
   it('vorgemerkte Texte einer PDF liegen im hellen Blatt – auch ihr Fokusrahmen nimmt dessen Farben', () => {
     expect(lies('components/dokumente/PdfAnsicht.tsx')).toContain('`pdf-seite-rahmen papier-hell');
   });

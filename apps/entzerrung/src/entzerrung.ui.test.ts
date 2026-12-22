@@ -455,9 +455,13 @@ describe('RECTIO (Entzerrung)', () => {
     act(() => useEntz.getState().setze({ werkzeug: 'ecken' }));
     expect(zeichen.querySelector('.zeichen-fuss .ef-hinweis-text')?.textContent).toBeTruthy();
     expect(host.querySelector('.ef-status')).toBeNull();
-    // im Werkzeug „Auswahl“ ohne Maus steht die Fußzeile mit dem Bedienhinweis (gleichbleibende Höhe)
+    // im Werkzeug „Auswählen“ ohne Maus steht die Fußzeile mit dem Bedienhinweis (gleichbleibende Höhe)
     act(() => useEntz.getState().setze({ werkzeug: 'auswahl' }));
-    expect(zeichen.querySelector('.zeichen-fuss .ef-hinweis-text')?.textContent).toContain('Mausrad zoomt');
+    const hinweis = zeichen.querySelector('.zeichen-fuss .ef-hinweis-text')!;
+    expect(hinweis.textContent).toContain('Mausrad zoomt');
+    // einzeilig gekürzt, der volle Text steht im Tooltip
+    expect(hinweis.classList.contains('kuerzen')).toBe(true);
+    expect(hinweis.getAttribute('title')).toBe(hinweis.textContent);
     // ohne Maus: Platzhalter für die Koordinaten (unsichtbar, gleiche Breite), damit sich die Höhe nicht mit der Maus ändert
     expect(zeichen.querySelector('.zeichen-fuss .ef-koord .ef-platzhalter')?.getAttribute('aria-hidden')).toBe('true');
     expect(zeichen.querySelector('.zeichen-fuss .ef-koord-wert')).toBeNull();

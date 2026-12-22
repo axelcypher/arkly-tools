@@ -17,7 +17,7 @@ import { alsDokument, dokumentDateiname, dokumentVorlagen, fuelleVorlage, offene
 import { aktiveFassung, antragsOrdner, artVonFassung, useAntrag } from './antragStore';
 import { useDateiAktionen } from './dateiAktionen';
 import { oeffnePfad } from './dateisystem';
-import { ablageVon, useFormulare } from './store';
+import { ablageVon, dokumentDateiAnlegen, useFormulare } from './store';
 import { verbinde } from '@core/platform/pfade';
 import { lokalLesen, lokalSchreiben } from '@core/platform/lokal';
 
@@ -215,7 +215,7 @@ export async function dokumentAusVorlage(a: Anlegen): Promise<string | null> {
     const vorlage = await ds.lies(a.vorlagenordner, a.vorlage.pfad);
     if (!vorlage) throw new Error(`„${a.vorlage.datei}“ gibt es im Vorlagenordner nicht mehr.`);
     const daten = await fuelleVorlage(a.datei, alsDokument(a.vorlage.datei, vorlage), inhaltKontext());
-    await ds.dokumentAnlegen(basis, pfad, daten);
+    await dokumentDateiAnlegen(ds, basis, pfad, daten);
     log.info(`Neues Dokument ${pfad} aus Vorlage ${a.vorlage.pfad}`);
     merken((g) => ({ ...g, ziel: { ...g.ziel, [klein(a.vorlage.pfad)]: a.ordner }, oeffnen: a.oeffnen }));
     useDateiAktionen.getState().neu();

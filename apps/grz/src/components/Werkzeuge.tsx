@@ -12,7 +12,7 @@ import { useGrz } from '../store';
 export const WERKZEUGE: { id: Werkzeug; label: string; symbol: SymbolName; taste: string; kurz: string[]; titel: string }[] = [
   {
     id: 'auswahl',
-    label: 'Auswahl',
+    label: 'Auswählen',
     symbol: 'auswahl',
     taste: 'V',
     titel: 'Flächen auswählen, verschieben und ändern',
@@ -46,8 +46,8 @@ export const WERKZEUGE: { id: Werkzeug; label: string; symbol: SymbolName; taste
 
 /** alle Tasten und Gesten des Lageplans (Übersicht hinter „?“ in der Fußzeile) */
 export const KUERZEL: KuerzelZeile[] = [
-  { tasten: 'V · P · R · G', text: 'Werkzeug: Auswahl · Polygon · Rechteck · Grenze' },
-  { tasten: 'Klick', text: 'Auswahl: Fläche oder Kante eines Flurstücks wählen (Umschalt+Klick oder Umschalt+Rahmen: mehrere)' },
+  { tasten: 'V · P · R · G', text: 'Werkzeug: Auswählen · Polygon · Rechteck · Grenze' },
+  { tasten: 'Klick', text: 'Auswählen: Fläche oder Kante eines Flurstücks wählen (Umschalt+Klick oder Umschalt+Rahmen: mehrere)' },
   { tasten: 'Strg+A', text: 'alle Flächen wählen' },
   { tasten: 'Tab · Umschalt+Tab', text: 'nächste · vorige Fläche' },
   { tasten: 'Pfeiltasten', text: 'Auswahl 1 cm verschieben (Umschalt: 10 cm)' },
@@ -60,7 +60,7 @@ export const KUERZEL: KuerzelZeile[] = [
   { tasten: 'Umschalt', text: 'beim Zeichnen: entlang der Gebäudeachse' },
   { tasten: 'Rücktaste', text: 'letzten Punkt löschen' },
   { tasten: 'Alt', text: 'Fang aus' },
-  { tasten: 'Esc', text: 'Zeichnen abbrechen bzw. zurück zur Auswahl' },
+  { tasten: 'Esc', text: 'Zeichnen abbrechen bzw. zurück zu „Auswählen“' },
   { tasten: 'Mausrad', text: 'zoomen' },
   { tasten: 'Mittlere Maustaste · Leertaste+Ziehen', text: 'Ausschnitt verschieben' },
   { tasten: 'F · Pos1', text: 'einpassen' },

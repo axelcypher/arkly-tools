@@ -190,6 +190,7 @@
 .hud-zeile {
   flex: 1;
   display: flex;
+  gap: var(--s1);
   /* der Hinweis geht vor: erst kürzen die Koordinaten. 140 px = Text (4em) + zwei Knöpfe (2 × 24 px) + Abstände und Rand */
   min-width: min(140px, 100%);
   container-type: inline-size;

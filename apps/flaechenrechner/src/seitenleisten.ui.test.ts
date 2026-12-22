@@ -260,7 +260,7 @@ describe('QUADRIO: Wohnfläche und Raumumschließung in Eigenschaften und Raumta
     expect(raum(pfeiler.id).wofl.kategorie).toBe('keine');
   });
 
-  it('Raumtabelle zeigt „automatisch (S)“ im S-Umriss, R lässt sich wählen und auf automatisch zurückstellen – wie in den Eigenschaften', () => {
+  it('Raumtabelle zeigt „S (auto)“ im S-Umriss, R lässt sich wählen und auf automatisch zurückstellen – wie in den Eigenschaften', () => {
     const { p, ids } = haus();
     p.storeys[0].shapes[0] = { ...createOutline(rectPoints({ x: 0, y: 0 }, { x: 12, y: 5 })), umschliessung: 'S' };
     const host = render(p);
@@ -269,7 +269,7 @@ describe('QUADRIO: Wohnfläche und Raumumschließung in Eigenschaften und Raumta
     expect(eigenschaft().selectedOptions[0].textContent).toBe('wie der BGF-Umriss (S)');
     act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.textContent === 'Raumtabelle …')!.click());
     const wahl = () => document.querySelector<HTMLSelectElement>('.raumtabelle select[aria-label="Raumumschließung"]')!;
-    expect(wahl().selectedOptions[0].textContent).toBe('automatisch (S)');
+    expect(wahl().selectedOptions[0].textContent).toBe('S (auto)');
     auswaehlen(wahl(), 'R');
     expect(raum(ids[0])).toMatchObject({ umschliessung: 'R', rsVonHand: true });
     expect(eigenschaft().value).toBe('R');
@@ -278,6 +278,6 @@ describe('QUADRIO: Wohnfläche und Raumumschließung in Eigenschaften und Raumta
     auswaehlen(wahl(), 'auto');
     expect(raum(ids[0]).rsVonHand).toBeUndefined();
     expect(raum(ids[0]).ausserhalbBgf).toBeUndefined();
-    expect(wahl().selectedOptions[0].textContent).toBe('automatisch (S)');
+    expect(wahl().selectedOptions[0].textContent).toBe('S (auto)');
   });
 });

@@ -207,14 +207,19 @@ function vermerkErledigt(s: NonNullable<NachtraegeEintrag['schwebend']>, daten: 
   }
 }
 
+/** Vermerk, dessen Nachträge in der LV-Datei `daten` noch fehlen – sonst undefined */
+export function nachtraegeAusstehend(liste: unknown, gewerk: string, lv: string, daten: Uint8Array): NachtraegeEintrag['schwebend'] {
+  const s = nachtraegeEintrag(liste, gewerk, lv)?.schwebend;
+  return s && typeof s === 'object' && Array.isArray(s.vorher) && !vermerkErledigt(s, daten) ? s : undefined;
+}
+
 /**
  * Nachträge, die im Gesamtauftrag der LV-Datei `daten` schon stecken: die der Projektdatei – außer das letzte Speichern
  * kam nur bis zur Projektdatei. Dann gilt für die LV-Datei noch der Stand davor.
  */
 export function nachtraegeInDatei(liste: unknown, gewerk: string, lv: string, daten: Uint8Array): Nachtrag[] {
-  const s = nachtraegeEintrag(liste, gewerk, lv)?.schwebend;
-  if (!s || typeof s !== 'object' || !Array.isArray(s.vorher) || vermerkErledigt(s, daten)) return nachtraegeVon(liste, gewerk, lv);
-  return s.vorher.filter(istNachtrag);
+  const s = nachtraegeAusstehend(liste, gewerk, lv, daten);
+  return s ? s.vorher.filter(istNachtrag) : nachtraegeVon(liste, gewerk, lv);
 }
 
 /**

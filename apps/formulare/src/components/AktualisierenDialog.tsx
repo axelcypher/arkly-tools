@@ -74,8 +74,8 @@ export function AktualisierenDialog({ offen, onClose }: { offen: OffenesFormular
         {liste && liste.length > 0 && (
           <>
             <p className="muted small-text">
-              Diese Felder sind Einträgen der Projektdaten zugeordnet. Vorgewählt sind Felder, die noch den bisher übernommenen Wert tragen, und leere. Von Hand überschriebene bleiben, außer du hakst
-              sie an. Ein geleertes Feld bekommt wieder den Wert aus den Projektdaten; bewusst leer bleibt ein Feld mit einem Leerzeichen.
+              Diese Felder sind Einträgen der Projektdaten zugeordnet. Vorgewählt sind Felder, die noch den bisher übernommenen Wert tragen, und leere. Von Hand überschriebene bleiben, außer sie
+              werden angehakt. Ein geleertes Feld bekommt wieder den Wert aus den Projektdaten; bewusst leer bleibt ein Feld mit einem Leerzeichen.
             </p>
             <div className="fo-ausfuellen-liste">
               {[...liste]

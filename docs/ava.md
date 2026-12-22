@@ -135,7 +135,8 @@ umbenannten oder verschobenen LV-Datei meldet FABRIO wie beim Aufmaß und bietet
 (`lv/verwaist.ts`). Beim Speichern einer .aslv bleibt der Dateiwert jeder Angabe stehen, die sich nicht geändert hat.
 Die Projektdatei wird vor der LV-Datei geschrieben; bis die LV-Datei steht, trägt der Eintrag den Vermerk `schwebend`
 mit dem Stand davor und den Auftragssummen davor und danach. Scheitert das Schreiben der LV-Datei, gilt beim nächsten Öffnen der
-Stand, der zu ihr passt – auch wenn ein anderes Programm sie inzwischen noch einmal gespeichert hat.
+Stand, der zu ihr passt – auch wenn ein anderes Programm sie inzwischen noch einmal gespeichert hat. Speichert ein anderer Rechner
+mit älterem LV-Inhalt dazwischen nur Nachträge, bleibt der Vermerk stehen, bis sie in der LV-Datei stehen.
 
 **Nachträge auf zwei Rechnern** (`nachtraegeAbgleichen` in `lv/vertrag.ts`): Ändert ein Kollege nur einen Nachtrag, bleibt die
 LV-Datei gleich. FABRIO gleicht deshalb beim Öffnen, beim Speichern und nach jedem Lesen der Projektdatei je Nummer mit deren frischem Stand
@@ -402,7 +403,7 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
 
 **Aufmaß und Abrechnung** (`abrechnung/aufmass.ts`, `components/abrechnung/Aufmass.tsx`): Mengenermittlung und Aufmaß
 je LV. In der Leiste der **Stand** – „Mengenermittlung fürs LV“ (vor der Vergabe) oder ein Abrechnungsstand
-(„Abrechnungsstand hinzufügen“ legt die nächste Abschlagsrechnung an; Datum daneben, Umbenennen, „Schlussrechnung“ – nur an
+(Knopf „Abrechnungsstand“ legt die nächste Abschlagsrechnung an; Datum daneben, Umbenennen, „Schlussrechnung“ – nur an
 einem Stand – und Löschen im Menü „Mehr“). Links alle Positionen mit Abschnitten als Gruppenzeilen: LV-Menge, bisher (Stände davor), dieser Stand,
 gesamt (kumuliert), Abweichung zur LV-Menge, Einheitspreis des Auftragnehmers (ohne Auftrag der Kostenansatz, mit
 Hinweis) und Betrag gesamt; in der Mengenermittlung LV-Menge, ermittelt und Abweichung. Rechts die **Aufmaßzeilen**

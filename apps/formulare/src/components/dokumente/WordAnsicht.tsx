@@ -70,7 +70,7 @@ export function WordAnsicht({ datei }: { datei: OffeneDatei }) {
   const speichern = useCallback(async () => {
     if (!aenderungen.size) return schonGespeichert();
     try {
-      if (await dateiSpeichern(docxAendern(datei.bytes, aenderungen))) setBearbeiten(false);
+      if (await dateiSpeichern(docxAendern(datei.bytes, aenderungen), datei)) setBearbeiten(false);
     } catch (e) {
       setFehler(e instanceof Error ? e.message : String(e));
     }
@@ -124,8 +124,8 @@ export function WordAnsicht({ datei }: { datei: OffeneDatei }) {
           speichert
             ? 'Wird gespeichert …'
             : datei.inOffice
-            ? 'Nur ansehen: Das Dokument ist gerade in Word geöffnet.'
-            : fehler || (bearbeiten ? 'Text direkt im Dokument ändern. Formatierung, Bilder, Kopf- und Fußzeilen bleiben unverändert.' : undefined)
+              ? 'Nur ansehen: Das Dokument ist gerade in Word geöffnet.'
+              : fehler || (bearbeiten ? 'Text direkt im Dokument ändern. Formatierung, Bilder, Kopf- und Fußzeilen bleiben unverändert.' : undefined)
         }
         onVerwerfen={() => {
           setDateiEntwurf(null, datei);

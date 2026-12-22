@@ -93,8 +93,10 @@ export function ExcelDialog(props: ExcelDialogProps) {
       (e) => {
         log.warn('Hinterlegte Excel-Vorlage nicht lesbar', e);
         if (!da) return;
-        // nichts vorwählen: Das Standardlayout statt der Bürovorlage ist dann eine ausdrückliche Wahl
+        // nichts vorwählen, auch keine früher gelesene Bürovorlage (womöglich veraltet): Womit exportiert wird, ist dann
+        // eine ausdrückliche Wahl. Die Vorlage des Projekts wird nicht gelesen und scheitert deshalb nie.
         setLesen('fehler');
+        if (!gewaehlt.current) setModus(null);
         setError(fehlerText(e));
       },
     );

@@ -287,7 +287,7 @@ export function SpeicherortDialog({ onClose }: { onClose: () => void }) {
               title={ort.notbetrieb ? 'Netzlaufwerk nicht erreichbar' : ort.ordner}
               onClick={() => void ordnerZeigen(ort.ordner).catch((e) => setMeldung({ art: 'fehler', text: fehlerText(e) }))}
             >
-              Ordner öffnen
+              <Symbol name="ordnerOffen" /> Ordner öffnen
             </button>
           </div>
           {ort.notbetrieb && (

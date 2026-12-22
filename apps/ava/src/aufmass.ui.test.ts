@@ -106,7 +106,7 @@ describe('Aufmaß & Abrechnung', () => {
 
   it('Abrechnungsstände: neuer Stand, Zeile, kumulierte Summe im Fuß; zweiter Stand zeigt „bisher“', async () => {
     useAva.getState().lvAendern((l) => ({ ...l, auftrag: null }));
-    await klick(knopf(host, 'Abrechnungsstand hinzufügen')!);
+    await klick(knopf(host, 'Abrechnungsstand')!);
     await warte(() => aufmass().staende.length === 1);
     expect(aufmass().staende[0]).toMatchObject({ nr: 1, bezeichnung: '1. Abschlagsrechnung' });
     // ohne Auftrag: Hinweis auf den Kostenansatz
@@ -114,7 +114,7 @@ describe('Aufmaß & Abrechnung', () => {
     await klick(ersteZeile());
     await zeileMit('4');
     expect(aufmass().zeilen[0].stand).toBe(1);
-    await klick(knopf(host, 'Abrechnungsstand hinzufügen')!);
+    await klick(knopf(host, 'Abrechnungsstand')!);
     await warte(() => aufmass().staende.length === 2);
     await warte(() => host.querySelector<HTMLSelectElement>('select[aria-label="Stand"]')!.value === '2');
     const zelle = host.querySelector<HTMLElement>(`.ava-aufmass-zeilen tbody tr.selected td:nth-child(5)`);

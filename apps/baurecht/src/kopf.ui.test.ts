@@ -4,6 +4,7 @@ import { act, createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readProjectFile } from '@core/archive';
+import { createProject } from '@core/model';
 import { projektdateiRoh } from '@core/projektdatei';
 
 vi.mock('@core/platform/files', async (original) => ({
@@ -28,13 +29,20 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function render(aufrufe: string[] = [], lageLaeuft = false, antraege?: string[], vorher?: () => void, texte: Parameters<typeof pruefstandBerechnen>[6] = {}): HTMLElement {
+function render(
+  aufrufe: string[] = [],
+  lageLaeuft = false,
+  antraege?: string[],
+  vorher?: () => void,
+  texte: Parameters<typeof pruefstandBerechnen>[6] = {},
+  fakten?: Parameters<typeof pruefstandBerechnen>[3],
+): HTMLElement {
   const bytes = beispielOap();
   useBaurecht.getState().projektSetzen({ art: 'datei', name: 'EFH.oap', bytes }, readProjectFile(bytes), projektdateiRoh(bytes));
-  const s = useBaurecht.getState();
   if (antraege) useBaurecht.setState({ antraege });
   vorher?.();
-  const stand = pruefstandBerechnen(s.paket, s.project, s.merkmale, s.pruefung.fakten, {}, '2026-12-01', texte);
+  const s = useBaurecht.getState();
+  const stand = pruefstandBerechnen(s.paket, s.project, s.merkmale, fakten ?? s.pruefung.fakten, {}, '2026-12-01', texte);
   const host = document.createElement('div');
   document.body.appendChild(host);
   act(() => {
@@ -288,5 +296,59 @@ describe('Kopf (Desktop): Menü „Mehr“ und Sammelmarke', () => {
     expect(eine.title).toBe('Rechtsstand noch nicht geprüft');
     expect(eine.textContent).toBe('Rechtsstand noch nicht geprüft');
     expect(eine.hasAttribute('aria-label')).toBe(false);
+  });
+
+  /** neues Projekt: weder Gemeindeschlüssel noch Koordinaten */
+  const neuesOhneAlles = () => {
+    const s = useBaurecht.getState();
+    useBaurecht.setState({ project: { ...s.project!, meta: createProject().meta } });
+  };
+  const einzeln = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('[data-eintrag="modul-marken"] .br-kopf-marken:not(.br-marken-gesammelt) > .marke')];
+
+  it('ohne Gemeindeschlüssel EINE Marke „Gemeindeschlüssel fehlt“ – die Ebenen stehen im Tooltip, ein Klick führt zur Angabe', () => {
+    const host = render([], false, undefined, neuesOhneAlles, {}, {});
+    expect(einzeln(host).map((m) => m.textContent)).toEqual(['Keine Koordinaten', 'Gemeindeschlüssel fehlt']);
+    const marke = einzeln(host)[1];
+    expect(marke.title).toContain('Regelmodule für Land, Kreis und Gemeinde');
+    act(() => marke.click());
+    expect(useBaurecht.getState().fokus).toBe('lage.ags');
+  });
+
+  it('Marken nach Platz statt nach fester Breite: erst werden die Warnungen gesammelt, dann auch die Marken zu Gemeinde und Lage; mehr Platz löst sie wieder auf', () => {
+    let platz = 2000;
+    const bedarf = { 'br-marken-0': 1660, 'br-marken-1': 1150, 'br-marken-2': 900 };
+    const breiten = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => platz);
+    const inhalt = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return Math.max(platz, Object.entries(bedarf).find(([k]) => this.classList.contains(k))?.[1] ?? 0);
+    });
+    try {
+      const aufrufe: string[] = [];
+      let host: HTMLElement;
+      const stufe = (breite: number) => {
+        platz = breite;
+        act(() => root?.unmount());
+        document.body.innerHTML = '';
+        host = render(aufrufe, false, undefined, neuesOhneAlles, {}, {});
+        return [...host.querySelector('.br-kopf')!.classList].find((k) => k.startsWith('br-marken-'));
+      };
+      expect(stufe(1920)).toBe('br-marken-0');
+      expect(stufe(1600)).toBe('br-marken-1');
+      expect(stufe(1200)).toBe('br-marken-1');
+      expect(stufe(1100)).toBe('br-marken-2');
+      // das Messen hinterlässt nichts
+      expect(host!.querySelector('.br-misst-voll')).toBeNull();
+      expect(host!.querySelector<HTMLElement>('[data-eintrag="antrag"]')!.hidden).toBe(false);
+      const marke = host!.querySelector<HTMLButtonElement>('.br-marken-gesammelt button')!;
+      expect(marke.textContent).toBe('2 Hinweise');
+      expect(marke.getAttribute('aria-label')).toBe('2 Hinweise zu Gemeinde und Lage');
+      klick(marke);
+      expect(punkte().map((p) => p.textContent)).toEqual(['Keine Koordinaten', 'Gemeindeschlüssel fehlt']);
+      act(() => punkte()[0].click());
+      expect(aufrufe).toEqual(['lage']);
+      expect(stufe(1920)).toBe('br-marken-0');
+    } finally {
+      breiten.mockRestore();
+      inhalt.mockRestore();
+    }
   });
 });

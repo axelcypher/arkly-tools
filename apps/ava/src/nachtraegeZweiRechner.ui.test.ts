@@ -8,7 +8,7 @@ import type { SpeicherDateien } from './dateien';
 import { demoLaden } from './demo';
 import { aslvEntpacken, aslvLesen, aslvNeu, aslvPacken, aslvSchreiben } from './format/aslv';
 import type { Nachtrag } from './lv/modell';
-import { inhaltKennzeichen, nachtraegeSetzen, nachtraegeVon } from './lv/vertrag';
+import { inhaltKennzeichen, nachtraegeSchwebend, nachtraegeSetzen, nachtraegeVon } from './lv/vertrag';
 import { gewerkOrdner, lvGeaendert, useAva } from './store';
 
 /** Zwei Rechner arbeiten am selben LV (.aslv): Nachträge stehen in der Projektdatei, die LV-Datei verrät ihre Änderung nicht */
@@ -200,6 +200,43 @@ describe('Speichern und Öffnen überlappen sich', () => {
 });
 
 describe('Vermerk eines begonnenen Speicherns', () => {
+  it('ein Rechner mit älterem LV speichert dazwischen: der Gesamtauftrag wird trotzdem berichtigt', async () => {
+    const ausgang = await gesamt();
+    const stand = () => ({ projekt: st().projekt, lv: st().lv });
+    const b = stand();
+    // Rechner A: LV-Angabe geändert und Nachtrag 1 beauftragt, dann abgelehnt – dabei scheitert nur die LV-Datei
+    st().lvAendern((l) => ({ ...l, kopf: { ...l.kopf, bezeichnung: 'geändert von A' } }));
+    st().lvAendern((l) => ({ ...l, nachtraege: [nt(1, { status: 'beauftragt', betrag: 700 })] }));
+    expect(await st().lvSpeichern()).toBe(true);
+    expect(await gesamt()).toBeCloseTo(ausgang + 700, 2);
+    aendern(1, { status: 'abgelehnt' });
+    const ersetzen = fs().ersetzen;
+    fs().ersetzen = async () => {
+      throw new Error('Netzlaufwerk weg');
+    };
+    await expect(st().lvSpeichern()).rejects.toThrow('Netzlaufwerk weg');
+    fs().ersetzen = ersetzen;
+    const a = stand();
+    // Rechner B: hat noch das LV von vorher offen und legt nur einen Nachtrag an
+    useAva.setState(b);
+    st().lvAendern((l) => ({ ...l, nachtraege: [...l.nachtraege, nt(2)] }));
+    expect(await st().lvSpeichern()).toBe(true);
+    // Rechner A speichert erneut
+    useAva.setState(a);
+    expect(await st().lvSpeichern()).toBe(true);
+    expect(await gesamt()).toBeCloseTo(ausgang, 2);
+    expect((await inProjektdatei()).map((n) => [n.nr, n.status])).toEqual([
+      [1, 'abgelehnt'],
+      [2, 'angeboten'],
+    ]);
+    // erledigt: der Vermerk ist weg, weiteres Speichern ändert den Betrag nicht
+    expect(nachtraegeSchwebend(await roh(), 'G8', pfad())).toBe(false);
+    await oeffnen();
+    vergabeart('Direktauftrag');
+    await st().lvSpeichern();
+    expect(await gesamt()).toBeCloseTo(ausgang, 2);
+  });
+
   it('LV-Datei geschrieben und danach in einem anderen Programm gespeichert: der Nachtrag zählt nicht doppelt', async () => {
     const ausgang = await gesamt();
     st().lvAendern((l) => ({ ...l, nachtraege: [nt(1, { status: 'beauftragt', betrag: 1000 })] }));

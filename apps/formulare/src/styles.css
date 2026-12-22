@@ -206,16 +206,17 @@ li.active > .nav-eintrag .symbol {
   font-size: var(--fs-xl);
   color: var(--accent);
 }
-.fo-eintrag-karte:hover:not(:disabled) {
+/* ebenso genau wie `button:hover` im Kern, sonst gälte dessen Tönung */
+.fo-eintrag-karte:hover:not(:disabled):not([aria-disabled='true']) {
   background: color-mix(in srgb, var(--accent) 16%, var(--panel));
 }
 .fo-eintrag-karte.aktiv,
-.fo-eintrag-karte.aktiv:hover:not(:disabled) {
+.fo-eintrag-karte.aktiv:hover:not(:disabled):not([aria-disabled='true']) {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
 }
-.fo-eintrag-karte.aktiv:hover:not(:disabled) {
+.fo-eintrag-karte.aktiv:hover:not(:disabled):not([aria-disabled='true']) {
   background: var(--accent-hover);
 }
 .fo-eintrag-karte.aktiv .symbol {
@@ -248,7 +249,10 @@ li.active > .nav-eintrag .symbol {
   .fo-aufnehmen-platz {
     display: none;
   }
-  /* Projektdaten | Antragsdaten untereinander statt gekürzt („Projekt…“) */
+}
+/* Projektdaten | Antragsdaten untereinander statt gekürzt („Projektda…“) – schon knapp unter der Vorgabe von 300px: In
+   einem 1000px breiten Fenster gibt die Navigation neben Formular und Gliederung nach */
+@container navigation (max-width: 293px) {
   .fo-daten {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -118,9 +118,10 @@ interface OrdnerState {
   /**
    * Struktur als Ganzes ersetzen (Vorgabe, Laden, Sicherung, Ordnerliste aus der Textansicht): vorher sichern,
    * „Rückgängig“ anbieten. Ohne Sicherung nur auf ausdrücklichen Wunsch (`sicherung: false`); eine unlesbare Struktur
-   * (`strukturFehler`) wird immer gesichert.
+   * (`strukturFehler`) wird immer gesichert. `neu` als Funktion: gebildet aus dem Stand beim Ersetzen – was sich während
+   * des Sicherns sonst an der Struktur geändert hat, bleibt.
    */
-  strukturErsetzen: (neu: Struktur, grund: string, optionen?: { sicherung?: boolean }) => Promise<void>;
+  strukturErsetzen: (neu: Struktur | ((jetzt: Struktur) => Struktur), grund: string, optionen?: { sicherung?: boolean }) => Promise<void>;
   /**
    * die letzte Ersetzung zurücknehmen – ist die Struktur gerade nicht lesbar (nach „Neu laden“ einer fremden Fassung),
    * über `strukturErsetzen`: der unlesbare Inhalt wird gesichert, die Sperre aufgehoben
@@ -306,6 +307,7 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
     try {
       // ein laufendes Schreiben abwarten – sonst gälte gleich ein veralteter Stand
       await schreiben;
+      const standVorher = get().konfigStandEigen;
       const [rohAllgemein, rohEigenGelesen] = await Promise.all([konfigLesen('allgemein'), konfigLesen(BEREICH)]);
       // nach dem Lesen: Fällt das Netzlaufwerk dabei weg, gilt schon der Notbetrieb
       const ort = await konfigOrt();
@@ -350,8 +352,8 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
         rohEigen = r.ok ? anfangEigen : r.aktuell;
       }
       const allgemein = rohAllgemein == null && darfSchreiben ? allgemeinAus(await konfigLesen('allgemein')) : allgemeinAus(rohAllgemein);
-      // während des Lesens hier geändert: noch einmal von vorn – die eigene Änderung bleibt (oben)
-      if (eigenesOffen()) {
+      // während des Lesens hier geändert (auch schon wieder gespeichert): noch einmal von vorn – die eigene Änderung bleibt (oben)
+      if (eigenesOffen() || get().konfigStandEigen !== standVorher) {
         nochmalLaden = true;
         return;
       }
@@ -401,7 +403,7 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
       const { ordner } = ordnerAusTextMitMeldungen(entwurf.text);
       // Schutz vor versehentlichem Leeren über die Textansicht; im Baum lassen sich alle Ordner einzeln löschen
       if (!ordner.length) return LEERE_ORDNERLISTE;
-      await get().strukturErsetzen({ ...get().struktur, ordner }, 'Ordnerliste übernommen.');
+      await get().strukturErsetzen((jetzt) => ({ ...jetzt, ordner }), 'Ordnerliste übernommen.');
       // während des Sicherns weitergetippt: der neuere Entwurf bleibt
       if (get().ordnerEntwurf === entwurf) set({ ordnerEntwurf: null });
       return null;
@@ -428,7 +430,7 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
       }
       const { struktur: alt, strukturFehler } = vorher;
       // die unlesbare Fassung lässt sich nicht „rückgängig“ herstellen – sie liegt in den Sicherungen
-      set({ struktur: neu, strukturFehler: null, strukturRoh: null, rueckgaengig: strukturFehler ? null : { struktur: alt, text: grund } });
+      set({ struktur: typeof neu === 'function' ? neu(alt) : neu, strukturFehler: null, strukturRoh: null, rueckgaengig: strukturFehler ? null : { struktur: alt, text: grund } });
       eigeneSpeichern();
     },
     strukturRueckgaengig: async () => {
@@ -446,8 +448,11 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
       // auch ein gescheitertes Schreiben nachholen – steht inzwischen eine fremde Fassung dort, wird daraus der Konflikt
       await strukturSchreiben();
       if (eigenesOffen()) return;
+      const standVorher = get().konfigStandEigen;
       try {
         const roh = await konfigLesen(BEREICH);
+        // während des Lesens hier geändert und schon gespeichert: das Gelesene ist überholt
+        if (get().konfigStandEigen !== standVorher) return;
         // nur übernehmen, wenn es anderswo geändert ist und hier nichts ansteht (auch nichts, was beim Lesen dazukam)
         if (roh == null || konfigStand(roh) === get().konfigStandEigen || eigenesOffen()) return;
         set({ ...eigenAus(roh), konfigStandEigen: konfigStand(roh), rueckgaengig: null });

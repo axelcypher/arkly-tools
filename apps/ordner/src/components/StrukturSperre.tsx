@@ -29,7 +29,8 @@ export function StrukturSperre() {
       'Übernehmen',
       true,
     );
-    if (!ok) return;
+    // während der Rückfrage wieder lesbar geworden (anderswo repariert oder ersetzt): dessen Fassung nicht überschreiben
+    if (!ok || !useOrdner.getState().strukturFehler) return;
     try {
       await useOrdner.getState().strukturErsetzen(struktur, 'Angezeigte Struktur übernommen.');
       log.info('Nicht lesbare Struktur durch die angezeigte ersetzt (vorher gesichert)');

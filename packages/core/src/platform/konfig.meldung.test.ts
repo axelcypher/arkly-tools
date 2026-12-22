@@ -135,6 +135,39 @@ describe('ein Stand für Druckkopf, Excel und Dateinamen', () => {
     act(() => root.unmount());
   });
 
+  it('ein vor der Änderung begonnenes, langsames Lesen überholt den neuen Stand nicht', async () => {
+    installieren();
+    legeAn(`${BASIS}/allgemein.json`, { buero: 'Alt', umsatzsteuer: 16 });
+    const k = await laden();
+    await k.konfigOrt();
+    // das nächste Lesen der Datei hat seinen Inhalt schon, kommt aber erst nach der Freigabe an
+    const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (b: string, a: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const echt = tauri.invoke;
+    let freigeben!: () => void;
+    const bremse = new Promise<void>((r) => (freigeben = r));
+    let gebremst = false;
+    tauri.invoke = async (b, a) => {
+      const wert = await echt(b, a);
+      if (!gebremst && b === 'read_binary_file' && a.path === `${BASIS}/allgemein.json`) {
+        gebremst = true;
+        await bremse;
+      }
+      return wert;
+    };
+    const altes = k.konfigLesen('allgemein');
+    await vi.waitFor(() => expect(gebremst).toBe(true));
+    await k.allgemeinAendern({ buero: 'Neu', umsatzsteuer: 19 });
+    expect(k.bueroName()).toBe('Neu');
+    freigeben();
+    expect(await altes).toMatchObject({ buero: 'Alt' });
+    expect(k.bueroName()).toBe('Neu');
+    expect(k.umsatzsteuerVorgabe()).toBe(19);
+    // späteres Lesen gilt wieder
+    legeAn(`${BASIS}/allgemein.json`, { buero: 'Später' });
+    await k.konfigLesen('allgemein');
+    expect(k.bueroName()).toBe('Später');
+  });
+
   it('Lesefehler: der Hook nennt ihn und behält den letzten Stand', async () => {
     installieren();
     legeAn(`${BASIS}/allgemein.json`, { buero: 'Alt' });

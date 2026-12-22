@@ -102,7 +102,7 @@ export function ExportDialog({
           ]}
         />
         {format === 'pdf' && (
-          <div className="indent">
+          <div className="indent ef-export-pdf">
             <div className="field-row">
               <Field label="Papier">
                 <select
@@ -133,7 +133,7 @@ export function ExportDialog({
         )}
         <label className="toggle">
           <input type="checkbox" checked={mitMessungen} disabled={!ebene.messungen.length} onChange={(x) => setMitMessungen(x.target.checked)} />
-          Messungen einzeichnen{!ebene.messungen.length && <span className="muted"> (noch keine Messungen)</span>}
+          <span>Messungen einzeichnen{!ebene.messungen.length && <span className="muted"> (noch keine Messungen)</span>}</span>
         </label>
         {fehler && (
           <div className="meldung fehler" role="alert">

@@ -32,6 +32,7 @@ import type { SpeicherErgebnis } from './projekt';
 import { ausProjektwahl, dateiOeffnen, neuesProjekt, speichernJetzt } from './projekt';
 import { auswertungMit, herabstufungen, texteLaden, usePruefstand } from './pruefung';
 import { abgelegtesPaket, paketNachladen } from './regelpaket';
+import type { Zustand } from './store';
 import { istGeaendert, useBaurecht } from './store';
 import { verwerfenFrageAnmelden } from './zwischenstand';
 
@@ -102,10 +103,23 @@ export const UNGESPEICHERT = 'Die Baurechtsprüfung hat ungespeicherte Änderung
  * offenen Prüfprotokoll – das liegt über den Hinweisen und meldet es selbst
  */
 async function speichernVonHand(unter = false): Promise<void> {
+  const vorher = useBaurecht.getState().gespeichertMeldung;
   if (await speichern(unter)) {
     const m = useBaurecht.getState().gespeichertMeldung;
-    if (m) gespeichertMelden(m.text);
+    // unverändert: inzwischen ist ein anderes Projekt offen – der Text des vorigen Speicherns träfe nicht zu
+    if (m && m !== vorher) gespeichertMelden(m.text);
   }
+}
+
+/**
+ * „Verwerfen“ am Hinweis zum wiederhergestellten Stand: zurück zum Stand der Datei. Ein laufendes Speichern erst abwarten –
+ * gelingt es, ist nichts mehr zu verwerfen; verworfen wird nur, wenn noch derselbe wiederhergestellte Stand offen ist, für den
+ * die Rückfrage galt.
+ */
+export async function wiederhergestelltVerwerfen({ quelle, antrag, wiederhergestellt }: Pick<Zustand, 'quelle' | 'antrag' | 'wiederhergestellt'>): Promise<void> {
+  while (laufend) await laufend.ergebnis;
+  const s = useBaurecht.getState();
+  if (s.wiederhergestellt !== null && s.wiederhergestellt === wiederhergestellt && s.quelle === quelle && s.antrag === antrag) s.antragWaehlen(antrag);
 }
 
 /** so lange wartet `verwerfenOk` höchstens auf ein laufendes Speichern – ein hängendes Netzlaufwerk sperrte sonst „Neu“ */
@@ -200,6 +214,7 @@ export function App() {
   const quelle = useBaurecht((s) => s.quelle);
   const dirty = useBaurecht(istGeaendert);
   const wiederhergestellt = useBaurecht((s) => s.wiederhergestellt);
+  const antrag = useBaurecht((s) => s.antrag);
   const [wahl, setWahl] = useState(() => isTauri());
   const [logOffen, setLogOffen] = useState(false);
   const [verbindung, setVerbindung] = useState(false);
@@ -343,7 +358,7 @@ export function App() {
             lageLaeuft={lageLaeuft}
           />
           {wiederhergestellt !== null && (
-            <ZwischenstandHinweis stand={wiederhergestellt} datei={datei} onSpeichern={() => void speichernVonHand()} onVerwerfen={() => useBaurecht.getState().antragWaehlen(useBaurecht.getState().antrag)} />
+            <ZwischenstandHinweis stand={wiederhergestellt} datei={datei} onSpeichern={() => void speichernVonHand()} onVerwerfen={() => void wiederhergestelltVerwerfen({ quelle, antrag, wiederhergestellt })} />
           )}
           {!isTauri() && (
             <div className="meldung warnung bericht" role="note">

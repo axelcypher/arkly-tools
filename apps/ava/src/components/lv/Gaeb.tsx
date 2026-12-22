@@ -195,8 +195,12 @@ export async function angebotEinlesen(): Promise<number | null> {
     if (vorhanden) {
       if (await bestaetigen('Bieter schon vorhanden', `„${vorhanden.name}“ steht schon im LV. Seine Einheitspreise durch die aus ${r.name} ersetzen? (Sonst wird ein weiterer Bieter angelegt.)`, 'Preise ersetzen')) ersetzen = vorhanden.id;
     }
-    const u = angebotUebernehmen(lv.lv, r.g, ersetzen);
-    useAva.getState().lvAendern(() => u.lv, 'Angebot eingelesen');
+    // Dateiauswahl und Rückfragen dauern: auf dem jetzigen Stand rechnen (Nachträge eines Kollegen können dazugekommen sein)
+    const jetzt = useAva.getState();
+    if (jetzt.projekt?.ordner !== projekt.ordner || jetzt.lv?.datei.pfad !== lv.datei.pfad) return null;
+    const u = angebotUebernehmen(jetzt.lv.lv, r.g, ersetzen);
+    // abgewiesen (festgeschriebenes Auftrags-LV): die Meldung steht schon
+    if (!jetzt.lvAendern(() => u.lv, 'Angebot eingelesen')) return null;
     const ergebnis = `${r.g.bieter?.name ?? 'Bieter'}: ${anzahl(u.zugeordnet, 'Einheitspreis', 'Einheitspreise')} übernommen.`;
     // nicht zugeordnete Preise sind zu prüfen: dafür ein Dialog, sonst genügt der Hinweis
     if (u.ohneZuordnung.length) await meldung('Angebot übernommen', `${ergebnis}\n\nOhne passende Position im LV (OZ): ${u.ohneZuordnung.slice(0, 20).join(', ')}${u.ohneZuordnung.length > 20 ? ' …' : ''}`);

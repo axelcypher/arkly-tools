@@ -318,7 +318,12 @@ describe('Fehlerkorrekturen (Phase 1)', () => {
     expect(pointInPolygon(q, p.lageplan!.flaechen[2].points)).toBe(true);
     expect(pointInPolygon(q, rectPoints({ x: 0, y: 0 }, { x: 12, y: 11.25 }))).toBe(false);
     expect(blatt.querySelector('.plan-massstab')).not.toBeNull();
-    expect(blatt.querySelector('.plan-nordpfeil')).not.toBeNull();
+    // Nordpfeil (14 × 34 k breit bzw. hoch) rechts neben dem Grundstück, nicht auf seiner Grenze
+    const [, nx] = /translate\(([-\d.]+) /.exec(blatt.querySelector('.plan-nordpfeil')!.getAttribute('transform')!)!;
+    const [vx, , vw] = blatt.querySelector('.plan-svg')!.getAttribute('viewBox')!.split(' ').map(Number);
+    const rechts = Math.max(...[...n.grundstueckPolygone, ...n.hauptanlagePolygone].flat().map((q) => q.x));
+    const halb = (vx + vw - Number(nx)) * 0.35; // Platz je Seite 20 k, Pfeil 7 k
+    expect(Number(nx) - halb).toBeGreaterThan(rechts);
     // Haftungssatz nur auf Wunsch; Stand wie eingetragen (nicht automatisch heute)
     expect(blatt.querySelector('.grz-haftung')).toBeNull();
     expect(blatt.querySelector('.druck-kopf')!.textContent).not.toContain('Stand');
@@ -1208,7 +1213,7 @@ describe('Designsystem: Kontextmenü, Symbole, Druckvorschau, Feldfehler', () =>
     expect(undo.textContent).toBe('');
     // Werkzeuge des Lageplans in der Werkzeugleiste: Symbol vor dem Namen
     const werkzeuge = [...host.querySelectorAll('.toolbar.werkzeugleiste [role="group"][aria-label="Werkzeuge"] button')];
-    expect(werkzeuge.map((b) => b.textContent?.trim())).toEqual(['Auswahl', 'Polygon', 'Rechteck', 'Grenze']);
+    expect(werkzeuge.map((b) => b.textContent?.trim())).toEqual(['Auswählen', 'Polygon', 'Rechteck', 'Grenze']);
     expect(werkzeuge.every((b) => b.querySelector('svg.symbol[aria-hidden="true"]'))).toBe(true);
     // Werkzeugleiste nach der Leisten-Regel: Datei, Speichern, Rückgängig/Wiederholen, Hauptknopf, Mehr
     const leiste = host.querySelector('.toolbar.werkzeugleiste')!;

@@ -90,14 +90,17 @@
 .br-app {
   container: app / inline-size;
 }
-/* unter 1600 px: Warnungen als Sammelmarke (öffnet „Mehr“) – die Module behalten ihren Platz */
-@container app (max-width: 1599px) {
-  .br-kopf .br-nur-breit {
-    display: none;
-  }
-  .br-kopf .br-nur-schmal {
-    display: inline-flex;
-  }
+/* Marken einzeln oder als Sammelmarke, je nach Platz (Kopf.tsx, `useMarkenStufe`): Stufe 1 fasst die Warnungen zum
+   Rechtsstand zusammen (öffnet „Mehr“), Stufe 2 auch die Marken zu Gemeinde und Lage */
+.br-kopf:is(.br-marken-1, .br-marken-2) .br-warnungen-einzeln,
+.br-kopf.br-marken-0 .br-warnungen-gesammelt,
+.br-kopf.br-marken-2 .br-marken-einzeln,
+.br-kopf:not(.br-marken-2) .br-marken-gesammelt {
+  display: none;
+}
+/* nur beim Messen: Module und Rechtsstand ungekürzt */
+.toolbar.br-kopf.br-misst-voll > .werkzeugleiste-kuerzbar {
+  flex: none;
 }
 @container app (max-width: 1199px) {
   /* Beschriftungen von Antrag und Einreichung dann nur noch für Screenreader (wie .unsichtbar aus core, hier nur unter

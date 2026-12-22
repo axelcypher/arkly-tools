@@ -4,9 +4,12 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HinweisHost } from '@core/ui/Hinweis';
 import { RueckfrageHost } from '@core/ui/Rueckfrage';
+import { openFileWithPath } from '@core/platform/files';
 import { demoLaden } from '../../demo';
 import { useAva } from '../../store';
+import { gaebSchreiben } from '../../format/gaeb';
 import { gaeb90Lesen, gaeb90Schreiben } from '../../format/gaeb90';
+import type { Lv, LvElement } from '../../lv/modell';
 import { positionen } from '../../lv/modell';
 import { angebotEinlesen, GaebExportHost, useGaebExport } from './Gaeb';
 
@@ -34,6 +37,12 @@ const waehle = (sel: HTMLSelectElement, wert: string) =>
     sel.dispatchEvent(new Event('change', { bubbles: true }));
   });
 const formatWahl = () => [...dialog()!.querySelectorAll('select')].find((s) => s.closest('label')?.textContent?.startsWith('Format'))!;
+
+const mitEinheitspreisEins = (lv: Lv, id: number): Lv => {
+  const rek = (liste: LvElement[]): LvElement[] =>
+    liste.map((e) => (e.art === 'abschnitt' ? { ...e, kinder: rek(e.kinder) } : e.art === 'position' ? { ...e, preise: { ...e.preise, [String(id)]: { ep: 1 } } } : e));
+  return { ...lv, elemente: rek(lv.elemente) };
+};
 
 beforeEach(async () => {
   gespeichert.length = 0;
@@ -94,5 +103,42 @@ describe('GAEB-Export als GAEB 90', () => {
     expect(neu.bieter.length).toBe(vorher + 1);
     const ep = (l: typeof lv, b: number) => positionen(l).map(({ pos }) => pos.preise[String(b)]?.ep ?? null);
     expect(ep(neu, id!)).toEqual(ep(lv, bieter.id).map((x) => (x === undefined ? null : x)));
+  });
+
+  it('Angebot einlesen: was während der Dateiauswahl ins LV kam, bleibt', async () => {
+    const { lv } = useAva.getState().lv!;
+    const bieter = lv.bieter.find((b) => b.id !== 0)!;
+    const datei = { name: 'Angebot.D84', pfad: '/x/Angebot.D84', bytes: gaeb90Schreiben(lv, { dp: 84, bieterId: bieter.id }) };
+    vi.mocked(openFileWithPath).mockImplementationOnce(async () => {
+      useAva.getState().lvAendern((l) => ({ ...l, nachtraege: [{ nr: 7, titel: 'vom anderen Rechner', status: 'angeboten' }] }));
+      return datei;
+    });
+    await act(async () => void (await angebotEinlesen()));
+    const neu = useAva.getState().lv!.lv;
+    expect(neu.bieter).toHaveLength(lv.bieter.length + 1);
+    expect(neu.nachtraege.map((n) => n.nr)).toEqual([7]);
+  });
+
+  it('Angebot einlesen: vom festgeschriebenen Auftrags-LV abgewiesen, dann nicht als übernommen gemeldet', async () => {
+    const o = useAva.getState().lv!;
+    const bieter = o.lv.bieter.find((b) => b.id !== 0)!;
+    // X84: nur sie nennt den Bieter, sonst entstünde ein weiterer
+    const g = gaebSchreiben(o.lv, { dp: 84, bieterId: bieter.id });
+    // beauftragt; seine Preise weichen inzwischen von der Datei ab
+    const beauftragt = mitEinheitspreisEins({ ...o.lv, auftrag: { bieterId: bieter.id } }, bieter.id);
+    act(() => useAva.setState({ lv: { ...o, lv: beauftragt }, vertragFrei: false }));
+    zuOeffnen.datei = { name: 'Angebot.X84', path: '/x/Angebot.X84', bytes: g };
+    let id: number | null | undefined;
+    const lauf = angebotEinlesen().then((x) => (id = x));
+    const knopf = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.modal.rf button')].find((b) => b.textContent === text);
+    await warte(() => knopf('Preise ersetzen'));
+    await act(async () => knopf('Preise ersetzen')!.click());
+    await act(() => lauf);
+    await warte(() => knopf('OK'));
+    expect(document.querySelector('.modal.rf')!.textContent).toContain('Auftrags-LV festgeschrieben');
+    await act(async () => knopf('OK')!.click());
+    expect(id).toBeNull();
+    expect(useAva.getState().lv!.lv).toBe(beauftragt);
+    expect(document.body.textContent).not.toContain(`${bieter.name}: `);
   });
 });

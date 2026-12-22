@@ -3,7 +3,7 @@
  * Projektwechsel während langsamer Zugriffe (Netzlaufwerk), gleichnamige Projekte und Dateien, Wiederaufnahme von
  * Entwürfen: Nichts aus einem Projekt landet in einem anderen, nichts Gelöschtes taucht wieder auf.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readProjectFile, writeArchive } from '@core/archive';
@@ -11,7 +11,7 @@ import { createProject, leereMeta } from '@core/model';
 import { DateiVonAussenGeaendert, type SaveMergedOptions } from '@core/platform/files';
 import { nachKarteGespeichert, planAusfuehren, planFuer, uebernehmenOffen, unterlagenAktualisieren, useAktualisieren } from './aktualisieren';
 import { useAntrag } from './antragStore';
-import { formularLoeschen, umbenennen } from './dateiAktionen';
+import { duplizieren, formularLoeschen, umbenennen } from './dateiAktionen';
 import { useDateiMerkmale } from './dateiMerkmale';
 import { SpeicherDateisystem } from './dateisystem';
 import { cp1252Schreiben } from './forma/cp1252';
@@ -20,7 +20,24 @@ import { parseFormular } from './forma/formular';
 import type { Projektkarte } from './forma/projektkarte';
 import { sperreSchreiben, sperrPfad } from './forma/sperre';
 import { mitZuordnung, zuordnungVon } from './projekte';
-import { PDF_ENTWURF, abdruckVon, ablageVon, auswahlVon, dokSchluessel, entwurfVon, hatEntwurf, pdfAnbindung, sperrAnbindung, useFormulare, wertVon } from './store';
+import {
+  PDF_ENTWURF,
+  abdruckVon,
+  ablageVon,
+  auswahlVon,
+  dateiEntwurfVerschieben,
+  dateiKopieren,
+  dokSchluessel,
+  dokumentDateiAnlegen,
+  entwurfVon,
+  formularDateiAnlegen,
+  formularLokalVerschieben,
+  hatEntwurf,
+  pdfAnbindung,
+  sperrAnbindung,
+  useFormulare,
+  wertVon,
+} from './store';
 
 /** Rückfragen beantwortet der Test: Kennung des Knopfs bzw. null (Esc) */
 const frage = vi.hoisted(() => ({ antwort: null as string | null, titel: [] as string[] }));
@@ -304,6 +321,26 @@ describe('Fremde Sperre prüfen bzw. aufheben, während gewechselt wird', () => 
     expect(S().offen).toMatchObject({ pfad: ZWEITES, sperre: { art: 'eigen' } });
   });
 
+  it('„Erneut prüfen“ bzw. „Sperre aufheben“, dann „Projektdaten“: das Formular springt nicht darüber', async () => {
+    await fremdGesperrt();
+    const weiter = anhalten('sperreLoesen');
+    const aufheben = S().sperreAufheben();
+    S().setHaupt('projektkarte');
+    weiter();
+    await aufheben;
+    expect(S()).toMatchObject({ haupt: 'projektkarte', offen: { sperre: { art: 'fremd' } } });
+    expect(S().meldung?.text).toBe('Sperre von a.beispiel aufgehoben – „Erneut prüfen“ öffnet 001-Muster zum Bearbeiten.');
+    const weiter2 = anhalten('sperrePruefen');
+    const pruefen = S().sperreNeuPruefen();
+    S().setHaupt('projektkarte');
+    weiter2();
+    await pruefen;
+    expect(S().haupt).toBe('projektkarte');
+    // danach geht es wie angesagt
+    await S().sperreNeuPruefen();
+    expect(S()).toMatchObject({ haupt: 'formular', offen: { sperre: { art: 'eigen' } } });
+  });
+
   it('„Sperre aufheben“, dann anderes Projekt: dort öffnet sich nichts, keine Erfolgsmeldung zum alten Formular', async () => {
     await fremdGesperrt();
     let weiter: () => void = () => undefined;
@@ -376,6 +413,180 @@ describe('„Speichern unter …“: das Formular (.frmsjf) unter anderem Namen'
   });
 });
 
+describe('Neue Datei am Namen einer früheren, außerhalb gelöschten oder umbenannten', () => {
+  const NEU = 'BS9/002-Tektur.frmsjf';
+  const TEXT = 'formulare:entwuerfe';
+  /** 002-Tektur mit nicht gespeicherter Eingabe, danach außerhalb von PERMIO gelöscht; 001 ist wieder offen */
+  const mitAltemEntwurf = async () => {
+    ds.dateien.set(`${ROOT}/${NEU}`, MUSTER);
+    await waehlen('BS9');
+    await S().formularOeffnen(S().formulare.find((f) => f.pfad === NEU)!);
+    S().wertSetzen(memo(), 'UREALT');
+    await S().schliessen();
+    ds.dateien.delete(`${ROOT}/${NEU}`);
+    await S().formulareNeuLesen();
+    await oeffnen('BS9');
+    expect(hatEntwurf(S().projekt!, NEU)).toBe(true);
+  };
+  const ohneAltes = () => {
+    expect(S().offen).toMatchObject({ pfad: NEU, aenderungen: {} });
+    expect(S().offen!.verlauf.schritte).toEqual([]);
+    expect(hatEntwurf(S().projekt!, NEU)).toBe(false);
+  };
+
+  it('„Speichern unter …“: die neue zeigt, was gespeichert ist – auch bei anderer Schreibweise des Pfads', async () => {
+    await mitAltemEntwurf();
+    S().wertSetzen(memo(), 'Baugrundstück neu');
+    ziel.pfad = `${ROOT}/${NEU}`;
+    // der alte Entwurf liegt unter abweichender Groß-/Kleinschreibung – unter Windows dieselbe Datei
+    localStorage.setItem(TEXT, localStorage.getItem(TEXT)!.replace('|BS9/002-Tektur', '|bs9/002-TEKTUR'));
+    await S().speichernUnter();
+    ohneAltes();
+    expect(wertVon(S().offen!, memo())).toBe('Baugrundstück neu');
+    expect(localStorage.getItem(TEXT)).not.toContain('UREALT');
+  });
+
+  it('„Speichern unter …“ bei genau gleichem Namen ebenso; Entwürfe anderer Formulare bleiben', async () => {
+    ds.dateien.set(`${ROOT}/BS9/003-Tektur.frmsjf`, MUSTER);
+    await mitAltemEntwurf();
+    await S().formularOeffnen(S().formulare.find((f) => f.pfad === 'BS9/003-Tektur.frmsjf')!);
+    S().wertSetzen(memo(), 'gilt noch');
+    await oeffnen('BS9');
+    S().wertSetzen(memo(), 'Baugrundstück neu');
+    ziel.pfad = `${ROOT}/${NEU}`;
+    await S().speichernUnter();
+    ohneAltes();
+    expect(wertVon(S().offen!, memo())).toBe('Baugrundstück neu');
+    expect(Object.values(entwurfVon(S().projekt!, 'BS9/003-Tektur.frmsjf')!.aenderungen)).toEqual(['gilt noch']);
+  });
+
+  it('scheitert das Schreiben, weil es die Datei doch gibt, bleibt ihr Entwurf', async () => {
+    await mitAltemEntwurf();
+    ds.dateien.set(`${ROOT}/${NEU}`, MUSTER);
+    ziel.pfad = `${ROOT}/${NEU}`;
+    await S().speichernUnter();
+    await expect(formularDateiAnlegen(ds, ROOT, NEU, MUSTER)).rejects.toThrow('gibt es schon');
+    await expect(dateiKopieren(ds, ROOT, FORMULAR('BS9'), NEU)).rejects.toThrow('gibt es schon');
+    expect(Object.values(entwurfVon(S().projekt!, NEU)!.aenderungen)).toEqual(['UREALT']);
+  });
+
+  it('das offene Formular ist außerhalb gelöscht und wird unter seinem Namen gespeichert: nichts geht verloren', async () => {
+    await waehlen('BS9');
+    await oeffnen('BS9');
+    S().wertSetzen(memo(), 'Meins');
+    ds.dateien.delete(`${ROOT}/${FORMULAR('BS9')}`);
+    ziel.pfad = `${ROOT}/${FORMULAR('BS9')}`;
+    const { weiter, gelesen } = lesenAnhalten('001-Muster.frmsjf');
+    const lauf = S().speichernUnter();
+    await vi.waitFor(() => expect(gelesen.zahl).toBeGreaterThan(0));
+    S().wertSetzen(memo('Memo1'), 'NACHGETIPPT');
+    weiter();
+    await lauf;
+    expect(wertVon(S().offen!, memo())).toBe('Meins');
+    expect(wertVon(S().offen!, memo('Memo1'))).toBe('NACHGETIPPT');
+  });
+
+  it('… ohne Weiterschreiben: gespeichert und geöffnet; die Eingaben des offenen Formulars fallen nicht schon mit dem Anlegen', async () => {
+    await waehlen('BS9');
+    await oeffnen('BS9');
+    S().wertSetzen(memo(), 'Meins');
+    ds.dateien.delete(`${ROOT}/${FORMULAR('BS9')}`);
+    await formularDateiAnlegen(ds, ROOT, FORMULAR('BS9'), MUSTER);
+    expect(Object.values(entwurfVon(S().projekt!, FORMULAR('BS9'))!.aenderungen)).toEqual(['Meins']);
+    ds.dateien.delete(`${ROOT}/${FORMULAR('BS9')}`);
+    ziel.pfad = `${ROOT}/${FORMULAR('BS9')}`;
+    await S().speichernUnter();
+    expect(S().offen!.aenderungen).toEqual({});
+    expect(wertVon(S().offen!, memo())).toBe('Meins');
+    expect(S().meldung?.text).toBe('Gespeichert als „001-Muster.frmsjf“ – jetzt geöffnet');
+  });
+
+  it('„Formular hinzufügen“: das neue bekommt nur Leeres bzw. die Projektdaten', async () => {
+    await mitAltemEntwurf();
+    ds.dateien.set('C:/Vorlagen/Tektur.frmsjf', MUSTER);
+    const v = { root: 'C:/Vorlagen', pfad: 'Tektur.frmsjf', datei: 'Tektur.frmsjf', name: 'Tektur', herkunft: 'Vorlagenordner', geaendert: 0 };
+    expect(await useAntrag.getState().formularHinzufuegen(v, false)).toBe(NEU);
+    ohneAltes();
+  });
+
+  it('„Formular anlegen“ aus dem Antragsumfang ebenso', async () => {
+    await mitAltemEntwurf();
+    ds.dateien.set('C:/Vorlagen/Tektur.frmsjf', MUSTER);
+    const a = useAntrag.getState();
+    const vorher = a.einstellungen;
+    useAntrag.setState({
+      einstellungen: { ...a.einstellungen, vorlagenordner: 'C:/Vorlagen' },
+      projektdatei: { ...a.projektdatei, umfang: [{ id: 'tektur', titel: 'Tektur', art: 'intern', formular: 'Tektur' }] },
+    });
+    try {
+      expect(await useAntrag.getState().formularAnlegen('tektur')).toBe(NEU);
+    } finally {
+      useAntrag.setState({ einstellungen: vorher });
+    }
+    ohneAltes();
+  });
+
+  it('das offene Formular ist außerhalb gelöscht: ein neues bekommt nicht seinen Namen (und nicht seine Eingaben)', async () => {
+    ds.dateien.set(`${ROOT}/${NEU}`, MUSTER);
+    await waehlen('BS9');
+    await S().formularOeffnen(S().formulare.find((f) => f.pfad === NEU)!);
+    S().wertSetzen(memo(), 'in Arbeit');
+    ds.dateien.delete(`${ROOT}/${NEU}`);
+    await S().formulareNeuLesen();
+    ds.dateien.set('C:/Vorlagen/Tektur.frmsjf', MUSTER);
+    const v = { root: 'C:/Vorlagen', pfad: 'Tektur.frmsjf', datei: 'Tektur.frmsjf', name: 'Tektur', herkunft: 'Vorlagenordner', geaendert: 0 };
+    expect(await useAntrag.getState().formularHinzufuegen(v, false)).toBe('BS9/003-Tektur.frmsjf');
+    expect(S().offen!.aenderungen).toEqual({});
+    expect(Object.values(entwurfVon(S().projekt!, NEU)!.aenderungen)).toEqual(['in Arbeit']);
+  });
+
+  it('Duplizieren: die Kopie eines Formulars beginnt ohne alte Eingaben', async () => {
+    await mitAltemEntwurf();
+    const kopie = 'BS9/001-Muster (Kopie).frmsjf';
+    localStorage.setItem(TEXT, localStorage.getItem(TEXT)!.replace('BS9/002-Tektur', 'BS9/001-Muster (Kopie)'));
+    expect(hatEntwurf(S().projekt!, kopie)).toBe(true);
+    await duplizieren(ROOT, FORMULAR('BS9'));
+    expect(ds.dateien.has(`${ROOT}/${kopie}`)).toBe(true);
+    expect(hatEntwurf(S().projekt!, kopie)).toBe(false);
+  });
+
+  it('Umbenennen auf den Namen: der alte Entwurf entfällt – beim Zurücknehmen bleibt, was am alten Namen stehen blieb', async () => {
+    await mitAltemEntwurf();
+    const p = S().projekt!;
+    const verlauf = (pfad: string) => localStorage.getItem(`formulare:verlauf:${ROOT}|${pfad}`);
+    expect(verlauf(NEU)).not.toBeNull();
+    expect(formularLokalVerschieben(p, FORMULAR('BS9'), NEU)).toBe(true);
+    expect(hatEntwurf(p, NEU)).toBe(false);
+    expect(verlauf(NEU)).toBeNull();
+    // Speicher war beim Umzug voll: Die Eingaben stehen noch am alten Namen, das Umbenennen wird zurückgenommen
+    S().wertSetzen(memo(), 'gilt noch');
+    await S().schliessen();
+    formularLokalVerschieben(p, NEU, FORMULAR('BS9'), true);
+    expect(Object.values(entwurfVon(p, FORMULAR('BS9'))!.aenderungen)).toEqual(['gilt noch']);
+    expect(verlauf(FORMULAR('BS9'))).not.toBeNull();
+  });
+
+  it('Dokumente: Kopie und Umbenanntes erben keinen Entwurf einer früheren Datei, der des gezeigten bleibt', async () => {
+    await waehlen('BS9');
+    const root = ORDNER.BS9;
+    ds.dateien.set(`${root}/a.xlsx`, new Uint8Array([1]));
+    ds.dateien.set(`${root}/c.xlsx`, new Uint8Array([1]));
+    const gezeigt = { root, pfad: 'offen.xlsx', name: 'offen.xlsx', art: 'excel' as const, bytes: new Uint8Array([1]), inOffice: false, stand: 1 };
+    useFormulare.setState({ datei: gezeigt, dateiEntwuerfe: { [`${root}|b.xlsx`]: 'alt', [`${root}|d.xlsx`]: 'alt', [`${root}|offen.xlsx`]: 'in Arbeit' } });
+    await dateiKopieren(ds, root, 'a.xlsx', 'b.xlsx');
+    dateiEntwurfVerschieben(root, 'c.xlsx', 'd.xlsx');
+    await dokumentDateiAnlegen(ds, root, 'offen.xlsx', new Uint8Array([2]));
+    expect(S().dateiEntwuerfe).toEqual({ [`${root}|offen.xlsx`]: 'in Arbeit' });
+  });
+
+  it('neue Dateien entstehen nur über die Wege, die alte Eingaben entfernen', () => {
+    const ordner = (o: string): string[] => readdirSync(o, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? ordner(path.join(o, e.name)) : [path.join(o, e.name)]));
+    const quellen = ordner(__dirname).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
+    const treffer = quellen.flatMap((f) => (readFileSync(f, 'utf8').match(/\bds!?\.(formularAnlegen|dokumentAnlegen|kopieren)\(/g) ?? []).map((m) => `${path.basename(f)}: ${m}`));
+    expect(treffer.sort()).toEqual(['store.ts: ds.dokumentAnlegen(', 'store.ts: ds.formularAnlegen(', 'store.ts: ds.kopieren(']);
+  });
+});
+
 /** hält das Lesen der Dateien an, deren Pfad auf `endung` endet; liefert je Aufruf ein `weiter` */
 function lesenAnhalten(endung: string) {
   const echt = ds.lies.bind(ds);
@@ -410,6 +621,8 @@ describe('„Speichern unter …“ und weiterschreiben, während die neue Datei
     expect(S().offen).toMatchObject({ pfad: NEU, aenderungen: {} });
     expect(Object.values(entwurfVon(S().projekt!, FORMULAR('BS9'))!.aenderungen)).toContain('NACHGETIPPT');
     expect(S().meldung?.text).toContain('Zuletzt Eingegebenes steht nur in 001-Muster (nicht gespeichert)');
+    // bleibt stehen, bis man sie schließt (nicht die befristete Rückmeldung)
+    expect(S().meldung?.gespeichert).toBeUndefined();
   });
 });
 
@@ -507,6 +720,27 @@ describe('Dokument ansehen, während anderes gewählt oder geschrieben wird', ()
     expect(S()).toMatchObject({ haupt: 'datei', offen: null });
   });
 
+  it('Formular angeklickt, dann „Projektdaten“ gewählt: es springt nicht darüber', async () => {
+    const { weiter } = lesenAnhalten('.frmsjf');
+    const lauf = oeffnen('BS9');
+    S().setHaupt('projektkarte');
+    weiter();
+    await lauf;
+    expect(S()).toMatchObject({ haupt: 'projektkarte', offen: null });
+    expect(await ds.sperrePruefen(ROOT, sperrPfad(FORMULAR('BS9')))).toBeNull();
+  });
+
+  it('gespeichert wird in das Dokument, aus dem die Bytes stammen – nicht in das inzwischen gezeigte', async () => {
+    await ansehen(PDF_A);
+    const a = S().datei!;
+    await ansehen(PDF_B);
+    const neu = new Uint8Array([37, 80, 68, 70, 7]);
+    expect(await S().dateiSpeichern(neu, a)).toBe(true);
+    expect(ds.dateien.get(`${ORDNER.BS9}/${PDF_A}`)).toEqual(neu);
+    expect(ds.dateien.get(`${ORDNER.BS9}/${PDF_B}`)).toEqual(new Uint8Array([37, 80, 68, 70, 2]));
+    expect(S().datei!.bytes).toEqual(new Uint8Array([37, 80, 68, 70, 2]));
+  });
+
   it('„Neu laden“ während des Speicherns liest danach – nicht die alte Fassung; zweimal „Speichern“ schreibt einmal', async () => {
     await ansehen(PDF_A);
     const neu = new Uint8Array([37, 80, 68, 70, 9]);
@@ -517,7 +751,7 @@ describe('Dokument ansehen, während anderes gewählt oder geschrieben wird', ()
       await tor;
       return echt(...a);
     };
-    const laeufe = [S().dateiSpeichern(neu), S().dateiSpeichern(neu)];
+    const laeufe = [S().dateiSpeichern(neu, S().datei!), S().dateiSpeichern(neu, S().datei!)];
     expect(S().dateiSpeichert).toEqual([eintrag('BS9', PDF_A)]);
     const laden = S().dateiNeuLaden();
     await warte();
@@ -535,7 +769,7 @@ describe('Dokument ansehen, während anderes gewählt oder geschrieben wird', ()
     S().setDateiEntwurf(PDF_ENTWURF);
     const neu = new Uint8Array([37, 80, 68, 70, 8]);
     frage.antwort = 'speichern';
-    pdfAnbindung.speichern = () => S().dateiSpeichern(neu);
+    pdfAnbindung.speichern = () => S().dateiSpeichern(neu, S().datei!);
     try {
       await S().dateiNeuLaden();
     } finally {
