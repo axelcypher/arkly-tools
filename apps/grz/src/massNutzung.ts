@@ -1437,7 +1437,9 @@ export function massNachweis(project: Project): Nachweis {
       text: `Garage neben dem Haus: ${
         re.baunvo === '1990'
           ? `Soweit sie in den Abstandsflächen zulässig ist (§ 20 Abs. 4 BauNVO, heute § 6 Abs. 8 BauO NRW) oder nach § 21a Abs. 4 BauNVO außer Betracht bleibt, zählt sie nicht zur ${gfUndBm}, sonst schon.`
-          : `Ob sie zur ${gfUndBm} zählt, ist offen (${re.baunvo === '1968' ? 'in den Abstandsflächen zulässig, § 20 Abs. 3 BauNVO 1968/1977, oder ' : ''}auf die Grundfläche angerechnet, z. B. über einer Tiefgarage).`
+          : re.baunvo === '1968'
+            ? `Soweit sie nicht auf die Grundfläche angerechnet wird (§ 21a Abs. 3 und 4 BauNVO 1968/1977) oder in den Abstandsflächen zulässig ist (§ 20 Abs. 3; wegen § 21a Abs. 3 strittig, mit der Bauaufsicht klären), zählt sie nicht zur ${gfUndBm}, sonst schon.`
+            : `Soweit sie nicht auf die Grundfläche angerechnet wird (§ 19 Abs. 5 BauNVO 1962; in MK, GE und GI nur bei Zulassung), zählt sie nicht zur ${gfUndBm}, sonst schon. Zu klären ist das auch über einer Tiefgarage.`
       } Angegeben ist beides (${fmtA(freiViel.garage - freiWenig.garage)}).`,
       art: 'sachlich',
       tipp: m.garagenAbstand ? undefined : 'Unter „Maß der baulichen Nutzung“ bei „Garagen neben dem Haus“ festlegen.',

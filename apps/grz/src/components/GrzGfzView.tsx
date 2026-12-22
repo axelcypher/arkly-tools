@@ -52,14 +52,19 @@ const Gelaende3D = lazy(() => import('./Gelaende3D'));
 
 /** Bedeutung der Wahl „Garagen neben dem Haus“ */
 const GARAGEN_WAHL = {
-  ab1990: {
+  '1990': {
     offen: 'Geschossfläche und Baumasse ohne und mit den Garagen',
     frei: 'in den Abstandsflächen zulässig (§ 20 Abs. 4) oder nach § 21a Abs. 4 außer Betracht',
     zaehlt: 'weder in den Abstandsflächen zulässig noch nach § 21a Abs. 4 außer Betracht',
   },
-  vor1990: {
+  '1968': {
     offen: 'Geschossfläche und Baumasse ohne und mit den Garagen',
-    frei: 'in den Abstandsflächen zulässig bzw. nicht auf die Grundfläche angerechnet',
+    frei: 'nicht auf die Grundfläche angerechnet oder in den Abstandsflächen zulässig (strittig, mit der Bauaufsicht klären)',
+    zaehlt: 'zählen mit, soweit sie auf die Grundfläche angerechnet werden',
+  },
+  '1962': {
+    offen: 'Geschossfläche und Baumasse ohne und mit den Garagen',
+    frei: 'zählen nicht, soweit sie nicht auf die Grundfläche angerechnet werden (§ 19 Abs. 5)',
     zaehlt: 'zählen mit, soweit sie auf die Grundfläche angerechnet werden',
   },
 };
@@ -288,7 +293,7 @@ export function GrzGfzView() {
             <Field label="Garagen neben dem Haus" hint="für Geschossfläche und Baumasse">
               <select
                 value={m.garagenAbstand ?? ''}
-                title={GARAGEN_WAHL[n.recht.baunvo === '1990' ? 'ab1990' : 'vor1990'][m.garagenAbstand ?? 'offen']}
+                title={GARAGEN_WAHL[n.recht.baunvo][m.garagenAbstand ?? 'offen']}
                 onChange={(e) => setM({ garagenAbstand: (e.target.value || undefined) as MassNutzung['garagenAbstand'] })}
               >
                 <option value="">offen – beides angeben</option>
