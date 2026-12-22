@@ -723,6 +723,8 @@ export function massNachweis(project: Project): Nachweis {
   const deckeEntscheidet = new Set<string>();
   /** … oder nur daran, ob die eingetragene Höhe oder der Abstand der Fußböden gilt */
   const hoeheEntscheidet = new Set<string>();
+  /** … und das, weil ohne Fußboden darüber offen ist, ob die Höhe eine lichte ist */
+  const lichtEntscheidet = new Set<string>();
   /** Lage der Decke offen, von Hand entschieden: Die eingetragene Höhe passt zum Fußboden darüber, kein Hinweis zur Höhe */
   const hoeheGeklaert = new Set<string>();
   /** Decke in jeder Lesart über Gelände bzw. nur in einzelnen (Lesarten) */
@@ -747,7 +749,7 @@ export function massNachweis(project: Project): Nachweis {
     const mitEigenerHoehe = outlinesOf(st).some((o) => !o.subtract && o.umschliessung !== 'S' && (!!o.dach || o.hoehe !== undefined));
     const dach = mitEigenerHoehe && samples.length ? samples.reduce((h, s) => Math.max(h, s.h), 0) : undefined;
     // alle vertretbaren Lagen der Decke, die maßgebende zuerst – jede abhängige Größe wird je Lesart ausgewertet
-    const decken = deckenLesarten(lage({ st, e }), geschosse.slice(idx + 1).map(lage), { hoechste, dach, aufbau, licht: lichtMoeglich && samples.some((s) => s.flach) });
+    const decken = deckenLesarten(lage({ st, e }), geschosse.slice(idx + 1).map(lage), { hoechste, dach, aufbau, flach: samples.some((s) => s.flach), licht: lichtMoeglich });
     kleinsteLichte.set(st.id, Math.min(...decken.flatMap((d) => d.raum.map((x) => x.licht))));
     const gel = gelaendeVon(gr);
     // Geschoss darunter: alle Geschosse unmittelbar unter diesem Grundriss (nebeneinanderliegende zählen zusammen, auch mit
@@ -922,7 +924,9 @@ export function massNachweis(project: Project): Nachweis {
           : deckeOffen
             ? `die Lage der Decke nicht eindeutig ist (über Gelände: ${deckenText(decken, gel.mittel, fmtM)})`
             : raumOffen
-              ? `die eingetragene Höhe (${fmtM(st.hoehe)}) nicht dem Abstand zum Fußboden von „${bei(ja)?.an?.name}“ (${fmtM(ja.decke - e)}) entspricht`
+              ? !bei(ja)?.an
+                ? `ohne Fußboden darüber nicht feststeht, ob die eingetragene Höhe (${fmtM(st.hoehe)}) bis Oberkante oder Unterkante Decke reicht`
+                : `die eingetragene Höhe (${fmtM(st.hoehe)}) nicht dem Abstand zum Fußboden von „${bei(ja)!.an!.name}“ (${fmtM(ja.decke - e)}) entspricht`
               : 'Geschosse nur teilweise übereinanderliegen';
       p.begruendung = `Einstufung offen, weil ${grund}: Vollgeschoss (${lesart(ja)}) oder kein Vollgeschoss (${lesart(nein)})`;
       p.vg = false;
@@ -935,7 +939,7 @@ export function massNachweis(project: Project): Nachweis {
       });
     if (nurWegenKeller) nurKeller.add(st.id);
     if (bezugUnklar && !nurWegenKeller && Math.abs(andere!.decke - p.decke) > 0.005) deckeEntscheidet.add(st.id);
-    if (bezugUnklar && nurHoehe.includes(andere!)) hoeheEntscheidet.add(st.id);
+    if (bezugUnklar && nurHoehe.includes(andere!)) (andere!.raum.art === 'licht' && decken[0].an === undefined ? lichtEntscheidet : hoeheEntscheidet).add(st.id);
     // gespeicherte Höhe = Versatz zu einem Geschoss, das nicht (überwiegend) über diesem liegt – gemessen an DIESEM Grundriss:
     // Eine Galerie oder ein Podest über einem Teil sagt nichts über die Höhe des übrigen Geschosses
     const imVersatz = geschosse.filter((x) => x.e > e + 1e-6 && Math.abs(x.e - e - st.hoehe) < 0.02);
@@ -1043,7 +1047,7 @@ export function massNachweis(project: Project): Nachweis {
     });
   };
   nichtEindeutig(
-    ohneBezug.filter((x) => !deckeEntscheidet.has(x.storeyId) && !hoeheEntscheidet.has(x.storeyId)),
+    ohneBezug.filter((x) => !deckeEntscheidet.has(x.storeyId) && !hoeheEntscheidet.has(x.storeyId) && !lichtEntscheidet.has(x.storeyId)),
     'Geschosse liegen nur teilweise übereinander, und je nachdem, welche als darunter- bzw. darüberliegend gelten, ist es ein Vollgeschoss oder nicht',
   );
   nichtEindeutig(
@@ -1054,6 +1058,11 @@ export function massNachweis(project: Project): Nachweis {
     ohneBezug.filter((x) => hoeheEntscheidet.has(x.storeyId)),
     'die eingetragene Geschosshöhe weicht vom Abstand der Fußböden ab (etwa als lichte Höhe eingetragen), und je nachdem, welche Höhe gilt, ist es ein Vollgeschoss oder nicht',
     'Die Geschosshöhe (Fußboden bis Fußboden) in QUADRIO berichtigen oder das Geschoss von Hand einstufen.',
+  );
+  nichtEindeutig(
+    ohneBezug.filter((x) => lichtEntscheidet.has(x.storeyId)),
+    'ohne Fußboden darüber steht nicht fest, ob die eingetragene Höhe bis Oberkante oder nur bis Unterkante Decke reicht (IFC-Modelle: Wände oft nur bis unter das Flachdach), und je nachdem ist es ein Vollgeschoss oder nicht',
+    'Die Geschosshöhe bis Oberkante Decke in QUADRIO eintragen oder das Geschoss von Hand einstufen.',
   );
   const baumasseOffene = pruefungen.filter((x) => x.baumasseHoeheOffen && !hoeheOffen.includes(x));
   if (baumasseOffene.length)

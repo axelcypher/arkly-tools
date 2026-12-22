@@ -772,13 +772,6 @@ export function GrzGfzView() {
                   <tr>
                     <td>
                       {g.name}
-                      {(g.hauptanlageOffen || g.baumasseHoeheOffen) && (
-                        <div>
-                          <span className="marke warnung" title={g.begruendung}>
-                            {g.hauptanlageOffen ? 'Lage prüfen' : 'Höhe prüfen'}
-                          </span>
-                        </div>
-                      )}
                     </td>
                     <td className="num" title={`Quelle: ${GELAENDE_QUELLE[g.gelaende.quelle]}`}>
                       {fmt2(g.gelaende.mittel)}
@@ -802,6 +795,13 @@ export function GrzGfzView() {
                         <option value="ja">ja (von Hand)</option>
                         <option value="nein">nein (von Hand)</option>
                       </select>
+                      {(g.hauptanlageOffen || g.baumasseHoeheOffen) && (
+                        <div className="grz-vg-marke">
+                          <span className="marke warnung" title={g.begruendung}>
+                            {g.hauptanlageOffen ? 'Lage prüfen' : 'Höhe prüfen'}
+                          </span>
+                        </div>
+                      )}
                     </td>
                   </tr>
                   {begruendungen && (

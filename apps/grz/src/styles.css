@@ -48,6 +48,14 @@
 .grz-vg-tabelle {
   table-layout: fixed;
 }
+/* lange Geschossnamen („Erdgeschoss“) trennen statt in die Geländehöhe zu laufen */
+.grz-vg-tabelle td:first-child {
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+.grz-vg-marke {
+  margin-top: var(--s1);
+}
 .grz-vg-tabelle th:nth-child(1) {
   width: calc(4.3 * var(--fs-m));
 }

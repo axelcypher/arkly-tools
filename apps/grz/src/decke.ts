@@ -85,7 +85,7 @@ const alsLichte = (h: number, a: number) => h < a - GLEICH && h >= a - DECKENSTA
 /**
  * Trägt das Projekt erkennbar lichte Höhen ein? Bei mindestens einem Geschoss ist die Höhe um höchstens eine Deckenstärke kleiner als
  * der Abstand zu einem Fußboden darüber und entspricht keinem anderen. Dann kann auch die Höhe eines Geschosses ohne Fußboden darüber
- * (oberstes Geschoss, Teil-OG) eine lichte sein; ohne solchen Anhalt gilt sie als Geschosshöhe. Ein niedriger Keller (Fußboden dicht darüber)
+ * (oberstes Geschoss, Teil-OG) eine lichte sein und die Decke höher liegen; ohne solchen Anhalt wird nur die Raumhöhe mit beiden geprüft. Ein niedriger Keller (Fußboden dicht darüber)
  * ist kein Anhalt.
  */
 export const lichteHoehenEingetragen = (geschosse: readonly Lage[]): boolean =>
@@ -106,9 +106,10 @@ export const lichteHoehenEingetragen = (geschosse: readonly Lage[]): boolean =>
  * Weicht die eingetragene Höhe vom Abstand zum Fußboden ab, stehen je Decke auch mehrere Raumhöhen da (`raum`).
  *
  * hoechste: größte Höhe ab Fußboden (Geschosshöhe, eigene Höhen, Dach); dach: höchster Punkt von Dach/eigener Höhe, falls es sie gibt;
- * aufbau: Decken-/Dachaufbau; licht: Die eingetragene Höhe kann auch ohne Fußboden darüber eine lichte sein (lichteHoehenEingetragen)
+ * aufbau: Decken-/Dachaufbau; flach: Umriss (auch) ohne Dach – die Höhe des Raums folgt der eingetragenen; licht: auch die Lage der Decke kann
+ * daran hängen, weil die eingetragene Höhe auch ohne Fußboden darüber eine lichte ist (lichteHoehenEingetragen)
  */
-export function deckenLesarten(s: Lage, oben: readonly Lage[], o: { hoechste: number; dach?: number; aufbau: number; licht?: boolean }): Decke[] {
+export function deckenLesarten(s: Lage, oben: readonly Lage[], o: { hoechste: number; dach?: number; aufbau: number; flach?: boolean; licht?: boolean }): Decke[] {
   const abstand = (x: Lage) => x.e - s.e;
   const h = s.st.hoehe;
   const ueber = oben.filter((x) => abstand(x) > 1e-6 && uebereinander(s.mp, x.mp)).sort((a, b) => a.e - b.e);
@@ -158,11 +159,13 @@ export function deckenLesarten(s: Lage, oben: readonly Lage[], o: { hoechste: nu
   const erklaert =
     (dichtMoeglich && dichtDeckung >= UEBERWIEGEND && (dichtGanz ? reichtNichtDurch(dichtAbstand) : passt(dichtAbstand))) ||
     (!!ganzesGeschoss && !dichtMoeglich && (passt(abstand(ganzesGeschoss)) || (hochDeckung >= GANZ_UEBERDECKT && reichtNichtDurch(abstand(ganzesGeschoss)))));
+  // Ohne Fußboden darüber sagt nichts, ob die Höhe bis OK oder UK Decke gemessen ist (IFC: Wände bis UK Flachdach): Raumhöhe mit beiden
+  const alsLichteHoehe: Raumhoehe = { h: h + o.aufbau, licht: h, art: 'licht' };
   const eigene: Decke[] = [];
   if (!erklaert) {
     const lesen = (darueber: boolean) => {
-      eigene.push({ z: s.e + h, art: 'hoehe', darueber, raum: [nachHoehe] });
-      if (o.licht) eigene.push({ z: s.e + h + o.aufbau, art: 'licht', darueber, raum: [{ h: h + o.aufbau, licht: h, art: 'licht' }] });
+      eigene.push({ z: s.e + h, art: 'hoehe', darueber, raum: o.flach && !o.licht && !ganzesGeschoss ? [nachHoehe, alsLichteHoehe] : [nachHoehe] });
+      if (o.licht && o.flach) eigene.push({ z: s.e + h + o.aufbau, art: 'licht', darueber, raum: [alsLichteHoehe] });
     };
     lesen(!!naechstes);
     // das Geschoss darüber überdeckt nur einen Teil: Es kann auch das oberste sein (Staffelgeschoss)

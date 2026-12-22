@@ -145,14 +145,16 @@ kein „eingehalten“ erzeugen:
   - der eigene Fußboden plus **eingetragene Höhe**, wenn kein Fußboden überwiegend darüberliegt oder sie zu ihm nicht passt. Eine bis zu 0,30 m
     kleinere Höhe gilt als lichte Höhe und passt. Trägt das Projekt erkennbar lichte Höhen ein (bei einem Geschoss ist die Höhe um bis zu 0,30 m
     kleiner als der Abstand zum geschosshohen Fußboden darüber), kann auch die Höhe eines Geschosses ohne Fußboden darüber eine lichte
-    sein; die Decke liegt dann um den Decken-/Dachaufbau höher. Ohne solchen Anhalt gilt sie als Geschosshöhe;
+    sein; die Decke liegt dann um den Decken-/Dachaufbau höher. Ohne solchen Anhalt liegt die Decke auf der eingetragenen Höhe, nur die Raumhöhe wird mit beiden geprüft (siehe unten);
   - der höchste Punkt von **Dach** bzw. eigener Höhe der Umrisse, wenn kein Geschoss darüberliegt.
 
   **Raumhöhe:** Weicht die eingetragene Höhe um mehr als 2 cm vom Abstand zum Fußboden ab, der als Decke gilt, wird die geforderte Höhe mit
   allen vertretbaren Höhen geprüft: mit dem Abstand der Fußböden, mit der eingetragenen Höhe als Geschosshöhe und – ist sie um bis zu
   0,30 m kleiner – mit ihr als lichter Höhe. Beispiel: EG 2,50 m hoch, Fußboden des OG auf +2,80 m, BauO NRW 2018 – als
   Geschosshöhe bleiben 2,20 m im Lichten (kein Vollgeschoss), als lichte Höhe 2,50 m (Vollgeschoss): „prüfen“. Entspricht die Höhe dem Abstand,
-  ist das Ergebnis eindeutig. Das gilt auch für Aufenthaltsräume in Nicht-Vollgeschossen, nicht für Umrisse mit Dach oder eigener Höhe.
+  ist das Ergebnis eindeutig. **Ohne Fußboden darüber** (oberstes Geschoss, eingeschossiger Bau mit Flachdach) gilt die Höhe als
+  Geschosshöhe und als lichte Höhe zugleich, denn IFC-Modelle liefern oft nur Wände bis Unterkante Decke: 2,30 bis unter 2,60 m (BauO NRW 2018)
+  bzw. 2,50 bis unter 2,80 m (BauO NW 1962/1970) ergeben „prüfen“. Das gilt auch für Aufenthaltsräume in Nicht-Vollgeschossen, nicht für Umrisse mit Dach oder eigener Höhe.
 
   Vollgeschoss, GF und GFZ, Baumasse, Hauptanlage und Unterbauung (GRZ I und II) werden für jede Lesart ausgewertet.
   Stimmen sie überein, ist das Ergebnis eindeutig, sonst steht die Spanne da und das Ergebnis ist „prüfen“, wenn sie den zulässigen Wert einschließt; Begründung und Hinweis nennen die

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { buildFromIfc } from '@core/ifcImport';
+import type { IfcExtract } from '@core/ifcData';
 import { rectPoints } from '@core/geometry';
 import type { Project, Storey } from '@core/model';
 import { createOutline, createProject, createRoom, createStorey } from '@core/model';
@@ -278,7 +280,7 @@ describe('Raumhöhe: eingetragene Höhe weicht vom Abstand der Fußböden ab', (
     expect(spanne(rechne(festgelegt(haus, 'EG', false)).gfz)).toEqual([100, 100]);
   });
 
-  it('lichte Höhen im ganzen Haus: auch das oberste Geschoss kann höher sein; ohne solchen Anhalt gilt die Geschosshöhe', () => {
+  it('lichte Höhen im ganzen Haus: auch das oberste Geschoss kann höher sein; ohne solchen Anhalt nur seine Raumhöhe', () => {
     const haus = [g('KG', -2.6, 2.3, [0, 10]), g('EG', 0, 2.5, [0, 10]), g('OG', 2.8, 2.5, [0, 10])];
     const gfz: Record<Plan, number[]> = { '1965-05-01': [0, 200], '1975-05-01': [0, 200], '1995-05-01': [200, 200], '2020-05-01': [0, 200] };
     for (const datum of PLAENE) {
@@ -288,7 +290,49 @@ describe('Raumhöhe: eingetragene Höhe weicht vom Abstand der Fußböden ab', (
       expect(spanne(n.bmz!)[1], datum).toBe(560);
     }
     const bungalow = massNachweis(projekt([g('EG', 0, 2.5, [0, 10])], '2020-05-01', -0.2, { gfz: 0.2 }));
-    expect(spanne(bungalow.gfz)).toEqual([0, 0]);
+    expect(spanne(bungalow.gfz)).toEqual([0, 100]);
+    expect(pruefe(bungalow, 'EG').begruendung).toContain('bis Oberkante oder Unterkante Decke reicht');
+    // die Lage der Decke bleibt eindeutig
+    expect(bungalow.geschosse[0].hauptanlageOffen).toBeFalsy();
+  });
+
+  it('L1: oberstes Geschoss mit Flachdach aus der IFC (Wände bis UK Decke) – nie „eingehalten“ mit fehlendem Geschoss', () => {
+    // Außenwände 10 × 10 m als Quader; keine Dachbauteile, die Decke ist eine gewöhnliche IfcSlab
+    const quader = (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number) => {
+      const e: [number, number][] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; // prettier-ignore
+      const seiten = e.flatMap(([ax, ay], i) => {
+        const [bx, by] = e[(i + 1) % 4];
+        return [ax, ay, z0, bx, by, z0, bx, by, z1, ax, ay, z0, bx, by, z1, ax, ay, z1];
+      });
+      return [...seiten, ...[z0, z1].flatMap((z) => [x0, y0, z, x1, y0, z, x1, y1, z, x0, y0, z, x1, y1, z, x0, y1, z])];
+    };
+    const waende = (storey: number, z0: number, z1: number) => ({
+      type: 'IFCWALL',
+      storey,
+      tris: new Float32Array([...quader(0, 0, 10, 0.3, z0, z1), ...quader(0, 9.7, 10, 10, z0, z1), ...quader(0, 0.3, 0.3, 9.7, z0, z1), ...quader(9.7, 0.3, 10, 9.7, z0, z1)]),
+    });
+    for (const [datum, licht, eindeutig] of [
+      ['2020-05-01', 2.4, false],
+      ['2020-05-01', 2.5, false],
+      ['2020-05-01', 2.7, true],
+      ['2020-05-01', 2.8, true],
+      ['1965-05-01', 2.5, false],
+      ['1965-05-01', 2.7, false],
+      ['1965-05-01', 3, true],
+    ] as const) {
+      const x = { schema: 'IFC4', projectName: 'Haus', storeys: [{ name: 'EG', elevation: 0, expressId: 1 }, { name: 'OG', elevation: 3, expressId: 2 }], spaces: [], elements: [waende(0, 0, 2.7), waende(1, 3, 3 + licht)] }; // prettier-ignore
+      const { storeys } = buildFromIfc(x as unknown as IfcExtract, { rooms: false, outlines: true, roof: false, wohnflaeche: false });
+      expect(storeys[1].hoehe).toBeCloseTo(licht, 6);
+      const n = massNachweis(projekt(storeys, datum, -0.2, { gfz: 0.2, vollgeschosseMax: 1 }));
+      const wo = `${datum} ${licht}`;
+      expect(spanne(n.gfz), wo).toEqual(eindeutig ? [200, 200] : [100, 200]);
+      expect(n.gfz.status, wo).toBe(eindeutig ? 'ueberschritten' : 'pruefen');
+      expect(n.vollgeschosse.status, wo).toBe(eindeutig ? 'ueberschritten' : 'pruefen');
+      expect(
+        n.hinweise.some((h) => h.text.includes('Unterkante Decke reicht')),
+        wo,
+      ).toBe(!eindeutig);
+    }
   });
 
   it('Aufenthaltsraum im Keller (1975): erfüllt er die lichte Höhe nur nach einer der Höhen, steht die GF ohne und mit ihm', () => {
@@ -384,8 +428,9 @@ describe('Lesarten: Grundregeln über viele Bauten', () => {
 });
 
 describe('Decke: gewöhnliche Gebäude bleiben eindeutig', () => {
+  // oberstes Geschoss mit flacher Decke: unter 2,80 m (1962/1970) bzw. 2,60 m (2018) wäre offen, ob die Höhe eine lichte ist (L1)
   const haeuser: { name: string; storeys: Storey[]; gr: number; gelaende: number }[] = [
-    { name: 'KG/EG/OG/DG deckungsgleich', storeys: [g('KG', -2.6, 2.6, [0, 10]), g('EG', 0, 2.8, [0, 10]), g('OG', 2.8, 2.8, [0, 10]), g('DG', 5.6, 2.6, [0, 10])], gr: 100, gelaende: -0.2 },
+    { name: 'KG/EG/OG/DG deckungsgleich', storeys: [g('KG', -2.6, 2.6, [0, 10]), g('EG', 0, 2.8, [0, 10]), g('OG', 2.8, 2.8, [0, 10]), g('DG', 5.6, 2.8, [0, 10])], gr: 100, gelaende: -0.2 },
     { name: 'Staffelgeschoss', storeys: [g('EG', 0, 3, [0, 10]), g('OG', 3, 3, [0, 10]), g('SG', 6, 3, [1, 7.5])], gr: 100, gelaende: -0.2 },
     { name: 'Teil-OG', storeys: [g('EG', 0, 3, [0, 10]), g('OG', 3, 3, [0, 6])], gr: 100, gelaende: -0.2 },
     { name: 'Keller unter Gelände, kleiner als das EG', storeys: [g('KG', -2.8, 2.8, [0, 6]), g('EG', 0, 3, [0, 10])], gr: 100, gelaende: 0 },
