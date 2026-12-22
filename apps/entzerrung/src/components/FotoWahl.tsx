@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjektordnerZugriff } from '@core/platform/projektordner';
 import { ordnerName, ordnerWaehlen, verbinde } from '@core/platform/projektordner';
 import type { OrdnerEintrag } from '@core/projektdatei';
-import { entzZuFoto, FOTO_ENDUNG } from '../projekt';
+import { entzMitEndung, entzZuFoto, FOTO_ENDUNG } from '../projekt';
 import { useEscSchliessen } from '@core/ui/Dialog';
 
 /** so tief wird im Fotoordner gesucht */
@@ -64,7 +64,7 @@ export function FotoWahl({
       const name = teile.pop()!;
       const ordner = teile.join('/');
       if (!nachOrdner.has(ordner)) nachOrdner.set(ordner, []);
-      nachOrdner.get(ordner)!.push({ pfad: f.pfad, name, entz: dateien.has(entzZuFoto(f.pfad).toLowerCase()), geaendert: f.geaendert ?? 0 });
+      nachOrdner.get(ordner)!.push({ pfad: f.pfad, name, entz: [entzZuFoto(f.pfad), entzMitEndung(f.pfad)].some((x) => dateien.has(x.toLowerCase())), geaendert: f.geaendert ?? 0 });
     }
     const gruppen = [...nachOrdner.entries()].sort(([a], [b]) => a.localeCompare(b, 'de', { numeric: true })).map(([ordner, liste]) => ({ ordner, fotos: liste.sort((x, y) => (sortierung === 'datum' ? y.geaendert - x.geaendert : 0) || x.name.localeCompare(y.name, 'de', { numeric: true })) }));
     return { gruppen, anzahl: fotos.length };

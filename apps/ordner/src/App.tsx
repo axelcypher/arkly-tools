@@ -28,7 +28,7 @@ import type { GeladenerOrdner } from './projekt';
 import { hatDateisystem, tauriDateisystem, waehleOrdner, waehleOrdnerImBrowser } from './dateisystem';
 import { useOrdner } from './store';
 import { ordnerAlsText } from './struktur';
-import { ABGLEICH_ANGABEN, ASSISTENT_ANGABEN, ORDNERSTRUKTUR, satzUngespeichert } from './ungespeichert';
+import { ABGLEICH_ANGABEN, ASSISTENT_ANGABEN, MAIL_ANGABEN, ORDNERSTRUKTUR, satzUngespeichert } from './ungespeichert';
 
 const log = logger('atlas');
 
@@ -80,17 +80,27 @@ export function App() {
   /** was im Assistenten bzw. im Abgleich noch nicht angelegt ist (melden die beiden) – vor einem Neustart fragen */
   const neuOffen = useRef<string | null>(null);
   const abgleichOffen = useRef<string | null>(null);
+  /** in „Mails“ noch nicht Abgelegtes bzw. Umbenanntes – geht mit dem Projektwechsel verloren */
+  const mailsOffen = useRef<string | null>(null);
+  const [mailsOffenText, setMailsOffenText] = useState<string | null>(null);
+  /** „Mails“ wurde für dieses Projekt schon geöffnet: danach bleibt die Ansicht eingehängt (vorher liest sie nichts) */
+  const [mailsBei, setMailsBei] = useState<string | null>(null);
   /** dasselbe als Zustand – für die Meldung „ungespeicherte Änderungen“ an Titelleiste und Rahmen */
   const [neuOffenText, setNeuOffenText] = useState<string | null>(null);
   const [abgleichOffenText, setAbgleichOffenText] = useState<string | null>(null);
-  /** `neustart` ohne offene Eingaben sofort, sonst erst nach Rückfrage (Verwerfen/Abbrechen) – `was`: Assistent bzw. Abgleich */
-  const nachRueckfrage = (was: 'neu' | 'abgleich', neustart: () => void) => {
-    const offen = was === 'neu' ? neuOffen.current : abgleichOffen.current;
-    if (!offen) return neustart();
+  /** `neustart` ohne offene Eingaben sofort, sonst erst nach Rückfrage (Verwerfen/Abbrechen) – `was`: Assistent bzw. Wechsel des Projekts (Abgleich, Mails) */
+  const nachRueckfrage = (was: 'neu' | 'projekt', neustart: () => void) => {
+    const mails = was === 'projekt' ? mailsOffen.current : null;
+    const angaben = was === 'neu' ? neuOffen.current : abgleichOffen.current;
+    if (!angaben && !mails) return neustart();
+    const offen = [...(angaben ? [mails ? `im Abgleich ${angaben}` : angaben] : []), ...(mails ? [`unter „Mails“ ${mails}`] : [])].join('; ');
     // design.md: Titel als Frage, darunter eine kurze Aussage; Gefahr-Knopf, Erstfokus und Enter nicht auf ihm
-    void bestaetigen(was === 'neu' ? 'Assistent neu beginnen?' : 'Abgleich verwerfen?', `Noch nicht übernommen: ${offen}.`, was === 'neu' ? 'Verwerfen und neu beginnen' : 'Verwerfen', true).then(
-      (ok) => ok && neustart(),
-    );
+    void bestaetigen(
+      was === 'neu' ? 'Assistent neu beginnen?' : !mails ? 'Abgleich verwerfen?' : angaben ? 'Abgleich und Mails verwerfen?' : 'Mails verwerfen?',
+      `Noch nicht übernommen: ${offen}.`,
+      was === 'neu' ? 'Verwerfen und neu beginnen' : 'Verwerfen',
+      true,
+    ).then((ok) => ok && neustart());
   };
 
   /** Projekt öffnen (vollständiger Pfad) und zur Ansicht `ziel` – ein offener Abgleich des bisherigen fragt vorher */
@@ -109,7 +119,7 @@ export function App() {
       }
       return setAnsicht(ziel);
     }
-    nachRueckfrage('abgleich', () => {
+    nachRueckfrage('projekt', () => {
       setStartFehler(null);
       setLiest('Projektordner wird gelesen …');
       const nr = ++lesung.current;
@@ -144,7 +154,7 @@ export function App() {
     }
     const o = await waehleOrdnerImBrowser();
     if (o)
-      nachRueckfrage('abgleich', () => {
+      nachRueckfrage('projekt', () => {
         setProjekt({ pfad: '', name: o.name, eintraege: o.eintraege, lies: o.lies });
         setAbgleichNr((n) => n + 1);
         setAnsicht(ziel);
@@ -176,17 +186,22 @@ export function App() {
    * offene Eingaben im Assistenten (nicht der Entwurf eines neuen Projekts: der liegt im lokalen Speicher und übersteht
    * auch ein Beenden), der nicht übernommene Text der Ordnerliste (Struktur, Textansicht) und eigene Änderungen an der
    * Struktur, die wegen eines Konflikts mit einem anderen Rechner oder eines gescheiterten Schreibens (z. B. Laufwerk
-   * nicht erreichbar) nicht gespeichert sind. Alles Übrige speichert ATLAS
-   * sofort (Einstellungen, Vorlagen, Kataster) oder es entsteht neu aus dem Projektordner (Prüfen, Mails).
+   * nicht erreichbar) nicht gespeichert sind, dazu bereitgestellte Mails und von Hand geänderte Mailnamen. Alles Übrige
+   * speichert ATLAS sofort (Einstellungen, Vorlagen, Kataster) oder es entsteht neu aus dem Projektordner (Prüfen).
    */
   const strukturEntwurf = useOrdner((s) => s.ordnerEntwurf !== null);
   const strukturKonflikt = useOrdner((s) => s.konflikt !== null);
   // das Schreiben der Struktur ist gescheitert (z. B. Netzlaufwerk weg): bis zum nächsten gelungenen Schreiben offen
   const schreibenGescheitert = useOrdner((s) => s.strukturNichtGeschrieben !== null);
   const strukturUngespeichert = strukturEntwurf || strukturKonflikt || schreibenGescheitert;
-  const dirty = !!neuOffenText || !!abgleichOffenText || strukturUngespeichert;
+  const dirty = !!neuOffenText || !!abgleichOffenText || !!mailsOffenText || strukturUngespeichert;
   // Satz für die Rückfragen (Titelleiste, Rahmen): was ungespeichert ist, in Nutzersprache – „Das Projekt …“ träfe nicht zu
-  const ungespeichert = satzUngespeichert([...(strukturUngespeichert ? [ORDNERSTRUKTUR] : []), ...(neuOffenText ? [ASSISTENT_ANGABEN] : []), ...(abgleichOffenText ? [ABGLEICH_ANGABEN] : [])]);
+  const ungespeichert = satzUngespeichert([
+    ...(strukturUngespeichert ? [ORDNERSTRUKTUR] : []),
+    ...(neuOffenText ? [ASSISTENT_ANGABEN] : []),
+    ...(abgleichOffenText ? [ABGLEICH_ANGABEN] : []),
+    ...(mailsOffenText ? [MAIL_ANGABEN] : []),
+  ]);
 
   /**
    * Speichern auf Anfrage (Rückfrage der Titelleiste bzw. des Rahmens, Knopf „Speichern“): gespeichert wird nur, was
@@ -227,6 +242,7 @@ export function App() {
     if (neuOffen.current) offen.push(`im Assistenten ${neuOffen.current} – „Speichern“ hieße, den Projektordner anzulegen; das geschieht nur im Assistenten selbst`);
     if (abgleichOffen.current)
       offen.push(`im Abgleich ${abgleichOffen.current} – „Speichern“ hieße, Ordner anzulegen und die Projektdatei zu schreiben; das geschieht nur im Abgleich selbst („Abgleichen“)`);
+    if (mailsOffen.current) offen.push(`unter „Mails“ ${mailsOffen.current} – abgelegt bzw. umbenannt wird nur dort auf Klick`);
     if (!offen.length) return true;
     // nicht abwarten: die Rückfrage, die das Speichern angefordert hat, soll sofort „nicht gespeichert“ erfahren
     void meldung('Nicht alles gespeichert', `Noch offen: ${offen.join('; ')}. Bitte dort abschließen oder die Änderungen bewusst verwerfen („Nicht speichern“).`);
@@ -277,6 +293,10 @@ export function App() {
     if (ansicht === 'browser' && !warBrowser.current && projekt) projektNeuLesen();
     warBrowser.current = ansicht === 'browser';
   }, [ansicht]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const projektSchluessel = projekt ? `${projekt.pfad}-${projekt.name}` : null;
+  // „Mails“ zum ersten Mal für dieses Projekt geöffnet: ab jetzt eingehängt, bis ein anderes Projekt gewählt ist
+  if (ansicht === 'mails' && projektSchluessel && mailsBei !== projektSchluessel) setMailsBei(projektSchluessel);
 
   // Menü „Einrichtung“: die aktive Ansicht ist gewählt; „Struktur“ nennt die geladene Struktur des Büros
   const einrichtungAktiv = ANSICHTEN.find((a) => a.einrichtung && a.id === ansicht);
@@ -413,7 +433,7 @@ export function App() {
         </div>
       )}
       {/* jede Ansicht bringt ihre Fläche mit Karten mit; das <main> ist darin die Hauptkarte */}
-      {/* Startseite, Assistent und Abgleich bleiben beim Wechsel der Ansicht eingehängt (nur ausgeblendet): Liste, Schritt und Eingaben bleiben erhalten */}
+      {/* Startseite, Assistent, Abgleich und (einmal geöffnet) Mails bleiben beim Wechsel der Ansicht eingehängt (nur ausgeblendet): Liste, Schritt und Eingaben bleiben erhalten */}
       <div className="po-assistent-huelle" data-ansicht="start" hidden={ansicht !== 'start'}>
         {desktop && allgemein.projekte.length > 0 ? (
           <Flaeche>
@@ -489,7 +509,20 @@ export function App() {
       )}
       {ansicht === 'vorlagen' && <VorlagenView />}
       {ansicht === 'kataster' && <KatasterEinstellungen />}
-      {ansicht === 'mails' && projekt && <MailView key={`${projekt.pfad}-${projekt.name}`} projekt={projekt} onGeaendert={projektNeuLesen} />}
+      {projekt && mailsBei === projektSchluessel && (
+        <div className="po-assistent-huelle" data-ansicht="mails" hidden={ansicht !== 'mails'}>
+          <MailView
+            key={projektSchluessel}
+            projekt={projekt}
+            sichtbar={ansicht === 'mails'}
+            onGeaendert={projektNeuLesen}
+            onOffen={(was) => {
+              mailsOffen.current = was;
+              setMailsOffenText(was);
+            }}
+          />
+        </div>
+      )}
       {ansicht === 'struktur' && <StrukturView />}
       {logOpen && <LogDialog onClose={() => setLogOpen(false)} />}
     </div>

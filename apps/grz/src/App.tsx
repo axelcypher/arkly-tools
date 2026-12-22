@@ -25,7 +25,7 @@ import { GrzGfzView } from './components/GrzGfzView';
 import { NachweisDruck } from './components/NachweisDruck';
 import type { IfcBericht } from './datei';
 import { ifcAktualisierenWaehlen, ifcBericht, oeffnen, speichern } from './datei';
-import { useGrz } from './store';
+import { hatLageplan, useGrz } from './store';
 
 const log = logger('app');
 
@@ -33,7 +33,7 @@ export function App() {
   const name = useGrz((s) => s.project.name);
   const dirty = useGrz((s) => s.dirty);
   const hatGebaeude = useGrz((s) => s.project.storeys.some((st) => st.shapes.some((x) => x.kind === 'outline')));
-  const hatFlaechen = useGrz((s) => (s.project.lageplan?.flaechen.length ?? 0) > 0);
+  const mitLageplan = useGrz((s) => hatLageplan(s.project));
   /** Grund für gesperrte Knöpfe */
   const gesperrt = 'Erst ein Gebäude öffnen: Projekt (.oap) oder IFC-Modell';
   const canUndo = useGrz((s) => s.past.length > 0);
@@ -65,8 +65,8 @@ export function App() {
 
   // Ansicht statt Einstieg: nach „Neues Projekt“ und nach jedem Öffnen – auch bei einem Projekt ohne Gebäude und Flächen
   const [neuBegonnen, setNeuBegonnen] = useState(false);
-  // Einstiegskarte statt Ansicht: noch nichts geöffnet oder begonnen (Speichern ruht dann)
-  const einstieg = !hatGebaeude && !hatFlaechen && !neuBegonnen;
+  // Einstiegskarte statt Ansicht: noch nichts geöffnet oder begonnen – ein wiederhergestellter ungespeicherter Stand bleibt sichtbar
+  const einstieg = !hatGebaeude && !mitLageplan && !neuBegonnen && !dirty;
   /** Projekt aus der Projektübersicht bzw. aus dem Projektbrowser von ATLAS übernehmen – false, wenn abgebrochen */
   const projektGewaehlt = async (g: GewaehltesProjekt) => {
     if (!(await weiterNachRueckfrage())) return false;
@@ -87,9 +87,13 @@ export function App() {
 
   const onOpen = async () => {
     if (!(await weiterNachRueckfrage())) return;
+    const vorher = useGrz.getState();
     try {
-      const r = await oeffnen(setBusy, useGrz.getState().datei);
+      const r = await oeffnen(setBusy, vorher.datei);
       if (r) {
+        // während der Dateiwahl bzw. des Lesens weitergearbeitet: erst nach Rückfrage ersetzen
+        const jetzt = useGrz.getState();
+        if ((jetzt.dokument !== vorher.dokument || jetzt.project !== vorher.project) && !(await weiterNachRueckfrage())) return;
         useGrz.getState().load(r.project, r.datei, r.basis);
         setBericht(r.basis === null ? ifcBericht(r.project, r.bericht, 'import') : null);
         setNeuBegonnen(true);
@@ -103,11 +107,19 @@ export function App() {
   };
 
   const onIfcAktualisieren = async () => {
+    eingabeAbschliessen();
     try {
-      const { project, datei } = useGrz.getState();
+      const { project, datei, dokument } = useGrz.getState();
       const r = await ifcAktualisierenWaehlen(project, datei, setBusy);
       if (r) {
-        useGrz.getState().update(() => r.project, undefined, 'IFC aktualisieren');
+        // während des Lesens weitergearbeitet oder ein anderes Projekt geöffnet: nichts überschreiben
+        const jetzt = useGrz.getState();
+        if (jetzt.dokument !== dokument || jetzt.project !== project) {
+          log.info('IFC-Aktualisierung verworfen – Projekt wurde währenddessen geändert');
+          await meldung('IFC nicht übernommen', 'Das Projekt wurde geändert, während das IFC-Modell gelesen wurde. Bitte „IFC aktualisieren …“ erneut aufrufen.');
+          return;
+        }
+        jetzt.update(() => r.project, undefined, 'IFC aktualisieren');
         setBericht(ifcBericht(r.project, r.bericht, 'abgleich'));
       }
     } catch (e) {
@@ -141,12 +153,15 @@ export function App() {
       const k = e.key.toLowerCase();
       if (k === 's') {
         e.preventDefault();
-        if (!einstieg || useGrz.getState().dirty) void onSave(e.shiftKey);
+        if (!einstieg) void onSave(e.shiftKey);
       } else if (k === 'o') {
         e.preventDefault();
-        void onOpen();
+        // hinter einem Dialog bzw. während des Lesens nichts anderes öffnen
+        if (!dialogOffen() && !busy) void onOpen();
       } else if (k === 'p' && hatGebaeude) {
         e.preventDefault();
+        if (dialogOffen()) return;
+        eingabeAbschliessen();
         setDruckOpen(true);
       } else if ((istEingabeZiel(e.target) || dialogOffen()) && (k === 'z' || k === 'y')) {
         // im Feld: Rückgängig des Browsers für den Text; hinter einem Dialog nichts am Projekt ändern
@@ -171,9 +186,10 @@ export function App() {
   }, []);
 
   /** Menü „Datei“: seltene Dateibefehle (Speichern bleibt als Knopf sichtbar) */
+  const laeuft = busy ? 'läuft gerade' : undefined;
   const dateiPunkte = (): MenuePunkt[] => [
-    { text: 'Neu', symbol: 'datei', titel: 'Neues, leeres Projekt (fragt bei ungespeicherten Änderungen nach)', aktion: () => void onNeu() },
-    { text: 'Öffnen …', symbol: 'ordnerOffen', tasten: 'Strg+O', titel: 'Projekt (.oap) oder IFC-Modell öffnen', aktion: () => void onOpen() },
+    { text: 'Neu', symbol: 'datei', deaktiviert: !!busy, hinweis: laeuft, titel: 'Neues, leeres Projekt (fragt bei ungespeicherten Änderungen nach)', aktion: () => void onNeu() },
+    { text: 'Öffnen …', symbol: 'ordnerOffen', tasten: 'Strg+O', deaktiviert: !!busy, hinweis: laeuft, titel: 'Projekt (.oap) oder IFC-Modell öffnen', aktion: () => void onOpen() },
     ...(isTauri()
       ? [{ text: 'Speichern unter …', symbol: 'speichern', tasten: 'Strg+Umschalt+S', titel: 'Projekt unter neuem Namen oder an anderem Ort speichern', aktion: () => void onSave(true) } as MenuePunkt]
       : []),
@@ -181,8 +197,8 @@ export function App() {
     {
       text: 'IFC aktualisieren …',
       symbol: 'neuLaden',
-      deaktiviert: !hatGebaeude,
-      hinweis: hatGebaeude ? undefined : 'Kein Gebäude',
+      deaktiviert: !hatGebaeude || !!busy,
+      hinweis: hatGebaeude ? laeuft : 'Kein Gebäude',
       titel: hatGebaeude ? 'Neuen Export desselben IFC-Modells übernehmen: Räume über die IFC-GlobalId abgleichen, Ihre Änderungen bleiben' : gesperrt,
       aktion: () => void onIfcAktualisieren(),
     },
@@ -209,9 +225,9 @@ export function App() {
                 className={dirty ? 'ungespeichert' : undefined}
                 aria-label={dirty ? 'Speichern – ungespeicherte Änderungen' : 'Speichern'}
                 onClick={() => void onSave()}
-                disabled={einstieg && !dirty}
+                disabled={einstieg}
                 title={
-                  einstieg && !dirty ? 'Erst ein Projekt öffnen oder neu beginnen' : isTauri() ? 'Projekt speichern – in die geöffnete Datei (Strg+S)' : 'Projekt als Datei herunterladen (Strg+S)'
+                  einstieg ? 'Erst ein Projekt öffnen oder neu beginnen' : isTauri() ? 'Projekt speichern – in die geöffnete Datei (Strg+S)' : 'Projekt als Datei herunterladen (Strg+S)'
                 }
               >
                 <Symbol name="speichern" /> Speichern
@@ -312,7 +328,7 @@ export function App() {
             )}
           </div>
         )}
-        {(neuBegonnen || hatFlaechen) && !hatGebaeude && (
+        {!einstieg && !hatGebaeude && (
           <div className="meldung grz-bericht" role="status">
             Das Projekt enthält noch keinen Gebäudeumriss. Gebäude in {appMitWas('flaechenrechner')} zeichnen oder ein IFC-Modell öffnen; Lageplan und Festsetzungen lassen sich schon pflegen.
           </div>

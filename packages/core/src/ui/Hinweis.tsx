@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { create } from 'zustand';
+import { dialogOffen } from '../platform/eingabe';
 import { logger } from '../platform/log';
 import { Symbol } from './Symbol';
 
@@ -62,9 +63,6 @@ let zurueck: HTMLElement | null = null;
 let fokusHalten: string | null = null;
 /** die App führt F6 selbst (eigener F6-Kreis, LEXIO) und ruft `hinweisFokussieren()` */
 let f6Eigen = false;
-
-/** Ein Dialog ist offen: dann gehören F6 und der Fokus ihm, der Stapel liegt darunter */
-const dialogOffen = () => !!document.querySelector('[role="dialog"], [role="alertdialog"]');
 
 const ansageText = (h: Hinweis) => [h.text, h.pfad].filter(Boolean).join(' ');
 

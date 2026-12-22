@@ -134,8 +134,35 @@ export function evaluateFormula(formula: string, getCell: (addr: string) => Eval
     return [comparison()];
   };
 
+  /** ein Argument überspringen, ohne es zu rechnen (bis zum Komma bzw. zur Klammer, die es beendet) */
+  const ueberspringen = () => {
+    for (let tiefe = 0; ; p++) {
+      if (!peek()) throw new FormulaError('„)“ erwartet');
+      if (!tiefe && (isOp(',') || isOp(')'))) return;
+      if (isOp('(')) tiefe++;
+      else if (isOp(')')) tiefe--;
+    }
+  };
+
+  /** WENN rechnet wie Excel nur den zutreffenden Zweig – IF(B1=0,0,A1/B1) darf bei B1 = 0 nicht an der Division scheitern */
+  const wenn = (): EvalValue => {
+    const c = argValues()[0];
+    const wahr = typeof c === 'string' ? c !== '' : num(c) !== 0;
+    let wert: EvalValue = wahr;
+    for (const zweig of [true, false]) {
+      if (!isOp(',')) break;
+      p++;
+      // leere Zelle als Ergebnis zeigt Excel als 0
+      if (zweig === wahr) wert = argValues()[0] ?? 0;
+      else ueberspringen();
+    }
+    expect(')');
+    return wert;
+  };
+
   const call = (name: string): EvalValue => {
     expect('(');
+    if (name === 'IF') return wenn();
     const args: EvalValue[][] = [];
     if (!isOp(')')) {
       args.push(argValues());
@@ -169,11 +196,6 @@ export function evaluateFormula(formula: string, getCell: (addr: string) => Eval
         return round(num(args[0][0]), num(args[1]?.[0] ?? 0), 'up');
       case 'ROUNDDOWN':
         return round(num(args[0][0]), num(args[1]?.[0] ?? 0), 'down');
-      case 'IF': {
-        const c = args[0][0];
-        const truthy = typeof c === 'string' ? c !== '' : num(c) !== 0;
-        return truthy ? (args[1]?.[0] ?? true) : (args[2]?.[0] ?? false);
-      }
       default:
         throw new FormulaError(`Funktion ${name} nicht unterstützt`);
     }

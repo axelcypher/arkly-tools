@@ -189,6 +189,8 @@ export function KatasterEinstellungen() {
   const e = useKataster((s) => s.einstellungen);
   const programm = useKataster((s) => s.programm);
   const vi = useKataster((s) => s.vorlageInfo);
+  const ladeFehler = useKataster((s) => s.ladeFehler);
+  const speicherFehler = useKataster((s) => s.speicherFehler);
   const { aendern, vorlageWaehlen, vorlageInfoLaden, programmSetzen, programmSuchen, planHinzufuegen, vorgabenWiederherstellen } = useKataster.getState();
   const [gefunden, setGefunden] = useState<string[] | null>(null);
   // Desktop-App (Zugriff auf Dateien und Programme) – oder ein Ersatz für QGIS (Tests)
@@ -219,6 +221,14 @@ export function KatasterEinstellungen() {
       <Karte als="main" ariaLabel="Katasterpläne" abschnitte className="po-kataster">
         <section>
           <h2>Katasterpläne</h2>
+          {[ladeFehler, speicherFehler].map(
+            (f, i) =>
+              f && (
+                <p key={i} className="meldung fehler" role="alert">
+                  {f}
+                </p>
+              ),
+          )}
           <p>Exportiert wird je Projekt auf der Startseite: Rechtsklick auf das Projekt → „Katasterpläne …“.</p>
           <p className="muted small-text">
             Katasterpläne (PDF aus Layouts) und DXF-Pläne (Vektorlayer eines Kartenthemas) kommen aus einem QGIS-Projekt als Vorlage – mit den Diensten (WMS/WFS) und Layouts des Büros. QGIS läuft

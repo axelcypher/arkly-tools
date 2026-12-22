@@ -3,7 +3,7 @@ import { projektWerte } from '@core/excel/projekt';
 import type { Project } from '@core/model';
 import { istRisiko, kg1, kgName } from '../din276';
 import type { Ergebnis } from '../kosten';
-import { berechne, bezugLabel, HAFTUNG, katalogText } from '../kosten';
+import { berechne, bezugLabel, HAFTUNG, kennwertHerkunft } from '../kosten';
 import { istSpaeteStufe, ohneBandbreite, SPAETE_STUFE_HINWEIS, STUFEN, stufeLabel, stufeVon } from '../stufen';
 import { MENGEN_BEZUEGE, MENGEN_INFO } from '../mengen';
 import { datumAnzeige as datum } from '../datum';
@@ -52,7 +52,7 @@ export function buildKostenContext(project: Project, date = new Date(), e: Ergeb
     'stufe.lph': stufe.lph,
     'stufe.hinweis': istSpaeteStufe(k?.stufe) ? SPAETE_STUFE_HINWEIS : '',
     preisstand: k?.datum ? datum(k.datum) : '',
-    katalog: katalogText(k?.katalog),
+    katalog: kennwertHerkunft(k),
     'katalog.name': k?.katalog?.name ?? '',
     'katalog.quelle': k?.katalog?.quelle ?? '',
     'katalog.stand': k?.katalog?.stand ?? '',
@@ -74,14 +74,14 @@ export function buildKostenContext(project: Project, date = new Date(), e: Ergeb
     const kw = e.kennwerte.find((x) => x.kurz.toLowerCase() === b);
     const key = `kennwert.${b}`;
     scalars[key] = kw ? r0(kw.wert[1]) : '';
-    scalars[`${key}.von`] = kw ? r0(kw.wert[0]) : '';
-    scalars[`${key}.bis`] = kw ? r0(kw.wert[2]) : '';
+    scalars[`${key}.von`] = kw ? r0(sp(kw.wert)[0]) : '';
+    scalars[`${key}.bis`] = kw ? r0(sp(kw.wert)[2]) : '';
   }
   for (const s of e.summen) Object.assign(scalars, spanne(`kg${s.kg}`, s.summe));
 
   const zeileKg = (kg: string, name: string, s0: [number, number, number]): Row => {
     const s = sp(s0);
-    return { kg, name, von: r0(s[0]), mittel: r0(s[1]), bis: r0(s[2]) };
+    return { kg, name, von: r0(s[0]), mittel: r0(s[1]), bis: r0(s[2]), von_genau: r2(s[0]), mittel_genau: r2(s[1]), bis_genau: r2(s[2]) };
   };
   const kg: Row[] = e.summen.filter((s) => s.ebene === 1).map((s) => zeileKg(s.kg, s.name, s.summe));
   // Kostenrisiken als eigene Zeile nach den Kostengruppen – so enthält die Summe des Blocks das Gesamt netto
@@ -100,11 +100,14 @@ export function buildKostenContext(project: Project, date = new Date(), e: Ergeb
     menge: x.pos.bezug === 'prozent' ? r0(x.menge) : r2(x.menge),
     einheit: x.pos.bezug === 'prozent' ? '€' : x.einheit,
     kennwert: r2(x.kennwert[1]),
-    kennwert_von: r2(x.kennwert[0]),
-    kennwert_bis: r2(x.kennwert[2]),
+    kennwert_von: r2(sp(x.kennwert)[0]),
+    kennwert_bis: r2(sp(x.kennwert)[2]),
     kosten: r0(x.kosten[1]),
     kosten_von: r0(sp(x.kosten)[0]),
     kosten_bis: r0(sp(x.kosten)[2]),
+    kosten_genau: r2(x.kosten[1]),
+    kosten_von_genau: r2(sp(x.kosten)[0]),
+    kosten_bis_genau: r2(sp(x.kosten)[2]),
     aktiv: x.aktiv ? 'ja' : '',
     quelle: x.pos.quelle ?? '',
     bemerkung: x.pos.bemerkung ?? '',
@@ -115,9 +118,10 @@ export function buildKostenContext(project: Project, date = new Date(), e: Ergeb
     label: MENGEN_INFO[b].label,
     wert: e.mengen[b].wert,
     einheit: MENGEN_INFO[b].einheit,
-    ermittlung: e.mengen[b].festgelegt ? 'festgelegt' : MENGEN_INFO[b].ermittlung,
+    ermittlung: e.mengen[b].festgelegt ? 'festgelegt' : e.mengen[b].ermittlung,
     festgelegt: e.mengen[b].festgelegt ? 'ja' : '',
   }));
+  // auch ein festgehaltener Stand der Kostenfeststellung hat keine Bandbreite
   const stand: Row[] = (k?.staende ?? []).map((s, i) => ({
     nr: i + 1,
     datum: datum(s.datum),
@@ -125,8 +129,8 @@ export function buildKostenContext(project: Project, date = new Date(), e: Ergeb
     bemerkung: s.bemerkung,
     netto: r0(s.gesamtNetto[1]),
     brutto: r0(s.gesamtBrutto[1]),
-    brutto_von: r0(s.gesamtBrutto[0]),
-    brutto_bis: r0(s.gesamtBrutto[2]),
+    brutto_von: r0(s.gesamtBrutto[ohneBandbreite(s.stufe) ? 1 : 0]),
+    brutto_bis: r0(s.gesamtBrutto[ohneBandbreite(s.stufe) ? 1 : 2]),
   }));
   const hinweis: Row[] = e.hinweise.map((text, i) => ({ nr: i + 1, text }));
 

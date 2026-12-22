@@ -31,7 +31,10 @@ beforeEach(() => {
   useDateiMerkmale.setState({ werte: {} });
   useFeldFilter.setState({ filter: 'alle', suche: '' });
 });
-afterEach(() => {
+afterEach(async () => {
+  // eine offen gebliebene Rückfrage („… als Antragsmerkmal übernehmen?“) gehört nicht in den nächsten Test – F8 wirkt dahinter nicht
+  const abbrechen = [...document.querySelectorAll<HTMLButtonElement>('[aria-modal="true"] button')].find((b) => b.textContent === 'Abbrechen');
+  if (abbrechen) await klick(abbrechen);
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = '';

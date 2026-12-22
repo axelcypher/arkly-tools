@@ -67,4 +67,16 @@ describe('Einstellungen sichern und übertragen', () => {
     sicherungEinspielen(s, ['formulare:export-projekte']);
     expect(JSON.parse(localStorage.getItem('formulare:export-projekte')!)).toEqual({ BS5: { ziel: 'pfad', antragsordner: 'Bauamt' } });
   });
+  it('die eigene Ansicht der Projektdaten ist dabei – geprüft eingespielt, Unbrauchbares ersetzt die vorhandene nicht (N4)', () => {
+    const ansicht = { abschnitte: [{ id: 'a1', titel: 'Meine Felder', felder: ['201:40'] }] };
+    localStorage.setItem('formulare:ansicht:projektkarte', JSON.stringify(ansicht));
+    const s = sicherungErstellen('1.0.0');
+    expect(bereicheIn(s).map((b) => [b.titel, b.umfang(s.daten[b.schluessel])])).toEqual([['Eigene Ansicht der Projektdaten', '1 Abschnitt']]);
+    localStorage.clear();
+    const lesen = () => JSON.parse(localStorage.getItem('formulare:ansicht:projektkarte') ?? 'null');
+    expect(sicherungEinspielen(sicherungLesen(sicherungText(s)), ['formulare:ansicht:projektkarte'])).toEqual(['Eigene Ansicht der Projektdaten']);
+    expect(lesen()).toMatchObject(ansicht);
+    sicherungEinspielen({ ...s, daten: { 'formulare:ansicht:projektkarte': 'kaputt' } }, ['formulare:ansicht:projektkarte']);
+    expect(lesen()).toMatchObject(ansicht);
+  });
 });

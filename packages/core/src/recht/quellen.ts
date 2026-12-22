@@ -14,6 +14,7 @@ import { unzipSync } from 'fflate';
 import type { Paragraf } from './index';
 import type { Holen } from './netz';
 import { alsText, holenOk, istFehlerseite, NetzFehler } from './netz';
+import { heuteIso } from '../datum';
 import { entschluesseln, isoDatum, pruefsummen, sha256, titelOhneFussnote, zeileNormal, zeilen } from './text';
 import type { Fassung, QuellenRef } from './typen';
 
@@ -69,8 +70,19 @@ export function giiParagrafen(xml: string, pfad: string): { paragrafen: Record<s
   return { paragrafen, stand, builddate: bd };
 }
 
-export async function giiHolen(h: Holen, kopf: NormKopf, pfad: string, vorher?: Pick<Fassung, 'etag' | 'geaendert'>): Promise<Fassung | 'unveraendert'> {
+/**
+ * Stand des Einlesens je Art der Quelle – erhöhen, wenn sich ändert, was aus derselben Datei gelesen wird (giiParagrafen
+ * bzw. satzungParagrafen, satzungsDatum, pdfZeilen). Sonst bliebe bei unveränderter Quelle der alte Text in der Ablage
+ */
+export const EINLESEN = { gii: 1, datei: 1 } as const;
+
+/** „unverändert“ gilt nur für eine Fassung, die genauso aufbereitet ist (Adresse, Einlesen, Text aus dem Paket) */
+const vergleichbar = <T extends Pick<Fassung, 'aufbereitung'>>(vorher: T | undefined, aufbereitung: string): T | undefined => (vorher?.aufbereitung === aufbereitung ? vorher : undefined);
+
+export async function giiHolen(h: Holen, kopf: NormKopf, pfad: string, vorige?: Pick<Fassung, 'etag' | 'geaendert' | 'aufbereitung'>): Promise<Fassung | 'unveraendert'> {
   const url = `${GII}/${pfad}/xml.zip`;
+  const aufbereitung = `gii${EINLESEN.gii} ${url}`;
+  const vorher = vergleichbar(vorige, aufbereitung);
   const r = await holenOk(h, url, { etag: vorher?.etag, geaendert: vorher?.geaendert, unveraendertErlaubt: true });
   if (r.status === 304) return 'unveraendert';
   let zip: Record<string, Uint8Array>;
@@ -98,6 +110,7 @@ export async function giiHolen(h: Holen, kopf: NormKopf, pfad: string, vorher?: 
     kennung: `gii:${pfad}:${builddate}`,
     etag: r.etag,
     geaendert: r.geaendert,
+    aufbereitung,
   };
 }
 
@@ -381,25 +394,39 @@ export function satzungsDatum(textZeilen: string[]): string | undefined {
   return isoDatum(/\bvom\s+(\d{1,2}\.\d{1,2}\.\d{4})/.exec(kopf)?.[1]);
 }
 
+/** Datum aus dem Namen eines erkannten Texts im Regelpaket („…/altstadtsatzung@2023-11-14.json“) */
+const textDatum = (pfad: string | undefined): string | undefined => /@(\d{4}-\d{2}-\d{2})\.json$/.exec(pfad ?? '')?.[1];
+
+/** Bezeichnung einer Fassung, deren Quelle kein Datum nennt (dazu steht überall der Tag des Abrufs) */
+export const DATUM_UNBEKANNT = 'Fassungsdatum unbekannt';
+
+/**
+ * Eine Datei (Ortsrecht). Nennt sie kein Datum, wird keins erfunden: `datumUnbekannt`, `gueltigAb` ist dann nur der Tag des
+ * Abrufs. Bei Scans gilt das Datum im Namen des erkannten Texts.
+ */
 export async function dateiHolen(
   h: Holen,
   kopf: NormKopf,
   ref: Extract<QuellenRef, { art: 'datei' }>,
-  o: { vorher?: Pick<Fassung, 'etag' | 'geaendert' | 'kennung'>; textAusPaket?: (pfad: string) => Promise<Record<string, Paragraf> | null> } = {},
+  o: { vorher?: Pick<Fassung, 'etag' | 'geaendert' | 'kennung' | 'aufbereitung'>; textAusPaket?: (pfad: string) => Promise<Record<string, Paragraf> | null> } = {},
 ): Promise<Fassung | 'unveraendert'> {
-  const r = await holenOk(h, ref.url, { etag: o.vorher?.etag, geaendert: o.vorher?.geaendert, unveraendertErlaubt: true });
+  const paketText = ref.textebene === false && ref.text && o.textAusPaket ? await o.textAusPaket(ref.text) : null;
+  const aufbereitung = `datei${EINLESEN.datei} ${ref.url}${paketText ? ` ${ref.text} ${(await sha256(JSON.stringify(paketText))).slice(0, 16)}` : ''}`;
+  const vorher = vergleichbar(o.vorher, aufbereitung);
+  const r = await holenOk(h, ref.url, { etag: vorher?.etag, geaendert: vorher?.geaendert, unveraendertErlaubt: true });
   if (r.status === 304) return 'unveraendert';
   const summe = await sha256(r.daten);
-  if (o.vorher?.kennung === `sha256:${summe}`) return 'unveraendert';
+  // (die Ablage hängt bei gleicher Datei mit anderem Text „#…“ an die Kennung)
+  if (vorher?.kennung.split('#')[0] === `sha256:${summe}`) return 'unveraendert';
   let paragrafen: Record<string, Paragraf>;
   let texterkennung = false;
   let datum: string | undefined;
   if (ref.textebene === false) {
     // Scan: Text aus dem Regelpaket – gilt nur, solange die Datei an der Quelle dieselbe ist
     if (ref.sha256 && ref.sha256 !== summe) throw new QuellenFehler(`${kopf.kurz}: Die Datei an der Quelle hat sich geändert – der erkannte Text muss neu erstellt werden`);
-    const t = ref.text && o.textAusPaket ? await o.textAusPaket(ref.text) : null;
-    if (!t) throw new QuellenFehler(`${kopf.kurz}: Scan ohne Textebene und ohne Text im Regelpaket`);
-    paragrafen = t;
+    if (!paketText) throw new QuellenFehler(`${kopf.kurz}: Scan ohne Textebene und ohne Text im Regelpaket`);
+    paragrafen = paketText;
+    datum = textDatum(ref.text);
     texterkennung = true;
   } else {
     let z: string[];
@@ -417,16 +444,18 @@ export async function dateiHolen(
     id: kopf.id,
     kurz: kopf.kurz,
     titel: kopf.titel,
-    fassung: datum ? `vom ${datum.split('-').reverse().join('.')}` : `Datei vom ${new Date().toLocaleDateString('de-DE')}`,
+    fassung: datum ? `vom ${datum.split('-').reverse().join('.')}` : DATUM_UNBEKANNT,
     url: ref.url,
     paragrafen,
-    gueltigAb: datum ?? new Date().toISOString().slice(0, 10),
+    gueltigAb: datum ?? heuteIso(),
+    ...(datum ? {} : { datumUnbekannt: true as const }),
     abgerufen: jetzt(),
     quelle: ref,
     summen: await pruefsummen(paragrafen),
     kennung: `sha256:${summe}`,
     etag: r.etag,
     geaendert: r.geaendert,
+    aufbereitung,
     ...(texterkennung ? { texterkennung: true } : {}),
   };
 }
@@ -578,7 +607,7 @@ export interface HolenOptionen {
 
 /** Fassung einer Norm aus ihrer Quelle; `unveraendert`, wenn die Quelle seit `vorher` gleich geblieben ist */
 export async function fassungHolen(h: Holen, kopf: NormKopf, quelle: QuellenRef, o: HolenOptionen = {}): Promise<Fassung | 'unveraendert'> {
-  const stichtag = o.stichtag ?? new Date().toISOString().slice(0, 10);
+  const stichtag = o.stichtag ?? heuteIso();
   switch (quelle.art) {
     case 'gii':
       return giiHolen(h, kopf, quelle.pfad, o.vorher);

@@ -223,17 +223,13 @@ function auswahlBereinigen(set: (s: Partial<GrzState>) => void, get: () => GrzSt
   if (ids.length !== selectedIds.length || (selected && !da.has(selected))) set({ selectedIds: ids, selected: selected && da.has(selected) ? selected : (ids[ids.length - 1] ?? null) });
 }
 
-/** leeres Projekt (wie „Neues Projekt“): ohne Gebäude, Lageplan, Festsetzungen, Stammdaten und Dateien */
+/** im Lageplan gezeichnet oder hinterlegt: Flächen, Grundstücksgrenze oder Unterlage */
+export const hatLageplan = (p: Project): boolean => !!(p.lageplan?.flaechen.length || p.lageplan?.grenze?.length || p.lageplan?.unterlage);
+
+/** leeres Projekt (wie „Neues Projekt“): ohne Gebäude, Lageplan (Flächen, Grenze, Unterlage), Festsetzungen, Stammdaten und Dateien */
 export function istLeer(p: Project): boolean {
   const m = p.massNutzung;
-  return (
-    !p.storeys.some((s) => s.shapes.length) &&
-    !p.lageplan?.flaechen.length &&
-    (!m || Object.keys(m).length === 0) &&
-    !p.dateien?.length &&
-    gleich(p.meta, leereMeta()) &&
-    p.name === createProject().name
-  );
+  return !p.storeys.some((s) => s.shapes.length) && !hatLageplan(p) && (!m || Object.keys(m).length === 0) && !p.dateien?.length && gleich(p.meta, leereMeta()) && p.name === createProject().name;
 }
 
 /* ---------- Änderungen am Projekt ---------- */

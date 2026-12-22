@@ -103,7 +103,7 @@ function Karte({ z, u }: { z: ZusammenhangZweig; u: Umfeld }) {
   const abs = k.fundstelle.split('/')[1];
   const absatzText = p ? (abs ? absaetze(p).get(abs) : p.text) : undefined;
   const summe = t?.fassung?.summen[k.fundstelle];
-  const geaendert = !!summe && !!k.stand?.[k.fundstelle] && k.stand[k.fundstelle] !== summe;
+  const geaendert = !!t?.fassung && !!k.stand?.[k.fundstelle] && k.stand[k.fundstelle] !== summe;
   const kopf = `${fundstelleName(k.fundstelle)}${k.genauer ? ` ${k.genauer}` : ''} ${def?.kurz ?? norm}`;
   return (
     <div className={`br-zh-karte br-zh-paragraf${geaendert ? ' br-zh-geaendert' : ''}`}>
@@ -114,7 +114,7 @@ function Karte({ z, u }: { z: ZusammenhangZweig; u: Umfeld }) {
       {p?.titel && <p className="br-leise">{nb(p.titel)}</p>}
       {geaendert && (
         <p className="meldung warnung">
-          <strong>Seit der Prüfung geändert:</strong> Der Absatz lautet in der geltenden Fassung anders – Zusammenhang prüfen.
+          <strong>Seit der Prüfung geändert:</strong> {summe ? 'Der Absatz lautet in der geltenden Fassung anders' : 'Die Fundstelle steht nicht mehr in der geltenden Fassung'} – Zusammenhang prüfen.
         </p>
       )}
       <p>{nb(k.aussage)}</p>

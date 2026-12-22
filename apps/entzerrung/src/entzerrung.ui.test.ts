@@ -312,6 +312,63 @@ describe('RECTIO (Entzerrung)', () => {
     }
   });
 
+  it('Strg+Z während des Ziehens: der Punkt springt nicht wieder weg, Wiederholen bleibt möglich', () => {
+    const w = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const h = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 600 });
+    try {
+      const host = render();
+      act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
+      const { foto, ebene } = aktuell(useEntz.getState());
+      act(() => useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, rechteck: { ...e.rechteck, ecken: ECKEN } }))));
+      const griff = host.querySelector('circle.ef-griff')!;
+      const flaeche = griff.closest('svg')!;
+      flaeche.setPointerCapture = () => undefined;
+      const zeiger = (ziel: Element, art: string, x: number, y: number) => act(() => void ziel.dispatchEvent(new PointerEvent(art, { button: 0, clientX: x, clientY: y, pointerId: 1, bubbles: true })));
+      const ecken = () => aktuell(useEntz.getState()).ebene!.rechteck.ecken;
+      zeiger(griff, 'pointerdown', 300, 300);
+      zeiger(flaeche, 'pointermove', 340, 340);
+      expect(ecken()).not.toEqual(ECKEN);
+      act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })));
+      expect(ecken()).toEqual(ECKEN);
+      zeiger(flaeche, 'pointermove', 380, 380);
+      expect(ecken()).toEqual(ECKEN);
+      expect(useEntz.getState().zukunft).toHaveLength(1);
+    } finally {
+      if (w) Object.defineProperty(HTMLElement.prototype, 'clientWidth', w);
+      if (h) Object.defineProperty(HTMLElement.prototype, 'clientHeight', h);
+    }
+  });
+
+  it('Strg+S übernimmt das offene Zahlenfeld; hinter einem Dialog speichert es nicht, unterdrückt aber die Webansicht', async () => {
+    const host = render();
+    act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
+    const { foto, ebene } = aktuell(useEntz.getState());
+    act(() => useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, rechteck: { ...e.rechteck, ecken: ECKEN } }))));
+    const breite = feld(host, 'Breite (m)');
+    const tippen = (wert: string) =>
+      act(() => {
+        breite.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(breite, wert);
+        breite.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    const strgS = async () => {
+      const e = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true });
+      await act(async () => void breite.dispatchEvent(e));
+      return e.defaultPrevented;
+    };
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+    tippen('1,26');
+    expect(await strgS()).toBe(true);
+    expect(aktuell(useEntz.getState()).ebene!.rechteck.breite).toBeUndefined();
+    dialog.remove();
+    expect(await strgS()).toBe(true);
+    expect(aktuell(useEntz.getState()).ebene!.rechteck.breite).toBe(1.26);
+  });
+
   it('Werkzeugleiste nach der Leisten-Regel: Datei, Speichern mit Punkt, Foto | Entzerrt, Rückgängig/Wiederholen, Menü „Ansicht“', () => {
     const host = render();
     const leiste = host.querySelector('[role="group"][aria-label="Werkzeugleiste"]')!;

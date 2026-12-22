@@ -3,6 +3,14 @@
  * Koordinaten in Millimetern, Ursprung oben links.
  */
 
+/** Rechteck in mm, auf das ein Element beschnitten wird */
+export interface PdfRechteck {
+  x: number;
+  y: number;
+  breite: number;
+  hoehe: number;
+}
+
 export interface PdfLinie {
   punkte: { x: number; y: number }[];
   zu?: boolean;
@@ -12,6 +20,8 @@ export interface PdfLinie {
   farbe: [number, number, number];
   /** Füllung (nur bei geschlossenen Linien) */
   fuellung?: [number, number, number];
+  /** nur innerhalb dieses Rechtecks zeichnen */
+  klipp?: PdfRechteck;
 }
 
 export interface PdfText {
@@ -64,20 +74,34 @@ function textBytes(s: string): string {
     .join('');
 }
 
+/**
+ * Text für die Dokumenteigenschaften: Dort gilt nicht WinAnsi, sondern PDFDocEncoding – „–“ oder „€“ erschienen falsch.
+ * Reines ASCII ist in beiden gleich, alles andere steht als UTF-16BE mit BOM.
+ */
+function infoText(s: string): string {
+  if (/^[\x20-\x7e]*$/.test(s)) return `(${textBytes(s)})`;
+  let hex = 'FEFF';
+  for (let i = 0; i < s.length; i++) hex += s.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0');
+  return `<${hex}>`;
+}
+
 export function pdfErzeugen(inhalt: PdfInhalt): Uint8Array {
   const H = inhalt.hoehe;
   const x = (mm: number) => zahl(mm * PT);
   const y = (mm: number) => zahl((H - mm) * PT);
   const ops: string[] = [];
+  const beschnitten = (klipp: PdfRechteck | undefined, op: string) =>
+    ops.push(klipp ? `q ${x(klipp.x)} ${y(klipp.y + klipp.hoehe)} ${zahl(klipp.breite * PT)} ${zahl(klipp.hoehe * PT)} re W n\n${op}\nQ` : op);
   if (inhalt.bild) {
     const b = inhalt.bild;
     ops.push(`q ${zahl(b.breite * PT)} 0 0 ${zahl(b.hoehe * PT)} ${x(b.x)} ${y(b.y + b.hoehe)} cm /Im1 Do Q`);
   }
   for (const l of inhalt.linien) {
     if (l.punkte.length < 2) continue;
-    ops.push(`${zahl(l.staerke * PT)} w 1 J 1 j ${l.farbe.map(zahl).join(' ')} RG`);
-    if (l.fuellung) ops.push(`${l.fuellung.map(zahl).join(' ')} rg`);
-    ops.push(l.punkte.map((p, i) => `${x(p.x)} ${y(p.y)} ${i ? 'l' : 'm'}`).join(' ') + (l.zu ? (l.fuellung ? ' b' : ' s') : ' S'));
+    const teile = [`${zahl(l.staerke * PT)} w 1 J 1 j ${l.farbe.map(zahl).join(' ')} RG`];
+    if (l.fuellung) teile.push(`${l.fuellung.map(zahl).join(' ')} rg`);
+    teile.push(l.punkte.map((p, i) => `${x(p.x)} ${y(p.y)} ${i ? 'l' : 'm'}`).join(' ') + (l.zu ? (l.fuellung ? ' b' : ' s') : ' S'));
+    beschnitten(l.klipp, teile.join('\n'));
   }
   for (const t of inhalt.texte) {
     const w = ((t.winkel ?? 0) * Math.PI) / 180;
@@ -123,7 +147,7 @@ export function pdfErzeugen(inhalt: PdfInhalt): Uint8Array {
     objekt(6, '<< >>');
   }
   objekt(7, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
-  const info = inhalt.titel ? `(${textBytes(inhalt.titel)})` : '()';
+  const info = infoText(inhalt.titel ?? '');
   objekt(8, `<< /Title ${info} /Producer (RECTIO) >>`);
   const xref = laenge;
   let x_ = 'xref\n0 9\n0000000000 65535 f \n';

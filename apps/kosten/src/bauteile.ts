@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { IfcExtract } from '@core/ifcData';
-import type { Project } from '@core/model';
+import type { ProjektDatei, Project } from '@core/model';
 import { logger } from '@core/platform/log';
 import type { IfcWand } from './waende';
 import { waendeAusIfc } from './waende';
@@ -31,16 +31,27 @@ export function bauteileAusModell(p: Project, x: IfcExtract) {
   useBauteile.setState({ quelle: d?.id ?? null, status: 'fertig', waende: waendeAusIfc(x) });
 }
 
-/** Bauteile zum Projekt bereitstellen: aus der mitgespeicherten IFC-Datei lesen, sofern noch nicht geschehen */
-export async function bauteileLaden(p: Project) {
+/** laufendes Lesen eines IFC-Modells – ein zweiter Aufruf für dasselbe Modell wartet darauf */
+let laufend: { id: string; fertig: Promise<void> } | null = null;
+
+/**
+ * Bauteile zum Projekt bereitstellen: aus der mitgespeicherten IFC-Datei lesen, sofern noch nicht geschehen. Fertig,
+ * wenn das Modell gelesen (oder nicht lesbar) ist – Druck und Export warten darauf.
+ */
+export async function bauteileLaden(p: Project): Promise<void> {
   const d = ifcDatei(p);
   const st = useBauteile.getState();
   if (!d) {
     if (st.quelle !== null || st.waende) useBauteile.setState({ quelle: null, status: 'keins', waende: null });
     return;
   }
-  if (st.quelle === d.id) return;
+  if (st.quelle === d.id) return st.status === 'laedt' && laufend?.id === d.id ? laufend.fertig : undefined;
   useBauteile.setState({ quelle: d.id, status: 'laedt', waende: null });
+  laufend = { id: d.id, fertig: lesen(d) };
+  return laufend.fertig;
+}
+
+async function lesen(d: ProjektDatei): Promise<void> {
   try {
     const { loadIfc } = await import('@core/platform/ifc');
     const x = await loadIfc(d.daten.slice());

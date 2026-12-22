@@ -1,0 +1,109 @@
+{
+  "grenzen": {
+    "schriftgrade": 0,
+    "abstaende": 0,
+    "farben": 0,
+    "farbenCode": 0,
+    "toteKlassen": 0,
+    "baseUeberschreibungen": 0,
+    "speicher": 0,
+    "dateiMenues": 0,
+    "dateiKuerzel": 0,
+    "dialogSelektoren": 0,
+    "druckHuellen": 0,
+    "titel": 0,
+    "schliessen": 0
+  },
+  "ausnahmen": [
+    {
+      "regel": "farben",
+      "datei": "ui/base.css",
+      "muster": "^\\.(report|plan-)",
+      "grund": "Papier (Druckansicht, Plan im Ausdruck) bleibt in jedem Schema weiß mit hellen Linien"
+    },
+    {
+      "regel": "farben",
+      "datei": "ui/base.css",
+      "muster": "^\\.(vertex-handle|mid-handle|guide-|select-box)",
+      "grund": "Hilfslinien und Griffe auf der Zeichenfläche: feste Farben, das dunkle Schema invertiert die Fläche als Ganzes"
+    },
+    {
+      "regel": "farben",
+      "datei": "ui/base.css",
+      "muster": "\\[data-app\\]|^\\.wc-close",
+      "grund": "Schrift und Knöpfe auf der Titelleiste in Kachelfarbe: in beiden Schemata weiß; Schließen wie in Windows rot"
+    },
+    {
+      "regel": "farben",
+      "datei": "ui/base.css",
+      "muster": "^\\.statuspunkt ",
+      "grund": "feiner Rand gegen helle und dunkle Gründe, unabhängig vom Schema"
+    },
+    {
+      "regel": "toteKlassen",
+      "datei": "ui/base.css",
+      "muster": "^\\.(im-fluss|papier-hell)$",
+      "grund": "neue Bausteine, die Apps stellen gerade um – danach entfernen"
+    },
+    {
+      "regel": "speicher",
+      "datei": "platform/lokal.ts",
+      "muster": ".",
+      "grund": "der gemeinsame Helfer für den lokalen Speicher selbst"
+    },
+    {
+      "regel": "speicher",
+      "datei": "platform/konfig.ts",
+      "muster": ".",
+      "grund": "zentrale Einstellungen im Browser: eigener Speicher mit Abgleich zwischen Fenstern"
+    },
+    {
+      "regel": "dateiMenues",
+      "datei": "ui/dateiMenue.tsx",
+      "muster": ".",
+      "grund": "der gemeinsame Baustein selbst"
+    },
+    {
+      "regel": "dateiKuerzel",
+      "datei": "ui/useDateiKuerzel.ts",
+      "muster": ".",
+      "grund": "der gemeinsame Baustein selbst"
+    },
+    {
+      "regel": "druckHuellen",
+      "datei": "ui/Druckansicht.tsx",
+      "muster": ".",
+      "grund": "der gemeinsame Baustein selbst"
+    },
+    {
+      "regel": "dialogSelektoren",
+      "datei": "ui/Druckansicht.tsx",
+      "muster": "modal-backdrop",
+      "grund": "die Druckansicht zählt selbst als Dialog; gefragt ist, ob noch einer darüber liegt"
+    },
+    {
+      "regel": "titel",
+      "datei": "platform/projektDatei.ts",
+      "muster": ".",
+      "grund": "druckenAls: Dateiname der PDF nur für die Dauer des Drucks"
+    },
+    {
+      "regel": "titel",
+      "datei": "ui/useProjektApp.ts",
+      "muster": ".",
+      "grund": "der gemeinsame Baustein selbst"
+    },
+    {
+      "regel": "speicher",
+      "datei": "platform/zwischenstand.ts",
+      "muster": ".",
+      "grund": "der gemeinsame Helfer für Zwischenstände (IndexedDB) selbst"
+    },
+    {
+      "regel": "schliessen",
+      "datei": "platform/schliessenSchutz.ts",
+      "muster": ".",
+      "grund": "der gemeinsame Helfer für den Schutz beim Schließen selbst"
+    }
+  ]
+}

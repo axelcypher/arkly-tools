@@ -1,4 +1,5 @@
 import { logger } from '../platform/log';
+import { lokalLesen, lokalSchreiben } from '../platform/lokal';
 import { VORGABE_PERMIO } from './eintraege';
 import { pfadSpeichern, pfadWerteLaden, type PfadWerte } from './pfade';
 import { gleicherWert, type PfadWert } from './verzeichnis';
@@ -104,29 +105,14 @@ export function uebernahmePlanen(alt: AlterWert[], werte: PfadWerte, entschieden
   return { uebernehmen, abweichungen, gleich };
 }
 
-function lokalLesen<T>(k: string, vorgabe: T): T {
-  try {
-    const roh = localStorage.getItem(k);
-    return roh ? (JSON.parse(roh) as T) : vorgabe;
-  } catch {
-    return vorgabe;
-  }
-}
-
-const entschiedenLesen = (): Set<string> => {
-  const roh = lokalLesen<unknown>(ENTSCHIEDEN, []);
-  return new Set(Array.isArray(roh) ? roh.filter((x): x is string => typeof x === 'string') : []);
-};
+const entschiedenLesen = (): Set<string> => new Set(lokalLesen(ENTSCHIEDEN, (roh) => (Array.isArray(roh) ? roh.filter((x): x is string => typeof x === 'string') : [])));
 
 /** Abweichung als entschieden vermerken (je Rechner) – sie wird danach nicht mehr gezeigt */
 export function abweichungEntschieden(a: Pick<Abweichung, 'id' | 'lokal'>): void {
   const s = entschiedenLesen();
   s.add(schluessel(a.id, a.lokal));
-  try {
-    localStorage.setItem(ENTSCHIEDEN, JSON.stringify([...s]));
-  } catch {
-    // ohne Speicher erscheint der Hinweis beim nächsten Öffnen wieder
-  }
+  // ohne Speicher erscheint der Hinweis beim nächsten Öffnen wieder
+  lokalSchreiben(ENTSCHIEDEN, [...s]);
 }
 
 /**
@@ -134,7 +120,7 @@ export function abweichungEntschieden(a: Pick<Abweichung, 'id' | 'lokal'>): void
  * entscheiden soll. Scheitert das Speichern (Notbetrieb), bleibt alles beim Alten – beim nächsten Mal erneut.
  */
 export async function pfadeUebernehmen(): Promise<Abweichung[]> {
-  const alt = alteWerteAus(lokalLesen<unknown>(PERMIO_ALT, null));
+  const alt = lokalLesen(PERMIO_ALT, alteWerteAus);
   if (!alt.length) return [];
   const { uebernehmen, abweichungen, gleich } = uebernahmePlanen(alt, await pfadWerteLaden(), entschiedenLesen());
   for (const a of gleich) abweichungEntschieden({ id: a.id, lokal: a.wert });

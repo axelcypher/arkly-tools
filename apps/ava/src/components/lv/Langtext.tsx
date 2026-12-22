@@ -2,6 +2,7 @@ import type { KeyboardEvent as TastenEreignis, ReactNode } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Absatz, Formattext, Lauf } from '../../format/rtf';
 import { EINZUG_MAX, EINZUG_STUFE, FARBEN, gleicheArt, gleicherText, laufNormal, neueErgaenzung } from '../../format/rtf';
+import { xmlSauber } from '../../format/xmlText';
 import { Symbol } from '@core/ui/Symbol';
 import { entwurfSetzen, useEntwurfAufraeumen } from '../eingaben';
 
@@ -96,7 +97,7 @@ export function ausHtml(wurzel: HTMLElement): Formattext {
   const lesen = (el: Node, art: Art, b: Block) => {
     for (const k of Array.from(el.childNodes)) {
       if (k.nodeType === 3) {
-        let roh = k.textContent ?? '';
+        let roh = xmlSauber(k.textContent ?? '');
         // Leerraum aus dem Quelltext (Leerzeichen, Zeilenumbrüche) vor oder zwischen Blöcken ist kein Inhalt; mitten im
         // Text zeigt der Browser einen Zeilenumbruch im Quelltext als Leerzeichen (umgebrochen wird mit <br> bzw. Absätzen)
         if (/^[ \n\r]*$/.test(roh)) {

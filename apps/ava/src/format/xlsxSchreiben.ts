@@ -7,6 +7,7 @@
 import { archivSchreiben, textTeil } from '@core/dokumente/zip';
 import type { Archiv } from '@core/dokumente/zip';
 import { zellName } from '@core/dokumente/xlsx';
+import { xmlSauber } from './xmlText';
 
 /** feste Stile (Index in cellXfs) */
 export const STIL = {
@@ -42,15 +43,7 @@ export interface XBlatt {
   zusammen?: string[];
 }
 
-const esc = (s: string) =>
-  s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    // in XML 1.0 unzulässige Steuerzeichen entfernen (Tabulator, Zeilenwechsel bleiben)
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+const esc = (s: string) => xmlSauber(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Blattname nach den Regeln von Excel: ohne : \ / ? * [ ], nicht mit Apostroph am Rand, höchstens 31 Zeichen, nicht „History“ */
 export const blattName = (s: string) => {

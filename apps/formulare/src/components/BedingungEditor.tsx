@@ -235,6 +235,9 @@ function RegelZeile({
     if (v.startsWith('m:')) onChange({ art: 'merkmal', merkmal: v.slice(2), werte: [] });
     else onChange({ art: 'feld', feld: v.slice(2), pruefung: 'ausgefuellt' });
   };
+  // ein Kästchen kennt nur „angekreuzt“ und „nicht angekreuzt“ – ein Vergleich mit einem Text ginge dort nie auf
+  const mitFeld = (alt: Extract<Teilbedingung, { art: 'feld' }>, s: string): Teilbedingung =>
+    (felder ?? []).find((f) => f.feld.schluessel === s)?.feld.art === 'kreuz' && (alt.pruefung === 'gleich' || alt.pruefung === 'ungleich') ? { art: 'feld', feld: s, pruefung: 'ausgefuellt' } : { ...alt, feld: s };
   const werte = merkmale.find((m) => m.name === (t.art === 'merkmal' ? t.merkmal : ''))?.werte ?? (t.art === 'merkmal' ? t.werte : []);
   return (
     <div className="bd-regel">
@@ -265,7 +268,7 @@ function RegelZeile({
           ))}
         </select>
         {t.art === 'feld' && ausFormular && (
-          <button type="button" className="icon" aria-label="Feld im Formular wählen" title="Feld im Formular wählen" onClick={() => ausFormular((s) => onChange({ ...t, feld: s }))}>
+          <button type="button" className="icon" aria-label="Feld im Formular wählen" title="Feld im Formular wählen" onClick={() => ausFormular((s) => onChange(mitFeld(t, s)))}>
             <Symbol name="ziel" />
           </button>
         )}

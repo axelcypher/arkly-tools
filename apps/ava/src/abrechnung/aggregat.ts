@@ -13,6 +13,8 @@
 
 import type { RechnungsDatensatz } from '../avaDaten';
 import type { Gewerk, RechnungsDatei } from '../projekt';
+import type { Rechnungsart } from './benennung';
+import { VORGABE_ARTEN } from './benennung';
 import type { KkGewerkBlatt, KkRechnung, KkUebersichtZeile, KkZeile, Kostenkontrolle } from './kostenkontrolle';
 
 export interface Rechnung {
@@ -57,16 +59,18 @@ export interface GewerkAbrechnung {
  * Rechnungsart und laufende Nummer aus dem Text der Rechnungsliste („Rohbau Muster, AB2“, „Fenster SR 1“): nur ein
  * Kürzel am Ende des Texts zählt – nicht der Anfang eines Worts („Rohbau“, „Richter“ sind keine Rechnung „R“).
  */
-export function artAusText(text: string): { art?: string; lfd?: number } {
-  const m = /(?:^|[,;:\s])(TSR|SR|AB|R)\s*(\d{0,3})\s*\.?$/i.exec(text.trim());
+export function artAusText(text: string, arten: Rechnungsart[] = VORGABE_ARTEN): { art?: string; lfd?: number } {
+  // eigene Kürzel aus den Einstellungen, dazu die üblichen (ältere Einträge); das längste zuerst („TSR“ vor „SR“)
+  const kuerzel = [...new Set([...arten, ...VORGABE_ARTEN].map((a) => a.kuerzel.trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const m = new RegExp(`(?:^|[,;:\\s])(${kuerzel.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\s*(\\d{0,3})\\s*\\.?$`, 'i').exec(text.trim());
   if (!m) return {};
-  return { art: m[1].toUpperCase(), ...(m[2] ? { lfd: Number(m[2]) } : {}) };
+  return { art: kuerzel.find((x) => x.toLowerCase() === m[1].toLowerCase()) ?? m[1], ...(m[2] ? { lfd: Number(m[2]) } : {}) };
 }
 
 const gleich = (a: number | null | undefined, b: number | null | undefined) => a !== null && a !== undefined && b !== null && b !== undefined && Math.abs(a - b) < 0.015;
 const nrGleich = (a: unknown, b: unknown) => a !== null && a !== undefined && b !== null && b !== undefined && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
-export function gewerkAbrechnung(gewerk: string, kk: Kostenkontrolle | null, g: Gewerk | null, datensaetze: RechnungsDatensatz[]): GewerkAbrechnung {
+export function gewerkAbrechnung(gewerk: string, kk: Kostenkontrolle | null, g: Gewerk | null, datensaetze: RechnungsDatensatz[], arten: Rechnungsart[] = VORGABE_ARTEN): GewerkAbrechnung {
   const blatt = kk?.gewerke.find((x) => x.gewerk === gewerk);
   const uebersicht = kk?.uebersicht?.zeilen.find((z) => z.gewerk === gewerk);
   const liste = kk?.rechnungsliste?.rechnungen.filter((r) => r.gewerk === gewerk) ?? [];
@@ -112,7 +116,7 @@ export function gewerkAbrechnung(gewerk: string, kk: Kostenkontrolle | null, g: 
   }
   // Hinweise je Rechnung
   for (const r of rechnungen) {
-    const ausText = artAusText(r.text);
+    const ausText = artAusText(r.text, arten);
     const art = r.datei?.erkannt.art ?? r.datensatz?.art ?? ausText.art;
     if (art) r.art = art;
     r.lfd = r.datei?.erkannt.lfd ?? r.datensatz?.lfd ?? ausText.lfd;

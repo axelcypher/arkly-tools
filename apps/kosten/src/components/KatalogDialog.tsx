@@ -4,7 +4,7 @@ import { logger } from '@core/platform/log';
 import { safeFileName } from '@core/ui/ExcelDialog';
 import { kgName } from '../din276';
 import type { Katalog } from '../katalog';
-import { eintragAusPosition, gespeicherterKatalog, katalogCsv, katalogJson, katalogSpeichern, leseKatalog, positionAusEintrag } from '../katalog';
+import { gespeicherterKatalog, katalogAusProjekt, katalogCsv, katalogJson, katalogSpeichern, leseKatalog, textAusBytes, uebernahmeAus } from '../katalog';
 import { MENGEN_INFO } from '../mengen';
 import { datumAnzeige } from '../datum';
 import type { MengenBezug } from '../mengen';
@@ -40,7 +40,7 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
     const f = await pickFile('.json,.csv,application/json,text/csv');
     if (!f) return;
     try {
-      const k = leseKatalog(await f.text(), f.name);
+      const k = leseKatalog(textAusBytes(new Uint8Array(await f.arrayBuffer())), f.name);
       if (katalog && !(await bestaetigen('Katalog ersetzen?', `Der hinterlegte Katalog „${katalog.name}“ wird durch „${k.name}“ ersetzt.`, 'Ersetzen', true))) return;
       setzen(k);
       log.info(`Kennwertkatalog geladen: ${k.name}`, { eintraege: k.eintraege.length });
@@ -68,26 +68,17 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
     const k = project.kosten;
     if (!k?.positionen.length) return;
     if (katalog && !(await bestaetigen('Katalog ersetzen?', `Der hinterlegte Katalog „${katalog.name}“ wird durch die Kennwerte dieses Projekts ersetzt.`, 'Ersetzen', true))) return;
-    setzen({
-      name: k.katalog?.name ?? `Kennwerte ${project.name}`,
-      quelle: k.katalog?.quelle ?? `Projekt ${project.name}`,
-      stand: k.katalog?.stand ?? (k.datum ? datumAnzeige(k.datum) : undefined),
-      ...(k.indexBasis !== undefined ? { index: k.indexBasis } : {}),
-      eintraege: k.positionen.map(eintragAusPosition),
-    });
+    setzen(katalogAusProjekt(project.name, k, datumAnzeige));
   };
 
-  const uebernehmen = (welche: Set<number> = auswahl) => {
+  const uebernehmen = async (welche: Set<number> = auswahl) => {
     if (!katalog || !welche.size) return;
-    const neu = [...welche].sort((a, b) => a - b).map((i) => positionAusEintrag(katalog.eintraege[i], katalog));
+    const eintraege = [...welche].sort((a, b) => a - b).map((i) => katalog.eintraege[i]);
+    const { meldungen } = uebernahmeAus(useKosten.getState().project.kosten, katalog, eintraege);
+    if (meldungen.length && !(await bestaetigen('Kennwerte übernehmen?', meldungen.join(' '), 'Übernehmen'))) return;
     useKosten.getState().update((p) => {
-      let q = addPositionen(p, neu);
-      const k = q.kosten!;
-      q = setKosten(q, {
-        katalog: { name: katalog.name, ...(katalog.quelle ? { quelle: katalog.quelle } : {}), ...(katalog.stand ? { stand: katalog.stand } : {}) },
-        ...(k.indexBasis === undefined && katalog.index !== undefined ? { indexBasis: katalog.index } : {}),
-      });
-      return q;
+      const u = uebernahmeAus(p.kosten, katalog, eintraege);
+      return setKosten(addPositionen(p, u.positionen), u.patch);
     });
     onClose();
   };
@@ -113,7 +104,7 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
         <summary>Dateiformat</summary>
         <p className="muted">
           CSV mit Semikolon und Dezimalkomma, Spalten <code>KG; Bezeichnung; Bezug; Grundlage; von; Mittel; bis; Bemerkung</code>, davor optional die Zeilen <code># Name:</code>,{' '}
-          <code># Quelle:</code>, <code># Stand:</code> und <code># Index:</code>. Bezug als Kürzel (BGF, AWF …), „psch“ oder „%“ (dann Grundlage, z. B. „300 + 400“); ein anderer Text gilt
+          <code># Quelle:</code>, <code># Stand:</code>, <code># Index:</code> und <code># Umsatzsteuer:</code> („netto“ oder „brutto 19 %“). Bezug als Kürzel (BGF, AWF …), „psch“ oder „%“ (dann Grundlage, z. B. „300 + 400“); ein anderer Text gilt
           als eigene Einheit.
         </p>
       </details>
@@ -154,7 +145,8 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
             <strong>{katalog.name}</strong>
             {katalog.quelle && ` · Quelle: ${katalog.quelle}`}
             {katalog.stand && ` · Stand: ${katalog.stand}`}
-            {katalog.index !== undefined && ` · Baupreisindex ${katalog.index.toLocaleString('de-DE')}`} · {katalog.eintraege.length} Einträge
+            {katalog.index !== undefined && ` · Baupreisindex ${katalog.index.toLocaleString('de-DE')}`}
+            {katalog.brutto !== undefined && ` · ${katalog.brutto ? 'brutto' : 'netto'}`} · {katalog.eintraege.length} Einträge
           </p>
           <input
             type="search"
@@ -168,8 +160,7 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
               // Enter: bei genau einem Treffer diesen übernehmen, sonst die Auswahl
               if (ev.key !== 'Enter') return;
               ev.preventDefault();
-              if (!auswahl.size && treffer.length === 1) uebernehmen(new Set([treffer[0].i]));
-              else uebernehmen();
+              void uebernehmen(!auswahl.size && treffer.length === 1 ? new Set([treffer[0].i]) : auswahl);
             }}
           />
           <div className="ko-katalog">
@@ -199,7 +190,7 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
               </thead>
               <tbody>
                 {treffer.map(({ e, i }) => (
-                  <tr key={i} onClick={() => toggle(i)} onDoubleClick={() => uebernehmen(new Set([i]))} className={auswahl.has(i) ? 'selected' : ''} title="Klick: auswählen · Doppelklick: sofort übernehmen">
+                  <tr key={i} onClick={() => toggle(i)} onDoubleClick={() => void uebernehmen(new Set([i]))} className={auswahl.has(i) ? 'selected' : ''} title="Klick: auswählen · Doppelklick: sofort übernehmen">
                     <td>
                       <input type="checkbox" checked={auswahl.has(i)} aria-label={`KG ${e.kg} ${e.bezeichnung} auswählen`} onChange={() => toggle(i)} onClick={(ev) => ev.stopPropagation()} />
                     </td>
@@ -234,7 +225,7 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
       <div className="dialog-buttons">
         {katalog && <span className="muted small-text ko-katalog-info">{auswahl.size ? `${auswahl.size} ausgewählt` : 'Einträge ankreuzen oder doppelklicken'}</span>}
         <button onClick={onClose}>Schließen</button>
-        <button className="primary" onClick={() => uebernehmen()} disabled={!auswahl.size}>
+        <button className="primary" onClick={() => void uebernehmen()} disabled={!auswahl.size}>
           Als Positionen übernehmen{auswahl.size ? ` (${auswahl.size})` : ''}
         </button>
       </div>

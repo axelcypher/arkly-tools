@@ -1,3 +1,4 @@
+import { eingabeAbschliessen } from '@core/platform/eingabe';
 import { logger } from '@core/platform/log';
 import { zwischenstandErsetzt, zwischenstandLadenErlaubt, zwischenstandWirdGeladen } from '@core/platform/startschutz';
 import { DateiVonAussenGeaendert, isTauri, istPfad, openFileWithPath, pickFile, saveMergedFile } from '@core/platform/files';
@@ -7,7 +8,9 @@ import { ordnerZeigen, verbinde } from '@core/platform/projektordner';
 import { fotoEinlesen } from './bilder';
 import { ENDUNG, entpacken, packen } from './datei';
 import { neueId, neuesFoto } from './model';
+import type { Dokument } from './model';
 import { fotoSchreiben, schreibenAbgeschlossen, schreibenGescheitert, standLesen, standSchreiben } from './speicher';
+import type { Stand } from './speicher';
 import { useEntz } from './store';
 import { aenderungenSpeichern, fragen, meldung, oeffnenFehlgeschlagen } from '@core/ui/Rueckfrage';
 import { dateiStandLesen } from './dateistand';
@@ -18,9 +21,19 @@ const log = logger('projekt');
 
 /** vor Neu/Öffnen: ungespeicherte Änderungen speichern, verwerfen oder abbrechen; true = weiter */
 export async function verwerfenOk(): Promise<boolean> {
+  // ein gerade bearbeitetes Feld zuerst übernehmen – sonst ginge die Eingabe ohne Rückfrage verloren
+  eingabeAbschliessen();
   const s = useEntz.getState();
   if (!s.dirty) return true;
   return aenderungenSpeichern(s.dateiname?.split(/[\\/]/).pop() ?? s.doc.fotos[0]?.name ?? 'Entzerrung', () => speichern());
+}
+
+/**
+ * Während die neue Datei gewählt und gelesen wurde, kam eine Änderung dazu (weitergearbeitet, Zwischenstand geladen):
+ * erneut fragen, sonst ginge sie verloren. `beiFrage` = Dokument, als die Rückfrage beantwortet war.
+ */
+async function weiterhinOk(beiFrage: Dokument): Promise<boolean> {
+  return useEntz.getState().doc === beiFrage || verwerfenOk();
 }
 
 export async function neu() {
@@ -32,6 +45,7 @@ export async function neu() {
 /** Projektdatei öffnen: aus dem Dateidialog (auf dem Desktop mit Pfad, damit „Speichern“ in dieselbe Datei schreibt) oder abgelegt */
 export async function oeffnen(datei?: File) {
   if (!(await verwerfenOk())) return;
+  const beiFrage = useEntz.getState().doc;
   let name = datei?.name ?? '';
   try {
     let gewaehlt: { name: string; pfad: string | null; bytes: Uint8Array } | null;
@@ -47,6 +61,7 @@ export async function oeffnen(datei?: File) {
     // überschreiben. Der Stand wird nach dem Lesen geholt; der Dateidialog liest selbst, ein Stand davor ist nicht zu bekommen.
     const stand = gewaehlt.pfad ? await dateiStandLesen(gewaehlt.pfad) : undefined;
     if (gewaehlt.pfad && stand === undefined) log.warn('Stand der Datei unbekannt – beim Speichern keine Prüfung auf Änderungen von außen', gewaehlt.pfad);
+    if (!(await weiterhinOk(beiFrage))) return;
     dokumentLaden(doc, fotos, gewaehlt.pfad ?? gewaehlt.name, false, stand);
     for (const [id, d] of Object.entries(fotos)) await fotoSchreiben(id, d);
     log.info(`Geöffnet: ${gewaehlt.pfad ?? gewaehlt.name}`, { fotos: doc.fotos.length });
@@ -73,12 +88,17 @@ function dokumentLaden(...args: Parameters<ReturnType<typeof useEntz.getState>['
 
 /**
  * true, wenn gespeichert wurde. Ein zweiter Aufruf während des Speicherns wartet auf den ersten. Ändert sich das
- * Projekt während des Schreibens, bleibt es als ungespeichert markiert. `unterNeuemNamen`: immer mit Dateidialog.
+ * Projekt während des Schreibens, bleibt es als ungespeichert markiert. `unterNeuemNamen`: immer mit Dateidialog – während
+ * eines laufenden Speicherns danach, sofern noch dasselbe Dokument offen ist.
  */
 export function speichern(unterNeuemNamen = false): Promise<boolean> {
-  if (speichertGerade) return speichertGerade;
   // ein gerade bearbeitetes Feld zuerst übernehmen (Strg+S ohne Verlassen des Felds)
-  if (typeof document !== 'undefined' && document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+  eingabeAbschliessen();
+  if (speichertGerade) {
+    if (!unterNeuemNamen) return speichertGerade;
+    const nr = dokumentNr;
+    return speichertGerade.then(() => nr === dokumentNr && speichern(true));
+  }
   speichernGescheitert = false;
   speichertGerade = speichernJetzt(unterNeuemNamen).finally(() => (speichertGerade = null));
   return speichertGerade;
@@ -211,27 +231,66 @@ export const FOTO_ENDUNG = /\.(jpe?g|png|webp)$/i;
 export const entzZuFoto = (fotoPfad: string) => `${fotoPfad.replace(/\.[^./\\]+$/, '')}.${ENDUNG}`;
 
 /**
+ * eigene Entzerrungsdatei, wenn `IMG.entz` schon zu einem anderen Foto gleichen Namens gehört (IMG.jpg und IMG.png): mit
+ * der Endung des Fotos, `IMG.png.entz`
+ */
+export const entzMitEndung = (fotoPfad: string) => `${fotoPfad}.${ENDUNG}`;
+
+/** Steckt dieses Foto in der Entzerrung? Die .entz enthält die unveränderten Originaldaten. */
+const enthaeltFoto = (fotos: Record<string, Uint8Array>, daten: Uint8Array) => Object.values(fotos).some((f) => f.length === daten.length && f.every((v, i) => v === daten[i]));
+
+/**
  * Foto aus dem Projekt öffnen: Gibt es daneben schon seine Entzerrung (.entz), wird sie geöffnet; sonst beginnt
- * eine neue mit diesem Foto. „Speichern“ schreibt die .entz neben das Foto – ohne Rückfrage.
+ * eine neue mit diesem Foto. „Speichern“ schreibt die .entz neben das Foto – ohne Rückfrage. Enthält die gefundene .entz
+ * das Foto nicht (anderes Foto gleichen Namens oder seither geändert), fragt die Anwendung, was gemeint ist.
  * `root` ist der Fotoordner, `pfad` das Foto darin.
  */
 export async function fotoImProjektOeffnen(fs: ProjektordnerZugriff, root: string, pfad: string): Promise<void> {
   if (!(await verwerfenOk())) return;
-  const entz = entzZuFoto(pfad);
-  const ziel = verbinde(root, entz);
+  const beiFrage = useEntz.getState().doc;
+  const name = pfad.split('/').pop()!;
   try {
-    const vorhanden = await fs.liesMitStand(root, entz);
+    // die eigene Datei mit Endung gibt es nur nach einer solchen Rückfrage; sie geht vor
+    let entz = entzMitEndung(pfad);
+    let vorhanden = await fs.liesMitStand(root, entz);
+    let daten: Uint8Array | null = null;
+    if (!vorhanden) {
+      entz = entzZuFoto(pfad);
+      vorhanden = await fs.liesMitStand(root, entz);
+      if (vorhanden) {
+        const { fotos } = entpacken(vorhanden.daten);
+        daten = await fs.lies(root, pfad).catch((e) => (log.warn('Foto nicht lesbar – Zuordnung der Entzerrung ungeprüft', e), null));
+        if (daten && !enthaeltFoto(fotos, daten)) {
+          const wahl = await fragen({
+            titel: 'Entzerrung gehört zu einem anderen Foto',
+            text: `„${dateiTeil(entz)}“ enthält „${name}“ nicht – sie gehört zu einem anderen Foto gleichen Namens oder das Foto wurde seither geändert. Eine neue Entzerrung wird als „${dateiTeil(entzMitEndung(pfad))}“ neben dem Foto gespeichert.`,
+            knoepfe: [
+              { id: 'abbrechen', label: 'Abbrechen' },
+              { id: 'oeffnen', label: 'Vorhandene öffnen' },
+              { id: 'neu', label: 'Neue Entzerrung', art: 'primary' as const },
+            ],
+          });
+          if (wahl !== 'oeffnen' && wahl !== 'neu') return;
+          if (wahl === 'neu') {
+            vorhanden = null;
+            entz = entzMitEndung(pfad);
+          }
+        }
+      }
+    }
+    const ziel = verbinde(root, entz);
     if (vorhanden) {
       const { doc, fotos } = entpacken(vorhanden.daten);
+      if (!(await weiterhinOk(beiFrage))) return;
       dokumentLaden(doc, fotos, ziel, false, vorhanden.stand);
       for (const [id, d] of Object.entries(fotos)) await fotoSchreiben(id, d);
       log.info(`Geöffnet: ${ziel}`, { fotos: doc.fotos.length });
       return;
     }
-    const daten = await fs.lies(root, pfad);
-    const name = pfad.split('/').pop()!;
+    daten ??= await fs.lies(root, pfad);
     const b = await fotoEinlesen(new File([daten as BlobPart], name));
     const id = neueId();
+    if (!(await weiterhinOk(beiFrage))) return;
     // die .entz gibt es noch nicht (Stand null): legt sie inzwischen jemand anders an, wird sie nicht überschrieben
     dokumentLaden({ fotos: [neuesFoto(id, b.name, b.mime, b.breite, b.hoehe)] }, { [id]: b.daten }, ziel, false, null);
     await fotoSchreiben(id, b.daten);
@@ -262,13 +321,53 @@ export async function ablegen(dateien: File[]) {
 /** Startschutz: nach einem Absturz beim letzten Laden wird der Zwischenstand nicht erneut geladen */
 const APP = 'entzerrung';
 
-/** Zwischenstand laden und danach jede Änderung zwischenspeichern */
+type Gelesen = { stand: Stand; bilder: Record<string, Uint8Array> };
+
+function zwischenstandLaden({ stand, bilder }: Gelesen) {
+  zwischenstandWirdGeladen(APP);
+  dokumentLaden(stand.doc, bilder, stand.dateiname, stand.dirty, stand.dateiStand);
+  log.info('Zwischenstand wiederhergestellt', { fotos: stand.doc.fotos.length });
+}
+
+/**
+ * Während des Lesens wurde schon ein Dokument begonnen: Es bleibt. Ungespeicherte Änderungen der letzten Sitzung gehen
+ * dabei nicht still verloren, sondern werden angeboten.
+ */
+async function zwischenstandAnbieten(z: Gelesen) {
+  log.info('Zwischenstand nicht geladen – inzwischen wurde ein Dokument begonnen', { ungespeichert: z.stand.dirty });
+  if (!z.stand.dirty) return;
+  const name = z.stand.dateiname ? dateiTeil(z.stand.dateiname) : z.stand.doc.fotos[0].name;
+  for (;;) {
+    const wahl = await fragen({
+      titel: 'Ungespeicherte Entzerrung der letzten Sitzung',
+      text: `Von der letzten Sitzung gibt es ungespeicherte Änderungen an „${name}“. Sie wurden nicht geladen, weil inzwischen eine andere Entzerrung offen ist.`,
+      knoepfe: [
+        { id: 'verwerfen', label: 'Änderungen verwerfen', art: 'danger' as const },
+        { id: 'laden', label: 'Letzte Sitzung laden', art: 'primary' as const },
+      ],
+    });
+    // nur die ausdrückliche Wahl verwirft – nach Esc wird erneut gefragt
+    if (wahl === 'verwerfen') return;
+    if (wahl === 'laden' && (await verwerfenOk())) return zwischenstandLaden(z);
+  }
+}
+
+/** Zwischenstand laden (nur in ein leeres, unverändertes Dokument) und danach jede Änderung zwischenspeichern */
 export async function zwischenspeicherStarten(): Promise<() => void> {
+  const nr = dokumentNr;
+  const anfangs = useEntz.getState().doc;
   const z = zwischenstandLadenErlaubt(APP) ? await standLesen() : null;
-  if (z && z.stand.doc.fotos.length) {
-    zwischenstandWirdGeladen(APP);
-    useEntz.getState().laden(z.stand.doc, z.bilder, z.stand.dateiname, z.stand.dirty, z.stand.dateiStand);
-    log.info('Zwischenstand wiederhergestellt', { fotos: z.stand.doc.fotos.length });
+  const jetzt = useEntz.getState();
+  const begonnen = nr !== dokumentNr || jetzt.doc !== anfangs || jetzt.dirty || jetzt.doc.fotos.length > 0;
+  /** schon geladen (React startet die App in der Entwicklung zweimal) */
+  const schonGeladen = () => {
+    const alt = JSON.stringify(z!.stand.doc);
+    return [jetzt.doc, ...jetzt.vergangenheit].some((d) => JSON.stringify(d) === alt);
+  };
+  let anbieten = false;
+  if (z?.stand.doc.fotos.length) {
+    if (!begonnen) zwischenstandLaden(z);
+    else anbieten = !schonGeladen();
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** das zuletzt angestoßene Schreiben samt Startschutz-Vermerk */
@@ -312,6 +411,9 @@ export async function zwischenspeicherStarten(): Promise<() => void> {
     clearTimeout(timer);
     timer = setTimeout(schreiben, 600);
   });
+  // schon vor der Anmeldung begonnen: diesen Stand ebenfalls zwischenspeichern
+  if (begonnen) timer = setTimeout(schreiben, 600);
+  if (anbieten) void zwischenstandAnbieten(z!);
   return () => {
     ende();
     abmelden();

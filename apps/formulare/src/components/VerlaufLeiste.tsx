@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { OffenesFormular } from '../store';
-import { useFormulare } from '../store';
+import { nurAnsehen, useFormulare } from '../store';
+import { antragSperre, useAntrag } from '../antragStore';
 import { Karte } from '@core/ui/Karte';
 import { Symbol } from '@core/ui/Symbol';
 
@@ -19,6 +20,9 @@ const kurz = (w: string | boolean | number | null) => (typeof w === 'boolean' ? 
 export function VerlaufLeiste({ offen }: { offen: OffenesFormular }) {
   const { zuVerlaufsstand, setVerlaufOffen } = useFormulare.getState();
   const beschriftung = useMemo(() => new Map(offen.felder.flat().map((f) => [f.schluessel, f.beschriftung])), [offen.felder]);
+  // eingereicht bzw. anderswo geöffnet: der Verlauf lässt sich nur ansehen
+  useAntrag((s) => antragSperre(s, offen.projekt));
+  const gesperrt = nurAnsehen(offen);
   const { schritte, position, frueher = [] } = offen.verlauf;
   const titelVon = (s: (typeof schritte)[number]) => s.titel ?? beschriftung.get(s.aenderungen[0].feld) ?? s.aenderungen[0].feld;
   const werte = (s: (typeof schritte)[number]) =>
@@ -50,7 +54,8 @@ export function VerlaufLeiste({ offen }: { offen: OffenesFormular }) {
             <li key={i}>
               <button
                 className={`fo-verlauf-schritt${zurueckgenommen ? ' zurueck' : ''}${i === position - 1 ? ' aktuell' : ''}`}
-                title={zurueckgenommen ? 'Zurückgenommen – Klick stellt diesen Stand wieder her' : 'Klick: Stand nach diesem Schritt'}
+                disabled={gesperrt}
+                title={gesperrt ? 'Das Formular lässt sich gerade nur ansehen' : zurueckgenommen ? 'Zurückgenommen – Klick stellt diesen Stand wieder her' : 'Klick: Stand nach diesem Schritt'}
                 onClick={() => zuVerlaufsstand(i + 1)}
               >
                 <span className="fo-verlauf-zeit">{zeit(s.zeit)}</span>
@@ -62,7 +67,7 @@ export function VerlaufLeiste({ offen }: { offen: OffenesFormular }) {
         })}
       </ol>
       {schritte.length > 0 && (
-        <button className={`fo-verlauf-schritt${position === 0 ? ' aktuell' : ''}`} onClick={() => zuVerlaufsstand(0)}>
+        <button className={`fo-verlauf-schritt${position === 0 ? ' aktuell' : ''}`} disabled={gesperrt} onClick={() => zuVerlaufsstand(0)}>
           <span className="fo-verlauf-titel">Anfang (vor der ersten Eingabe)</span>
         </button>
       )}

@@ -4,7 +4,10 @@ import { VORGABE_OAP_PFAD } from '../projektdatei';
 import { base64ToBytes, bytesToBase64, isTauri } from './files';
 import { verbinde } from './projektordner';
 import { APP_NAMEN } from '../appNamen';
+import { logger } from './log';
 import { vorDemSchliessen } from './rahmen';
+
+const log = logger('konfig');
 
 /**
  * Gemeinsame Einstellungen aller Apps in einem Konfigurationsordner, je Bereich eine JSON-Datei:
@@ -27,7 +30,25 @@ import { vorDemSchliessen } from './rahmen';
  *
  * Mehrere Rechner: Ändern heißt frisch lesen, ändern und nur schreiben, wenn die Datei seitdem unverändert ist
  * (Vergleich und Ersetzen unter einer Sperrdatei, Rust `konfig_schreiben_wenn`); sonst von vorn.
+ *
+ * Änderungen meldet der Speicher selbst: Nach jedem Schreiben, das den Inhalt ändert, erfahren es alle Beobachter des
+ * Bereichs (`konfigBeobachten`) in diesem Fenster und in den anderen Fenstern und Tabs desselben Programms. Andere
+ * Rechner und eine Einzel-App neben Arkly erreicht das nicht – dafür liest das Fenster beobachtete Bereiche beim
+ * Zurückkehren (Fokus) nach. Im Render: `useAllgemein`, `useKonfigBereich` (`konfigHooks.ts`).
  */
+
+/** Büroangaben für Briefe, Deckblätter und LV; leer bzw. fehlend = nicht eingetragen */
+export interface BueroProfil {
+  /** Anschrift und Kontakt, mehrzeilig, ohne den Namen (der steht in `buero`) */
+  anschrift?: string;
+  /** Logo als Bilddatei (vollständiger Pfad) */
+  logo?: string;
+  /** Briefbogen als PDF (vollständiger Pfad) */
+  briefbogen?: string;
+  /** Fußzeile der Ausdrucke */
+  fusszeile?: string;
+}
+const PROFIL_FELDER = ['anschrift', 'logo', 'briefbogen', 'fusszeile'] as const;
 
 export interface AllgemeineEinstellungen {
   /** Stammordner, in denen die Projektordner liegen; der erste ist der Standard */
@@ -47,14 +68,21 @@ export interface AllgemeineEinstellungen {
   ordnerSchema?: string;
   /** Namensschema des Büros (Kürzel, Stellen im Dateinamen, Indizes) – Vorgabe für neue Projektdateien und Projekte ohne eigenes */
   namensschema?: Namensschema;
+  /** Büroprofil: Anschrift, Logo, Briefbogen, Fußzeile (fehlt = nichts eingetragen) */
+  bueroProfil?: BueroProfil;
+  /** Umsatzsteuer in Prozent – Vorgabe nur für Neues (fehlt = `VORGABE_UMSATZSTEUER`) */
+  umsatzsteuer?: number;
 }
+
+/** Umsatzsteuersatz in Prozent, solange das Büro nichts anderes einstellt (§ 12 Abs. 1 UStG) */
+export const VORGABE_UMSATZSTEUER = 19;
 
 export const VORGABE_ALLGEMEIN: AllgemeineEinstellungen = { projekte: [], oapPfad: VORGABE_OAP_PFAD, fotoordner: '09 Fotos' };
 
 const ZEIGER = 'konfig';
 const KOPIE = 'netz-kopie';
 /** Bereiche, die immer je Benutzer im lokalen Ordner liegen – sie ziehen beim Wechsel nicht mit */
-export const LOKALE_BEREICHE: readonly string[] = [ZEIGER, 'zuletzt', 'angeheftet'];
+export const LOKALE_BEREICHE: readonly string[] = [ZEIGER, 'zuletzt', 'angeheftet', 'benutzer', 'rechner'];
 const SPEICHER = (bereich: string) => `arch-tools:konfig:${bereich}`;
 /** Nachricht an die anderen Fenster und Tabs: Der Ort hat sich geändert (Ereignis `storage`) */
 const SIGNAL = 'arch-tools:konfig-ort';
@@ -80,6 +108,14 @@ export class KonfigNichtErreichbar extends Error {
   constructor(ordner: string) {
     super(`Das Netzlaufwerk mit den Einstellungen (${ordner}) ist nicht erreichbar – die Einstellungen sind nur lesbar, die Änderung wurde nicht gespeichert.`);
     this.name = 'KonfigNichtErreichbar';
+  }
+}
+
+/** Der Zeiger auf den Speicherort ist da, lässt sich aber nicht lesen – welcher Ort gilt, ist unbekannt */
+export class KonfigZeigerUnlesbar extends Error {
+  constructor(grund: unknown) {
+    super(`Der Speicherort der Einstellungen lässt sich nicht lesen (${grund instanceof Error ? grund.message : String(grund)}).`);
+    this.name = 'KonfigZeigerUnlesbar';
   }
 }
 
@@ -111,6 +147,13 @@ const istLokal = (bereich: string, o: KonfigOptionen) => !!o.lokal || LOKALE_BER
 
 /* ---------- Ort und Zustand ---------- */
 
+/** Rohinhalte zuletzt gelesener bzw. geschriebener Bereiche, aus denen es synchronen Zugriff gibt (`bueroName`, `benutzer`) */
+const ALLGEMEIN = 'allgemein';
+const BENUTZER = 'benutzer';
+/** `undefined` = noch nicht gelesen, `null` = gibt es nicht */
+let allgemeinRoh: unknown;
+let benutzerRoh: unknown;
+
 let ort: Promise<KonfigOrt | null> | null = null;
 let zustand: KonfigOrt | null = null;
 const beobachter = new Set<(o: KonfigOrt | null) => void>();
@@ -122,6 +165,7 @@ function melden() {
   if (jetzt === gemeldet) return;
   const erstes = gemeldet === undefined;
   gemeldet = jetzt;
+  beobachteterStand.clear();
   beobachter.forEach((f) => f(zustand));
   if (!erstes) nachWechsel.forEach((f) => f());
 }
@@ -137,6 +181,25 @@ export function zeigerAus(roh: unknown): { modus: KonfigModus; ordner: string; n
 
 /** Ordner erreichbar? (Rust mit Zeitlimit – ein getrenntes Netzlaufwerk darf die App nicht aufhalten) */
 const erreichbar = (pfad: string) => invoke<boolean>('ordner_erreichbar', { pfad }).catch(() => false);
+
+const ZEIGER_VERSUCHE = 3;
+const ZEIGER_PAUSE_MS = 150;
+/**
+ * Zeiger lesen. Nur „gibt es nicht“ heißt Einzelplatz: Ist die Datei kurz gesperrt, hilft ein neuer Versuch; bleibt sie
+ * unlesbar, ist der Ort unbekannt – sonst landeten Änderungen einen Tag lang still auf diesem Rechner statt im Netzordner.
+ */
+async function zeigerLesen(basis: string): Promise<unknown> {
+  for (let versuch = 1; ; versuch++) {
+    try {
+      const wert = (await rohLesen(datei(basis, ZEIGER)))?.wert ?? null;
+      if (wert !== null && (typeof wert !== 'object' || Array.isArray(wert))) throw new Error(`${datei(basis, ZEIGER)}: keine gültige Einstellungsdatei`);
+      return wert;
+    } catch (e) {
+      if (versuch >= ZEIGER_VERSUCHE) throw new KonfigZeigerUnlesbar(e);
+      await new Promise((r) => setTimeout(r, ZEIGER_PAUSE_MS));
+    }
+  }
+}
 
 let fensterGebunden = false;
 function fensterBinden() {
@@ -158,7 +221,7 @@ export function konfigOrt(): Promise<KonfigOrt | null> {
   fensterBinden();
   ort ??= (async () => {
     const basis = await invoke<string>('konfig_basis');
-    const z = zeigerAus((await rohLesen(datei(basis, ZEIGER)).catch(() => null))?.wert);
+    const z = zeigerAus(await zeigerLesen(basis));
     const netz = z.modus === 'netzwerk';
     const notbetrieb = netz && !(await erreichbar(z.ordner));
     const o: KonfigOrt = { ordner: netz ? z.ordner : basis, basis, modus: z.modus, notbetrieb, netzordner: z.netzordner, gewaehlt: netz };
@@ -195,28 +258,76 @@ const AENDERUNG = 'arch-tools:konfig-geaendert';
 const bereichBeobachter = new Map<string, Set<() => void>>();
 let aenderungGebunden = false;
 
+/**
+ * Inhalt je Bereich, den die Beobachter kennen (Rohtext; null = gibt es nicht): der erste gelesene Stand nach der
+ * letzten Meldung. Weicht er beim Nachlesen ab, hat ein anderer Rechner bzw. eine andere App geschrieben.
+ */
+const beobachteterStand = new Map<string, string | null>();
+
 function bereicheMelden(bereiche: readonly string[]) {
-  for (const b of new Set(bereiche)) bereichBeobachter.get(b)?.forEach((f) => f());
+  for (const b of new Set(bereiche)) {
+    beobachteterStand.delete(b);
+    // ein Fehler in einem Beobachter darf ein gelungenes Schreiben nicht scheitern lassen
+    for (const f of [...(bereichBeobachter.get(b) ?? [])]) {
+      try {
+        f();
+      } catch (e) {
+        log.error(`Beobachter der Einstellungen „${b}“ fehlgeschlagen`, e);
+      }
+    }
+  }
 }
+
+/** höchstens so oft liest ein Fenster beim Zurückkehren nach (Netzlaufwerk) */
+export const NACHLESEN_ABSTAND_MS = 30_000;
+let nachgelesen = Date.now();
+
+/** beobachtete Bereiche nachlesen und melden, was ein anderer Rechner bzw. eine andere App geändert hat */
+async function nachlesen(): Promise<void> {
+  if (Date.now() - nachgelesen < NACHLESEN_ABSTAND_MS) return;
+  nachgelesen = Date.now();
+  const o = await konfigOrt();
+  // im Notbetrieb gilt die Kopie; ist das Laufwerk wieder da, wird ohnehin alles neu gelesen
+  if (o?.notbetrieb) return;
+  const geaendert: string[] = [];
+  for (const [b, f] of bereichBeobachter) {
+    if (!f.size || !beobachteterStand.has(b)) continue;
+    try {
+      const neu = o ? ((await lesenMitOrt(o, b, {}))?.b64 ?? null) : browserText(b, {});
+      if (beobachteterStand.has(b) && neu !== beobachteterStand.get(b)) geaendert.push(b);
+    } catch (e) {
+      // ein unlesbarer Bereich hält die anderen nicht auf; seine Leser melden den Fehler selbst
+      log.debug(`Einstellungen „${b}“ nicht nachgelesen`, e);
+    }
+  }
+  if (geaendert.length) konfigGeaendertMelden(geaendert);
+}
+const beimZurueckkehren = () => {
+  if (document.visibilityState === 'hidden') return;
+  void nachlesen().catch((e) => log.debug('Einstellungen nicht nachgelesen', e));
+};
 
 function aenderungBinden() {
   if (aenderungGebunden || typeof window === 'undefined') return;
   aenderungGebunden = true;
+  window.addEventListener('focus', beimZurueckkehren);
+  document.addEventListener('visibilitychange', beimZurueckkehren);
   window.addEventListener('storage', (e) => {
     if (e.key !== AENDERUNG || !e.newValue) return;
+    let b: unknown;
     try {
-      const b = (JSON.parse(e.newValue) as { bereiche?: unknown }).bereiche;
-      if (Array.isArray(b)) bereicheMelden(b.filter((x): x is string => typeof x === 'string'));
+      b = (JSON.parse(e.newValue) as { bereiche?: unknown }).bereiche;
     } catch {
-      // fremde Nachricht – nichts zu tun
+      return; // fremde Nachricht – nichts zu tun
     }
+    if (Array.isArray(b)) bereicheMelden(b.filter((x): x is string => typeof x === 'string'));
   });
 }
 
 /**
- * Änderungen eines Bereichs verfolgen, die ein anderes Fenster, ein anderer Tab oder ein Dialog dieses Fensters meldet
- * (`konfigGeaendertMelden`) – z. B. damit eine App ihren Zwischenspeicher neu liest, nachdem die zentralen
- * Einstellungen einen ihrer Werte geändert haben. Liefert das Abmelden.
+ * Änderungen eines Bereichs verfolgen: nach jedem Schreiben, das ihn ändert (in diesem Fenster, einem anderen Fenster
+ * oder Tab), und wenn das Nachlesen beim Zurückkehren eine Änderung von anderswo findet. Der Beobachter liest den Bereich
+ * dann neu. Er schreibt ihn nicht zurück – täte er es, meldet erst ein geänderter Inhalt wieder. Liefert das Abmelden.
  */
 export function konfigBeobachten(bereich: string, f: () => void): () => void {
   aenderungBinden();
@@ -226,7 +337,10 @@ export function konfigBeobachten(bereich: string, f: () => void): () => void {
   return () => s.delete(f);
 }
 
-/** Bereiche als geändert melden: in diesem Fenster sofort, in den anderen über den Browser-Speicher */
+/**
+ * Bereiche als geändert melden: in diesem Fenster sofort, in den anderen über den Browser-Speicher. Das Schreiben meldet
+ * selbst – von Hand nur nach Schreibvorgängen mit `still`.
+ */
 export function konfigGeaendertMelden(bereiche: readonly string[]): void {
   bereicheMelden(bereiche);
   try {
@@ -324,21 +438,54 @@ async function kopieAuffrischen(o: KonfigOrt): Promise<void> {
 export interface KonfigOptionen {
   /** nur für diesen Benutzer auf diesem Rechner (%APPDATA%\arch-tools), nicht im gemeinsamen Ordner */
   lokal?: boolean;
+  /** die Änderung nicht melden – etwa beim Übernehmen alter Werte vor dem ersten Lesen oder wenn danach gesammelt gemeldet wird */
+  still?: boolean;
 }
 
-const schluessel = (bereich: string, o: KonfigOptionen) => (o.lokal ? `arch-tools:lokal:${bereich}` : SPEICHER(bereich));
+/** Rohtext gelesen bzw. geschrieben: Stand für das Nachlesen und für `bueroName` & Co. (immer derselbe Inhalt) */
+function standMerken(bereich: string, optionen: KonfigOptionen, text: string | null, wert: unknown) {
+  if (optionen.lokal && !LOKALE_BEREICHE.includes(bereich)) return;
+  if (!beobachteterStand.has(bereich)) beobachteterStand.set(bereich, text);
+  if (bereich === ALLGEMEIN) allgemeinRoh = wert;
+  else if (bereich === BENUTZER) benutzerRoh = wert;
+}
 
-function browserLesen(bereich: string, optionen: KonfigOptionen): unknown {
+/** nach dem Schreiben: melden, wenn sich der Inhalt geändert hat (gleicher Inhalt meldet nicht – so entstehen keine Schleifen) */
+function nachSchreiben(bereich: string, optionen: KonfigOptionen, vorher: unknown, nachher: unknown) {
+  if (optionen.lokal && !LOKALE_BEREICHE.includes(bereich)) return;
+  if (!optionen.still && konfigStand(vorher) !== konfigStand(nachher)) konfigGeaendertMelden([bereich]);
+}
+
+const schluessel = (bereich: string, o: KonfigOptionen) => (istLokal(bereich, o) ? `arch-tools:lokal:${bereich}` : SPEICHER(bereich));
+
+function browserText(bereich: string, optionen: KonfigOptionen): string | null {
   try {
-    const roh = localStorage.getItem(schluessel(bereich, optionen));
-    return roh ? (JSON.parse(roh) as unknown) : null;
+    return localStorage.getItem(schluessel(bereich, optionen)) || null;
   } catch {
     return null;
   }
 }
 
+function browserLesen(bereich: string, optionen: KonfigOptionen): unknown {
+  const text = browserText(bereich, optionen);
+  let wert: unknown = null;
+  try {
+    wert = text ? (JSON.parse(text) as unknown) : null;
+  } catch {
+    // unbrauchbarer Inhalt zählt im Browser wie keiner
+  }
+  standMerken(bereich, optionen, text, wert);
+  return wert;
+}
+
 /** Rohinhalt eines Bereichs mit Ort (Desktop) */
 async function lesenMitOrt(o: KonfigOrt, bereich: string, optionen: KonfigOptionen): Promise<Roh | null> {
+  const r = await lesenVonPlatte(o, bereich, optionen);
+  standMerken(bereich, optionen, r?.b64 ?? null, r?.wert ?? null);
+  return r;
+}
+
+async function lesenVonPlatte(o: KonfigOrt, bereich: string, optionen: KonfigOptionen): Promise<Roh | null> {
   if (istLokal(bereich, optionen)) return rohLesen(datei(o.basis, bereich));
   if (o.notbetrieb) return kopieLesen(o, bereich);
   let r: Roh | null;
@@ -415,20 +562,33 @@ export function konfigSchreiben(bereich: string, wert: unknown, optionen: Konfig
   return nacheinander(() => schreibenJetzt(bereich, wert, optionen));
 }
 
+function browserSchreiben(bereich: string, optionen: KonfigOptionen, wert: unknown) {
+  const text = JSON.stringify(wert);
+  try {
+    localStorage.setItem(schluessel(bereich, optionen), text);
+  } catch {
+    // ohne Speicher gilt die Einstellung nur bis zum Schließen
+    return;
+  }
+  standMerken(bereich, optionen, text, wert);
+}
+
 async function schreibenJetzt(bereich: string, wert: unknown, optionen: KonfigOptionen = {}): Promise<void> {
   const o = await konfigOrt();
   if (!o) {
-    try {
-      localStorage.setItem(schluessel(bereich, optionen), JSON.stringify(wert));
-    } catch {
-      // ohne Speicher gilt die Einstellung nur bis zum Schließen
-    }
+    const vorher = browserLesen(bereich, optionen);
+    browserSchreiben(bereich, optionen, wert);
+    nachSchreiben(bereich, optionen, vorher, wert);
     return;
   }
   // auch das Ersetzen unter der Sperre: Es darf eine laufende Änderung eines anderen Rechners nicht überholen
   for (let i = 0; i < VERSUCHE; i++) {
     schreibziel(o, bereich, optionen);
-    if (await schreibenWenn(o, bereich, optionen, await lesenMitOrt(o, bereich, optionen), wert)) return;
+    const roh = await lesenMitOrt(o, bereich, optionen);
+    if (await schreibenWenn(o, bereich, optionen, roh, wert)) {
+      nachSchreiben(bereich, optionen, roh?.wert ?? null, wert);
+      return;
+    }
   }
   throw new Error(`Einstellungen „${bereich}“ werden gerade von mehreren Rechnern zugleich geändert – bitte erneut versuchen.`);
 }
@@ -443,6 +603,7 @@ async function schreibenWenn(o: KonfigOrt, bereich: string, optionen: KonfigOpti
   } catch (e) {
     await schreibfehler(o, bereich, optionen, e);
   }
+  if (ok) standMerken(bereich, optionen, b64, wert);
   if (ok && !istLokal(bereich, optionen)) void spiegeln(o, bereich, b64);
   return ok;
 }
@@ -453,20 +614,26 @@ const VERSUCHE = 5;
 /**
  * Bereich gezielt ändern: frisch lesen, `aendern` anwenden, schreiben – nacheinander mit anderen Änderungen dieses
  * Fensters. Hat ein anderer Rechner die Datei inzwischen geändert, wird neu gelesen und `aendern` erneut angewandt
- * (`aendern` muss deshalb ohne Nebenwirkungen sein).
+ * (`aendern` muss deshalb ohne Nebenwirkungen sein). Wirft `aendern`, wird nichts geschrieben. Die Änderung wird
+ * gemeldet (`konfigBeobachten`), außer mit `still`.
  */
 export function konfigAendern<T>(bereich: string, aendern: (roh: unknown) => T, optionen: KonfigOptionen = {}): Promise<T> {
   return nacheinander(async () => {
     const o = await konfigOrt();
     if (!o) {
-      const neu = aendern(browserLesen(bereich, optionen));
-      await schreibenJetzt(bereich, neu, optionen);
+      const vorher = browserLesen(bereich, optionen);
+      const neu = aendern(vorher);
+      browserSchreiben(bereich, optionen, neu);
+      nachSchreiben(bereich, optionen, vorher, neu);
       return neu;
     }
     for (let i = 0; i < VERSUCHE; i++) {
       const roh = await lesenMitOrt(o, bereich, optionen);
       const neu = aendern(roh?.wert ?? null);
-      if (await schreibenWenn(o, bereich, optionen, roh, neu)) return neu;
+      if (await schreibenWenn(o, bereich, optionen, roh, neu)) {
+        nachSchreiben(bereich, optionen, roh?.wert ?? null, neu);
+        return neu;
+      }
     }
     throw new Error(`Einstellungen „${bereich}“ werden gerade von mehreren Rechnern zugleich geändert – bitte erneut versuchen.`);
   });
@@ -488,13 +655,15 @@ export function konfigSchreibenWennUnveraendert(bereich: string, wert: unknown, 
     if (!o) {
       const aktuell = browserLesen(bereich, optionen);
       if (konfigStand(aktuell) !== stand) return { ok: false, aktuell };
-      await schreibenJetzt(bereich, wert, optionen);
+      browserSchreiben(bereich, optionen, wert);
+      nachSchreiben(bereich, optionen, aktuell, wert);
       return { ok: true, stand: konfigStand(wert) };
     }
     const roh = await lesenMitOrt(o, bereich, optionen);
     if (konfigStand(roh?.wert ?? null) !== stand || !(await schreibenWenn(o, bereich, optionen, roh, wert))) {
       return { ok: false, aktuell: (await lesenMitOrt(o, bereich, optionen))?.wert ?? null };
     }
+    nachSchreiben(bereich, optionen, roh?.wert ?? null, wert);
     return { ok: true, stand: konfigStand(wert) };
   });
 }
@@ -523,7 +692,7 @@ const bereicheIn = async (ordner: string) => (await invoke<string[]>('konfig_dat
 /** derselbe Ordner? (Windows: ohne Rücksicht auf Groß-/Kleinschreibung und Schrägstrich am Ende) */
 export const gleicherPfad = (a: string, b: string) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
 
-function zielOrdner(o: KonfigOrt, ziel: KonfigZiel): string {
+function zielOrdner(o: Pick<KonfigOrt, 'basis'>, ziel: KonfigZiel): string {
   if (ziel.modus === 'einzelplatz') return o.basis;
   const p = ziel.ordner?.trim() ?? '';
   if (!p) throw new Error('Für die Netzwerkinstallation bitte einen Ordner auf dem Netzlaufwerk wählen.');
@@ -587,44 +756,110 @@ export async function konfigOrtWechseln(ziel: KonfigZiel, umzug: KonfigUmzug): P
         if (dort.has(b) && umzug === 'uebernehmen') continue;
         const inhalt = await invoke<string | null>('read_binary_file', { path: datei(von, b) });
         if (inhalt == null) continue;
-        if (dort.has(b)) {
+        // unter der Sperre und nur auf den gesicherten Stand: Am Ziel arbeiten womöglich schon andere Rechner
+        for (let versuch = 1; ; versuch++) {
           const alt = await invoke<string | null>('read_binary_file', { path: datei(nach, b) });
-          if (alt === inhalt) continue;
+          if (alt === inhalt || (alt != null && umzug === 'uebernehmen')) break;
           if (alt != null) {
             // nie eine frühere Sicherung überschreiben (zweites Ersetzen in derselben Sekunde: mit Zähler)
             let sicherung = verbinde(nach, `${b}.json.vor-umzug-${stempel}`);
             for (let n = 2; (await invoke<string | null>('read_binary_file', { path: sicherung })) != null; n++) sicherung = verbinde(nach, `${b}.json.vor-umzug-${stempel}-${n}`);
             await invoke<void>('write_binary_file', { path: sicherung, contentsBase64: alt });
-            ergebnis.gesichert.push(b);
+            if (!ergebnis.gesichert.includes(b)) ergebnis.gesichert.push(b);
           }
+          if (await invoke<boolean>('konfig_schreiben_wenn', { pfad: datei(nach, b), erwartetBase64: alt, contentsBase64: inhalt })) {
+            ergebnis.kopiert.push(b);
+            break;
+          }
+          if (versuch >= VERSUCHE) throw new Error(`„${bereichName(b)}“ wird am neuen Ort gerade von einem anderen Rechner geändert – bitte erneut versuchen. Der Speicherort ist unverändert.`);
         }
-        await invoke<void>('write_binary_file', { path: datei(nach, b), contentsBase64: inhalt });
-        ergebnis.kopiert.push(b);
       }
     }
     const zeiger = ziel.modus === 'netzwerk' ? { modus: 'netzwerk', ordner: nach } : { modus: 'einzelplatz', ordner: '', netzordner: o.modus === 'netzwerk' ? o.ordner : o.netzordner };
     await invoke<void>('write_binary_file', { path: datei(o.basis, ZEIGER), contentsBase64: kodiert(zeiger) });
-    gespiegelt.clear();
-    herkunft = null;
-    ort = null;
-    await konfigOrt();
-    try {
-      localStorage.setItem(SIGNAL, String(Date.now()));
-    } catch {
-      // ohne Speicher erfahren andere Fenster den Wechsel beim nächsten Start
-    }
+    await neuerOrtGilt();
     return ergebnis;
+  });
+}
+
+/** nach dem Schreiben des Zeigers: Ort neu lesen und den anderen Fenstern melden */
+async function neuerOrtGilt() {
+  gespiegelt.clear();
+  herkunft = null;
+  ort = null;
+  await konfigOrt();
+  try {
+    localStorage.setItem(SIGNAL, String(Date.now()));
+  } catch {
+    // ohne Speicher erfahren andere Fenster den Wechsel beim nächsten Start
+  }
+}
+
+/**
+ * Speicherort neu festlegen, wenn der Zeiger unlesbar ist (`KonfigZeigerUnlesbar`): Er wird gesichert
+ * (`konfig.json.defekt-…`) und neu geschrieben. Einstellungen werden dabei nicht kopiert und nicht verändert – es gilt,
+ * was am gewählten Ort liegt. Ist der Zeiger inzwischen wieder lesbar, geschieht nichts (`false`).
+ */
+export async function konfigZeigerNeu(ziel: KonfigZiel): Promise<boolean> {
+  return nacheinander(async () => {
+    if (!isTauri()) return false;
+    ort = null;
+    try {
+      await konfigOrt();
+      return false;
+    } catch (e) {
+      if (!(e instanceof KonfigZeigerUnlesbar)) throw e;
+    }
+    const basis = await invoke<string>('konfig_basis');
+    const ordner = zielOrdner({ basis }, ziel);
+    if (ziel.modus === 'netzwerk' && !(await erreichbar(ordner))) throw new Error(`${ordner} ist nicht erreichbar – es wurde nichts geändert.`);
+    const alt = await invoke<string | null>('read_binary_file', { path: datei(basis, ZEIGER) });
+    if (alt != null) await invoke<void>('write_binary_file', { path: verbinde(basis, `${ZEIGER}.json.defekt-${zeitstempel(new Date())}`), contentsBase64: alt });
+    await invoke<void>('write_binary_file', { path: datei(basis, ZEIGER), contentsBase64: kodiert(ziel.modus === 'netzwerk' ? { modus: 'netzwerk', ordner } : { modus: 'einzelplatz', ordner: '' }) });
+    await neuerOrtGilt();
+    return true;
   });
 }
 
 const texte = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim()))] : []);
 
-let bueroZuletzt = '';
+/* ---------- Gemeinsame Einstellungen aller Apps ---------- */
+
+/** aus Rohdaten je Inhalt einmal ableiten (die Rohdaten selbst sind je Lesen ein neues Objekt) */
+function abgeleitet<T>(roh: () => unknown, aus: (roh: unknown) => T): () => T {
+  let zuletzt: { roh: unknown; wert: T } | null = null;
+  return () => {
+    const r = roh();
+    if (!zuletzt || zuletzt.roh !== r) zuletzt = { roh: r, wert: aus(r) };
+    return zuletzt.wert;
+  };
+}
+
+/**
+ * Gemeinsame Einstellungen, wie sie dieses Fenster zuletzt gelesen oder geschrieben hat – synchron, für Stellen ohne
+ * Hook (Excel, Dateinamen). Vor dem ersten Lesen die Vorgaben. Druckkopf (`useAllgemein`) und Excel nutzen so denselben Stand.
+ */
+export const allgemeinZuletzt = abgeleitet(() => allgemeinRoh, allgemeinAus);
 /** zuletzt gelesener Büroname (für den Kopf der Excel-Dateien; leer, solange die Einstellungen nicht gelesen sind) */
-export const bueroName = (): string => bueroZuletzt;
-let namensschemaZuletzt: Namensschema | undefined;
+export const bueroName = (): string => allgemeinZuletzt().buero ?? '';
+/** zuletzt gelesenes Büroprofil (leer, solange die Einstellungen nicht gelesen sind) */
+export const bueroProfil = (): BueroProfil => allgemeinZuletzt().bueroProfil ?? {};
 /** zuletzt gelesenes Namensschema des Büros (undefined, solange die Einstellungen nicht gelesen sind oder keins da ist) */
-export const bueroNamensschema = (): Namensschema | undefined => namensschemaZuletzt;
+export const bueroNamensschema = (): Namensschema | undefined => allgemeinZuletzt().namensschema;
+/**
+ * Umsatzsteuer in Prozent als Vorgabe für Neues (Kostenermittlung, LV, Rechnungsprüfung). Beim Anlegen in Projekt bzw. LV
+ * schreiben – nie beim Rechnen einsetzen: Bestehendes darf sich durch die Einstellung nicht ändern.
+ */
+export const umsatzsteuerVorgabe = (): number => allgemeinZuletzt().umsatzsteuer ?? VORGABE_UMSATZSTEUER;
+
+const objektAus = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+function profilAus(roh: unknown): BueroProfil | undefined {
+  const o = objektAus(roh);
+  const p: BueroProfil = {};
+  for (const k of PROFIL_FELDER) if (typeof o[k] === 'string' && (o[k] as string).trim()) p[k] = (o[k] as string).trim();
+  return Object.keys(p).length ? p : undefined;
+}
 
 /** Gemeinsame Einstellungen aus Rohdaten; Fehlendes aus der Vorgabe */
 export function allgemeinAus(roh: unknown): AllgemeineEinstellungen {
@@ -640,19 +875,59 @@ export function allgemeinAus(roh: unknown): AllgemeineEinstellungen {
   if (text(o.ordnerSchema, '')) a.ordnerSchema = text(o.ordnerSchema, '');
   const schema = namensschemaAus(o.namensschema);
   if (schema) a.namensschema = schema;
-  bueroZuletzt = a.buero ?? '';
-  namensschemaZuletzt = a.namensschema;
+  const profil = profilAus(o.bueroProfil);
+  if (profil) a.bueroProfil = profil;
+  if (typeof o.umsatzsteuer === 'number' && Number.isFinite(o.umsatzsteuer) && o.umsatzsteuer >= 0 && o.umsatzsteuer <= 100) a.umsatzsteuer = o.umsatzsteuer;
   return a;
 }
 
 export async function allgemeinLaden(): Promise<AllgemeineEinstellungen> {
-  return allgemeinAus(await konfigLesen('allgemein'));
+  return allgemeinAus(await konfigLesen(ALLGEMEIN));
 }
 
-/** Gemeinsame Einstellungen ändern: frisch lesen, nur die übergebenen Angaben ersetzen (andere Apps schreiben mit) */
-export function allgemeinAendern(patch: Partial<AllgemeineEinstellungen>): Promise<AllgemeineEinstellungen> {
-  return konfigAendern('allgemein', (roh) => ({ ...((roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>), ...patch })).then(allgemeinAus);
+/**
+ * Gemeinsame Einstellungen ändern: frisch lesen, nur die übergebenen Angaben ersetzen (andere Apps schreiben mit). Hängt
+ * die Änderung vom bisherigen Wert ab (Listen), als Funktion übergeben – sie bekommt den frisch gelesenen Stand. Vom
+ * Büroprofil werden nur die übergebenen Felder ersetzt.
+ */
+export function allgemeinAendern(aenderung: Partial<AllgemeineEinstellungen> | ((aktuell: AllgemeineEinstellungen) => Partial<AllgemeineEinstellungen>), o: Pick<KonfigOptionen, 'still'> = {}): Promise<AllgemeineEinstellungen> {
+  return konfigAendern(
+    ALLGEMEIN,
+    (roh) => {
+      const patch = typeof aenderung === 'function' ? aenderung(allgemeinAus(roh)) : aenderung;
+      const alt = objektAus(roh);
+      return { ...alt, ...patch, ...(patch.bueroProfil ? { bueroProfil: { ...objektAus(alt.bueroProfil), ...patch.bueroProfil } } : {}) };
+    },
+    o,
+  ).then(allgemeinAus);
 }
+
+/* ---------- Je Benutzer bzw. je Rechner (immer lokal) ---------- */
+
+/** wer an diesem Rechner arbeitet – Vorgabe für Bearbeiter, „i. A.“ und Festlegungen; leer = nicht eingetragen */
+export interface Benutzer {
+  /** Kürzel, z. B. „AB“ */
+  kuerzel: string;
+  name: string;
+}
+
+const textAus = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+export const benutzerAus = (roh: unknown): Benutzer => ({ kuerzel: textAus(objektAus(roh).kuerzel), name: textAus(objektAus(roh).name) });
+/** zuletzt gelesener Benutzer – synchron; leer, solange nicht gelesen (`benutzerLaden`) */
+export const benutzer = abgeleitet(() => benutzerRoh, benutzerAus);
+export const benutzerLaden = async (): Promise<Benutzer> => benutzerAus(await konfigLesen(BENUTZER, { lokal: true }));
+export const benutzerAendern = (patch: Partial<Benutzer>): Promise<Benutzer> => konfigAendern(BENUTZER, (roh) => ({ ...objektAus(roh), ...patch }), { lokal: true }).then(benutzerAus);
+
+/** Angaben, die an der Installation dieses Rechners hängen */
+export interface Rechner {
+  /** Pfad zu `qgis_process`; leer = selbst suchen */
+  qgis: string;
+}
+
+const RECHNER = 'rechner';
+export const rechnerAus = (roh: unknown): Rechner => ({ qgis: textAus(objektAus(roh).qgis) });
+export const rechnerLaden = async (): Promise<Rechner> => rechnerAus(await konfigLesen(RECHNER, { lokal: true }));
+export const rechnerAendern = (patch: Partial<Rechner>): Promise<Rechner> => konfigAendern(RECHNER, (roh) => ({ ...objektAus(roh), ...patch }), { lokal: true }).then(rechnerAus);
 
 /* ---------- Zuletzt geöffnet: je Benutzer, gemeinsam für alle Apps ---------- */
 
@@ -728,7 +1003,26 @@ const BEREICH_NAMEN: Record<string, string> = {
   nutzungsarten: `${APP_NAMEN.flaechenrechner.name}: Nutzungsarten`,
   ava: `${APP_NAMEN.ava.name}: Einstellungen`,
   'ava-texte': `${APP_NAMEN.ava.name}: Textbibliothek`,
+  kostenkatalog: `${APP_NAMEN.kosten.name}: Kennwertkatalog`,
+  'excel-vorlagen': `Excel-Vorlagen (${APP_NAMEN.flaechenrechner.name}, ${APP_NAMEN.grz.name}, ${APP_NAMEN.kosten.name})`,
+  benutzer: 'Angaben zum Benutzer dieses Rechners',
+  rechner: 'Angaben zu diesem Rechner',
+  zuletzt: 'Zuletzt geöffnete Projekte',
+  angeheftet: 'Angeheftete Projekte',
 };
 
 /** lesbarer Name eines Bereichs, z. B. „ATLAS: Ordnerstruktur und Vorlagen“; unbekannte als Dateiname */
 export const bereichName = (bereich: string): string => BEREICH_NAMEN[bereich] ?? `${bereich}.json`;
+
+/*
+ * Der synchrone Zugriff (`bueroName`, `benutzer` …) folgt Änderungen aus anderen Fenstern und einem Wechsel des
+ * Speicherorts – einmal gelesen, wird dann nachgelesen, auch wenn in diesem Fenster gerade niemand beobachtet.
+ */
+for (const [bereich, gelesen] of [
+  [ALLGEMEIN, () => allgemeinRoh],
+  [BENUTZER, () => benutzerRoh],
+] as const) {
+  const neu = () => void (gelesen() !== undefined ? konfigLesen(bereich).catch(() => undefined) : undefined);
+  konfigBeobachten(bereich, neu);
+  konfigNeuLesen(neu);
+}

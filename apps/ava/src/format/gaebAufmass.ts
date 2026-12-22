@@ -17,6 +17,7 @@ import { APP_NAMEN } from '@core/appNamen';
 import type { XmlElement } from '@core/dokumente/xml';
 import { xmlLesen } from '@core/dokumente/xml';
 import { gaebDekodieren } from './gaeb';
+import { xmlSauber } from './xmlText';
 import type { Aufmass, AufmassZeile } from '../abrechnung/aufmass';
 import { mengenJeOz, ozSchluessel, zeilenMenge } from '../abrechnung/aufmass';
 import type { Abschnitt, Lv, Position } from '../lv/modell';
@@ -92,7 +93,7 @@ export function rebLesen(row: string): RebZeile {
 
 /* ---------- X31 schreiben ---------- */
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const esc = (s: string) => xmlSauber(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const kurzXml = (s: string) => `<p><span>${esc(s)}</span></p>`;
 
 export interface X31Export {

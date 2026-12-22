@@ -884,3 +884,124 @@ describe('Folgerunde: Grenzwerte, absolute GR II, Gemeinschaftsanlagen, Aufentha
     expect(massNachweis(p).gr2Absolut?.zulaessig).toBeCloseTo(142.5, 6);
   });
 });
+
+describe('Geschosse nebeneinander, absolute GR mit offenen Flächen', () => {
+  const geschoss = (name: string, e: number, h: number, x0: number, x1: number, y1 = 10): Storey => ({
+    ...createStorey(name, h),
+    elevation: e,
+    shapes: [createOutline(rectPoints({ x: x0, y: 0 }, { x: x1, y: y1 }))],
+  });
+  const bau = (planDatum: string, ...storeys: Storey[]): Project => {
+    const p = createProject('Anbau');
+    p.storeys = storeys;
+    p.meta.grundstueck.flaeche = 500;
+    p.massNutzung = { planDatum, grz: 0.4, gfz: 0.8, gelaende: -0.2 };
+    return p;
+  };
+
+  it('Anbau daneben mit 0,30 m höherem Fußboden ist kein Geschoss darüber – beide sind Vollgeschosse (alle Fassungen)', () => {
+    for (const datum of ['1967-03-14', '1995-01-01', '2020-05-01']) {
+      const n = massNachweis(bau(datum, geschoss('EG', 0, 3, 0, 10), geschoss('Anbau', 0.3, 3, 10, 16)));
+      expect(n.geschosse.map((g) => [g.name, g.vollgeschoss])).toEqual([
+        ['EG', true],
+        ['Anbau', true],
+      ]);
+      expect(n.geschosse[0].ueberGelaende).toBeCloseTo(3.2, 6);
+      expect(n.gf).toBeCloseTo(160, 6);
+      expect(n.hinweise.some((h) => h.text.startsWith('Geschosshöhe unklar'))).toBe(false);
+    }
+  });
+
+  it('gemeinsame Außenwand (30 cm Überdeckung) reicht nicht; bei echter Überdeckung gilt das Geschoss darüber', () => {
+    const n = massNachweis(bau('2020-05-01', geschoss('EG', 0, 3, 0, 10), geschoss('Anbau', 1.6, 3, 9.7, 16)));
+    expect(n.geschosse[0].ueberGelaende).toBeCloseTo(3.2, 6);
+    // Gegenprobe: OG über dem EG – Decke = Fußboden OG, nicht die eingetragene Geschosshöhe
+    const m = massNachweis(bau('2020-05-01', geschoss('EG', 0, 2.8, 0, 10), geschoss('OG', 3, 3, 0, 10)));
+    expect(m.geschosse[0].ueberGelaende).toBeCloseTo(3.2, 6);
+  });
+
+  it('Garage auf −0,15 m neben dem EG gehört zur Hauptanlage statt als unterirdisch zu gelten', () => {
+    const p = bau('2020-05-01', geschoss('Garage', -0.15, 2.8, 10, 16), geschoss('EG', 0, 3, 0, 10));
+    p.massNutzung = { ...p.massNutzung, gelaende: 0 };
+    const n = massNachweis(p);
+    expect(n.hauptanlage).toBeCloseTo(160, 6);
+    expect(n.unterirdisch).toBeUndefined();
+  });
+
+  it('OG über EG und höhenversetztem Anbau: Bezugsfläche ist beides zusammen (§ 2 Abs. 6 BauO NRW 2018)', () => {
+    const n = massNachweis(bau('2020-05-01', geschoss('EG', 0, 3, 0, 10), geschoss('Anbau', 0.3, 2.7, 10, 16), geschoss('OG', 3, 3, 0, 10.3)));
+    expect(n.geschosse.find((g) => g.name === 'OG')!.bezugsflaeche).toBeCloseTo(100, 6);
+    const m = massNachweis(bau('2020-05-01', geschoss('EG', 0, 3, 0, 10), geschoss('Anbau', 0.3, 2.7, 10, 16), geschoss('OG', 3, 3, 0, 14)));
+    // OG 140 m² über 160 m²: 87,5 %
+    expect(m.geschosse.find((g) => g.name === 'OG')).toMatchObject({ vollgeschoss: true });
+    expect(m.geschosse.find((g) => g.name === 'OG')!.bezugsflaeche).toBeCloseTo(160, 6);
+  });
+
+  it('Zahl der Vollgeschosse: nebeneinander über, übereinander unter dem Höchstmaß → „prüfen“ mit Hinweis (Gegenprobe: gestapelt überschritten)', () => {
+    const p = bau('2020-05-01', geschoss('EG', 0, 3, 0, 10), geschoss('Anbau', 0.3, 3, 10, 16));
+    p.massNutzung = { ...p.massNutzung, vollgeschosseMax: 1 };
+    const n = massNachweis(p);
+    expect(n.vollgeschosse).toMatchObject({ anzahl: 2, uebereinander: 1, status: 'pruefen' });
+    expect(n.hinweise.some((h) => h.art === 'sachlich' && h.text.includes('übereinander höchstens 1'))).toBe(true);
+    const q = bau('2020-05-01', geschoss('EG', 0, 3, 0, 10), geschoss('OG', 3, 3, 0, 10));
+    q.massNutzung = { ...q.massNutzung, vollgeschosseMax: 1 };
+    expect(massNachweis(q).vollgeschosse).toMatchObject({ anzahl: 2, uebereinander: 2, status: 'ueberschritten' });
+  });
+
+  it('Altbestand aus früherem IFC-Import (Geschosshöhe = Höhenversatz): „prüfen“ statt „eingehalten“ mit GF 0', () => {
+    const p = bau('2020-05-01', geschoss('EG', 0, 0.3, 0, 10), geschoss('Anbau', 0.3, 3, 10, 16));
+    p.massNutzung = { ...p.massNutzung, gfz: 0.2, vollgeschosseMax: 1, bmz: 3 };
+    const n = massNachweis(p);
+    expect(n.geschosse[0].hoeheUnklar).toBe(true);
+    expect(n.gf).toBeCloseTo(60, 6);
+    expect(n.gfz.flaecheMitOffenen).toBeCloseTo(160, 6);
+    expect(n.gfz.status).toBe('pruefen');
+    expect(n.vollgeschosse.status).toBe('pruefen');
+    expect(n.bmz!.status).toBe('pruefen');
+    expect(n.hauptanlage).toBeCloseTo(160, 6);
+    expect(n.hinweise.some((h) => h.text.startsWith('Geschosshöhe unklar: EG (0,30 m)'))).toBe(true);
+    expect(rechenweg(n).formeln.some((f) => f.startsWith('GFZ mit zu prüfenden Geschossen'))).toBe(true);
+    // Gegenprobe: von Hand eingestuft – entschieden
+    p.storeys[0].vollgeschoss = false;
+    const m = massNachweis(p);
+    expect(m.gfz.flaecheMitOffenen).toBeUndefined();
+    expect(m.vollgeschosse.status).toBe('ok');
+  });
+
+  it('absolute GR und GR II: mit offener Terrasse überschritten → „prüfen“', () => {
+    const p = haus('2020-05-01');
+    lageplan(p, flaeche(-3, 0, 0, 5, { name: 'Terrasse', nutzung: 'terrasse' }));
+    p.massNutzung = { ...p.massNutzung, grz: undefined, grAbsolut: 140 };
+    const n = massNachweis(p);
+    expect(n.grAbsolut).toMatchObject({ status: 'pruefen' });
+    expect(n.grAbsolut!.flaecheMitOffenen).toBeCloseTo(150, 6);
+    // GR II: 135 m² ohne, 150 m² mit Terrasse; festgesetzte GRZ II 0,23 × 612,5 = 140,9 m²
+    p.massNutzung = { ...p.massNutzung, grzIIMax: 0.23 };
+    expect(massNachweis(p).gr2Absolut!.status).toBe('pruefen');
+    // Gegenprobe: Terrasse eingestuft
+    p.massNutzung = { ...p.massNutzung, einstufung: { terrasse: 'nein' } };
+    expect(massNachweis(p).grAbsolut).toMatchObject({ status: 'ok', flaecheMitOffenen: undefined });
+  });
+
+  it('GR II absolut ohne Grundstücksfläche: Kappung bei GRZ 0,8 nicht prüfbar → „prüfen“', () => {
+    const p = haus('2020-05-01');
+    lageplan(p, flaeche(12, 0, 15, 10, { name: 'Zufahrt', nutzung: 'zufahrt' }));
+    p.massNutzung = { ...p.massNutzung, grz: undefined, grAbsolut: 140 };
+    expect(massNachweis(p).gr2Absolut!.status).toBe('ok');
+    const q = { ...p, meta: { ...p.meta, grundstueck: { ...p.meta.grundstueck, flaeche: undefined } }, lageplan: { flaechen: [] } };
+    const garage = createOutline(rectPoints({ x: 12, y: 0 }, { x: 15, y: 6 }), 'Garage');
+    garage.anlage = 'garage';
+    q.storeys = q.storeys.map((s, i) => (i === 1 ? { ...s, shapes: [...s.shapes, garage] } : s));
+    const n = massNachweis(q);
+    expect(n.grundstueck.flaeche).toBeUndefined();
+    expect(n.gr2Absolut!.status).toBe('pruefen');
+  });
+
+  it('Anteil der Vollgeschossprüfung ist nie größer als 100 % (Raster gegen Außenmaße abgeglichen)', () => {
+    for (const x1 of [12, 11.37, 7.3]) {
+      const g = massNachweis(bau('1995-01-01', geschoss('EG', 0, 3, 0, x1, 11.25))).geschosse[0];
+      expect(g.anteil).toBeCloseTo(1, 9);
+      expect(g.flaecheHoch).toBeCloseTo(x1 * 11.25, 6);
+    }
+  });
+});

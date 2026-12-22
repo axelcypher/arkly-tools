@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { anschriftEinzeilig } from '@core/model';
-import { bueroName } from '@core/platform/konfig';
 import { openFileWithPath, saveBinaryFile } from '@core/platform/files';
 import { Modal } from '@core/ui/Dialog';
 import { einstellungenOeffnen } from '@core/ui/Einstellungen';
 import { meldung } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
 import { liesVollstaendig } from '../../dateien';
+import { bueroAngabe } from '../../einstellungen';
 import type { LvKopf } from '../../lv/modell';
 import type { LvDruckArt, LvDruckOptionen, LvDruckStil, LvPdfDaten } from '../../lv/lvPdf';
 import { DRUCK_ARTEN, DRUCK_STILE, logoPruefen, lvPdf, optionenFuer, pdfName, wirksam } from '../../lv/lvPdf';
@@ -123,7 +123,7 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
   const bildFehler = bildDirekt ? '' : geladen.fehler;
 
   const bauherr = [`${m.bauherr.vorname ?? ''} ${m.bauherr.name}`.trim(), m.bauherr.adresse.strasse, `${m.bauherr.adresse.plz} ${m.bauherr.adresse.ort}`.trim()].filter(Boolean).join('\n');
-  const buero = einst.deckblatt.buero || bueroName();
+  const buero = bueroAngabe(einst);
   const daten = useMemo<LvPdfDaten>(
     () => ({
       lv,

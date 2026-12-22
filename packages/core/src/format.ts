@@ -23,6 +23,48 @@ function normZero(v: number) {
   return Math.abs(v) < 5e-7 ? 0 : v;
 }
 
+const formate = new Map<string, Intl.NumberFormat>();
+
+/**
+ * Zahl in deutscher Schreibweise mit festen Nachkommastellen: zahlText(1234.5, 1) → „1.234,5“. Mit `min` entfallen
+ * überflüssige Nullen bis zu dieser Stellenzahl: zahlText(12.5, 2, 0) → „12,5“.
+ */
+export function zahlText(v: number, stellen = 2, min = stellen): string {
+  const k = `${min}/${stellen}`;
+  let f = formate.get(k);
+  if (!f) formate.set(k, (f = new Intl.NumberFormat('de-DE', { minimumFractionDigits: min, maximumFractionDigits: stellen })));
+  const t = f.format(v);
+  // „-0,00“ gibt es nicht
+  return /^-[0.,]+$/.test(t) ? t.slice(1) : t;
+}
+
+/**
+ * Prozentsatz: prozentText(12.5) → „12,5 %“ (höchstens `stellen`, Vorgabe 1). `anteil`: der Wert ist ein Bruchteil
+ * (0,125). `vorzeichen`: „+12,5 %“. Ohne Wert (null, unendlich) leer.
+ */
+export function prozentText(v: number | null | undefined, o: { stellen?: number; anteil?: boolean; vorzeichen?: boolean } = {}): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '';
+  const t = zahlText(o.anteil ? v * 100 : v, o.stellen ?? 1, 0);
+  return `${o.vorzeichen && v > 0 && t !== '0' ? '+' : ''}${t} %`;
+}
+
+/** Zahl mit Einzahl bzw. Mehrzahl: „1 Raum“, „3 Räume“, „1.200 Dateien“ */
+export const anzahl = (n: number, einzahl: string, mehrzahl: string): string => `${zahlText(n, 0)} ${n === 1 ? einzahl : mehrzahl}`;
+
+/** Dateigröße wie im Explorer: „12 KB“ (aufgerundet), „3,4 MB“, „1,2 GB“ */
+export function dateigroesse(bytes: number): string {
+  const kb = Math.ceil(bytes / 1024);
+  if (kb < 1024) return `${zahlText(kb, 0)} KB`;
+  const mb = bytes / 1024 ** 2;
+  return mb < 1024 ? `${zahlText(mb, 1, 0)} MB` : `${zahlText(mb / 1024, 1, 0)} GB`;
+}
+
+/** auf `stellen` Nachkommastellen gerundete Zahl (für Excel und Vergleiche, nicht zur Anzeige) */
+export const runden = (v: number, stellen = 2): number => {
+  const f = 10 ** stellen;
+  return Math.round(v * f) / f;
+};
+
 /** Einheiten, die hinter einer Zahl stehen dürfen (werden ignoriert) */
 const EINHEIT = /(m²|m2|m³|m3|qm|cbm|m|%)$/i;
 

@@ -450,4 +450,40 @@ describe('Rahmen-App auf dem Desktop', () => {
     act(() => window.dispatchEvent(new MessageEvent('message', { data: { typ: 'arch-tools:bereit', app: 'ordner' }, origin: window.location.origin, source: f.contentWindow })));
     expect(f.contentWindow!.postMessage).not.toHaveBeenCalled();
   });
+
+  it('Herauslösen nimmt den aktuellen Stand: erst nach dem Öffnen des Menüs gemeldete Änderungen fragen nach', async () => {
+    const host = await render();
+    act(() => useRahmen.getState().oeffnen('ordner'));
+    act(() => tab(host, 'ATLAS').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 })));
+    statusTab(host, 'ordner', 'P1', true);
+    const punkt = [...document.querySelectorAll('.menue button')].find((b) => b.textContent?.includes('In eigenem Fenster öffnen')) as HTMLButtonElement;
+    await act(async () => punkt.click());
+    await act(async () => {});
+    expect(dialog(host)?.textContent).toContain('Änderungen an ‚ATLAS – P1‘ speichern?');
+    expect(useRahmen.getState().tabs).toEqual(['ordner']);
+    await antwort(host, 'Abbrechen');
+    expect(useRahmen.getState()).toMatchObject({ tabs: ['ordner'], fenster: [] });
+  });
+
+  it('lädt ein Tab neu, warten Aufträge an ihn bis zu seiner nächsten Bereit-Meldung', async () => {
+    const host = await render();
+    act(() => useRahmen.getState().oeffnen('ordner'));
+    act(() => useRahmen.getState().oeffnen('ava'));
+    const ziel = new EventTarget() as EventTarget & { postMessage: ReturnType<typeof vi.fn> };
+    ziel.postMessage = vi.fn();
+    const f = host.querySelector<HTMLIFrameElement>('iframe[src^="apps/ava/"]')!;
+    Object.defineProperty(f, 'contentWindow', { value: ziel, configurable: true });
+    const melden = (quelle: unknown, data: object) => act(() => window.dispatchEvent(new MessageEvent('message', { data, origin: window.location.origin, source: quelle as Window })));
+    const oeffnen = () => melden(frame(host, 'ordner').contentWindow, { typ: 'arch-tools:datei-oeffnen', an: 'ava', ordner: 'P:/Projekte/2026-014 EFH', datei: 'Fenster.aslv', app: 'ordner' });
+    const auftraege = () => ziel.postMessage.mock.calls.filter(([d]) => (d as { typ: string }).typ === 'arch-tools:datei-oeffnen').length;
+    melden(ziel, { typ: 'arch-tools:bereit', app: 'ava' });
+    oeffnen();
+    expect(auftraege()).toBe(1);
+    // das Dokument im Tab endet: der Auftrag ginge verloren
+    act(() => void ziel.dispatchEvent(new Event('pagehide')));
+    oeffnen();
+    expect(auftraege()).toBe(1);
+    melden(ziel, { typ: 'arch-tools:bereit', app: 'ava' });
+    expect(auftraege()).toBe(2);
+  });
 });

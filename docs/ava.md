@@ -37,7 +37,8 @@ Vorgabe (alles unter Einstellungen › Pfade und Benennung änderbar):
 | `Bauleitung\` | abgelegte PDFs: `Bautagebuch\`, `Protokolle\`, `Mängel\` |
 
 Die Gewerkkennungen werden vereinheitlicht: „G08“, „G8“, „G 8“ und „G1 “ (mit Leerzeichen) sind dasselbe
-Gewerk – in Ordnern, Blattnamen und der Rechnungsliste.
+Gewerk – in Ordnern, Blattnamen und der Rechnungsliste. Auftrags- und Mailordner dürfen mehrteilig sein
+(`Auftrag\Rechnungen`); leer heißt: direkt im Gewerkordner.
 
 ## Bedienung
 
@@ -128,7 +129,9 @@ Was eine LV-Datei (.aslv) nicht aufnehmen kann – Auftragsdatum, Bieter gewerte
 Angebotsdatum, Preisanteile, Grund-, Wahl- und Zulagepositionen –, ist bei einer .aslv gesperrt und mit dem
 Hinweis „wird in LV-Dateien (.aslv) nicht gespeichert – im eigenen Format (.oalv) möglich“ gekennzeichnet.
 Nachträge (Nummer, Bezeichnung, Datum, Status, Betrag) einer .aslv stehen in der Projektdatei (`ava.nachtraege`)
-und kommen beim Öffnen wieder ins LV; ihre Positionen stehen in der LV-Datei.
+und kommen beim Öffnen wieder ins LV; ihre Positionen stehen in der LV-Datei. Angaben zur Vergabe und Nachträge einer
+umbenannten oder verschobenen LV-Datei meldet FABRIO wie beim Aufmaß und bietet „Diesem LV zuordnen“ an
+(`lv/verwaist.ts`). Beim Speichern einer .aslv bleibt der Dateiwert jeder Angabe stehen, die sich nicht geändert hat.
 
 **Zwischenspeicher nach Absturz:** Hat ein LV ungespeicherte Änderungen, sichert FABRIO drei Sekunden nach der
 letzten Änderung den Stand im Speicher des Programms auf diesem Rechner (IndexedDB, je LV-Datei ein Eintrag; nicht in
@@ -253,7 +256,8 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
   gleichem Kurztext, lässt sie sich ersetzen statt doppelt anzulegen; die Rückmeldung steht neben dem Knopf. Ältere
   Einträge ohne Art gelten als Positionen; ältere FABRIO-Versionen kennen die Art nicht und zeigen Vorbemerkungen und
   Hinweise als Positionen – alle Arbeitsplätze aktualisieren. Die Vorlagen liegen für das ganze Büro im gemeinsamen
-  Konfigurationsordner (Bereich `ava-texte`, weiter eine Liste wie bisher).
+  Konfigurationsordner (Bereich `ava-texte`, weiter eine Liste wie bisher). Einträge, die FABRIO nicht lesen kann, bleiben
+  beim Speichern stehen; hat die Datei einen unbekannten Aufbau, wird sie nicht überschrieben.
 - **LV-Eigenschaften** (Abbrechen, Esc oder ein Klick daneben verwerfen Änderungen nur nach Rückfrage): Bezeichnung, LV-Nummer, Datum, Vergabeart (Vorschläge nach VOB/A: Öffentliche Ausschreibung, Beschränkte Ausschreibung mit/ohne Teilnahmewettbewerb, Freihändige Vergabe, Direktauftrag, EU-Verfahren, Angebotsanfrage für private Auftraggeber; freie Eingabe bleibt möglich), Angebotsabgabe (Datum, Uhrzeit), Bindefrist,
   Ausführung von/bis, Projekt, Auftraggeber, Aufgestellt von, Ort der Angebotsabgabe, Umsatzsteuer, Währung,
   Preisanteile und die **OZ-Maske** (Ebenen mit Name, Stellen, Schritt, aktiv; Stellen und Schritt der Positionen).
@@ -501,7 +505,8 @@ Muster mit Platzhaltern (Einstellungen › Pfade und Benennung; Schreibweise wie
 beim Erkennen als beliebiger Text), lokal `{Nr}` bzw. `{Nr:3}` Nummer der Rechnungsliste (dreistellig), `{Art}`
 Rechnungsart (AB, SR, TSR, R – einstellbar), `{Lfd}` laufende Nummer der Art, `{Firma}`, `{Rechnungsdatum}` als
 JJMMTT, `{Gewerk}` („G08“). Das erste Muster gilt für neue Dateien, alle zum Erkennen vorhandener – die Benennung war
-nicht immer einheitlich. Gespeicherte Muster mit `{Kürzel}` und `{Datum}` (= Rechnungsdatum) gelten weiter. Vorgabe:
+nicht immer einheitlich. Eine umbenannte Rechnungsart (z. B. „ABR“ statt „AB“) behält ihren Typ (Abschlag, Schluss-,
+Teilschluss-, Einzelrechnung; in den Einstellungen wählbar) – daran hängen Abzüge und Reihen. Gespeicherte Muster mit `{Kürzel}` und `{Datum}` (= Rechnungsdatum) gelten weiter. Vorgabe:
 
 | Muster | Beispiel |
 |---|---|
@@ -517,12 +522,14 @@ an einem Dateinamen aus.
 „Kostenfeststellung / Anhang Rechnungsprüfung“ als PDF im Aufbau des Büro-Vordrucks (`abrechnung/deckblatt.ts`):
 Bauherr als Empfänger, Projektnummer, Vorhaben und Adresse, Gewerk, Firma, Zahlungsfreigabe (AB 1), Freigabe-
 datum, Rechnungsart, Rechnungsdatum, Netto-Forderung, die Rechnung mit allen Schritten (USt; „vereinbarungsgemäß“
-nur vor Sätzen über 0 %, bei Skonto mit Frist), bisher freigegebene Zahlungen (mehr als zwölf: die ältesten in einer
-Sammelzeile mit Summe), Überweisungsbetrag, Schlusstext, Gruß, Büro und „i.A. …“. Mit einem **Briefbogen** (PDF, erste Seite als
+nur vor Sätzen über 0 %, bei Skonto mit Frist), bisher freigegebene Zahlungen (was nicht auf die Seite passt,
+meist ab fünf: die ältesten in einer Sammelzeile, alle einzeln auf einer Folgeseite), Überweisungsbetrag, Schlusstext, Gruß, Büro und „i.A. …“. Mit einem **Briefbogen** (PDF, erste Seite als
 Hintergrund) sieht es aus wie bisher; ohne steht der Büroname oben rechts und die Fußzeile aus den
 Einstellungen unten. Die Nummer der Rechnungsliste lässt sich zusätzlich aufdrucken. Das Deckblatt öffnet sich
 zum Drucken im PDF-Programm (Temp-Ordner) und lässt sich jederzeit aus der Rechnungsliste neu erzeugen. Zeichen,
-die die PDF-Standardschrift nicht kennt (Łukasz, ş), werden durch den Grundbuchstaben ersetzt.
+die die PDF-Standardschrift nicht kennt (Łukasz, ş), werden durch den Grundbuchstaben ersetzt. Lange Anmerkungen und Schlusstexte laufen auf der Folgeseite weiter; beim
+Ablegen mit Deckblatt stehen alle Deckblattseiten vor der Rechnung. Ist kein Büro für das Deckblatt eingetragen, gilt der
+Büroname der gemeinsamen Einstellungen.
 
 ### Mailentwürfe
 
@@ -703,6 +710,9 @@ Nachlass (`DiscountPcnt`). GAEB 90 (D8x) siehe unten, GAEB 2000 (P8x) wird nicht
   brechen mit einer Meldung ab. Doppelte Ordnungszahlen werden als Hinweis gemeldet. Wird ein Angebot desselben
   Bieters erneut eingelesen, lässt sich der vorhandene Bieter ersetzen (`gleicherBieter`); dabei verlieren
   Positionen ohne Preis in der neuen Datei ihren alten Preis.
+- **Hinweise beim Einlesen:** Bedarfspositionen mit Gesamtbetrag (`Provis` „WithTotal“, GAEB 90 Kennzeichen M) zählen
+  hier nicht in die LV-Summe. Ob `DiscountPcnt` Nachlass oder Aufschlag ist, folgt aus den Summen der Datei; ohne Summen
+  gilt er als Nachlass (bei einem Minus mit Hinweis). Unzulässige Steuerzeichen in Texten fallen beim Schreiben weg.
 - **Rangfolge:** Unvollständige Angebote (fehlende Preise) stehen hinter den vollständigen und sind
   gekennzeichnet (§ 16a Abs. 2 VOB/A prüfen); ihre Summe ist nicht vergleichbar.
 
@@ -781,7 +791,8 @@ der App (`.aslv`, `.asproj`, `.oalv`, `.xlsx`, `.xlsm`, `.pdf`, `.json`) – ato
 (`%LOCALAPPDATA%\de.pendzialek.ava\Sicherungen`), nur mit dem Stand vom Lesen und nicht, solange Excel sie geöffnet
 hat; benennt um und verschiebt nie überschreibend; übernimmt Scans aus dem Scanordner (der Scan wird erst
 entfernt, wenn die Datei vollständig im Projekt liegt); öffnet Dateien und Mailentwürfe mit ihrem Programm.
-Lesen, Auflisten und neue Dateien laufen über die gemeinsamen Befehle.
+Lesen, Auflisten und neue Dateien laufen über die gemeinsamen Befehle; Ersetzen, Sichern und Öffnen teilt sie sich mit
+PERMIO (`packages/core/tauri/dateien.rs`).
 
 ## Tests
 

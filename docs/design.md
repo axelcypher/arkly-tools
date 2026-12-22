@@ -24,26 +24,26 @@ Review-Agent `review-design`.
 
 Werte nicht frei wählen, sondern aus der Skala nehmen.
 
-| Variable | Wert | Verwendung                                                                          |
-| -------- | ---- | ----------------------------------------------------------------------------------- |
-| `--s1`   | 4px  | Abstand innerhalb einer Gruppe (Knopf zu Knopf)                                     |
-| `--s2`   | 8px  | Feld zu Feld, Überschrift zu Inhalt                                                 |
-| `--s3`   | 12px | Innenabstand von Abschnitten                                                        |
-| `--s4`   | 16px | Abschnitt zu Abschnitt                                                              |
-| `--s5`   | 24px | große Gliederung (Zielwert für den Dialog-Innenabstand; `.modal` hat heute 18/22px) |
-| `--s6`   | 32px | Leerzustände, Abstand zum Fensterrand bei Seiten                                    |
+| Variable | Wert | Verwendung                                                                       |
+| -------- | ---- | -------------------------------------------------------------------------------- |
+| `--s1`   | 4px  | Abstand innerhalb einer Gruppe (Knopf zu Knopf)                                  |
+| `--s2`   | 8px  | Feld zu Feld, Überschrift zu Inhalt                                              |
+| `--s3`   | 12px | Innenabstand von Abschnitten                                                     |
+| `--s4`   | 16px | Abschnitt zu Abschnitt                                                           |
+| `--s5`   | 24px | große Gliederung, waagerechter Innenabstand von Dialogen (oben und unten `--s4`) |
+| `--s6`   | 32px | Leerzustände, Abstand zum Fensterrand bei Seiten                                 |
 
 Feinwerte unter `--s1` (1–3px) dürfen zur Feinausrichtung fest bleiben, etwa der Abstand zwischen Beschriftung und
 Feld (2px), ein Ausgleich für einen Rahmen oder das Versetzen eines Symbols um einen Pixel. Abstände zwischen Elementen
 nehmen ab 4px die Skala.
 
-| Variable  | Wert | Verwendung                                                 |
-| --------- | ---- | ---------------------------------------------------------- |
-| `--fs-xs` | 11px | Feldbeschriftung, Hinweis unter dem Feld, Tabellenkopf     |
-| `--fs-s`  | 12px | Nebentext, kleine Knöpfe, dichte Tabellen                  |
-| `--fs-m`  | 13px | Grundschrift, Abschnitt in der Karte (`h3`), `.sidebar h2` |
-| `--fs-l`  | 15px | Kartenkopf (`h2`), Dialogtitel                             |
-| `--fs-xl` | 18px | Seitentitel (Einstieg, Bericht), Kennzahl                  |
+| Variable  | Wert | Verwendung                                             |
+| --------- | ---- | ------------------------------------------------------ |
+| `--fs-xs` | 11px | Feldbeschriftung, Hinweis unter dem Feld, Tabellenkopf |
+| `--fs-s`  | 12px | Nebentext, kleine Knöpfe, dichte Tabellen              |
+| `--fs-m`  | 13px | Grundschrift, Abschnitt in der Karte (`h3`)            |
+| `--fs-l`  | 15px | Kartenkopf (`h2`), Dialogtitel                         |
+| `--fs-xl` | 18px | Seitentitel (Einstieg, Bericht), Kennzahl              |
 
 Radien: `--radius` 8px für Flächen (Karte, Dialog), `--radius-s` 6px für Knöpfe, Segmente und kartenartige Kästen
 innerhalb einer Karte (Kennzahl, Planeintrag, Ziel, Meldung im Inhalt), `--radius-xs` 4px für Felder, Code, Listen und
@@ -137,11 +137,9 @@ Nebentext unten bündig; Kacheln ohne Nebentext halten dessen Zeile frei). Sie b
   Karten“). Abschnitte in der Karte `h3` in `--fs-m`, Unterabschnitte `h4` in `--fs-s`, beide halbfett. Karten mit
   `ebene={3}` (rollende Spalte, siehe dort) rücken eine Stufe tiefer: Kopf `h3` (gleich gestaltet wie `h2` – die Stufe
   ist strukturell, nicht sichtbar), Abschnitte `h4`, Unterabschnitte `h5`.
-- **Seitenleiste und Spalten (alte Muster, bis die App auf Karten umstellt):** `h2` in Satzschreibung, `--fs-m`,
-  halbfett, Farbe `--text`; Unterabschnitt `h3`, `--fs-s`, halbfett.
 - Keine Versalien – sie lesen sich langsamer, besonders bei langen Titeln.
-- Überschriften nicht über die Browser-Vorgabe laufen lassen (ein `h2` ohne Regel wird 22px groß). Wer Spalten ohne
-  `.sidebar` baut, setzt die Größe aus der Skala.
+- Überschriften nicht über die Browser-Vorgabe laufen lassen (ein `h2` ohne Regel wird 22px groß), sondern in einer
+  `Karte` oder mit der Größe aus der Skala.
 
 ## Fokus und Tastatur
 
@@ -298,12 +296,17 @@ der er geöffnet wurde. Den Dialog stellt `packages/core/src/ui/Einstellungen.ts
   `aria-orientation="vertical"`, Einträge `role="tab"` mit `aria-selected`, ↑/↓ wandern, Pos1/Ende, automatische
   Aktivierung, nur der gewählte Eintrag mit `tabIndex` 0); der Inhalt ist `role="tabpanel"` mit `aria-labelledby` auf
   seinen Eintrag. Die Liste hat eine Mindestbreite, lange Namen brechen um.
-- **Seiten in fester Reihenfolge:** „Allgemein“ (Speicherort der Einstellungen, Büro), „Pfade und Benennung“ (alle
+- **Seiten in fester Reihenfolge:** „Allgemein“ (Speicherort der Einstellungen, Büro, Arbeitsplatz, Vorgaben), „Pfade und Benennung“ (alle
   Pfadvorgaben und Benennungsschemata auf einer Seite, nach Thema gegliedert mit `h4` – Projekt, Ablage, Export …;
   jede Einstellung nennt die App bzw. Apps, die sie nutzen, als Text neben dem Feld, und ein Filter „App“ über der Seite
   zeigt nur die Einstellungen einer App), dann je App eine Seite mit ihrem
   Namen, so geschrieben wie die App (QUADRIO), in alphabetischer Reihenfolge. Die öffnende App bestimmt nur die
-  Startseite: ihre eigene; Arkly öffnet „Allgemein“, die Warnung zum Notbetrieb ebenfalls „Allgemein“.
+  Startseite: ihre eigene; Arkly öffnet „Allgemein“, die Warnung zum Notbetrieb ebenfalls „Allgemein“. Die Seite einer
+  App gibt es nur in dieser App (ATLAS, PERMIO, FABRIO) – was mehrere Apps betrifft, gehört auf die gemeinsamen Seiten.
+- **Abweichende alte Angaben:** `.meldung.warnung.einst-abweichung` oben auf der Seite, zwei Knöpfe mit `aria-pressed`;
+  die Wahl gilt mit „Übernehmen“. Nicht Lesbares steht als `.meldung.fehler.einst-lesefehler` mit „Erneut lesen“.
+- **CSS:** Grundgerüst in `base.css` (`.einst-…`), Ergänzungen (Namensschema, Dateiwahl, Übernahme) in
+  `ui/einstellungen.css`.
 - **Erstfokus:** das erste Feld der Startseite (`data-startfokus`), nicht die Seitenliste; im Notbetrieb (alles
   gesperrt) der gewählte Eintrag der Seitenliste.
 - **Übernehmen:** Fußzeile `.dialog-buttons` mit Abbrechen | Übernehmen (Hauptknopf). Änderungen gelten erst mit
@@ -368,9 +371,20 @@ der er geöffnet wurde. Den Dialog stellt `packages/core/src/ui/Einstellungen.ts
 - `.report-actions` ist eine eigene Zeile über dem Blatt und bleibt beim Blättern oben: Optionen links, Knöpfe rechts.
   Sie wird nie mitgedruckt. Hauptknopf (`.primary`) ist **„Drucken / PDF …“** (mit Auslassungspunkten, weil sich der
   Druckdialog öffnet), „Schließen“ ein normaler Knopf links davon.
+- Hülle, Bedienzeile, Esc, Klick daneben und Strg+P liefert `Druckansicht`, die Unterschriftszeilen `Unterschriften`
+  (siehe „Bausteine“).
 
 ## Felder
 
+- **Rechnen im Feld:** `NumberField` rechnet Ausdrücke wie „3,5\*2,4+1,2“ oder „(12-1,5)/2“ beim Übernehmen aus und
+  rundet auf die Stellen des Felds; `rechnen={false}` schaltet es ab (Kennungen, Jahreszahlen).
+- **In Tabellen** `zelle` (randlos, der Wert ist beim Fokussieren markiert), festgeschriebene Werte mit `nurLesen`: im
+  Formular wie ein berechnetes Feld, in der Tabelle reiner Text ohne Tab-Stopp. Weist die App einen Wert ab, gibt
+  `onChange` `false` zurück; das Feld zeigt dann wieder den gespeicherten.
+- **Weitere Felder:** `TextField` mit `mehrzeilig` (jedes `textarea` sieht aus wie ein Feld), `DatumField`, `Angabe` für
+  einen schreibgeschützten Wert neben Feldern.
+- **Begonnene Eingabe:** Solange ein Feld noch nicht übernommen ist, meldet es `useEntwurf` – `useProjektApp` zählt das
+  als ungespeichert.
 - `NumberField` zeigt Zahlen mit Nachkommastellen gruppiert (45.000,00). Beim Fokussieren bleibt der Text
   unverändert (Cursor und Auswahl stimmen); Punkte vor dem Komma werden beim Lesen immer als Tausendertrenner
   verstanden, auch wenn nach dem Bearbeiten die Dreiergruppen nicht mehr stimmen. Ganze Zahlen (`digits={0}`) stehen
@@ -497,6 +511,10 @@ oder Auswahlgruppe, wechseln ↑/↓ statt ←/→ (`aria-orientation="vertical"
 - Gleiches Verb überall: Werkzeugleiste „Öffnen …“, Einstieg „Datei öffnen …“ (mit Objekt, weil der Zusammenhang
   fehlt); „Neu“ bzw. „Neues Projekt“.
 - Hinzufügen-Knöpfe und Platzhalter in Auswahllisten: siehe „Listen“.
+- Ansicht auf den ganzen Inhalt bringen heißt überall „Einpassen“ (Symbol `einpassen`, Taste F, Pos1 zusätzlich) – nicht
+  „Alles“ oder „Alles zeigen“ (`EinpassenKnopf`).
+- Gründe für Gesperrtes sagen, was zu tun ist, und beginnen groß: „Erst Projekt öffnen“, „Erst ein Foto hinzufügen“ –
+  nicht den Zustand („Kein Gebäude“). Gibt es etwas nur in der Desktop-App: „Nur in der Desktop-App“.
 - Texte sagen, was zu tun ist, nicht was fehlt; was es nur in der Desktop-App gibt, steht als Fußnote darunter.
 - Ordner im Dateimanager zeigen (`ordnerZeigen`): „Ordner öffnen“, Symbol `ordnerOffen` – nicht „Im Explorer öffnen“
   (hängt an Windows). Ist der Gegenstand nicht klar, mit Objekt: „Projektordner öffnen“.
@@ -563,6 +581,11 @@ mit `text`, optional `symbol`, `hinweis` (rechts, z. B. der Grund einer Sperre),
   Fenster, klappt es links neben dem Menü auf.
 
 ## Kopf- und Werkzeugleisten
+
+„Datei“, „Speichern“, Rückgängig/Wiederholen und der Statustext kommen aus core (`dateiTeil`, `speichernTeil`,
+`verlaufTeil`, `statusTeil`), die Tasten dazu aus `useDateiKuerzel` (siehe „Bausteine“) – Reihenfolge, Namen, Symbole
+und Kürzel sind damit überall gleich: Strg+N, Strg+O, Strg+S, Strg+Umschalt+S, Strg+P, Strg+Z, Strg+Y bzw.
+Strg+Umschalt+Z. Hinter Dialogen ruhen sie.
 
 Was sichtbar ist und was ins Menü gehört – für die Werkzeugleisten aller Apps; die Titelleiste regelt „Titelleiste“.
 
@@ -811,8 +834,7 @@ Werkzeugleiste liegt mit auf der Fläche (gleicher Grund, keine Linie). Baustein
   es nicht, das `min` der Seitenkarten senken, nicht die Mitte. Darunter wird abgeschnitten – für Desktop-Fenster
   vertretbar.
 
-Die alten Muster (`.workspace`, `.sidebar`, eigene Spalten-Layouts der Apps) laufen weiter, bis eine App umgestellt
-ist (`docs/nachziehen/`). Eigene Layout-CSS und feste Farben der Apps entfallen mit der Umstellung. Ausgenommen ist die
+Alle Apps stehen auf Karten; eigene Spalten-Layouts und feste Farben je App gibt es nicht mehr. Ausgenommen ist die
 Rahmen-App Arkly: Sie hat keine Arbeitsfläche, sondern Tableiste und Startseite; ihre Seiten zeigen die Apps, die selbst
 auf Karten stehen.
 
@@ -897,13 +919,14 @@ Stapel über eine Statusleiste. Texte nur für Vorleseprogramme tragen die gemei
 **Statuspunkt (Ampel):** `<span class="statuspunkt ok"></span> gilt` (bzw. `.warnung`, `.fehler`) – ein Punkt (10px,
 Abstand zum Wort per Leerzeichen bzw. `gap: var(--s1)`) in
 `--ok-punkt`, `--warn-punkt` oder `--fehler-punkt` mit dunklem Saum, immer neben dem Wort, nie allein (Gelb hat auf
-hellem Grund nur 2,2 : 1). Der Text daneben in `--ok-text` usw. bzw. `--text`.
+hellem Grund nur 2,2 : 1). Dazu als Ring `.offen` (noch zu tun) und `.leer` (nicht betroffen, nicht geprüft). Der Text daneben in `--ok-text` usw. bzw. `--text`.
 
 ## Meldungen auf der Zeichenfläche
 
 - `.canvas-message` ist eine Warnung oben mittig (Warnfarben).
 - `.canvas-message.ok` (Erfolg) und `.canvas-message.info` (neutral, Text in `--text`) als weitere Varianten.
 - `.canvas-message.leer` ist ein Leerzustand mittig auf der Fläche, neutral („Foto hinzufügen …“).
+- `.canvas-message.im-fluss` steht in einer eigenen Zeile statt schwebend über der Fläche (`--radius-s`, ohne Schatten).
 - Die Hand als Mauszeiger nur, wenn die Meldung per Klick schließt: `.canvas-message.klickbar` oder mit `title`.
 
 ## Titelleiste
@@ -938,7 +961,8 @@ bleibt immer frei.
 Der Knopf „Speichern“ in der Werkzeugleiste bekommt bei ungespeicherten Änderungen die Klasse `ungespeichert`: ein
 Punkt (8px, `--sel` mit Rand in `--text`) außen an der oberen rechten Ecke, der die Breite der Leiste nicht ändert.
 Dazu sagt es der Knopf im `aria-label` („Speichern – ungespeicherte Änderungen“) und im `title`. Der Punkt ● hinter dem
-Namen in der Titelleiste (`TitleBar`, Feld `dirty`) bleibt davon unberührt.
+Namen in der Titelleiste (`TitleBar`, Feld `dirty`) bleibt davon unberührt. Der Fenstertitel lautet
+„• Projekt – APP“, der Punkt nur bei Änderungen (`useProjektApp`).
 
 Vor einer Aktion, die das Projekt verlässt (Öffnen, Neu, Tab schließen, Beenden, Herauslösen oder Andocken, Neustart für
 ein Update), fragt `aenderungenSpeichern` „Änderungen an ‚`Name`‘ speichern?“ (im Dialog mit einfachen Anführungszeichen
@@ -974,6 +998,150 @@ startet die App neu. Ungespeicherte Änderungen bleiben als Zwischenstand erhalt
 „Herauslösen“ bzw. „Andocken“ ist der Hauptknopf (Erstfokus, Enter). PERMIO erklärt dort zusätzlich, was mit Entwurf
 und Dokumenten geschieht.
 
+## Bausteine
+
+Diese Muster gibt es fertig in core. Apps bauen sie nicht nach und gestalten sie nicht um; fehlt etwas, wird der
+Baustein erweitert.
+
+| Wofür                                       | Baustein (`packages/core/src/ui/`)                                                           |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Kopfleiste                                  | `dateiTeil`, `dateiMenue`, `speichernTeil`, `verlaufTeil`, `statusTeil` (`dateiMenue.tsx`)   |
+| Tasten, Fenstertitel, Schutz beim Schließen | `useDateiKuerzel`, `useProjektApp`                                                           |
+| nichts da                                   | `Leerzustand` (`aufFlaeche` über einer Zeichenfläche, `klein` in Listen)                     |
+| wählbare Zeile in `.list`                   | `ListenEintrag` (`.list-btn`)                                                                |
+| Ordner, Gliederung                          | `Baum`                                                                                       |
+| 3D-Ansicht, Legende                         | `Ansicht3D`, `EinpassenKnopf`, `Legende` (`.canvas-controls`, `.legende`)                    |
+| Ausdruck                                    | `Druckansicht`, `Unterschriften`, dazu `DruckKopf`                                           |
+| Bericht nach dem Öffnen, Hinweise           | `Bericht`, `Hinweisliste` (`.hinweisliste`), `ZwischenstandHinweis`                          |
+| Marke als Knopf, Umschalt-Chip              | `MarkenKnopf`, `Chip`                                                                        |
+| Fortschritt, Verteilung                     | `Balken`                                                                                     |
+| Zoom einer Seitenansicht                    | `ZoomWahl`, `zoomPunkte`, `zoomSchritt`                                                      |
+| Felder                                      | `NumberField`, `TextField`, `DatumField`, `Angabe` (siehe „Felder“)                          |
+| Kästchen in eigener Zeile                   | `label.toggle.block`                                                                         |
+| eine Zeile mit „…“                          | `.kuerzen` (voller Text im `title`)                                                          |
+| Umsortieren                                 | `data-ziehen="quelle"`, `davor`, `danach`, `hinein` an der Zeile, Zeiger über `zeigerZiehen` |
+| Papier im dunklen Schema                    | `.papier-hell` (helle Werte samt App-Akzent), Blattschatten `--schatten-blatt`               |
+| Dateitypen                                  | `--typ-pdf`, `--typ-excel`, `--typ-word`, `--typ-ordner`, Schrift darauf `--on-typ`          |
+| Schatten                                    | `--schatten-dialog`, `--schatten-schwebend`, `--schatten-leicht`, `--karte-schatten`         |
+
+Ohne Oberfläche (`packages/core/src/`):
+
+| Wofür                                      | Baustein                                                                                 |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Datum, Uhrzeit (Ortszeit, nie UTC)         | `datum.ts`: `heuteIso`, `datumText`, `datumZeit`, `zeitpunkt`, `jjmmtt`                  |
+| Zahlen                                     | `format.ts`: `zahlText`, `prozentText`, `anzahl`, `dateigroesse`, `runden`, `parseNum`   |
+| Pfade, Dateinamen                          | `platform/pfade.ts`: `dateiname`, `ordnerVon`, `verbinde`, `relativ`, `sichererName` …   |
+| Rückgängig, Wiederholen, „ungespeichert“   | `verlauf.ts`: `verlauf`, `weichtAb`, `naechsterSchritt`                                  |
+| Zwischenstand (IndexedDB)                  | `platform/zwischenstand.ts`: `zwischenspeicher`, `zwischenstandAutomatik`, `…Laden`      |
+| Schutz beim Verlassen der Seite            | `platform/schliessenSchutz.ts`: `schliessenSchutz`, `useSchliessenSchutz`                |
+| IFC aktualisieren                          | `platform/ifcAktualisieren.ts`: `ifcAktualisierenAblauf`                                 |
+| Excel-Export (Dialog, Direktexport)        | `excel/anbindung.ts`: `excelAnbindung`, `zugehoerigkeit`                                 |
+| PDF lesen, PDF-Seite als Bild              | `platform/pdfjs.ts`: `pdfOeffnen`, `pdfSeiteAlsBild`, `pdfSchliessen`                    |
+| Text in selbst geschriebenen PDFs          | `dokumente/pdfText.ts`: `textBreite`, `zeilenUmbrechen`, `pdfZeichenkette`               |
+
+**Kopfleiste einer Projekt-App.** Weggelassene Befehle erscheinen nicht, `gesperrt` nennt den Grund; „Speichern unter …“
+zeigt nur die Desktop-App.
+
+```tsx
+const offen = useProjektApp({
+  app: APP_NAMEN.kosten.name,
+  name,
+  geaendert,
+  schutz,
+  kuerzel: { neu, oeffnen, speichern, speichernUnter, drucken, rueckgaengig, wiederholen },
+});
+
+<Werkzeugleiste
+  teile={[
+    dateiTeil({
+      neu: { aktion: neu },
+      oeffnen: { aktion: oeffnen },
+      speichernUnter: { aktion: speichernUnter, gesperrt: !projekt && 'Erst Projekt öffnen' },
+      eigene: [{ text: 'IFC importieren …', symbol: 'stapel', aktion: ifc }],
+      exportieren: exportUntermenue({ dialogOeffnen }),
+    }),
+    speichernTeil({ geaendert: offen, aktion: speichern, gesperrt: !projekt && 'Erst Projekt öffnen' }),
+    verlaufTeil({ zurueck: rueckgaengig, vor: wiederholen, kannZurueck, kannVor }),
+    ...statusTeil(vorgang),
+  ]}
+/>;
+```
+
+`schutz` richtet den Schutz beim Schließen ein: Es bekommt eine Abfrage „ungespeichert?“ und liefert die Abmeldung.
+
+**Leerzustand und Liste.**
+
+```tsx
+<Leerzustand titel="Noch keine Räume" knoepfe={<button className="primary">Zum Grundriss</button>}>
+  Räume im Grundriss zeichnen oder aus einem IFC-Modell übernehmen.
+</Leerzustand>
+
+<ul className="list">
+  {raeume.map((r) => (
+    <ListenEintrag key={r.id} aktiv={r.id === wahl} onWahl={() => setWahl(r.id)} zusatz={r.geschoss} aktionen={loeschen(r)}>
+      {r.name}
+    </ListenEintrag>
+  ))}
+</ul>
+```
+
+**Baum.** Offene Knoten und Auswahl hält die App. Tasten: ↑/↓, →/← öffnen und schließen, Pos1/Ende, Buchstaben springen,
+Leertaste wählt, Enter führt `onAktion` aus, Alt+↑/↓ sortiert um; mit `mehrfach` dazu Strg, Umschalt und Strg+A. Kinder,
+die erst beim Öffnen gelesen werden: `nachladbar`, solange `kinder` fehlt.
+
+```tsx
+<Baum
+  name="Ablage"
+  knoten={knoten}
+  offen={offen}
+  onOffen={umklappen}
+  gewaehlt={wahl}
+  onWahl={(ids) => setWahl(new Set(ids))}
+  onMenue={(e, k) => zeigeMenue(e, punkte(k))}
+  onTaste={(e, k) => e.key === 'Delete' && (loeschen(k), true)}
+  ziehen={{ ziel: (quelle, ziel, lage) => darf(quelle, ziel, lage), ablegen: verschieben }}
+/>
+```
+
+**3D-Ansicht und Druck.** `Ansicht3D` liefert Bedienleiste, „Einpassen“ (F, Pos1), Legende und Leerzustand; three.js
+zeichnet in `flaeche`. `Druckansicht` legt sich selbst unter `.app`, `hoch` druckt hochkant.
+
+```tsx
+<Ansicht3D flaeche={hostRef} name="3D-Ansicht der Rauminhalte" onEinpassen={einpassen} steuerung={umschalter}
+  legende={<Legende titel="Rauminhalt" einklappbar kurz={summe} eintraege={[{ farbe: FARBE.abzug, text: 'Abzug' }]} />}
+  leer={!hatUmriss && <Leerzustand aufFlaeche titel="Noch keine BGF-Umrisse" />} />
+
+<Druckansicht titel="Kostenaufstellung" onClose={zu} dateiname={{ datei, projektName, zusatz: 'Kosten' }}>
+  <DruckKopf titel="Kostenaufstellung" project={projekt} />
+  …
+  <Unterschriften felder={['Ort, Datum', 'Entwurfsverfasser']} />
+</Druckansicht>
+```
+
+**Bericht und Zwischenstand** stehen über der Fläche, direkt unter der Werkzeugleiste.
+
+```tsx
+{
+  stand && <ZwischenstandHinweis stand={stand} datei={datei} onSpeichern={speichern} onVerwerfen={verwerfen} />;
+}
+{
+  bericht && <Bericht titel="IFC-Import" zusammenfassung="12 Räume" zeilen={bericht.zeilen} warnung onSchliessen={zu} />;
+}
+```
+
+## Drift-Prüfung
+
+`ui/drift.test.ts` zählt in jeder App und in core, was am gemeinsamen Bausatz vorbei gebaut ist: feste Schriftgrade,
+Abstände und Farben, tote Klassen, Regeln, die nur Kernklassen treffen, `localStorage`/`indexedDB` ohne Kern-Helfer,
+eigene Datei-Menüs, Tasten, Dialog-Abfragen, Druckhüllen, Fenstertitel und Schließschutz. Die Obergrenzen je App stehen
+in `ui/drift/<app>.json` und **sinken nur**: Mehr Funde schlagen fehl, weniger auch – dann die Grenze mitsenken.
+
+- Alle Fundstellen einer App: `DRIFT_LISTE=grz npx vitest run --project core packages/core/src/ui/drift.test.ts`
+- Grenzen auf den Bestand senken (hebt nie an): dieselbe Zeile mit `DRIFT_SENKEN=1`
+- Was bleiben muss (Papier, Zeichenfläche, Klassen fremder Bibliotheken), steht als Eintrag in `ausnahmen` mit `regel`,
+  `muster` (regulärer Ausdruck auf den Fund), wahlweise `datei` und einer Begründung in `grund`. Eine Ausnahme, auf die
+  nichts mehr zutrifft, schlägt ebenfalls fehl.
+
 ## Richtig und falsch
 
 | Richtig                                                                                                | Falsch                                                         |
@@ -983,7 +1151,7 @@ und Dokumenten geschieht.
 | `:focus-visible` mit sichtbarem Rahmen                                                                 | `outline: none` ohne Ersatz                                    |
 | Überschriften in Satzschreibung                                                                        | Versalien mit Sperrung (`text-transform: uppercase`)           |
 | Symbole als SVG, mit `aria-label` am Knopf                                                             | Schriftzeichen wie ◐ ◂ 📏 als einziges Erkennungsmerkmal       |
-| gemeinsame Klassen (`.field`, `.toolbar`, `.canvas-message`)                                           | App-eigene Kopien mit leicht anderen Abständen                 |
+| gemeinsame Klassen und Bausteine (`.field`, `.toolbar`, `Leerzustand`)                                 | App-eigene Kopien mit leicht anderen Abständen                 |
 | `--sel-foto` mit hellem und dunklem Saum                                                               | Magenta-Linie allein auf dem Foto                              |
 | Enter übernimmt und verlässt das Feld; Esc verwirft eine Eingabe, ohne Eingabe schließt Esc den Dialog | Esc muss zweimal gedrückt werden, um einen Dialog zu schließen |
 

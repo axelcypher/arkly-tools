@@ -25,8 +25,10 @@ export type QuellenRef =
 
 /** Eine Fassung einer Norm mit Prüfsummen */
 export interface Fassung extends Gesetz {
-  /** gültig ab (JJJJ-MM-TT); bei gesetze-im-internet.de der Stand der Datei */
+  /** gültig ab (JJJJ-MM-TT); bei gesetze-im-internet.de der Stand der Datei; mit `datumUnbekannt` nur der Tag des ersten Abrufs */
   gueltigAb: string;
+  /** die Quelle nennt kein Datum: seit wann der Text gilt, ist unbekannt – `gueltigAb` ordnet dann nur ein */
+  datumUnbekannt?: true;
   /** gültig bis (JJJJ-MM-TT), wenn bekannt – auch bei aufgehobenen Normen */
   gueltigBis?: string;
   aufgehoben?: string;
@@ -42,6 +44,11 @@ export interface Fassung extends Gesetz {
   /** für den nächsten Abruf: ETag bzw. Last-Modified der Quelle */
   etag?: string;
   geaendert?: string;
+  /**
+   * Womit der Text aufbereitet ist: Quelle, Stand des Einlesens (`EINLESEN` in quellen.ts) und bei Scans die Prüfsumme des
+   * Texts aus dem Regelpaket. Weicht das ab, wird trotz unveränderter Datei neu eingelesen (fehlt in älteren Ablagen)
+   */
+  aufbereitung?: string;
   /** Text aus Texterkennung, noch nicht von Hand durchgesehen */
   texterkennung?: boolean;
 }

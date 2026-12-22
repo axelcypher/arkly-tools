@@ -23,6 +23,7 @@ import { aslvLesen, aslvNeu, aslvSchreiben } from './format/aslv';
 import { eigenLesen, eigenSchreiben } from './format/eigen';
 import type { Lv } from './lv/modell';
 import { leeresLv, xmlIdsUebernehmen } from './lv/modell';
+import { lvAngabenZuordnen } from './lv/verwaist';
 import { nachtraegeSetzen, nachtraegeVon, VERTRAG_HINWEIS, vertragsAenderung } from './lv/vertrag';
 import { meldung } from '@core/ui/Rueckfrage';
 import type { Zwischenstand } from './zwischenspeicher';
@@ -121,6 +122,8 @@ interface AvaZustand {
   lvRueckgaengig(): void;
   lvWiederholen(): void;
   lvSpeichern(): Promise<boolean>;
+  /** Aufmaß, Vergabe und Nachträge einer verschwundenen LV-Datei des Gewerks dem offenen LV zuordnen (nie über vorhandene) */
+  lvAngabenZuordnen(von: string): Promise<void>;
   lvNeu(g: Gewerk | null, gewerk: string, format: LvFormat, bezeichnung: string, vorlage?: Lv): Promise<void>;
   kontext(): Kontext | null;
 }
@@ -129,6 +132,11 @@ interface AvaZustand {
 export const lvGeaendert = (lv: OffenesLv | null) => !!lv && lv.lv !== lv.basis;
 
 export { ausstehendesSchreibenAbwarten, schreibend } from './schreiben';
+
+/** Speicherläufe des LV nacheinander: Der zweite baut auf dem Dateistand auf, den der erste geschrieben hat */
+let speicherKette: Promise<unknown> = Promise.resolve();
+/** zuletzt geschriebener Stand – ein wartender Lauf mit demselben Stand hat nichts mehr zu tun, auch nach einem LV-Wechsel */
+let zuletztGespeichert: Lv | null = null;
 
 export const useAva = create<AvaZustand>((set, get) => ({
   fs: tauriDateien,
@@ -320,32 +328,56 @@ export const useAva = create<AvaZustand>((set, get) => ({
     set({ lv: { ...o, lv: o.zukunft[0], verlauf: [...o.verlauf, o.lv], zukunft: o.zukunft.slice(1) } });
   },
   lvSpeichern() {
-    return schreibend(
-      (async () => {
-        const { fs, projekt, lv } = get();
-        if (!projekt || !lv) return false;
-        const daten = lv.format === 'aslv' ? aslvSchreiben(lv.bytes, lv.lv) : eigenSchreiben(lv.lv, lv.roh);
-        // Nachträge einer .aslv zuerst in die Projektdatei: scheitert das, bleibt die LV-Datei unverändert und ein
-        // neuer Versuch schreibt beides (umgekehrt hinge das LV am geänderten Stand der Datei fest)
-        if (lv.format === 'aslv' && JSON.stringify(nachtraegeVon(projekt.ava.nachtraege, lv.gewerk, lv.datei.pfad)) !== JSON.stringify(lv.lv.nachtraege))
-          await get().avaAendern((a) => ({ ...a, nachtraege: nachtraegeSetzen(a.nachtraege, lv.gewerk, lv.datei.pfad, lv.lv.nachtraege) }));
-        if (daten !== lv.bytes) await fs.ersetzen(projekt.ordner, lv.datei.pfad, daten, lv.stand);
-        const r = await fs.lies(projekt.ordner, lv.datei.pfad);
-        const aktuell = get().lv;
-        if (r && aktuell && aktuell.datei.pfad === lv.datei.pfad) {
-          // neue Elemente kennen jetzt ihre Kennung in der Datei; weitergearbeitet, während gespeichert wurde? Dann bleibt
-          // der neue Stand ungespeichert (mit den Kennungen).
-          if (lv.format === 'aslv') {
-            const gelesen = aslvLesen(r.daten).lv;
-            const basis = xmlIdsUebernehmen(lv.lv, lv.lv, gelesen);
-            const jetzt = aktuell.lv === lv.lv ? basis : xmlIdsUebernehmen(aktuell.lv, lv.lv, gelesen);
-            set({ lv: { ...aktuell, bytes: r.daten, stand: r.stand, basis, lv: jetzt, verlauf: aktuell.verlauf.map((v) => xmlIdsUebernehmen(v, lv.lv, gelesen)), zukunft: aktuell.zukunft.map((v) => xmlIdsUebernehmen(v, lv.lv, gelesen)) } });
-          } else set({ lv: { ...aktuell, bytes: r.daten, stand: r.stand, basis: lv.lv } });
-        }
-        log.info('LV gespeichert', lv.datei.pfad);
-        return true;
-      })(),
-    );
+    const angefordert = { projekt: get().projekt, lv: get().lv };
+    const lauf = async () => {
+      const { fs } = get();
+      let { projekt, lv } = angefordert;
+      if (!projekt || !lv) return false;
+      // während des Wartens weitergearbeitet: den jetzigen Stand sichern; inzwischen ein anderes LV offen: den angeforderten
+      const offen = get();
+      if (offen.lv && offen.projekt?.ordner === projekt.ordner && offen.lv.datei.pfad === lv.datei.pfad) ({ projekt, lv } = offen as { projekt: OffenesProjekt; lv: OffenesLv });
+      else if (lv.lv === zuletztGespeichert) return true;
+      const daten = lv.format === 'aslv' ? aslvSchreiben(lv.bytes, lv.lv, new Date(), lv.basis.nachtraege) : eigenSchreiben(lv.lv, lv.roh);
+      // Nachträge einer .aslv zuerst in die Projektdatei: scheitert das, bleibt die LV-Datei unverändert und ein
+      // neuer Versuch schreibt beides (umgekehrt hinge das LV am geänderten Stand der Datei fest)
+      if (lv.format === 'aslv' && JSON.stringify(nachtraegeVon(projekt.ava.nachtraege, lv.gewerk, lv.datei.pfad)) !== JSON.stringify(lv.lv.nachtraege))
+        await get().avaAendern((a) => ({ ...a, nachtraege: nachtraegeSetzen(a.nachtraege, lv.gewerk, lv.datei.pfad, lv.lv.nachtraege) }));
+      if (daten !== lv.bytes) await fs.ersetzen(projekt.ordner, lv.datei.pfad, daten, lv.stand);
+      zuletztGespeichert = lv.lv;
+      const r = await fs.lies(projekt.ordner, lv.datei.pfad);
+      const aktuell = get().lv;
+      if (r && aktuell && aktuell.datei.pfad === lv.datei.pfad) {
+        // neue Elemente kennen jetzt ihre Kennung in der Datei; weitergearbeitet, während gespeichert wurde? Dann bleibt
+        // der neue Stand ungespeichert (mit den Kennungen).
+        if (lv.format === 'aslv') {
+          const gelesen = aslvLesen(r.daten).lv;
+          const basis = xmlIdsUebernehmen(lv.lv, lv.lv, gelesen);
+          const jetzt = aktuell.lv === lv.lv ? basis : xmlIdsUebernehmen(aktuell.lv, lv.lv, gelesen);
+          set({ lv: { ...aktuell, bytes: r.daten, stand: r.stand, basis, lv: jetzt, verlauf: aktuell.verlauf.map((v) => xmlIdsUebernehmen(v, lv.lv, gelesen)), zukunft: aktuell.zukunft.map((v) => xmlIdsUebernehmen(v, lv.lv, gelesen)) } });
+        } else set({ lv: { ...aktuell, bytes: r.daten, stand: r.stand, basis: lv.lv } });
+      }
+      log.info('LV gespeichert', lv.datei.pfad);
+      return true;
+    };
+    const ergebnis = speicherKette.then(lauf);
+    speicherKette = ergebnis.catch(() => undefined);
+    return schreibend(ergebnis);
+  },
+  async lvAngabenZuordnen(von) {
+    const lv = get().lv;
+    if (!lv) return;
+    const pfad = lv.datei.pfad;
+    const mitNachtraegen = lv.format === 'aslv' && !lv.lv.nachtraege.length && !lv.basis.nachtraege.length;
+    await get().avaAendern((a) => lvAngabenZuordnen(a, lv.gewerk, von, pfad, mitNachtraegen));
+    // Nachträge einer .aslv führt das offene LV mit – ohne Schritt im Verlauf, die LV-Datei ändert sich dadurch nicht
+    const { lv: offen, projekt } = get();
+    if (!mitNachtraegen || !projekt || offen?.datei.pfad !== pfad || offen.lv.nachtraege.length) return;
+    const nachtraege = nachtraegeVon(projekt.ava.nachtraege, lv.gewerk, pfad);
+    if (!nachtraege.length) return;
+    // derselbe Stand bleibt dasselbe Objekt – „geändert“ und Rückgängig vergleichen gegen den gespeicherten
+    const basis: Lv = { ...offen.basis, nachtraege };
+    const mit = (l: Lv): Lv => (l === offen.basis ? basis : { ...l, nachtraege });
+    set({ lv: { ...offen, basis, lv: mit(offen.lv), verlauf: offen.verlauf.map(mit), zukunft: offen.zukunft.map(mit) } });
   },
   lvNeu(g, gewerk, format, bezeichnung, vorlage) {
     return schreibend(

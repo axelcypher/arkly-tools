@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import { useRef } from 'react';
 import { fmt2 } from '@core/format';
-import type { Nutzungsgruppe, Raumumschliessung, RoomShape, Shape, WoflKategorie } from '@core/model';
+import type { Nutzungsgruppe, RoomShape, Shape, WoflKategorie } from '@core/model';
 import { shapeArea } from '@core/model';
 import { NUTZUNGSGRUPPEN, WOFL_KATEGORIEN } from '@core/norms';
 import { Modal } from '@core/ui/Dialog';
@@ -10,6 +10,7 @@ import { nachNummer, wohnungenImProjekt } from '../core/geschosse';
 import { wohnungNormalisieren } from '../core/katalog';
 import { abzugSetzen } from '../core/abzug';
 import { mapShape, useEditor } from '../store/store';
+import { RaumUmschliessungWahl } from './RaumUmschliessungWahl';
 
 /** Spalten, in denen Enter bzw. ↓ in dieselbe Spalte der nächsten Zeile springt (zügiges Durchnummerieren) */
 const SPRUNG_SPALTEN = new Set(['nummer', 'name', 'wohnung']);
@@ -88,25 +89,7 @@ export function RaumTabelle({ onClose }: { onClose: () => void }) {
                     <TextField label="Bezeichnung" value={r.name} onChange={(v) => upd(st.id, r.id, (x) => ({ ...x, name: v }))} />
                   </td>
                   <td>
-                    <select
-                      aria-label="Raumumschließung"
-                      value={r.ausserhalbBgf && !r.subtract ? 'aussen' : r.umschliessung}
-                      onChange={(e) =>
-                        upd(st.id, r.id, (x) => {
-                          const { ausserhalbBgf: _a, ...rest } = x;
-                          void _a;
-                          return e.target.value === 'aussen' ? { ...x, ausserhalbBgf: true } : { ...rest, umschliessung: e.target.value as Raumumschliessung, rsVonHand: true };
-                        })
-                      }
-                    >
-                      <option value="R">R</option>
-                      <option value="S">S</option>
-                      {!r.subtract && (
-                        <option value="aussen" title="außerhalb der BGF (z. B. ebenerdige Terrasse) – nur Wohnfläche">
-                          außerhalb BGF
-                        </option>
-                      )}
-                    </select>
+                    <RaumUmschliessungWahl kurz label="Raumumschließung" raum={r} storey={st} onChange={(fn) => upd(st.id, r.id, fn)} />
                   </td>
                   <td className="raumtabelle-nutzung">
                     <select

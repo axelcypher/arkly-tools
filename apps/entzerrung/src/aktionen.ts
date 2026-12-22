@@ -2,7 +2,7 @@ import { entzerrung, zuEbene } from './geo/ebene';
 import type { Pt } from './geo/mat';
 import { ECKEN_KURZ, MESS_NAMEN, neueId } from './model';
 import type { Dokument, Ebene, MessArt } from './model';
-import { aktuell, mitEbene, mitFoto, useEntz } from './store';
+import { aktuell, MESSWERKZEUGE, mitEbene, mitFoto, useEntz } from './store';
 import type { Auswahl } from './store';
 import type { MenuePunkt } from '@core/ui/Menue';
 
@@ -37,6 +37,11 @@ export function klick(p: Pt) {
     const id = neueId();
     s.aendern(mitEbene(foto.id, ebene.id, (e) => ({ ...e, methode: 'passpunkte', passpunkte: [...e.passpunkte, { id, bild: p }] })));
     s.setze({ auswahl: { art: 'passpunkt', id }, fokus: id });
+    return;
+  }
+  // Referenz inzwischen ungültig (andere Ebene, Rückgängig): zu sehen ist das Foto – dort nichts messen
+  if (MESSWERKZEUGE.includes(w) && !(ebene && entzerrung(foto, ebene).ok)) {
+    s.setze({ werkzeug: 'auswahl', entwurf: [] });
     return;
   }
   const entwurf = [...s.entwurf, p];
@@ -81,6 +86,7 @@ function erzeugen(punkte: Pt[]) {
     return;
   }
   if (!ebene) return;
+  if (MESSWERKZEUGE.includes(w) && !entzerrung(foto, ebene).ok) return;
   const [a, b] = punkte;
   const aendereEbene = (f: (e: Ebene) => Ebene) => s.aendern(mitEbene(foto.id, ebene.id, f));
   switch (w) {

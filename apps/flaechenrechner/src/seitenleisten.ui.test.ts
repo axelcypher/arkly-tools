@@ -196,3 +196,43 @@ describe('QUADRIO: Nummern und Geschoss duplizieren (B7, B10)', () => {
     expect(oben.project.storeys.map((s) => s.name)).toEqual(['EG', '1. OG']);
   });
 });
+
+describe('QUADRIO: Wohnfläche und Raumumschließung in Eigenschaften und Raumtabelle', () => {
+  const auswaehlen = (el: HTMLSelectElement, wert: string) =>
+    act(() => {
+      el.value = wert;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  const raum = (id: string) => useEditor.getState().project.storeys[0].shapes.find((s) => s.id === id)! as ReturnType<typeof createRoom>;
+
+  it('„Nach Raumnamen vorschlagen“ rechnet Räume an und lässt Abzugsflächen unverändert', () => {
+    const { p, ids } = haus();
+    const pfeiler = { ...createRoom(rectPoints({ x: 1, y: 1 }, { x: 1.5, y: 1.5 }), '', 'Pfeiler'), subtract: true };
+    p.storeys[0].shapes.push(pfeiler);
+    const host = render(p);
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Nach Raumnamen vorschlagen')!.click());
+    expect(raum(ids[0]).wofl.kategorie).toBe('voll');
+    expect(raum(pfeiler.id).wofl.kategorie).toBe('keine');
+  });
+
+  it('Raumtabelle zeigt „automatisch (S)“ im S-Umriss, R lässt sich wählen und auf automatisch zurückstellen – wie in den Eigenschaften', () => {
+    const { p, ids } = haus();
+    p.storeys[0].shapes[0] = { ...createOutline(rectPoints({ x: 0, y: 0 }, { x: 12, y: 5 })), umschliessung: 'S' };
+    const host = render(p);
+    klick(listenKnoepfe(host)[0]);
+    const eigenschaft = () => [...host.querySelectorAll<HTMLElement>('.qu-auswahl .field')].find((f) => f.textContent?.startsWith('Raumumschließung'))!.querySelector('select')!;
+    expect(eigenschaft().selectedOptions[0].textContent).toBe('wie der BGF-Umriss (S)');
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.textContent === 'Raumtabelle …')!.click());
+    const wahl = () => document.querySelector<HTMLSelectElement>('.raumtabelle select[aria-label="Raumumschließung"]')!;
+    expect(wahl().selectedOptions[0].textContent).toBe('automatisch (S)');
+    auswaehlen(wahl(), 'R');
+    expect(raum(ids[0])).toMatchObject({ umschliessung: 'R', rsVonHand: true });
+    expect(eigenschaft().value).toBe('R');
+    auswaehlen(wahl(), 'aussen');
+    expect(raum(ids[0]).ausserhalbBgf).toBe(true);
+    auswaehlen(wahl(), 'auto');
+    expect(raum(ids[0]).rsVonHand).toBeUndefined();
+    expect(raum(ids[0]).ausserhalbBgf).toBeUndefined();
+    expect(wahl().selectedOptions[0].textContent).toBe('automatisch (S)');
+  });
+});

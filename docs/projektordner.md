@@ -179,16 +179,19 @@ Zurückkommen im selben Schritt mit allen Eingaben vor – ebenso den Abgleich.
    danach einzelne wieder wählen); mit einem Ordner entfällt alles darin. Zu lange Pfade meldet der Schritt vorab
    (unter der Vorschau):
    Ordner ab 248 Zeichen (mit Stammordner) legt Windows gar nicht an, Dateien ab 260 Zeichen öffnen der Dateimanager
-   und andere Programme nicht. Der Knopf **„Projektordner anlegen“** bzw. „Projekt ergänzen“ steht wie „Weiter“
+   und andere Programme nicht. Der Knopf **„Projektordner anlegen“** bzw. „Abgleichen“ steht wie „Weiter“
    rechts unten in der Navigation, die beim Blättern sichtbar bleibt; ist er gesperrt, steht der Grund daneben (etwa „Erst den Stammordner für Projekte
    wählen.“). Unmittelbar vor dem Anlegen sieht der Assistent im Stammordner nach, ob es den Projektordner
    inzwischen gibt (ein Kollege hat dieselbe Nummer vergeben) – dann legt er nichts an und bietet an, das vorhandene
-   Projekt abzugleichen („Dieses Projekt abgleichen“). Abgleich ohne Leistungsphasen: Die Übersicht weist darauf hin, dass alle Ordner
+   Projekt abzugleichen („Dieses Projekt abgleichen“). Trägt in einem der Stammordner ein anders benannter Projektordner
+   dieselbe Nummer (anderer Kurzname), fragt er „Projektnummer … trotzdem verwenden?“. Abgleich ohne Leistungsphasen: Die Übersicht weist darauf hin, dass alle Ordner
    vorgeschlagen werden, und springt mit „Leistungsphasen wählen“ zum Umfang. Danach meldet das Tool, was angelegt
    bzw. ergänzt wurde, was schon da war und was fehlgeschlagen ist – ein Fehler hält die übrigen Schritte nicht auf.
+   Kamen geänderte Angaben beim Abgleich nicht in die Projektdatei (Schreiben gescheitert, Projektdatei abgewählt),
+   bleiben sie im Formular stehen und gelten weiter als ungespeichert, bis ein Abgleich sie speichert.
    Im Browser entsteht der Projektordner als ZIP-Datei zum Herunterladen (statt im Stammordner).
    Nach dem erfolgreichen Anlegen zeigt der Assistent eine **Abschlussseite** (ohne Zurück-Navigation) mit dem Ordnernamen, „Projekt öffnen“
-   (macht es zum aktiven Projekt), „Ordner öffnen“ und „Nächstes Projekt“ (beginnt wieder bei den Stammdaten) (kam der Auftrag aus einer anderen App, außerdem „In … öffnen“, siehe unten); das Formular ist dann schon für das nächste Projekt geleert – „Rückgängig“ (zehn Sekunden)
+   (macht es zum aktiven Projekt), „Ordner öffnen“ und „Nächstes Projekt“ (beginnt wieder bei den Stammdaten, mit der nächsten freien Nummer) (kam der Auftrag aus einer anderen App, außerdem „In … öffnen“, siehe unten); das Formular ist dann schon für das nächste Projekt geleert – „Rückgängig“ (zehn Sekunden)
    holt den Entwurf zurück. Schlägt ein Schritt fehl, bleibt der Entwurf stehen.
    „Leer beginnen“ und ein „Neues Projekt“-Auftrag aus einer anderen App beginnen den Assistenten neu. Gibt es dabei
    noch nicht Angelegtes, das verloren ginge – unter „Anlegen“ abgewählte Einträge –, fragt ATLAS vorher „Assistent neu
@@ -197,22 +200,22 @@ Zurückkommen im selben Schritt mit allen Eingaben vor – ebenso den Abgleich.
    verloren; er bleibt bis zum Anlegen gespeichert, auch beim Wechsel zur Startseite.
 
 **Ungespeicherte Änderungen beim Beenden:** Was beim Beenden verloren ginge, meldet ATLAS als ungespeichert (● in
-der Titelleiste bzw. am Tab der Rahmen-App Arkly): geänderte Angaben im Abgleich, abgewählte Einträge im Assistenten, den nicht übernommenen
+der Titelleiste bzw. am Tab der Rahmen-App Arkly): geänderte Angaben im Abgleich, abgewählte Einträge im Assistenten, unter „Mails“
+hineingezogene, noch nicht abgelegte Mails und von Hand geänderte, noch nicht umbenannte Namen, den nicht übernommenen
 Text der Ordnerliste (Struktur, Textansicht) und Änderungen an der Struktur, die wegen eines Konflikts mit einem
 anderen Rechner oder eines gescheiterten Schreibens („Einstellungen nicht gespeichert“, etwa bei getrenntem
 Netzlaufwerk) nicht gespeichert sind; ein gescheitertes Schreiben der allgemeinen Einstellungen zählt nicht dazu (es
 bleibt bei der Meldung unter „Einstellungen“). Beim Beenden, vor einem Update und in Arkly beim Schließen des Tabs,
 Herauslösen und Andocken kommt dann „Änderungen speichern?“; der Satz darunter nennt, was ungespeichert ist („Die
-Ordnerstruktur hat ungespeicherte Änderungen.“, „Die Angaben im Abgleich haben …“ bzw. beide in einem Satz).
+Ordnerstruktur hat ungespeicherte Änderungen.“, „Die Angaben im Abgleich haben …“, „Die Mails haben …“ bzw. mehrere in einem Satz).
 *Speichern* übernimmt nur, was ohne weitere Entscheidung geht: Es schreibt die Struktur erneut (ist das Laufwerk
 wieder da, ist sie danach gespeichert) und übernimmt den Text der Ordnerliste wie mit „Übernehmen“ (vorher gesichert,
 mit „Rückgängig“), wenn er gültig ist und vom aktuellen Stand ausgeht. Im Abgleich bzw. Assistenten hieße Speichern, den
-Projektordner anzulegen bzw. die Projektdatei zu schreiben, ein Konflikt verlangt „Neu laden“ oder „Meine Fassung
+Projektordner anzulegen bzw. die Projektdatei zu schreiben, unter „Mails“ Dateien abzulegen bzw. umzubenennen, ein Konflikt verlangt „Neu laden“ oder „Meine Fassung
 trotzdem speichern“ – das geschieht nicht still: Es gilt „nicht gespeichert“, die Aktion unterbleibt, und ATLAS
 meldet, was noch offen ist.
-*Nicht speichern* verwirft. Nicht gemeldet werden von Hand geänderte, noch nicht umbenannte Mailnamen und
-hineingezogene, noch nicht abgelegte Mails unter „Mails“ (die Mails selbst bleiben im Projektordner bzw. in Outlook;
-schon ein Wechsel der Ansicht verwirft diese Eingaben) und alles, was ATLAS sofort speichert.
+*Nicht speichern* verwirft (die Mails selbst bleiben im Projektordner bzw. in Outlook). Nicht gemeldet wird, was ATLAS
+sofort speichert.
 Änderungen an der Struktur schreibt ATLAS kurz verzögert (zusammengefasst); vor dem Schließen, Andocken, Herauslösen
 und einem Update schreibt es eine noch wartende Änderung sofort und wartet darauf, auch ohne Rückfrage. Ein früher
 gescheitertes Schreiben versucht es dabei erneut. Scheitert dieses letzte Schreiben (etwa bei getrenntem Netzlaufwerk),
@@ -286,6 +289,9 @@ sie nicht, sondern meldet „Die Struktur wurde inzwischen von einem anderen Rec
 „Neu laden“ (die eigene Fassung bleibt über „Rückgängig“ erreichbar) und „Meine Fassung trotzdem speichern“ – dabei
 kommt die Fassung des anderen Rechners vorher in die Sicherungen (siehe unten), mit Eintrag im Protokoll. Beim
 Wechsel in „Struktur“ und „Vorlagen“ und nach Änderungen in den zentralen Einstellungen liest die App die Datei frisch.
+Fällt das Netzlaufwerk weg, bleibt eine noch nicht gespeicherte Änderung der Struktur mit der Meldung „Einstellungen nicht
+gespeichert“ stehen. Ist es wieder da, schreibt ATLAS sie; hat inzwischen ein anderer Rechner die Struktur geändert,
+kommt die Meldung oben.
 
 ### Namensschema
 
@@ -584,7 +590,9 @@ Vorlagen und die Projektdatei.
 
 Ansicht **„Mails“** (auch Rechtsklick auf ein Projekt → „Mails prüfen“ und aus „Ordner prüfen“): Mails des aktiven
 Projekts richtig ablegen und benennen – ohne erneute Projektwahl. Nach dem Umbenennen bzw. Ablegen liest ATLAS das
-Projekt neu ein (Projektbrowser und „Ordner prüfen“ sehen die neuen Namen); die Liste hier bleibt dabei stehen. Das Schema:
+Projekt neu ein (Projektbrowser und „Ordner prüfen“ sehen die neuen Namen); die Liste hier bleibt dabei stehen. Ein Wechsel der Ansicht
+und „Neu einlesen“ behalten hineingezogene Mails und von Hand geänderte Namen; vor dem Wechsel zu einem anderen Projekt
+fragt ATLAS „Mails verwerfen?“. Das Schema:
 
 ```
 <Projektcode> von|an <Name> <JJMMTT> <Thema>.msg        z. B.  BSP von Muster 261110 Raumaufteilung.msg
@@ -704,7 +712,9 @@ QGIS 3.28; geprüft mit 3.34 LTR). Früher war das Teil von PERMIO; dessen Einst
   *Katasterplan A4* (Layout „Katasterauszug A4“, 1:1000), *Katasterplan A3* (Layout „Katasterauszug A3“, 1:500),
   *Schwarzplan* (DXF, Kartenthema „Schwarzplan“, 300 × 300 m) und *Katasterplan* (DXF, Kartenthema „Katasterplan“,
   150 × 150 m, je Objekt mit Beschriftungen). Layouts, Kartenobjekte und Kartenthemen stehen zur Auswahl, sobald die
-  Vorlage eingelesen ist; was nicht zur Vorlage passt, wird am Plan gemeldet.
+  Vorlage eingelesen ist; was nicht zur Vorlage passt, wird am Plan gemeldet. Gespeichert wird nur, was geändert wurde –
+  Änderungen anderer Rechner bleiben. Lässt sich etwas nicht lesen oder speichern, steht der Grund oben in der Ansicht, und
+  es gilt wieder der gespeicherte Stand; ohne lesbare Einstellungen wird nicht exportiert.
 - **PDF:** das Kartenobjekt des Layouts (Kennung oder das erste) wird auf die Koordinate der Projektadresse
   zentriert – im eingestellten Maßstab, oder mit Breite × Höhe auf genau diesen Ausschnitt (Maßstab ergibt sich).
   Mit Kartenthema folgt die Karte diesem Thema.
@@ -755,7 +765,8 @@ ergänzen) und liest Vorlagen- bzw. Projektordner über den Dateidialog (nur les
 Browser dabei nicht).
 
 Die Desktop-App greift nur auf Ordner zu, die im Dialog gewählt bzw. eingestellt wurden. Sie nutzt die gemeinsamen
-Befehle aller Apps ([packages/core/tauri/commands.rs](../packages/core/tauri/commands.rs)): Ordner und Dateien nur
+Befehle aller Apps ([packages/core/tauri/commands.rs](../packages/core/tauri/commands.rs), Schreiben und Sichern in
+[dateien.rs](../packages/core/tauri/dateien.rs)): Ordner und Dateien nur
 neu anlegen, ersetzen allein die Projektdatei – atomar, nur wenn sie seit dem Einlesen niemand geändert hat, und
 mit Sicherungskopie im App-Ordner (`%LOCALAPPDATA%\de.pendzialek.projektordner\Sicherungen`, die neuesten 200).
 Umbenennen kann sie nur Mails auf ausdrücklichen Klick (nie überschreibend). Löschen kann das Tool nichts.
@@ -786,6 +797,12 @@ unter `projektordner`:
   "projektordner": { "struktur": "Standard", "dateischema": "{PROJEKT_KUERZEL}_{PHASE}_{Plannummer}_{Index}_{Titel}", "presets": ["Jedes Projekt", "Bauantrag"] }
 }
 ```
+
+**Speichern in eine vorhandene Datei.** Jede App liest die `.oap` vorher ein und übernimmt, was die anderen Apps
+inzwischen geändert haben; hat sich die Datei zwischen Lesen und Schreiben geändert, beginnt sie von vorn. Ist die
+Datei nicht lesbar oder gehört sie zu einem anderen Projekt, fragt die App (Abbrechen | Ersetzen | Speichern unter …)
+und legt vor dem Ersetzen eine Sicherungskopie an – still überschrieben wird sie nie. Dateien im Archiv, die eine App
+nicht kennt, reicht sie unverändert durch.
 
 Abschnitte, die eine App nicht kennt (etwa die einer anderen App oder einer neueren Fassung), bleiben beim Lesen
 und Schreiben erhalten. Welche Projektdatei gilt, wenn es mehrere gibt (bis vier Ebenen tief): eine im Ordner der

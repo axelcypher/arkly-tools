@@ -259,8 +259,12 @@ export function App() {
     const id = [...rahmen.current].find(([, f]) => quelle && f.contentWindow === quelle)?.[0] ?? (n.app && appInfo(n.app) ? n.app : null);
     if (!id && n.typ !== PROJEKT_ANLEGEN) return;
     if (n.typ === BEREIT && id) {
-      if (quelle) bereitTabs.current.add(quelle);
-      else bereitFenster.current.add(id);
+      if (quelle) {
+        // lädt der Tab neu („Neu laden“ nach einem Absturz), hört er bis zum nächsten BEREIT nicht: Aufträge warten so lange
+        // (das Fenster des iframes bleibt dasselbe, sein Dokument nicht – `pagehide` meldet dessen Ende)
+        if (!bereitTabs.current.has(quelle)) quelle.addEventListener?.('pagehide', () => bereitTabs.current.delete(quelle), { once: true });
+        bereitTabs.current.add(quelle);
+      } else bereitFenster.current.add(id);
       const offen = warteschlange.current.get(id) ?? [];
       warteschlange.current.delete(id);
       for (const x of offen) zustellen(id, x);
@@ -280,25 +284,28 @@ export function App() {
   const herausloesen = async (id: string) => {
     const info = appInfo(id)!;
     const frame = rahmen.current.get(id);
-    if (
-      status[id]?.dirty &&
-      !(await umzugBestaetigen(
-        id,
-        info.name,
-        status[id].name,
-        'herausloesen',
-        // kann die App gerade nicht speichern: nur Verwerfen anbieten
-        status[id].kannSpeichern === false ? undefined : () => (frame ? speichernImTab(frame, { zeitablauf: antwortetNicht(id) }) : false),
-        status[id].ungespeichert,
-      ))
-    )
-      return;
-    if (tabBrauchtVorbereitung(frame)) {
-      // während des Wartens kein zweites Herauslösen bzw. Schließen dieses Tabs
-      if (schliesstGerade.current.has(id)) return;
-      schliesstGerade.current.add(id);
-      const weiter = await tabVorbereiten(id, 'herauslösen').finally(() => schliesstGerade.current.delete(id));
-      if (!weiter) return;
+    // schon unterwegs (Rückfrage oder Warten offen): kein zweites Herauslösen bzw. Schließen dieses Tabs
+    if (schliesstGerade.current.has(id)) return;
+    schliesstGerade.current.add(id);
+    try {
+      // aktueller Stand – der Menüpunkt kann vor der letzten Meldung der App gebaut sein
+      const s = useRahmen.getState().status[id];
+      if (
+        s?.dirty &&
+        !(await umzugBestaetigen(
+          id,
+          info.name,
+          s.name,
+          'herausloesen',
+          // kann die App gerade nicht speichern: nur Verwerfen anbieten
+          s.kannSpeichern === false ? undefined : () => (frame ? speichernImTab(frame, { zeitablauf: antwortetNicht(id) }) : false),
+          s.ungespeichert,
+        ))
+      )
+        return;
+      if (tabBrauchtVorbereitung(frame) && !(await tabVorbereiten(id, 'herauslösen'))) return;
+    } finally {
+      schliesstGerade.current.delete(id);
     }
     // Tab zu, Sperren frei – dann das Fenster, das die geöffneten Formulare neu sperrt
     herausgeloest(id);

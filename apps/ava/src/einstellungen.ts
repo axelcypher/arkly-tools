@@ -4,7 +4,7 @@
  * nicht nur mit der Struktur eines Büros funktioniert.
  */
 
-import { konfigLesen, konfigSchreibenWennUnveraendert, konfigStand } from '@core/platform/konfig';
+import { bueroName, konfigLesen, konfigSchreibenWennUnveraendert, konfigStand } from '@core/platform/konfig';
 import type { Rechnungsart } from './abrechnung/benennung';
 import { VORGABE_ARTEN, VORGABE_MUSTER } from './abrechnung/benennung';
 import type { PruefVorgaben } from './abrechnung/pruefung';
@@ -142,13 +142,37 @@ export const VORGABE: AvaEinstellungen = {
   lv: { neuesFormat: 'aslv', dateiname: '{PROJEKT_KUERZEL} {DATUM} LV {Gewerk}' },
 };
 
-const istObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+/** Büro für Deckblatt, LV-PDF und Berichte: eigene Angabe, sonst der Büroname aus den gemeinsamen Einstellungen */
+export const bueroAngabe = (e: AvaEinstellungen): string => (e.deckblatt.buero.trim() ? e.deckblatt.buero : bueroName());
 
-/** Gespeichertes über die Vorgabe legen (fehlende Angaben aus der Vorgabe, Ungültiges fällt weg) */
+const istObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+const istText = (x: unknown): x is string => typeof x === 'string';
+
+/**
+ * Werte eines Bereichs, deren Typ nicht zur Vorgabe passt (von Hand geändert, neuere Version), durch die Vorgabe
+ * ersetzen – sonst scheitert erst das Einlesen des Projekts daran. Listen von Texten behalten nur die Texte.
+ */
+function typenPruefen<T extends object>(werte: T, vorgabe: T): T {
+  const aus = { ...werte } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(vorgabe)) {
+    const w = aus[k];
+    if (Array.isArray(v)) {
+      if (!Array.isArray(w)) aus[k] = v;
+      else if (v.every(istText) && !w.every(istText)) aus[k] = w.filter(istText);
+    } else if (typeof w !== typeof v || (typeof w === 'number' && !Number.isFinite(w))) aus[k] = v;
+  }
+  return aus as T;
+}
+
+/**
+ * Gespeichertes über die Vorgabe legen (fehlende Angaben aus der Vorgabe, Ungültiges fällt weg). Bereiche und Angaben,
+ * die diese Version nicht kennt, bleiben stehen.
+ */
 export function einstellungenAus(roh: unknown): AvaEinstellungen {
   const r = istObj(roh) ? roh : {};
-  const teil = <T extends object>(name: string, vorgabe: T): T => (istObj(r[name]) ? { ...vorgabe, ...(r[name] as Partial<T>) } : { ...vorgabe });
+  const teil = <T extends object>(name: string, vorgabe: T): T => (istObj(r[name]) ? typenPruefen({ ...vorgabe, ...(r[name] as Partial<T>) }, vorgabe) : { ...vorgabe });
   const e: AvaEinstellungen = {
+    ...r,
     ablage: teil('ablage', VORGABE.ablage),
     rechnungen: teil('rechnungen', VORGABE.rechnungen),
     pruefung: teil('pruefung', VORGABE.pruefung),
@@ -158,25 +182,57 @@ export function einstellungenAus(roh: unknown): AvaEinstellungen {
     lvDruck: teil('lvDruck', VORGABE.lvDruck),
     lv: teil('lv', VORGABE.lv),
   };
-  if (!Array.isArray(e.lvDruck.bieterfelder) || !e.lvDruck.bieterfelder.every((f) => typeof f === 'string')) e.lvDruck.bieterfelder = VORGABE.lvDruck.bieterfelder;
-  for (const k of ['logo', 'fusszeile', 'erklaerung'] as const) if (typeof e.lvDruck[k] !== 'string') e.lvDruck[k] = VORGABE.lvDruck[k];
-  if (typeof e.lvDruck.logoInKopf !== 'boolean') e.lvDruck.logoInKopf = VORGABE.lvDruck.logoInKopf;
   if (e.lvDruck.stil !== 'klassisch' && e.lvDruck.stil !== 'modern') e.lvDruck.stil = VORGABE.lvDruck.stil;
-  if (!Array.isArray(e.ablage.archive)) e.ablage.archive = VORGABE.ablage.archive;
-  if (!Array.isArray(e.ablage.mailOrdner)) e.ablage.mailOrdner = VORGABE.ablage.mailOrdner;
-  if (!Array.isArray(e.rechnungen.muster) || !e.rechnungen.muster.length) e.rechnungen.muster = VORGABE.rechnungen.muster;
-  if (!Array.isArray(e.rechnungen.arten) || !e.rechnungen.arten.length) e.rechnungen.arten = VORGABE.rechnungen.arten;
-  if (!Array.isArray(e.mail.vorlagen)) e.mail.vorlagen = VORGABE.mail.vorlagen;
-  if (!Array.isArray(e.scan.endungen)) e.scan.endungen = VORGABE.scan.endungen;
+  if (e.lv.neuesFormat !== 'aslv' && e.lv.neuesFormat !== 'oalv') e.lv.neuesFormat = VORGABE.lv.neuesFormat;
+  if (e.pruefung.sicherheitMaengelProzent !== undefined && !Number.isFinite(e.pruefung.sicherheitMaengelProzent)) delete e.pruefung.sicherheitMaengelProzent;
+  if (!e.rechnungen.muster.length) e.rechnungen.muster = VORGABE.rechnungen.muster;
+  e.rechnungen.arten = e.rechnungen.arten.filter((a) => istObj(a) && istText(a.kuerzel) && a.kuerzel.trim()).map((a) => (istText(a.name) ? a : { ...a, name: a.kuerzel }));
+  if (!e.rechnungen.arten.length) e.rechnungen.arten = VORGABE.rechnungen.arten;
+  e.mail.vorlagen = e.mail.vorlagen.filter(istObj).map((v, i) => {
+    const text = (k: keyof MailVorlage, sonst = '') => (istText(v[k]) ? v[k] : sonst);
+    return { ...v, id: text('id', `vorlage${i + 1}`), name: text('name'), an: text('an'), cc: text('cc'), betreff: text('betreff'), text: text('text') };
+  });
   return e;
+}
+
+const gleich = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Inhalt der Datei beim Speichern: Was seit dem Lesen nicht geändert wurde, steht so in der Datei wie vorher – auch
+ * Bereiche und Werte, die diese Version nicht kennt oder nicht lesen kann (sie rechnet dafür mit der Vorgabe).
+ */
+export function fuerDatei(neu: AvaEinstellungen, roh: unknown): Record<string, unknown> {
+  const r = istObj(roh) ? roh : {};
+  const vorher = einstellungenAus(roh) as unknown as Record<string, unknown>;
+  const aus: Record<string, unknown> = { ...r };
+  for (const [bereich, wert] of Object.entries(neu)) {
+    const altRoh = r[bereich];
+    const alt = vorher[bereich];
+    if (altRoh !== undefined && gleich(wert, alt)) continue;
+    if (!istObj(wert) || !istObj(altRoh) || !istObj(alt)) {
+      aus[bereich] = wert;
+      continue;
+    }
+    const teil: Record<string, unknown> = { ...altRoh };
+    for (const k of new Set([...Object.keys(alt), ...Object.keys(wert)])) {
+      if (k in altRoh && gleich(wert[k], alt[k])) continue;
+      if (wert[k] === undefined) delete teil[k];
+      else teil[k] = wert[k];
+    }
+    aus[bereich] = teil;
+  }
+  return aus;
 }
 
 /** Stand der Datei beim letzten Lesen (`undefined` = noch nicht gelesen) – zum Vergleich vor dem Speichern */
 let stand: string | null | undefined;
+/** Inhalt der Datei beim letzten Lesen bzw. Speichern */
+let gelesen: unknown;
 
 export async function einstellungenLaden(): Promise<AvaEinstellungen> {
   const roh = await konfigLesen('ava');
   stand = konfigStand(roh);
+  gelesen = roh;
   return einstellungenAus(roh);
 }
 
@@ -190,13 +246,19 @@ export class EinstellungenKonflikt extends Error {
 
 /** Speichern nur, wenn die Datei seit dem Lesen unverändert ist (mehrere Rechner einer Netzwerkinstallation) */
 export async function einstellungenSpeichern(e: AvaEinstellungen): Promise<void> {
-  if (stand === undefined) stand = konfigStand(await konfigLesen('ava'));
-  const r = await konfigSchreibenWennUnveraendert('ava', e, stand);
+  if (stand === undefined) {
+    gelesen = await konfigLesen('ava');
+    stand = konfigStand(gelesen);
+  }
+  const datei = fuerDatei(e, gelesen);
+  const r = await konfigSchreibenWennUnveraendert('ava', datei, stand);
   if (!r.ok) {
     stand = konfigStand(r.aktuell);
+    gelesen = r.aktuell;
     throw new EinstellungenKonflikt();
   }
   stand = r.stand;
+  gelesen = datei;
 }
 
 /** Liegt ein Pfad (relativ, „/“) in einem Archivordner? */

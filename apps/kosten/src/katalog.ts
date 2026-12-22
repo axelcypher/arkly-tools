@@ -1,6 +1,7 @@
-import type { KostenBezug, KostenPosition, KostenStufe } from '@core/model';
+import type { Kosten, KostenBezug, KostenPosition, KostenStufe } from '@core/model';
 import { KOSTEN_BEZUEGE, newId } from '@core/model';
 import { istRisiko, kgName, standardBezug } from './din276';
+import { mwstPruefen } from './kosten';
 import { MENGEN_INFO } from './mengen';
 
 /**
@@ -28,6 +29,10 @@ export interface Katalog {
   stand?: string;
   /** Baupreisindex zum Preisstand der Kennwerte */
   index?: number;
+  /** Kennwerte enthalten die Umsatzsteuer (true) bzw. sind netto (false); ohne Angabe unbekannt (ältere Kataloge) */
+  brutto?: boolean;
+  /** in den Kennwerten enthaltener Umsatzsteuersatz [%], nur bei brutto */
+  mwst?: number;
   eintraege: KatalogEintrag[];
 }
 
@@ -53,6 +58,30 @@ export function katalogSpeichern(k: Katalog | null): boolean {
 }
 
 /* ---------- Lesen ---------- */
+
+/**
+ * Text einer Katalogdatei aus ihren Bytes: UTF-8 (mit oder ohne Kennung), Excel „Unicode Text“ (UTF-16) und sonst
+ * Windows-1252 – so schreibt Excel „CSV (Trennzeichen-getrennt)“. Bytes, die kein gültiges UTF-8 sind, sind nie UTF-8.
+ */
+export function textAusBytes(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+/** Angabe zur Umsatzsteuer im CSV-Kopf: „netto“, „brutto 19 %“, „enthalten“, „nicht enthalten“ – sonst unbekannt */
+function umsatzsteuerAus(text: string): Pick<Katalog, 'brutto' | 'mwst'> {
+  if (/netto|nicht|ohne|nein|zzgl|exkl/i.test(text)) return { brutto: false };
+  if (!/brutto|enthalten|inkl|ja/i.test(text)) return {};
+  const satz = zahl(/\d+(?:[.,]\d+)?/.exec(text)?.[0]);
+  return { brutto: true, ...(satzGueltig(satz) ? { mwst: satz } : {}) };
+}
+
+const satzGueltig = (v: number | undefined): v is number => v !== undefined && v >= 0 && v <= 100;
 
 /**
  * Zahl aus einer Zelle, je Zelle erkannt: Stehen Punkt und Komma darin, ist das zuletzt stehende das Dezimalzeichen
@@ -124,6 +153,8 @@ function leseJson(text: string): Katalog {
     ...(typeof o.quelle === 'string' && o.quelle ? { quelle: o.quelle } : {}),
     ...(typeof o.stand === 'string' && o.stand ? { stand: o.stand } : {}),
     ...(index !== undefined ? { index } : {}),
+    ...(typeof o.brutto === 'boolean' ? { brutto: o.brutto } : {}),
+    ...(o.brutto === true && satzGueltig(zahl(o.mwst)) ? { mwst: zahl(o.mwst) } : {}),
     eintraege,
   };
 }
@@ -131,7 +162,7 @@ function leseJson(text: string): Katalog {
 const CSV_SPALTEN = ['KG', 'Bezeichnung', 'Bezug', 'Grundlage', 'von', 'Mittel', 'bis', 'Bemerkung'];
 
 /** Trennzeichen der CSV: Semikolon (Excel, deutsch), sonst Komma – nach der ersten Zeile ohne „#“ */
-const csvTrenner = (text: string) => ((text.split('\n').find((l) => l.trim() && !l.startsWith('#')) ?? '').includes(';') ? ';' : ',');
+const csvTrenner = (text: string) => ((text.split(/\r\n?|\n/).find((l) => l.trim() && !/^"?#/.test(l)) ?? '').includes(';') ? ';' : ',');
 
 function csvZeilen(text: string, sep: string): string[][] {
   const rows: string[][] = [];
@@ -146,8 +177,11 @@ function csvZeilen(text: string, sep: string): string[][] {
         i++;
       } else if (c === '"') q = false;
       else cell += c;
-    } else if (c === '"') q = true;
-    else if (c === sep) {
+    } else if (c === '"' && !cell.trim()) {
+      // nur am Anfang der Zelle ein Textzeichen (wie Excel) – „Büro "Mitte"“ ist gewöhnlicher Text
+      cell = '';
+      q = true;
+    } else if (c === sep) {
       row.push(cell);
       cell = '';
     } else if (c === '\n' || c === '\r') {
@@ -167,7 +201,7 @@ function csvZeilen(text: string, sep: string): string[][] {
 
 /**
  * CSV (Excel, Semikolon, Dezimalkomma): Kopfzeilen „# Name: …“, „# Quelle: …“, „# Stand: …“, „# Index: …“,
- * dann die Spalten KG; Bezeichnung; Bezug; Grundlage; von; Mittel; bis; Bemerkung. Mit Komma als Trennzeichen
+ * „# Umsatzsteuer: netto“ bzw. „brutto 19 %“, dann die Spalten KG; Bezeichnung; Bezug; Grundlage; von; Mittel; bis; Bemerkung. Mit Komma als Trennzeichen
  * gilt der Punkt als Dezimalzeichen.
  */
 function leseCsv(text: string, dateiname: string): Katalog {
@@ -178,11 +212,12 @@ function leseCsv(text: string, dateiname: string): Katalog {
   const dezimalpunkt = sep === ',';
   for (const r of csvZeilen(inhalt, sep)) {
     const erste = (r[0] ?? '').trim();
-    const meta = /^#\s*(name|quelle|stand|index)\s*:\s*(.*)$/i.exec(r.join(';').trim());
+    const meta = /^#\s*(name|quelle|stand|index|umsatzsteuer)\s*:\s*(.*)$/i.exec(r.join(sep).trim());
     if (meta) {
-      const wert = meta[2].replace(/;+$/, '').trim();
+      const wert = meta[2].replace(sep === ';' ? /;+$/ : /,+$/, '').trim();
       const f = meta[1].toLowerCase();
       if (f === 'index') k.index = zahl(wert, dezimalpunkt);
+      else if (f === 'umsatzsteuer') Object.assign(k, umsatzsteuerAus(wert));
       else if (wert) (k as unknown as Record<string, string>)[f] = wert;
       continue;
     }
@@ -225,11 +260,14 @@ function bezugText(e: KatalogEintrag): string {
 }
 
 export function katalogCsv(k: Katalog): string {
+  // Kopfzeilen wie jede Zelle schützen (Semikolon, Anführungszeichen), Umbrüche als Leerzeichen
+  const kopf = (name: string, v: string | undefined) => csvZelle(`# ${name}: ${(v ?? '').replace(/\s+/g, ' ')}`);
   const zeilen = [
-    `# Name: ${k.name}`,
-    `# Quelle: ${k.quelle ?? ''}`,
-    `# Stand: ${k.stand ?? ''}`,
-    `# Index: ${k.index !== undefined ? k.index.toLocaleString('de-DE') : ''}`,
+    kopf('Name', k.name),
+    kopf('Quelle', k.quelle),
+    kopf('Stand', k.stand),
+    `# Index: ${csvZelle(k.index)}`,
+    ...(k.brutto === undefined ? [] : [`# Umsatzsteuer: ${k.brutto ? `brutto${k.mwst !== undefined ? ` ${csvZelle(k.mwst)} %` : ''}` : 'netto'}`]),
     CSV_SPALTEN.join(';'),
     ...k.eintraege.map((e) => [e.kg, e.bezeichnung, bezugText(e), e.basis?.join('+') ?? '', e.von, e.mittel, e.bis, e.bemerkung].map(csvZelle).join(';')),
   ];
@@ -248,6 +286,108 @@ export function positionAusEintrag(e: KatalogEintrag, k: Pick<Katalog, 'name' | 
   p.quelle = [k.name, k.stand].filter(Boolean).join(', ');
   if (e.bemerkung) p.bemerkung = e.bemerkung;
   return p;
+}
+
+export interface Uebernahme {
+  positionen: KostenPosition[];
+  /** Änderungen an den Grundlagen des Projekts (Katalog, Index, brutto) – sie ändern keine vorhandene Position */
+  patch: Partial<Kosten>;
+  /** was der Anwender vor der Übernahme wissen muss (Umrechnung, fehlende Angaben); leer = Werte unverändert */
+  meldungen: string[];
+}
+
+const gueltig = (v: number | undefined): v is number => v !== undefined && Number.isFinite(v) && v > 0;
+const text = (v: number) => v.toLocaleString('de-DE', { maximumFractionDigits: 4 });
+const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
+
+/**
+ * Einträge als Positionen übernehmen. Index und „Kennwerte enthalten die Umsatzsteuer“ gelten im Projekt für alle
+ * Positionen gemeinsam. Weicht der Katalog davon ab, werden deshalb die neuen Werte umgerechnet (mit Vermerk an der
+ * Position); vorhandene Positionen behalten Kennwert und Kosten. In ein Projekt ohne Kennwerte kommen Index und
+ * Umsatzsteuer-Angabe des Katalogs mit. Pauschalen folgen nur der Umsatzsteuer, Prozentsätze nichts von beidem.
+ */
+export function uebernahmeAus(k: Kosten | undefined, katalog: Katalog, eintraege: KatalogEintrag[]): Uebernahme {
+  const mitWert = (k?.positionen ?? []).filter((p) => p.bezug !== 'prozent' && (p.von !== undefined || p.mittel !== undefined || p.bis !== undefined));
+  const patch: Partial<Kosten> = {};
+  const meldungen: string[] = [];
+  const vermerke: { index?: string; ust?: string } = {};
+
+  /* Baupreisindex */
+  const kIndex = gueltig(katalog.index) ? katalog.index : undefined;
+  let basis = gueltig(k?.indexBasis) ? k.indexBasis : undefined;
+  let fIndex = 1;
+  let katalogMitnehmen = true;
+  if (basis === undefined && kIndex !== undefined && k?.indexBasis === undefined) {
+    // ohne Basis gilt für vorhandene Kennwerte der Faktor 1, sie stehen also auf dem Stand des aktuellen Index
+    if (gueltig(k?.indexAktuell) && mitWert.some((p) => p.bezug !== 'pauschal')) basis = k.indexAktuell;
+    else {
+      patch.indexBasis = kIndex;
+      if (mitWert.some((p) => p.bezug !== 'pauschal'))
+        meldungen.push(`Der Baupreisindex ${text(kIndex)} des Katalogs gilt danach als Stand aller Kennwerte im Projekt, auch der vorhandenen – bitte prüfen.`);
+    }
+  }
+  const abhaengig = eintraege.some((e) => e.bezug !== 'prozent' && e.bezug !== 'pauschal');
+  if (basis !== undefined && kIndex !== undefined && Math.abs(kIndex - basis) > 1e-9) {
+    fIndex = basis / kIndex;
+    vermerke.index = `Index ${text(kIndex)} → ${text(basis)}`;
+    katalogMitnehmen = false;
+    if (abhaengig)
+      meldungen.push(
+        `Der Katalog steht auf Baupreisindex ${text(kIndex)}, die Kennwerte des Projekts auf ${text(basis)}. Die übernommenen Kennwerte werden auf den Index des Projekts umgerechnet (× ${text(fIndex)}); Pauschalen bleiben unverändert.`,
+      );
+  } else if (basis !== undefined && kIndex === undefined) {
+    katalogMitnehmen = false;
+    if (abhaengig)
+      meldungen.push(`Der Katalog nennt keinen Baupreisindex. Die Kennwerte werden unverändert übernommen und wie die übrigen vom Index ${text(basis)} aus fortgeschrieben – bitte prüfen.`);
+  }
+
+  /* Umsatzsteuer */
+  let brutto = !!k?.kennwerteBrutto;
+  if (katalog.brutto !== undefined && !mitWert.length && brutto !== katalog.brutto) {
+    brutto = katalog.brutto;
+    patch.kennwerteBrutto = brutto || undefined;
+  }
+  const satz = mwstPruefen(k).mwst;
+  const kSatz = katalog.mwst ?? satz;
+  let fUst = 1;
+  if (katalog.brutto !== undefined) fUst = (brutto ? 1 + satz / 100 : 1) / (katalog.brutto ? 1 + kSatz / 100 : 1);
+  if (Math.abs(fUst - 1) > 1e-9) {
+    const von = katalog.brutto ? `brutto ${text(kSatz)} %` : 'netto';
+    const nach = brutto ? `brutto ${text(satz)} %` : 'netto';
+    vermerke.ust = `${von} → ${nach}`;
+    if (eintraege.some((e) => e.bezug !== 'prozent')) meldungen.push(`Die Kennwerte des Katalogs sind ${von}, die des Projekts ${nach}. Die übernommenen Werte werden umgerechnet (× ${text(fUst)}).`);
+  } else if (katalog.brutto === undefined && brutto && eintraege.some((e) => e.bezug !== 'prozent')) {
+    meldungen.push('Der Katalog nennt nicht, ob seine Kennwerte die Umsatzsteuer enthalten. Sie gelten wie die übrigen Kennwerte des Projekts als brutto – bitte prüfen.');
+  }
+
+  const positionen = eintraege.map((e) => {
+    const p = positionAusEintrag(e, katalog);
+    if (e.bezug === 'prozent') return p;
+    const fi = e.bezug === 'pauschal' ? 1 : fIndex;
+    const f = fi * fUst;
+    if (f === 1) return p;
+    for (const w of ['von', 'mittel', 'bis'] as const) if (p[w] !== undefined) p[w] = r6(p[w] * f);
+    const vermerk = `umgerechnet: ${[fi !== 1 && vermerke.index, vermerke.ust].filter(Boolean).join(', ')}`;
+    p.bemerkung = [p.bemerkung, vermerk].filter(Boolean).join('; ');
+    return p;
+  });
+  // Der Katalog der Grundlagen gehört zum Index der Kennwerte; weitere nennen die Grundlagen über die Positionen
+  if (katalogMitnehmen) patch.katalog = { name: katalog.name, ...(katalog.quelle ? { quelle: katalog.quelle } : {}), ...(katalog.stand ? { stand: katalog.stand } : {}) };
+  return { positionen, patch, meldungen };
+}
+
+/** Kennwerte der Positionen eines Projekts als Katalog, mit Index und Umsatzsteuer-Angabe des Projekts */
+export function katalogAusProjekt(projektName: string, k: Kosten, standText: (iso: string) => string): Katalog {
+  const stand = k.katalog?.stand ?? (k.datum ? standText(k.datum) : undefined);
+  return {
+    name: k.katalog?.name ?? `Kennwerte ${projektName}`,
+    quelle: k.katalog?.quelle ?? `Projekt ${projektName}`,
+    ...(stand ? { stand } : {}),
+    ...(k.indexBasis !== undefined ? { index: k.indexBasis } : {}),
+    brutto: !!k.kennwerteBrutto,
+    ...(k.kennwerteBrutto ? { mwst: mwstPruefen(k).mwst } : {}),
+    eintraege: k.positionen.map(eintragAusPosition),
+  };
 }
 
 export function eintragAusPosition(p: KostenPosition): KatalogEintrag {

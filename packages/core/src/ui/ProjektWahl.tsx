@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { readProjectFile } from '../archive';
 import type { Project, ProjectMeta } from '../model';
 import { createProject, leereMeta } from '../model';
-import type { AllgemeineEinstellungen } from '../platform/konfig';
-import { allgemeinAendern, allgemeinLaden, angeheftetLesen, anheftenUmschalten, zuletztMerken } from '../platform/konfig';
+import { allgemeinAendern, angeheftetLesen, anheftenUmschalten, gleicherPfad, zuletztMerken } from '../platform/konfig';
+import { konfigBereichNeuLesen, useAllgemein } from '../platform/konfigHooks';
 import { logger } from '../platform/log';
 import { projektAnlegenMoeglich, projektAnlegenStarten } from '../platform/rahmen';
 import type { ProjektordnerZugriff } from '../platform/projektordner';
@@ -32,6 +32,8 @@ export interface GewaehltesProjekt {
   /** die Projektdatei wurde eben erst angelegt (Stammdaten-Dialog) */
   neu: boolean;
 }
+
+const fehlerAus = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const isoHeute = () => {
   const d = new Date();
@@ -78,7 +80,9 @@ export function ProjektWahl({
   nurOrdner?: boolean;
 }) {
   const fs = fsVorgabe ?? (hatOrdnerzugriff() ? tauriProjektordner : null);
-  const [allgemein, setAllgemein] = useState<AllgemeineEinstellungen | null>(null);
+  // folgt Änderungen aus dem Einstellungsdialog, anderen Tabs und von anderen Rechnern
+  const einstellungen = useAllgemein();
+  const allgemein = einstellungen.geladen ? einstellungen.wert : null;
   const [fehler, setFehler] = useState<string | null>(null);
   const [laeuft, setLaeuft] = useState<string | null>(null);
   useEscSchliessen(onSchliessen);
@@ -87,17 +91,9 @@ export function ProjektWahl({
 
   useEffect(() => {
     let aktuell = true;
-    void angeheftetLesen().then((a) => aktuell && setAngeheftet(a));
-    return () => {
-      aktuell = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let aktuell = true;
-    allgemeinLaden().then(
-      (a) => aktuell && setAllgemein(a),
-      (e) => aktuell && setFehler(`Einstellungen nicht lesbar: ${e instanceof Error ? e.message : String(e)}`),
+    void angeheftetLesen().then(
+      (a) => aktuell && setAngeheftet(a),
+      (e) => log.warn('Angeheftete Projekte nicht lesbar', e),
     );
     return () => {
       aktuell = false;
@@ -125,9 +121,10 @@ export function ProjektWahl({
       if (!r) throw new Error(`${pfad}: nicht gefunden`);
       project = readProjectFile(r.daten);
     }
-    void zuletztMerken(ordner, app).catch(() => undefined);
+    // erst merken, wenn die App das Projekt übernommen hat – scheitert sie, gilt es nicht als geöffnet
+    await onGewaehlt({ project, datei: verbinde(ordner, pfad), ordner, neu });
     log.info(`Projekt geöffnet: ${verbinde(ordner, pfad)}`, { neu });
-    onGewaehlt({ project, datei: verbinde(ordner, pfad), ordner, neu });
+    void zuletztMerken(ordner, app).catch((e) => log.warn('„Zuletzt geöffnet“ nicht gespeichert', e));
   };
 
   const oeffnen = async (ordner: string) => {
@@ -143,7 +140,7 @@ export function ProjektWahl({
         setDialog({ ordner, meta: { ...leereMeta(), projektcode: n.nummer ?? '', ...(n.kurzname ? { kurzname: n.kurzname } : {}) } });
       }
     } catch (e) {
-      setFehler(e instanceof Error ? e.message : String(e));
+      setFehler(fehlerAus(e));
     } finally {
       setLaeuft(null);
     }
@@ -157,7 +154,12 @@ export function ProjektWahl({
     if (!(await projektdateiAnlegen(fs, ordner, pfad, p, app))) throw new Error(`Es gibt schon eine Datei ${pfad} – bitte das Projekt neu öffnen.`);
     log.info(`Projektdatei angelegt: ${verbinde(ordner, pfad)}`);
     setDialog(null);
-    await geladen(ordner, pfad, true);
+    // der Dialog ist zu: ein Fehler beim Öffnen steht in der Übersicht
+    try {
+      await geladen(ordner, pfad, true);
+    } catch (e) {
+      setFehler(fehlerAus(e));
+    }
   };
 
   /** Kontextmenü je Projekt: öffnen, Projektordner im Dateimanager öffnen, anheften bzw. lösen */
@@ -165,16 +167,31 @@ export function ProjektWahl({
     const dran = angeheftet.some((a) => a.toLowerCase() === p.schluessel.toLowerCase());
     return [
       { label: 'Öffnen', symbol: 'ordnerOffen', aktion: () => void oeffnen(p.schluessel) },
-      { label: 'Projektordner öffnen', symbol: 'ordnerOffen', aktion: () => void ordnerZeigen(p.schluessel).catch((e) => setFehler(e instanceof Error ? e.message : String(e))) },
-      { label: dran ? 'Lösen' : 'Anheften', symbol: 'stern', titel: 'Angeheftete Projekte stehen vorne – in allen Apps', aktion: () => void anheftenUmschalten(p.schluessel).then(setAngeheftet) },
+      { label: 'Projektordner öffnen', symbol: 'ordnerOffen', aktion: () => void ordnerZeigen(p.schluessel).catch((e) => setFehler(fehlerAus(e))) },
+      {
+        label: dran ? 'Lösen' : 'Anheften',
+        symbol: 'stern',
+        titel: 'Angeheftete Projekte stehen vorne – in allen Apps',
+        aktion: () => void anheftenUmschalten(p.schluessel).then(setAngeheftet, (e) => setFehler(`Nicht gespeichert: ${fehlerAus(e)}`)),
+      },
     ];
   };
 
   const stammordnerWaehlen = async () => {
-    const p = await ordnerWaehlen('Stammordner mit den Projektordnern wählen');
-    if (!p) return;
-    setAllgemein(await allgemeinAendern({ projekte: [...(allgemein?.projekte ?? []), p] }));
+    try {
+      const p = await ordnerWaehlen('Stammordner mit den Projektordnern wählen');
+      // vom frisch gelesenen Stand aus: ein anderer Rechner kann inzwischen einen eingetragen haben
+      if (p) await allgemeinAendern((a) => ({ projekte: a.projekte.some((x) => gleicherPfad(x, p)) ? a.projekte : [...a.projekte, p] }));
+    } catch (e) {
+      setFehler(`Stammordner nicht gespeichert: ${fehlerAus(e)}`);
+    }
   };
+
+  /** Reihenfolge ändern: nur, was es noch gibt; anderswo Ergänztes bleibt (hinten) */
+  const stammordnerOrdnen = (neu: string[]) =>
+    void allgemeinAendern((a) => ({
+      projekte: [...neu.filter((x) => a.projekte.some((y) => gleicherPfad(x, y))), ...a.projekte.filter((x) => !neu.some((y) => gleicherPfad(x, y)))],
+    })).catch((e) => setFehler(`Reihenfolge nicht gespeichert: ${fehlerAus(e)}`));
 
   if (!fs) {
     return (
@@ -198,9 +215,10 @@ export function ProjektWahl({
       <div className="pw-ebene">
         <Flaeche>
           <Karte className="pa" titel="Projekte">
-            <p className={fehler ? 'warning' : 'busy'} role={fehler ? 'alert' : 'status'}>
-              {fehler ?? 'Einstellungen werden gelesen …'}
+            <p className={einstellungen.fehler ? 'warning' : 'busy'} role={einstellungen.fehler ? 'alert' : 'status'}>
+              {einstellungen.fehler ? `Einstellungen nicht lesbar: ${einstellungen.fehler}` : 'Einstellungen werden gelesen …'}
             </p>
+            {einstellungen.fehler && <button onClick={() => void konfigBereichNeuLesen('allgemein')}>Erneut lesen</button>}
           </Karte>
         </Flaeche>
       </div>
@@ -234,7 +252,7 @@ export function ProjektWahl({
           // ein mit dem Assistenten von ATLAS angelegtes Projekt gleich öffnen
           onAngelegt={(ordner) => void oeffnen(ordner)}
           // Stammordner per Ziehen umsortieren – gilt für alle Apps (gemeinsame Einstellung); der erste nimmt neue Projekte auf
-          onGruppenOrdnen={(projekte) => void allgemeinAendern({ projekte }).then(setAllgemein, (e) => setFehler(e instanceof Error ? e.message : String(e)))}
+          onGruppenOrdnen={stammordnerOrdnen}
           neu={onNeu && !rahmenAnlegen ? { text: 'Neues Projekt', aktion: onNeu, titel: 'Neues, leeres Projekt – gespeichert wird später als Datei' } : undefined}
           weitere={onNeu && rahmenAnlegen ? [{ text: 'Leeres Projekt', titel: 'Neues, leeres Projekt ohne Projektordner – gespeichert wird später als Datei', aktion: onNeu }] : undefined}
           dateiOeffnen={onDateiOeffnen ? { aktion: onDateiOeffnen, titel: `${dateiHinweis ?? 'Projektdatei'} über den Dateidialog öffnen (Strg+O)` } : undefined}

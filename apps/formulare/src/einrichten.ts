@@ -31,10 +31,10 @@ export const useEinrichten = create<EinrichtenState>((set, get) => ({
   setBaumOffen: (baumOffen) => set({ baumOffen }),
   auswaehlen: (id, erweitern = false) => {
     const a = get().auswahl;
-    if (!erweitern) set({ auswahl: [id] });
-    else set({ auswahl: a.includes(id) ? a.filter((x) => x !== id) : [...a, id] });
+    // ein begonnenes „Feld im Formular wählen“ gehört zur bisherigen Auswahl – mit ihr endet es
+    get().setAuswahl(!erweitern ? [id] : a.includes(id) ? a.filter((x) => x !== id) : [...a, id]);
   },
-  setAuswahl: (auswahl) => set({ auswahl }),
+  setAuswahl: (auswahl) => set({ auswahl, waehlen: null }),
   feldWaehlen: (fertig) => set({ waehlen: fertig }),
   waehlenAbbrechen: () => set({ waehlen: null }),
 }));

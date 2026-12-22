@@ -9,6 +9,7 @@
 
 import { create } from 'zustand';
 import { pfadText, pfadWerteLaden } from '@core/einstellungen/pfade';
+import { phaseQuelle, projektPlanphase } from '@core/planphase';
 import { artDerFassung } from '@core/fassung';
 import { openFileWithPath } from '@core/platform/files';
 import { konfigAendern, konfigBeobachten, konfigLesen, konfigNeuLesen } from '@core/platform/konfig';
@@ -103,6 +104,12 @@ export interface KatasterState {
   fs: ProjektordnerZugriff;
   qgis: QgisZugriff;
   einstellungen: KatasterEinstellungen;
+  /** die Einstellungen sind gelesen – vorher wird nichts geschrieben */
+  geladen: boolean;
+  /** Lesen der Einstellungen gescheitert: der Grund (angezeigt werden die zuletzt gültigen bzw. die Vorgaben) */
+  ladeFehler: string | null;
+  /** die letzte Änderung wurde nicht gespeichert: der Grund – angezeigt wird wieder der gespeicherte Stand */
+  speicherFehler: string | null;
   programm: string;
   /** globale Vorlage, ausgelesen (Layouts, Themen) */
   vorlageInfo: { pfad: string; info: VorlageInfo | null; fehler: string | null } | null;
@@ -147,15 +154,44 @@ const infoCache = new WeakMap<Uint8Array, VorlageInfo | null>();
 export const useKataster = create<KatasterState>()((set, get) => {
   /** Laufkennung von projektWaehlen: jeder Aufruf (auch null) macht frühere, noch lesende ungültig */
   let projektLauf = 0;
-  const speichern = async (e: KatasterEinstellungen) => {
-    set({ einstellungen: e });
+  /** Änderung als Funktion: liefert nur die geänderten Felder zum jeweils gültigen Stand (ohne Nebenwirkungen) */
+  type Aenderung = (e: KatasterEinstellungen) => Partial<KatasterEinstellungen>;
+  /** gespeicherter Stand und die Änderungen, deren Schreiben noch läuft – angezeigt wird beides zusammen */
+  let gespeichert: KatasterEinstellungen | null = null;
+  const laufend: Aenderung[] = [];
+  /** zählt beendete Schreibvorgänge – ein Lesen, das davor begann, ist überholt */
+  let geschrieben = 0;
+  const zeigen = (stand: KatasterEinstellungen) => {
+    gespeichert = stand;
+    set({ einstellungen: laufend.reduce((e, f) => ({ ...e, ...f(e) }), stand) });
+  };
+  /**
+   * Änderung speichern: frisch lesen und nur die geänderten Felder eintragen – was ein anderer Rechner inzwischen geändert
+   * hat, bleibt. Scheitert es, gilt wieder der gespeicherte Stand, und `speicherFehler` nennt den Grund.
+   */
+  const speichern = async (aenderung: Aenderung) => {
+    if (!get().geladen) await get().laden();
+    if (!get().geladen) {
+      set({ speicherFehler: 'Änderung nicht gespeichert: Die Einstellungen der Katasterpläne ließen sich nicht lesen.' });
+      return;
+    }
+    if (!laufend.length) gespeichert = get().einstellungen;
+    laufend.push(aenderung);
+    set({ einstellungen: { ...get().einstellungen, ...aenderung(get().einstellungen) } });
+    let neu: KatasterEinstellungen | null = null;
+    let fehler: string | null = null;
     try {
-      await konfigAendern(KATASTER_BEREICH, (roh) => ({ ...((roh ?? {}) as Record<string, unknown>), ...e }));
+      neu = katasterAus(await konfigAendern(KATASTER_BEREICH, (roh) => ({ ...((roh ?? {}) as Record<string, unknown>), ...aenderung(katasterAus(roh)) })));
     } catch (err) {
+      fehler = `Änderung nicht gespeichert: ${fehlertext(err)}`;
       log.warn(`Einstellungen der Katasterpläne nicht geschrieben: ${fehlertext(err)}`);
     }
+    geschrieben++;
+    laufend.splice(laufend.indexOf(aenderung), 1);
+    set({ speicherFehler: fehler });
+    zeigen(neu ?? gespeichert ?? get().einstellungen);
   };
-  const plaeneSetzen = (f: (p: KatasterPlan[]) => KatasterPlan[]) => speichern({ ...get().einstellungen, plaene: f(get().einstellungen.plaene) });
+  const plaeneSetzen = (f: (p: KatasterPlan[]) => KatasterPlan[]) => speichern((e) => ({ plaene: f(e.plaene) }));
   const fehlschlag = (text: string): PlanAusgang[] => {
     set({ ausgang: { plaene: [], meldung: text } });
     return [];
@@ -200,9 +236,16 @@ export const useKataster = create<KatasterState>()((set, get) => {
       );
 
     // Vorhandene Dateien: überspringen oder mit neuem Namen ablegen – im Projektordner wird nichts überschrieben
-    const da = async (rel: string) => !!(await fs.liesMitStand(basis, rel).catch(() => null));
-    const vorhanden: KatasterPlan[] = [];
-    for (const p of plaene) if (await da(relativ.get(p.id)!)) vorhanden.push(p);
+    // (nur auflisten, nicht lesen; ist der Projektordner nicht erreichbar, gleich melden statt erst nach dem Rechnen)
+    const tiefe = Math.max(...[...relativ.values()].map((r) => r.split('/').length));
+    let belegteDateien: Set<string>;
+    try {
+      belegteDateien = new Set((await fs.liste(basis, tiefe)).map((e) => e.pfad.toLowerCase()));
+    } catch (e) {
+      return fehlschlag(`Der Projektordner ließ sich nicht prüfen: ${fehlertext(e)}`);
+    }
+    const da = (rel: string) => belegteDateien.has(rel.toLowerCase());
+    const vorhanden = plaene.filter((p) => da(relativ.get(p.id)!));
     let auswahl = plaene;
     if (vorhanden.length) {
       const antwort = await fragen({
@@ -223,7 +266,7 @@ export const useKataster = create<KatasterState>()((set, get) => {
           const punkt = alt.lastIndexOf('.');
           for (let i = 2; ; i++) {
             const kandidat = `${alt.slice(0, punkt)} (${i})${alt.slice(punkt)}`;
-            if (!belegt.has(kandidat.toLowerCase()) && !(await da(kandidat))) {
+            if (!belegt.has(kandidat.toLowerCase()) && !da(kandidat)) {
               relativ.set(p.id, kandidat);
               belegt.add(kandidat.toLowerCase());
               break;
@@ -267,6 +310,9 @@ export const useKataster = create<KatasterState>()((set, get) => {
     fs: tauriProjektordner,
     qgis: tauriQgis,
     einstellungen: structuredClone(VORGABE_KATASTER),
+    geladen: false,
+    ladeFehler: null,
+    speicherFehler: null,
     programm: programmLesen(),
     vorlageInfo: null,
     projekt: null,
@@ -275,24 +321,38 @@ export const useKataster = create<KatasterState>()((set, get) => {
 
     laden: async () => {
       try {
-        let roh = await konfigLesen(KATASTER_BEREICH);
-        if (!roh) {
-          // früher in PERMIO: einmalig übernehmen
-          const alt = (((await konfigLesen('formulare')) ?? {}) as Record<string, unknown>).kataster;
-          if (alt) {
-            roh = alt;
-            await konfigAendern(KATASTER_BEREICH, () => alt as Record<string, unknown>);
-            log.info('Einstellungen der Katasterpläne aus PERMIO (Formulare) übernommen');
+        let roh: unknown;
+        let stand: number;
+        // während des Lesens gespeichert: der gelesene Stand ist überholt
+        do {
+          stand = geschrieben;
+          roh = await konfigLesen(KATASTER_BEREICH);
+          if (!roh) {
+            // früher in PERMIO: einmalig übernehmen
+            const alt = (((await konfigLesen('formulare')) ?? {}) as Record<string, unknown>).kataster;
+            if (alt) {
+              roh = alt;
+              try {
+                // hat ein anderer Rechner sie inzwischen angelegt, gelten seine
+                roh = await konfigAendern(KATASTER_BEREICH, (da) => (da ?? alt) as Record<string, unknown>);
+                log.info('Einstellungen der Katasterpläne aus PERMIO (Formulare) übernommen');
+              } catch (e) {
+                // nicht schreibbar (Notbetrieb): sie gelten trotzdem, übernommen wird beim nächsten Laden
+                log.warn(`Einstellungen der Katasterpläne aus PERMIO nicht übernommen: ${fehlertext(e)}`);
+              }
+            }
           }
-        }
-        set({ einstellungen: katasterAus(roh) });
+        } while (stand !== geschrieben);
+        zeigen(katasterAus(roh));
+        set({ geladen: true, ladeFehler: null });
       } catch (e) {
         log.warn(`Einstellungen der Katasterpläne nicht lesbar: ${fehlertext(e)}`);
+        set({ ladeFehler: `Einstellungen nicht lesbar: ${fehlertext(e)}` });
       }
       await get().vorlageInfoLaden();
     },
     aendern: async (patch) => {
-      await speichern({ ...get().einstellungen, ...patch });
+      await speichern(() => patch);
       if ('vorlage' in patch) await get().vorlageInfoLaden();
     },
     planAendern: (id, patch) => plaeneSetzen((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p))),
@@ -422,7 +482,8 @@ export const useKataster = create<KatasterState>()((set, get) => {
 
     namensteile: () => {
       const projekt = get().projekt;
-      const meta = projekt?.oap?.projekt.meta;
+      const oap = projekt?.oap?.projekt;
+      const meta = oap?.meta;
       return {
         kuerzel: meta?.projektcode?.trim() || projekt?.name || '',
         art: meta?.antrag ? artDerFassung(meta.antrag.name) : '',
@@ -430,6 +491,8 @@ export const useKataster = create<KatasterState>()((set, get) => {
         kurzname: meta?.kurzname,
         vorhaben: meta?.vorhaben,
         bearbeiter: meta?.bearbeiter,
+        // Name und Leistungsphase nach dem Namensschema des Projekts, sonst dem des Büros
+        phase: phaseQuelle(projektPlanphase(oap)),
       };
     },
 
@@ -449,6 +512,9 @@ export const useKataster = create<KatasterState>()((set, get) => {
       if (!get().projekt || get().laeuft) return [];
       set({ laeuft: true, ausgang: null });
       try {
+        if (!get().geladen) await get().laden();
+        // ohne die Einstellungen des Büros nicht mit den Vorgaben exportieren
+        if (!get().geladen) return fehlschlag(get().ladeFehler ?? 'Die Einstellungen der Katasterpläne ließen sich nicht lesen.');
         // den Antragsordner frisch lesen – auf einem anderen Rechner kann er inzwischen geändert sein
         await pfadWerteLaden().catch(() => undefined);
         return await exportLauf(ids);

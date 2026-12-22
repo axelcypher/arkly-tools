@@ -21,7 +21,7 @@ import { sperrPfad, sperreSchreiben, zeitstempel } from './forma/sperre';
 import { sperreVergessen, sperreVermerken } from './eigeneSperren';
 import { profilSchluessel } from './profil';
 import type { FormularEintrag } from './projekte';
-import { ablageVon, dateiEntwurfVerschieben, dateiSchluessel, dateiVerlassen, formularLokalVerschieben, hatEntwurf, unterordnerAnbindung, useFormulare } from './store';
+import { ablageVon, dateiEntwurfVerschieben, dateiSchluessel, dateiVerlassen, formularLokalVergessen, formularLokalVerschieben, hatEntwurf, unterordnerAnbindung, useFormulare } from './store';
 
 interface Zwischenablage {
   basis: string;
@@ -142,6 +142,8 @@ export async function formularLoeschen(f: FormularEintrag) {
   try {
     if (hier) await useFormulare.getState().schliessen();
     await ds.loeschen(projekt.root, f.pfad);
+    // Eingaben und Verlauf auch: ein neues Formular mit demselben Namen bekäme sonst die alten
+    formularLokalVergessen(projekt, f.pfad);
     if (useFormulare.getState().projekt === projekt) await useFormulare.getState().formulareNeuLesen();
     useFormulare.getState().setMeldung({ art: 'info', text: `„${f.name}“ gelöscht – die Sicherungskopie liegt im Ordner „Sicherungen“ der App.` });
   } catch (e) {

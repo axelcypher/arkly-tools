@@ -1,3 +1,5 @@
+import { fmt2 } from '@core/format';
+import { isSelfIntersecting } from '@core/geometry';
 import type { Bereich, Ebene, Foto, Messung } from '../model';
 import { bezugspunkte, zuEbene } from './ebene';
 import type { Entzerrung } from './ebene';
@@ -15,7 +17,15 @@ export interface Messwert {
    * dann sind Länge und Fläche NaN und werden nicht angezeigt.
    */
   gueltig: boolean;
+  /** Fläche, deren Umriss sich selbst schneidet: Teile zählten gegeneinander, deshalb kein Flächenwert (NaN) */
+  verdreht?: boolean;
 }
+
+/** Kennzeichnung statt eines falschen Flächenwerts */
+export const VERDREHT = 'Umriss überschneidet sich';
+
+/** Flächenwert zur Anzeige (Ansicht und Export) */
+export const flaecheText = (p: Pt[]) => (isSelfIntersecting(p) ? VERDREHT : `${fmt2(flaecheVon(p))} m²`);
 
 /** Punkt in der Ebene oder null, wenn er hinter dem Horizont bzw. nicht abbildbar ist */
 export function inEbene(e: Entzerrung, q: Pt): Pt | null {
@@ -41,6 +51,7 @@ export function messwert(e: Entzerrung, m: Messung): Messwert {
   for (let i = 0; i + 1 < p.length; i++) abschnitte.push(Math.hypot(p[i + 1].x - p[i].x, p[i + 1].y - p[i].y));
   if (zu) abschnitte.push(Math.hypot(p[0].x - p[p.length - 1].x, p[0].y - p[p.length - 1].y));
   const laenge = abschnitte.reduce((s, v) => s + v, 0);
+  if (zu && isSelfIntersecting(p)) return { laenge, flaeche: NaN, abschnitte, gueltig: true, verdreht: true };
   return zu ? { laenge, flaeche: flaecheVon(p), abschnitte, gueltig: true } : { laenge, abschnitte, gueltig: true };
 }
 

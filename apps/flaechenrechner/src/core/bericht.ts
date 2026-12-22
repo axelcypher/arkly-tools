@@ -146,9 +146,9 @@ export const STATISTIK_MIN_RAUM = 6;
 
 /**
  * Küche nach dem Raumnamen – zählt in der Statistik unabhängig von der Größe. Eine Kochnische ist kein eigener Raum
- * (sie gehört zum Wohnraum) und zählt nicht gesondert.
+ * (sie gehört zum Wohnraum) und zählt nicht gesondert. Wasch- und Teeküchen sind keine Küchen einer Wohnung.
  */
-export const istKueche = (name: string) => /k(ü|ue)che/i.test(name) && !/kochnische/i.test(name);
+export const istKueche = (name: string) => /k(ü|ue)che/i.test(name.replace(/(wasch|tee)[\s-]*k(ü|ue)che/gi, '')) && !/kochnische/i.test(name);
 
 export function statistik(result: ProjectResult): Statistik {
   const wohnungen = result.wohnungen.map((w) => ({

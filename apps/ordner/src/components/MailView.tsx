@@ -275,10 +275,16 @@ const herkunftText = (v: MailVorschlag) => (mitAuswahl(v.ursprung) ? weiterleitu
 export function MailView({
   fs: fsVorgabe,
   projekt: aktiv,
+  sichtbar: ansichtSichtbar = true,
   onGeaendert,
+  onOffen,
 }: {
   fs?: Dateisystem;
   projekt: GeladenerOrdner;
+  /** ausgeblendet (andere Ansicht der App): bleibt eingehängt, damit bereite Mails und Namen von Hand erhalten bleiben */
+  sichtbar?: boolean;
+  /** meldet, was hier noch nicht abgelegt bzw. umbenannt ist und verloren ginge (z. B. „2 Mails zum Ablegen“), sonst null */
+  onOffen?: (was: string | null) => void;
   /** nach Umbenennen bzw. Ablegen: ATLAS liest das aktive Projekt neu ein (die Ansicht hier behält ihren Stand) */
   onGeaendert?: () => void;
 }) {
@@ -302,6 +308,26 @@ export function MailView({
   zeilenRef.current = zeilen;
   const neueRef = useRef<NeueMail[]>([]);
   neueRef.current = neue;
+  /** Stand des Projektordners, der zuletzt ausgewertet wurde – ATLAS kann ihn inzwischen neu eingelesen haben */
+  const ausgewertet = useRef<GeladenerOrdner | null>(null);
+  /** von Hand gesetzter Projektcode – bleibt beim Neueinlesen desselben Projekts */
+  const codeVonHand = useRef<string | null>(null);
+
+  // Was ginge beim Wechsel des Projekts bzw. beim Beenden verloren? (Lesefehler nicht: solche Mails lassen sich ohnehin nur verwerfen)
+  const zumAblegen = neue.filter((m) => m.teile).length;
+  const vonHand = zeilen.filter((z) => z.bearbeitet).length;
+  const offenText =
+    [
+      ...(zumAblegen ? [`${zumAblegen} ${zumAblegen === 1 ? 'Mail' : 'Mails'} zum Ablegen`] : []),
+      ...(vonHand ? [`${vonHand} von Hand ${vonHand === 1 ? 'geänderter Name' : 'geänderte Namen'}`] : []),
+    ].join(' und ') || null;
+  const onOffenRef = useRef(onOffen);
+  onOffenRef.current = onOffen;
+  useEffect(() => {
+    onOffenRef.current?.(offenText);
+  }, [offenText]);
+  // abgebaut (anderes Projekt): nichts mehr offen
+  useEffect(() => () => onOffenRef.current?.(null), []);
 
   useEffect(() => {
     if (!einstellungenGeladen) void useMails.getState().laden();
@@ -310,14 +336,24 @@ export function MailView({
   // das aktive Projekt gleich prüfen – es ist schon eingelesen. Nur bei einem anderen Projekt von vorn: liest ATLAS
   // dasselbe neu ein (etwa nach dem Umbenennen hier), bleiben Zeilen, Eingaben und Rückmeldungen stehen
   useEffect(() => {
+    codeVonHand.current = null;
+    setNeue([]);
+    einlesenAktiv(false);
+  }, [aktiv.pfad, aktiv.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  // wieder sichtbar und ATLAS hat den Ordner inzwischen neu gelesen: mit dem neuen Stand prüfen – Bereitgestelltes und Namen
+  // von Hand bleiben. Läuft hier noch etwas (Lesen, Umbenennen), nicht dazwischenfahren.
+  useEffect(() => {
+    if (ansichtSichtbar && !laeuft && ausgewertet.current && ausgewertet.current !== aktiv) einlesenAktiv(true);
+  }, [ansichtSichtbar]); // eslint-disable-line react-hooks/exhaustive-deps
+  const einlesenAktiv = (behalten: boolean) => {
     const kennung = ++lauf.current;
     setFehler(null);
-    auswerten(aktiv, kennung).catch((e) => {
+    auswerten(aktiv, kennung, behalten).catch((e) => {
       if (kennung !== lauf.current) return;
       setFehler(e instanceof Error ? e.message : String(e));
       setLaeuft(null);
     });
-  }, [aktiv.pfad, aktiv.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  };
 
   /* ---------- Einlesen ---------- */
 
@@ -376,21 +412,31 @@ export function MailView({
     setLaeuft(null);
   };
 
-  const auswerten = async (o: GeladenerOrdner, kennung = ++lauf.current) => {
+  /** Projektordner auswerten; `behalten` (dasselbe Projekt neu eingelesen): Namen und Projektcode von Hand bleiben */
+  const auswerten = async (o: GeladenerOrdner, kennung: number, behalten: boolean) => {
+    ausgewertet.current = o;
     const g = await projektEinlesen(o);
     if (kennung !== lauf.current) return;
-    const code = g.angaben?.nummer || ausOrdnername(struktur.ordnername, o.name).nummer || o.name.split(' ')[0];
+    const code = (behalten && codeVonHand.current) || g.angaben?.nummer || ausOrdnername(struktur.ordnername, o.name).nummer || o.name.split(' ')[0];
     const p = { ...o, code };
     const liste: Zeile[] = o.eintraege
       .filter((e) => !e.ordner && /\.msg$/i.test(e.pfad) && !/^~\$/.test(name(e.pfad)))
       .map((e) => {
         const befund = mailNamePruefen(name(e.pfad), code);
-        return { pfad: e.pfad, ordner: ordnerVon(e.pfad), datei: name(e.pfad), befund, inhalt: [], bearbeitet: false, gewaehlt: !befund.ok, offen: false };
+        const alt = behalten ? zeilenRef.current.find((z) => z.pfad === e.pfad && z.bearbeitet && z.teile) : undefined;
+        return {
+          pfad: e.pfad,
+          ordner: ordnerVon(e.pfad),
+          datei: name(e.pfad),
+          befund,
+          inhalt: [],
+          ...(alt ? { teile: alt.teile, bearbeitet: true, gewaehlt: alt.gewaehlt } : { bearbeitet: false, gewaehlt: !befund.ok }),
+          offen: false,
+        };
       });
     log.info(`Mails eingelesen: ${o.name}`, { mails: liste.length, falsch: liste.filter((z) => !z.befund.ok).length });
     setProjekt(p);
     setZeilen(liste);
-    setNeue([]);
     setAbsenderMeldung(null);
     await allesLesen(p, liste, false, kennung);
     // ohne eigene Domain: ein paar korrekt benannte Mails lesen, um sie zu erraten (nur den Kopf, ohne sie zu bewerten)
@@ -414,7 +460,7 @@ export function MailView({
     setLaeuft('Projektordner wird gelesen …');
     try {
       const o = await ladeProjektordner(pfad, fs);
-      if (kennung === lauf.current) await auswerten(o, kennung);
+      if (kennung === lauf.current) await auswerten(o, kennung, true);
     } catch (e) {
       if (kennung !== lauf.current) return;
       setFehler(e instanceof Error ? e.message : String(e));
@@ -509,6 +555,7 @@ export function MailView({
   const codeSetzen = (code: string) => {
     if (!projekt) return;
     const c = code.trim();
+    codeVonHand.current = c;
     setProjekt({ ...projekt, code: c });
     setZeilen((alt) =>
       alt.map((z) => {

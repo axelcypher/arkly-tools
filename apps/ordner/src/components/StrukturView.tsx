@@ -103,10 +103,13 @@ export function StrukturView() {
 
   /**
    * Bürostruktur ersetzen (Vorgabe, Laden, Sicherung): erst die Rückfrage mit Vorschau der Änderung, dann sichern,
-   * ersetzen und „Rückgängig“ anbieten.
+   * ersetzen und „Rückgängig“ anbieten. true = ersetzt (nicht abgebrochen, nicht gescheitert, nicht schon gleich).
    */
-  const ersetzen = async (neu: Struktur, titel: string, grund: string) => {
-    if (!strukturFehler && strukturAlsJson(neu) === strukturAlsJson(struktur)) return setMeldung({ art: 'ok', text: 'Keine Änderung – die Struktur entspricht schon dieser Fassung.' });
+  const ersetzen = async (neu: Struktur, titel: string, grund: string): Promise<boolean> => {
+    if (!strukturFehler && strukturAlsJson(neu) === strukturAlsJson(struktur)) {
+      setMeldung({ art: 'ok', text: 'Keine Änderung – die Struktur entspricht schon dieser Fassung.' });
+      return false;
+    }
     const was = strukturFehler
       ? 'Die bisherige, nicht lesbare Struktur wird ersetzt'
       : unterschiedText(strukturUnterschied(struktur, neu)) || 'Ordner und Schemata bleiben, Einzelheiten der Presets ändern sich';
@@ -116,13 +119,15 @@ export function StrukturView() {
       'Ersetzen',
       true,
     );
-    if (!ok) return;
+    if (!ok) return false;
     try {
       await strukturErsetzen(neu, grund);
       setMeldung(null);
       setSicherungen(null);
+      return true;
     } catch (e) {
       setMeldung({ art: 'fehler', text: e instanceof Error ? e.message : String(e) });
+      return false;
     }
   };
   const sicherungenZeigen = async () => {
@@ -149,12 +154,12 @@ export function StrukturView() {
     if (!f) return;
     try {
       const s = strukturAusJson(f.text);
-      await ersetzen(
+      const ersetzt = await ersetzen(
         s,
         `Struktur „${s.name}“ aus ${f.name} laden?`,
         `Struktur „${s.name}“ aus ${f.name} geladen (${s.ordner.length} Ordner, ${s.presets.length} ${s.presets.length === 1 ? 'Preset' : 'Presets'}).`,
       );
-      log.info(`Struktur geladen: ${s.name}`, { ordner: s.ordner.length, presets: s.presets.length });
+      if (ersetzt) log.info(`Struktur geladen: ${s.name}`, { ordner: s.ordner.length, presets: s.presets.length });
     } catch (e) {
       setMeldung({ art: 'fehler', text: e instanceof Error ? e.message : String(e) });
     }
@@ -346,5 +351,3 @@ export function StrukturView() {
     </Flaeche>
   );
 }
-
-/** Einstellungen: die gemeinsamen Einstellungen aller Apps */

@@ -6,6 +6,7 @@
 
 import { ueberschreibungenAus } from './antrag';
 import { APP_NAMEN } from '@core/appNamen';
+import { ansichtAus, ansichtSpeichern } from '@core/ui/ansicht';
 import type { Abweichung } from './vorgabe';
 import { abweichungAus, istLeer } from './vorgabe';
 import { anzahl } from './text';
@@ -44,6 +45,12 @@ export const SICHERUNG_BEREICHE: SicherungsBereich[] = [
     titel: 'Anträge und Export: Abweichungen je Projekt',
     jeEintrag: true,
     umfang: (w) => anzahl(eintraege(w), 'Projekt', 'Projekte'),
+  },
+  {
+    // Schlüssel wie KARTEN_ANSICHT (store.ts)
+    schluessel: 'formulare:ansicht:projektkarte',
+    titel: 'Eigene Ansicht der Projektdaten',
+    umfang: (w) => anzahl(istObjekt(w) ? liste(w.abschnitte) : 0, 'Abschnitt', 'Abschnitte'),
   },
   { schluessel: 'formulare:stammdaten', titel: 'Früher gemerkte Adressen', umfang: (w) => anzahl(liste(w), 'Adresse', 'Adressen') },
   {
@@ -116,6 +123,9 @@ export function sicherungLesen(text: string): Sicherung {
 /** Bereiche, die in der Datei stehen */
 export const bereicheIn = (s: Sicherung) => SICHERUNG_BEREICHE.filter((b) => b.schluessel in s.daten);
 
+/** Eigene Ansicht der Projektdaten – Schlüssel wie KARTEN_ANSICHT (store.ts) */
+const ANSICHT = 'formulare:ansicht:projektkarte';
+
 /** Eigene Einstellungen eines Formulars aus einer Datei: geprüft, sonst null */
 function profilAus(roh: unknown): Abweichung | null {
   try {
@@ -135,6 +145,7 @@ function geprueft(schluessel: string, wert: unknown): unknown {
       return p ? [[k, p]] : [];
     }));
   }
+  if (schluessel === ANSICHT) return ansichtAus(wert) ?? undefined;
   // je Projekt nur brauchbare Abweichungen (Texte, Ziel „aktiv“/„pfad“) – eine Zahl als Zielpfad legte die Antragsdaten lahm
   if (schluessel === 'formulare:export-projekte') return istObjekt(wert) ? ueberschreibungenAus(Object.fromEntries(Object.entries(wert).filter(([, v]) => istObjekt(v)))) : undefined;
   return wert;
@@ -154,7 +165,9 @@ export function sicherungEinspielen(s: Sicherung, schluessel: Iterable<string>):
     const vorher = speicherLesen(b.schluessel);
     const wert = b.jeEintrag && istObjekt(vorher) && istObjekt(neu) ? { ...vorher, ...neu } : neu;
     try {
-      localStorage.setItem(b.schluessel, JSON.stringify(wert));
+      // die eigene Ansicht über ihr Modul: eine offene Projektkarte zeigt sie dann gleich
+      if (b.schluessel === ANSICHT) ansichtSpeichern(ANSICHT, ansichtAus(neu));
+      else localStorage.setItem(b.schluessel, JSON.stringify(wert));
       uebernommen.push(b.titel);
     } catch {
       // ohne Speicher nichts zu übernehmen

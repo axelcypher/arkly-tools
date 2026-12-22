@@ -135,6 +135,41 @@ describe('Dokumente aus dem Projektordner', () => {
     expect(host.textContent).toContain('Flächen.xlsx gespeichert');
   });
 
+  it('Excel: Strg+S, während in der Zelle getippt wird – die Zelle ist gespeichert, kein Rest-Entwurf (M12)', async () => {
+    const strgS = async () => {
+      act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true })));
+      await warte();
+      await warte();
+    };
+    const host = await oeffne('Flächen.xlsx');
+    await klick(host.querySelector<HTMLElement>('[data-zelle="B2"]')!);
+    taste(host.querySelector('.xl-flaeche')!, '3');
+    await warte();
+    eingabe(host.querySelector<HTMLInputElement>('.xl-zellen-eingabe')!, '30,25');
+    expect(knopfGenau(host, 'Speichern').disabled).toBe(false);
+    await strgS();
+    expect(ds.schreibvorgaenge).toEqual(['dokument Berechnungen/Flächen.xlsx']);
+    expect(xlsxLesen(ds.dateien.get(MAPPE)!).blaetter[0].zellen.get('B2')!.eingabe).toBe('30,25');
+    expect(useFormulare.getState().dateiEntwuerfe).toEqual({});
+
+    // zweite Zelle neben einer schon übernommenen: beide
+    await klick(host.querySelector<HTMLElement>('[data-zelle="A2"]')!);
+    taste(host.querySelector('.xl-flaeche')!, 'K');
+    await warte();
+    const feld = host.querySelector<HTMLInputElement>('.xl-zellen-eingabe')!;
+    eingabe(feld, 'Kochen');
+    taste(feld, 'Enter');
+    await warte();
+    await klick(host.querySelector<HTMLElement>('[data-zelle="B2"]')!);
+    taste(host.querySelector('.xl-flaeche')!, '9');
+    await warte();
+    eingabe(host.querySelector<HTMLInputElement>('.xl-zellen-eingabe')!, '9,5');
+    await strgS();
+    const zellen = xlsxLesen(ds.dateien.get(MAPPE)!).blaetter[0].zellen;
+    expect([zellen.get('A2')!.eingabe, zellen.get('B2')!.eingabe]).toEqual(['Kochen', '9,5']);
+    expect(useFormulare.getState().dateiEntwuerfe).toEqual({});
+  });
+
   it('Excel: in Excel geöffnet – nur ansehen', async () => {
     ds.dateien.set(`${ORDNER}/Berechnungen/~$Flächen.xlsx`, new Uint8Array([1]));
     const host = await oeffne('Flächen.xlsx');

@@ -340,18 +340,21 @@ function zelleXml(r: string, stil: string | undefined, eingabe: string | ZellInh
     if ('leer' in eingabe) return `<c r="${r}"${s}/>`;
     if ('zahl' in eingabe) return `<c r="${r}"${s}><v>${zahlXml(eingabe.zahl)}</v></c>`;
     if ('datum' in eingabe) return `<c r="${r}"${s}><v>${zahlXml(datumZuExcel(eingabe.datum, datum1904))}</v></c>`;
-    if ('formel' in eingabe) return `<c r="${r}"${s}${typeof wert === 'string' ? ' t="str"' : ''}><f>${verschluesseln(eingabe.formel.replace(/^=/, ''))}</f>${wertXml(wert)}</c>`;
+    if ('formel' in eingabe) return `<c r="${r}"${s}${wertTyp(wert)}><f>${verschluesseln(eingabe.formel.replace(/^=/, ''))}</f>${wertXml(wert)}</c>`;
     const raum = /^\s|\s$|\n/.test(eingabe.text) ? ' xml:space="preserve"' : '';
     return eingabe.text === '' ? `<c r="${r}"${s}/>` : `<c r="${r}"${s} t="inlineStr"><is><t${raum}>${verschluesseln(eingabe.text)}</t></is></c>`;
   }
   const t = eingabe;
   if (!t.trim()) return `<c r="${r}"${s}/>`;
-  if (t.startsWith('=') && t.length > 1) return `<c r="${r}"${s}${typeof wert === 'string' ? ' t="str"' : ''}><f>${verschluesseln(t.slice(1))}</f>${wertXml(wert)}</c>`;
+  if (t.startsWith('=') && t.length > 1) return `<c r="${r}"${s}${wertTyp(wert)}><f>${verschluesseln(t.slice(1))}</f>${wertXml(wert)}</c>`;
   const n = alsZahl(t);
   if (n !== null) return `<c r="${r}"${s}><v>${n}</v></c>`;
   const raum = /^\s|\s$|\n/.test(t) ? ' xml:space="preserve"' : '';
   return `<c r="${r}"${s} t="inlineStr"><is><t${raum}>${verschluesseln(t)}</t></is></c>`;
 }
+
+/** Typ eines Formelergebnisses – ohne `t="b"` zeigte Excel WAHR als 1 an */
+const wertTyp = (w: Wert | undefined) => (typeof w === 'string' ? ' t="str"' : typeof w === 'boolean' ? ' t="b"' : '');
 
 const wertXml = (w: Wert | undefined) =>
   w === undefined || w === null ? '' : typeof w === 'number' ? (Number.isFinite(w) ? `<v>${zahlXml(w)}</v>` : '') : typeof w === 'boolean' ? `<v>${w ? 1 : 0}</v>` : `<v>${verschluesseln(w)}</v>`;
@@ -413,7 +416,7 @@ function blattAendern(quelle: string, aenderungen: Map<string, string | ZellInha
     if (c) {
       // Formelzelle, deren Formel bleibt (nur ausgeschrieben): bisheriges Ergebnis behalten, wenn kein neues da ist
       const alt = wert === undefined && typeof eingabe !== 'string' && 'formel' in eingabe ? kind(c, 'v')?.text : undefined;
-      const xml = zelleXml(r, stilFuer(eingabe, c.attr.s, stilVon), eingabe, k.datum1904, wert ?? (alt !== undefined ? (c.attr.t === 'str' ? alt : Number(alt)) : undefined));
+      const xml = zelleXml(r, stilFuer(eingabe, c.attr.s, stilVon), eingabe, k.datum1904, wert ?? (alt !== undefined ? (c.attr.t === 'str' ? alt : c.attr.t === 'b' ? alt === '1' : Number(alt)) : undefined));
       ersetzungen.push({ start: c.start, ende: c.ende, text: xml });
     } else if (typeof eingabe === 'string' ? eingabe.trim() : !('leer' in eingabe)) {
       const zeilenStil = row?.attr.s && row.attr.customFormat === '1' ? row.attr.s : undefined;

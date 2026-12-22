@@ -1,0 +1,18 @@
+{
+  "grenzen": {
+    "schriftgrade": 4,
+    "abstaende": 34,
+    "farben": 2,
+    "farbenCode": 0,
+    "toteKlassen": 1,
+    "baseUeberschreibungen": 2,
+    "speicher": 9,
+    "dateiMenues": 1,
+    "dateiKuerzel": 8,
+    "dialogSelektoren": 0,
+    "druckHuellen": 1,
+    "titel": 1,
+    "schliessen": 2
+  },
+  "ausnahmen": []
+}

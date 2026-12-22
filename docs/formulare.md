@@ -297,6 +297,8 @@ Neustarts übersteht. In die FORMA-Datei kommt sie erst mit „Speichern“; Kol
 - Beim Öffnen wird der Verlauf mit der Datei abgeglichen: Stehen die Werte der Schritte nicht in der Datei (Web-Version:
   Eingaben heruntergeladen, dann die Originaldatei wieder geöffnet; Desktop: Datei inzwischen außerhalb geändert),
   erscheinen sie unter „Frühere Sitzung – nicht in dieser Datei“ (nur zur Ansicht), und der Verlauf beginnt neu.
+- Lässt sich das Formular nur ansehen (Antrag eingereicht, anderswo geöffnet), ändern auch Rückgängig, Wiederholen und der
+  Verlauf nichts. Nach „Neu laden“ einer fremden Fassung beginnt der Verlauf ebenso neu.
 - Je Formular bleiben die letzten 500 Schritte, für die 60 zuletzt bearbeiteten Formulare.
 - **Während des Speicherns weitertippen** geht nicht verloren: Was eingegeben wird, während die Datei noch geschrieben
   wird (langsames Netzlaufwerk), bleibt als ungespeicherte Änderung stehen – auch in der Projektkarte. Ein zweites
@@ -445,7 +447,7 @@ Anschrift, wie sie in Formularen steht.
   Formulare in `_archiv` bzw. `archiv` bleiben außen vor. Gibt es Dateien schon, fragt die App einmal: „Vorhandene
   überspringen“ (Hauptknopf, Enter), „Vorhandene ersetzen“ oder „Abbrechen“. Exportierte PDFs im Antragsordner werden
   mit den Dokumenten des Antragsumfangs verknüpft; am Ende steht, wie viele exportiert, übersprungen oder
-  fehlgeschlagen sind.
+  fehlgeschlagen sind. Ergäben zwei Formulare denselben Dateinamen, wird nur das erste exportiert, das andere gemeldet.
 - **Quellordner mit Schreibweisen der Büros:** Quellen im Antragsumfang (z. B. `Planung/Berechnungen`,
   `Planung/Genehmigungsplanung/pdf`, `Fachplanung/G27*`) werden auch gefunden, wenn der Ordner anders geschrieben ist:
   Nummern, Unterstriche und Punkte vorn („00 Berechnungen“, „__Berechnungen“, „03 Genehmigungsplanung“), gleichwertige
@@ -544,7 +546,7 @@ schon als PDF vorliegen, welche Berechnungen es gibt), als Ziel des PDF-Exports 
   Ordner.
 - **Formulare löschen** (Rechtsklick auf ein Formular › Löschen …): nach Rückfrage und mit Sicherungskopie im
   App-Ordner. Ist das Formular hier geöffnet, wird es vorher geschlossen (die Rückfrage warnt vor nicht gespeicherten
-  Eingaben); ist es in einem anderen Programm oder auf einem anderen Rechner geöffnet (Sperrdatei), wird nicht gelöscht. Sperrdateien,
+  Eingaben), Entwurf und Verlauf entfallen mit; ist es in einem anderen Programm oder auf einem anderen Rechner geöffnet (Sperrdatei), wird nicht gelöscht. Sperrdateien,
   Projektkarte und Projekttitel verwaltet weiterhin nur FORMA. Automatisch löscht die App nie etwas.
 
 ### Antrag, Export und Vollständigkeit
@@ -844,7 +846,10 @@ Einstellungen und des Namensschemas – `packages/core/src/fassung.ts`, auch in 
 - Die **PDF** entsteht in der App aus dem Formular selbst – so, wie die Formularansicht es zeigt: A4-Blätter, Rahmen,
   Linien, Beschriftungen (auch gedreht), Feldinhalte und Kreuze, Bilder. Echter Text in den PDF-Standardschriften:
   Helvetica hat die Breiten von Arial, Courier die von Courier New – die Zeilen brechen an denselben Stellen um.
-  Zeichen außerhalb von Windows-1252 werden zu „?“.
+  Zeichen außerhalb von Windows-1252 (č, ł, ş …) kommen aus der eingebetteten Ersatzschrift Poppins (SIL Open Font License,
+  `src/forma/schriften/`, nur die benutzten Zeichen; geladen erst, wenn sie gebraucht wird). Fehlt ein Zeichen auch dort
+  (Kyrillisch, Griechisch, Emojis), nennt der Export vorher Feld und Zeichen („Zeichen lassen sich nicht drucken“) – in der
+  PDF stünde sonst „?“; „Alle Formulare exportieren“ lässt solche Formulare aus und meldet sie.
 
 ### Projektdatei (.oap) – die Projektstammdaten
 
@@ -884,10 +889,17 @@ Projektarchiv von QUADRIO (Flächenrechner), TERRIO (GRZ-Nachweis), NUMIO (Koste
   `Organisation/BS9 261110 Neubau EFH.oap`; leere Angaben fallen weg. Die Einstellungen (Projektdatei) fügen
   Platzhalter per Chip ein, zeigen ein Beispiel, warnen vor unbekannten Platzhaltern (sie blieben so im Namen) und
   bieten bei alten Namen „Auf neue Namen umstellen“ an.
+- **Nicht lesbar** (Netzlaufwerk getrennt, gesperrt, beschädigt) ist nicht „fehlt“: Der Projektkopf zeigt „Projektdatei
+  nicht lesbar – erneut versuchen“, angelegt wird keine zweite. Die Projektdaten lassen sich speichern; die Meldung sagt,
+  dass sie nicht in die Projektdatei übernommen sind.
+- **Vorrang und Zahlen:** Die PLZ des Grundstücks kommt aus der Projektdatei, die hier gemerkte gilt nur ohne sie. Eine Fläche
+  ohne lesbare Zahl („ca. 650 m²“) ändert den Wert der Projektdatei nicht (mit Hinweis); ein geleertes Feld entfernt ihn.
+- **Projektwechsel während des Speicherns:** Die Angaben gehen in die Projektdatei des Projekts, in dem gespeichert wurde.
 - **Fehlt der Projektordner:** „Kein Projektordner – zuordnen …“ im Projektkopf (und automatisch, wenn er gebraucht
   wird): einen vorhandenen Ordner wählen oder im Stammordner einen neuen anlegen (Vorschlag „Kürzel Titel“), danach
   folgt bei Bedarf der Stammdaten-Dialog. Die Zuordnung gilt für alle im Büro (gemeinsamer Konfigurationsordner,
-  Bereich `formulare`, `ordnerWahl`).
+  Bereich `formulare`, `ordnerWahl` – unter dem Kürzel; gibt es das Kürzel in einem zweiten Formularordner, unter
+  `<Formularordner>|<Kürzel>`). Geschrieben wird nur die eigene Zuordnung, die der anderen Rechner bleiben.
 - **Angaben zum Antrag** stehen im Abschnitt `formulare` von `projekt.json`: `aktiveFassung`, `reihenfolge` (Formulare in
   der Navigation, Schlüssel nach `formularSchluessel`, für das ganze Projekt; beim Zusammenführen werden nur die
   Einträge der verschobenen Liste umgesetzt, die anderer Listen bleiben) und `antraege` – je Fassung `angelegt`,
@@ -1033,7 +1045,7 @@ Programm öffnen“). Bearbeitet wird so, dass alles, was nicht geändert wurde,
   Vorhandenen Text einer PDF ändern geht nicht; er lässt sich nur mit neuem Text ergänzen.
 - **Excel** (`.xlsx`, `.xlsm`): Blätter mit Spalten- und Zeilenköpfen, Formaten (fett, kursiv, Füllung, Rahmen,
   Zahl- und Datumsformate), verbundenen Zellen und Spaltenbreiten. Zelle wählen und tippen (oder Doppelklick, F2),
-  Enter/Tab übernimmt, Entf leert; Zahlen mit Komma, Formeln in Excel-Schreibweise mit „=“ (englische
+  Enter/Tab übernimmt (<kbd>Strg</kbd>+<kbd>S</kbd> auch die Zelle, in der gerade getippt wird), Entf leert; Zahlen mit Komma, Formeln in Excel-Schreibweise mit „=“ (englische
   Funktionsnamen, z. B. `=SUM(B2:B5)`). Gespeichert werden nur die geänderten Zellen; Diagramme, Makros und
   alles andere bleiben. Excel rechnet beim nächsten Öffnen neu.
 - **Word** (`.docx`): das Dokument wie auf Papier (Absätze, Überschriften, Aufzählungen, Tabellen, Platzhalter für
@@ -1117,6 +1129,7 @@ gehören nicht dazu.
 | Antragsdokumente | `formulare:katalog` | ersetzt |
 | Anträge und Export (Antragsarten, Ziel) | `formulare:export` | ersetzt |
 | Anträge und Export: Abweichungen je Projekt | `formulare:export-projekte` | ergänzt – gleiche Projekte ersetzt |
+| Eigene Ansicht der Projektdaten | `formulare:ansicht:projektkarte` | ersetzt |
 | Früher gemerkte Adressen | `formulare:stammdaten` | ersetzt |
 | Ordner, angezeigte Pfade, Projektdatei, Ansicht | `formulare:einstellungen` | ersetzt – zunächst nicht angehakt (Pfade dieses Rechners) |
 
@@ -1130,7 +1143,9 @@ und eignet sich auch als Vorlage für die Vorgaben der App.
 Ohne Desktop-App gibt es keinen Zugriff auf Ordner: Die Web-Version öffnet ein einzelnes Formular über den
 Dateidialog, und „Herunterladen“ liefert die geänderte Fassung als Datei („heruntergeladen als … – bitte die neue
 Datei weiterverwenden“). Sperrdateien, Projektkarte und Projektordner gibt es dort nicht; deshalb führt auch kein
-Knopf in die Projektkarte (ohne Projekt bliebe sonst nur „Formular öffnen …“).
+Knopf in die Projektkarte (ohne Projekt bliebe sonst nur „Formular öffnen …“). Entwurf und Verlauf hängen an Name **und**
+Inhalt der Datei – zwei verschiedene „Bauantrag.frmsjf“ vermischen sich nicht. Eingaben früherer Versionen (nur unter dem
+Namen gemerkt) kommen nach Rückfrage („Frühere Eingaben übernehmen?“).
 
 ## Dateiformat
 
@@ -1254,7 +1269,7 @@ lässt Trenner am Ende weg (FORMA lässt dort manchmal ein Komma stehen).
 wie Delphi, `formular.ts` liest und schreibt Formulardateien und ändert Textfelder und Kästchen,
 `felder.ts` leitet Beschriftung, Abschnitt und Zeilen eines Felds aus der Lage ab (FORMA kennt keine Verknüpfung),
 `darstellung.ts` Farben, Maße, Drehung und Bilder für die Formularansicht, `pdf.ts` die PDF aus dem Formular
-(eigener PDF-Schreiber, Zeichenbreiten der Standardschriften in `schriftbreiten.ts`, Bitmaps/PNG/JPEG),
+(eigener PDF-Schreiber, Zeichenbreiten der Standardschriften in `schriftbreiten.ts`, Ersatzschrift in `ersatzschrift.ts`, Bitmaps/PNG/JPEG),
 `projektkarte.ts` die Zuordnung Feld → Projektkarte, `sperre.ts` liest und schreibt Sperrdateien.
 `antrag.ts` ist die Logik von Antrag und Export (Namensvorlage, Fassungen, Katalog, Zuordnung, Status),
 `antragStore.ts` der Zustand dazu (Einstellungen, Abschnitt `formulare` der Projektdatei, Export, Formular anlegen), `dateiAktionen.ts`
@@ -1273,7 +1288,7 @@ Sperrdateien (offen gehalten? Prozess auf diesem Rechner?),
 legt nur `.frmtmp` an bzw. löscht sie und ändert in `sj_prokarte.sdb` nur vorhandene Einträge – in einer
 Transaktion, und nur, wenn jeder noch den Wert hat, von dem die Änderung ausgeht. Neu anlegen darf sie Dokumente
 (PDF, Excel, Word), Formulare (`.frmsjf`, nie überschreibend) und Ordner; die Projektdatei (`.oap`) schreiben die
-gemeinsamen Befehle aus `packages/core/tauri/commands.rs`;
+gemeinsamen Befehle aus `packages/core/tauri/commands.rs` (Ersetzen und Sichern: `dateien.rs`);
 kopieren und umbenennen nur ohne zu überschreiben (Dateien von FORMA ausgenommen; Formulare benennt der eigene
 Befehl `form_rename` um – nur im selben Ordner, nur ohne fremde Sperrdatei daneben, mit eigener Sperrdatei am alten
 und – von der App gesetzt, bis die Projektdatei geschrieben ist – am neuen Namen, damit FORMA es nicht genau dann

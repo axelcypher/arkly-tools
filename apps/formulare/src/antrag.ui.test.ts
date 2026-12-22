@@ -1663,6 +1663,33 @@ describe('Antragsunterlagen ansehen und alle Formulare exportieren', () => {
     expect(ebene()).toBeNull();
   });
 
+  it('Vorschau: kommt eine Datei dazu oder fällt eine weg, bleibt dasselbe Dokument vorn; eine geänderte Datei wird neu gelesen', async () => {
+    const pfad = (n: string) => `${PROJEKT}/TÖB/BAUA 2/${n}`;
+    ds.dateien.set(pfad('B Foto.png'), new Uint8Array([1]));
+    ds.dateien.set(pfad('C Liste.txt'), new Uint8Array([1]));
+    const host = await projektBS9();
+    await klick(knopfGenau(host, 'Antrag'));
+    await klick(knopf(host.querySelector('.fo-antrag-ablage')!, 'Ansehen'));
+    const stand = () => [document.querySelector('.vs-zaehler')!.textContent, document.querySelector('.vs-name')!.textContent];
+    const neuLesen = async () => {
+      await act(() => useAntrag.getState().aktualisieren());
+      await warte();
+    };
+    expect(stand()).toEqual(['1 / 2', 'B Foto.png']);
+    ds.dateien.set(pfad('A Notiz.txt'), new Uint8Array([1]));
+    await neuLesen();
+    expect(stand()).toEqual(['2 / 3', 'B Foto.png']);
+    // im Programm geändert: neu gelesen (sonst zeigte „Bereit“ auf einen alten Inhalt)
+    const lies = vi.spyOn(ds, 'lies');
+    ds.dateien.set(pfad('B Foto.png'), new Uint8Array([1, 2, 3]));
+    await neuLesen();
+    expect(lies.mock.calls.filter(([, p]) => p.endsWith('B Foto.png'))).toHaveLength(1);
+    lies.mockRestore();
+    ds.dateien.delete(pfad('B Foto.png'));
+    await neuLesen();
+    expect(stand()).toEqual(['2 / 2', 'C Liste.txt']);
+  });
+
   it('Vorschau verhält sich wie ein Dialog: Startfokus auf „Schließen“, nach Esc zurück am Knopf „Ansehen“', async () => {
     ds.dateien.set(`${PROJEKT}/TÖB/BAUA 2/A Notiz.txt`, new Uint8Array([1]));
     const host = await projektBS9();

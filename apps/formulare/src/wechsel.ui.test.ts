@@ -1,0 +1,465 @@
+// @vitest-environment happy-dom
+/**
+ * Projektwechsel während langsamer Zugriffe (Netzlaufwerk), gleichnamige Projekte und Dateien, Wiederaufnahme von
+ * Entwürfen: Nichts aus einem Projekt landet in einem anderen, nichts Gelöschtes taucht wieder auf.
+ */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readProjectFile, writeArchive } from '@core/archive';
+import { createProject, leereMeta } from '@core/model';
+import { nachKarteGespeichert, planAusfuehren, planFuer, uebernehmenOffen, unterlagenAktualisieren, useAktualisieren } from './aktualisieren';
+import { useAntrag } from './antragStore';
+import { formularLoeschen } from './dateiAktionen';
+import { SpeicherDateisystem } from './dateisystem';
+import { cp1252Schreiben } from './forma/cp1252';
+import { felderDerSeite } from './forma/felder';
+import { parseFormular } from './forma/formular';
+import type { Projektkarte } from './forma/projektkarte';
+import { sperreSchreiben, sperrPfad } from './forma/sperre';
+import { ablageVon, auswahlVon, entwurfVon, hatEntwurf, sperrAnbindung, useFormulare, wertVon } from './store';
+
+/** Rückfragen beantwortet der Test: Kennung des Knopfs bzw. null (Esc) */
+const frage = vi.hoisted(() => ({ antwort: null as string | null, titel: [] as string[] }));
+const datei = vi.hoisted(() => ({ bytes: new Uint8Array() as Uint8Array }));
+vi.mock('@core/ui/Rueckfrage', async (original) => ({
+  ...(await original<typeof import('@core/ui/Rueckfrage')>()),
+  fragen: async (f: { titel: string }) => {
+    frage.titel.push(f.titel);
+    return frage.antwort;
+  },
+  bestaetigen: async () => true,
+}));
+/** gemeinsame Einstellungen gerade nicht schreibbar (Netzlaufwerk weg) */
+const einstellungen = vi.hoisted(() => ({ fehler: null as string | null }));
+vi.mock('@core/platform/konfig', async (original) => {
+  const echt = await original<typeof import('@core/platform/konfig')>();
+  return {
+    ...echt,
+    konfigAendern: ((...a: Parameters<typeof echt.konfigAendern>) => (einstellungen.fehler ? Promise.reject(new Error(einstellungen.fehler)) : echt.konfigAendern(...a))) as typeof echt.konfigAendern,
+  };
+});
+vi.mock('@core/platform/files', async (original) => ({
+  ...(await original<typeof import('@core/platform/files')>()),
+  pickFile: async () => new File([datei.bytes as BlobPart], 'Bauantrag.frmsjf'),
+  saveBinaryFile: async () => true,
+}));
+
+const MUSTER = new Uint8Array(readFileSync(path.resolve(__dirname, '__fixtures__/muster.frmsjf')));
+const ROOT = 'C:/FORMA';
+const FORMULAR = (k: string) => `${k}/001-Muster.frmsjf`;
+const KARTE = (k: string) => `${ROOT}/${k}/sj_prokarte.sdb`;
+const ORDNER: Record<string, string> = { BS9: 'Z:/Projekte/BS9 Musterstraße 9', H24: 'Z:/Projekte/H24 Hofstraße 24' };
+const OAP = (k: string) => `${ORDNER[k]}/Planung/${k}.oap`;
+
+const karte = (behoerde: string): Projektkarte => ({
+  gruppen: [
+    { id: 201, typ: 1, text: 'Bauherr' },
+    { id: 231, typ: 1, text: 'Bauaufsichtsbehörde' },
+    { id: 301, typ: 16, text: 'Baugrundstücksdaten' },
+  ],
+  eintraege: [
+    ...[30, 40, 70, 90, 110].map((id) => ({ gruppe: 201, id, typ: 1, titel: '', text: '', zahl: null })),
+    ...[30, 40, 70, 90, 110].map((id) => ({ gruppe: 231, id, typ: 1, titel: '', text: id === 40 ? behoerde : '', zahl: null })),
+    ...[40, 50, 60, 70, 110].map((id) => ({ gruppe: 301, id, typ: 1, titel: '', text: '', zahl: null })),
+  ],
+});
+const oap = (k: string, plz = '', flaeche?: number) => {
+  const p = createProject(k);
+  p.meta = { ...leereMeta(), projektcode: k };
+  p.meta.adresse.plz = plz;
+  if (flaeche) p.meta.grundstueck.flaeche = flaeche;
+  return writeArchive(p);
+};
+const metaIn = (k: string) => readProjectFile(ds.dateien.get(OAP(k))!).meta;
+
+let ds: SpeicherDateisystem;
+const S = () => useFormulare.getState();
+const kurz = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const warte = async () => {
+  for (let i = 0; i < 6; i++) await kurz();
+};
+const projektVon = (k: string, root = ROOT) => S().projekte.find((p) => p.ordner === k && p.root === root)!;
+const waehlen = async (k: string, root = ROOT) => {
+  await S().projektWaehlen(projektVon(k, root));
+  await warte();
+};
+const oeffnen = async (k: string) => {
+  await S().formularOeffnen(S().formulare.find((f) => f.pfad === FORMULAR(k))!);
+  return S().offen!;
+};
+const memo = (name = 'Memo3') =>
+  S()
+    .offen!.felder.flat()
+    .find((f) => f.name === name)!;
+const inDatei = (k: string, name: string) => {
+  const f = parseFormular(ds.dateien.get(`${ROOT}/${FORMULAR(k)}`)!);
+  return felderDerSeite(f.seiten[0], 0).find((x) => x.name === name)!.original;
+};
+/** hält eine Methode an, bis `weiter()` gerufen wird */
+function anhalten<K extends 'projektkarteSchreiben' | 'sperreSetzen' | 'sperreLoesen'>(methode: K) {
+  const echt = (ds[methode] as (...a: unknown[]) => Promise<unknown>).bind(ds);
+  let weiter: () => void = () => undefined;
+  const tor = new Promise<void>((r) => (weiter = r));
+  (ds as unknown as Record<string, unknown>)[methode] = async (...a: unknown[]) => {
+    await tor;
+    return echt(...a);
+  };
+  return weiter;
+}
+
+beforeEach(async () => {
+  await S().projektWaehlen(null);
+  localStorage.clear();
+  frage.antwort = null;
+  frage.titel = [];
+  einstellungen.fehler = null;
+  datei.bytes = MUSTER;
+  ds = new SpeicherDateisystem({ benutzer: 't.test', computer: 'HELEN', prozess: 4242 });
+  for (const [k, behoerde] of [
+    ['BS9', 'Kreis Soest'],
+    ['H24', 'Kreis Unna'],
+  ]) {
+    ds.dateien.set(`${ROOT}/${FORMULAR(k)}`, MUSTER);
+    ds.dateien.set(`${ROOT}/${k}/sj_office.ini`, cp1252Schreiben(`[Allgemeines]\r\nText=${k}\r\n\r\n`));
+    ds.dateien.set(KARTE(k), new Uint8Array([1]));
+    ds.projektkarten.set(KARTE(k), karte(behoerde));
+    ds.dateien.set(OAP(k), oap(k));
+  }
+  useFormulare.setState({
+    ds,
+    projektordner: [ROOT],
+    ablageordner: ['Z:/Projekte'],
+    ablage: [],
+    projekte: [],
+    ordnerWahl: {},
+    oapWahl: {},
+    auswahl: {},
+    vorgabeAuswahl: ['*'],
+    haupt: 'formular',
+    meldung: null,
+    konflikt: false,
+    dateiEntwuerfe: {},
+    datei: null,
+  });
+  useAktualisieren.setState({ unterlagen: null, dialog: false, laeuft: false });
+  await S().projekteLaden();
+});
+
+describe('Projektwechsel während des Speicherns der Projektdaten (H1)', () => {
+  it('die Rückfrage „Unterlagen aktualisieren“ kommt nicht für das andere Projekt, die Projektdatei des bisherigen wird trotzdem mitgeführt', async () => {
+    await waehlen('BS9');
+    await S().karteLaden();
+    S().karteSetzen(231, 40, 'Kreis Neu');
+    S().karteSetzen(201, 40, 'Mustermann');
+    const weiter = anhalten('projektkarteSchreiben');
+    const lauf = S().karteSpeichern();
+    await kurz();
+    await waehlen('H24');
+    weiter();
+    await lauf;
+    await warte();
+    expect(S().projekt!.ordner).toBe('H24');
+    expect(useAktualisieren.getState().unterlagen).toBeNull();
+    // die Angaben gehören in die Projektdatei von BS9 – nie in die des inzwischen gewählten Projekts
+    expect(metaIn('BS9').bauherr.name).toBe('Mustermann');
+    expect(metaIn('H24').bauherr.name).toBe('');
+    expect(S().meldung?.text).toContain('Projektdaten von BS9 gespeichert');
+  });
+
+  it('Wechsel, während die Koordinaten zur Adresse abgefragt werden: geschrieben wird in die Projektdatei des bisherigen', async () => {
+    await waehlen('BS9');
+    const bs9 = S().oap;
+    await waehlen('H24');
+    expect(bs9 && bs9 !== 'fehlt').toBeTruthy();
+    if (!bs9 || bs9 === 'fehlt') return;
+    await S().oapAendern((roh) => ({ ...roh, meta: { ...(roh.meta as object), vorhaben: 'Umbau' } }), bs9);
+    expect(metaIn('BS9').vorhaben).toBe('Umbau');
+    expect(metaIn('H24').vorhaben).toBeUndefined();
+    // angezeigt bleibt die Projektdatei des gewählten Projekts
+    expect(S().oap).toMatchObject({ pfad: 'Planung/H24.oap' });
+  });
+
+  it('ein Plan gilt nur für sein Projekt – nach dem Wechsel wird nichts eingetragen, die Rückfrage ist weg', async () => {
+    await waehlen('BS9');
+    const alt = karte('');
+    await nachKarteGespeichert(alt, karte('Kreis Neu'), S().projekt!);
+    const plaene = useAktualisieren.getState().unterlagen;
+    // Memo1 ist mit „Mustermann, Max“ belegt (von Hand) – der Plan entsteht deshalb hier ausdrücklich
+    const plan = plaene?.[0] ?? (await planFuer(S().formulare[0], karte('Kreis Neu'), alt))!;
+    const mitWahl = { ...plan, schritte: plan.schritte.map((s) => ({ ...s, vorgewaehlt: true })) };
+    expect(mitWahl.schritte.length).toBeGreaterThan(0);
+    useAktualisieren.setState({ unterlagen: [mitWahl] });
+    await waehlen('H24');
+    expect(useAktualisieren.getState().unterlagen).toBeNull();
+    expect(await planAusfuehren(mitWahl)).toContain('anderes Projekt');
+    useAktualisieren.setState({ unterlagen: [mitWahl] });
+    await unterlagenAktualisieren();
+    expect(inDatei('H24', 'Memo1')).toBe('Mustermann, Max');
+    expect(inDatei('BS9', 'Memo1')).toBe('Mustermann, Max');
+  });
+
+  it('gesperrtes offenes Formular (N7): weder Werte noch Autofill-Zustand', async () => {
+    await waehlen('BS9');
+    const o = await oeffnen('BS9');
+    const plan = (await planFuer(S().formulare[0], karte('Kreis Neu')))!;
+    const zustand = vi.spyOn(useAntrag.getState(), 'zustaendeSetzen');
+    const echt = sperrAnbindung.antrag;
+    sperrAnbindung.antrag = () => 'Antrag eingereicht.';
+    try {
+      expect(uebernehmenOffen(plan.schritte, plan.auto)).toBe(false);
+      expect(zustand).not.toHaveBeenCalled();
+      expect(S().offen!.aenderungen).toEqual(o.aenderungen);
+    } finally {
+      sperrAnbindung.antrag = echt;
+      zustand.mockRestore();
+    }
+  });
+});
+
+describe('Projekt wählen, während anderes läuft', () => {
+  it('M2: Formular wird gerade gesperrt, dann anderes Projekt – es öffnet sich dort nicht, seine Sperre ist gelöst', async () => {
+    await waehlen('BS9');
+    const weiter = anhalten('sperreSetzen');
+    const lauf = S().formularOeffnen(S().formulare[0]);
+    await warte();
+    await waehlen('H24');
+    weiter();
+    await lauf;
+    await warte();
+    expect(S().offen).toBeNull();
+    expect(S().projekt!.ordner).toBe('H24');
+    expect(await ds.sperrePruefen(ROOT, sperrPfad(FORMULAR('BS9')))).toBeNull();
+  });
+
+  it('N1: zwei Projekte schnell nacheinander – das zuletzt gewählte gilt', async () => {
+    await waehlen('BS9');
+    await oeffnen('BS9');
+    const weiter = anhalten('sperreLoesen');
+    // der erste Klick wartet auf das Lösen der Sperre, der zweite ist sofort fertig
+    const erstes = S().projektWaehlen(projektVon('BS9'));
+    await kurz();
+    await S().projektWaehlen(projektVon('H24'));
+    weiter();
+    await erstes;
+    await warte();
+    expect(S().projekt!.ordner).toBe('H24');
+    expect(S().formulare.map((f) => f.pfad)).toEqual([FORMULAR('H24')]);
+  });
+});
+
+describe('Projektordner zuordnen', () => {
+  const konfig = () => JSON.parse(localStorage.getItem('arch-tools:konfig:formulare') ?? '{}') as { ordnerWahl?: Record<string, string> };
+
+  it('M1: Zuordnungen, die ein anderer Rechner inzwischen eingetragen hat, bleiben', async () => {
+    await waehlen('BS9');
+    localStorage.setItem('arch-tools:konfig:formulare', JSON.stringify({ ordnerWahl: { X1: 'Z:/Projekte/Anderes' }, adressen: [] }));
+    await S().projektordnerWaehlen(ORDNER.BS9);
+    expect(konfig()).toEqual({ ordnerWahl: { X1: 'Z:/Projekte/Anderes', BS9: ORDNER.BS9 }, adressen: [] });
+    expect(S().ordnerWahl).toEqual({ X1: 'Z:/Projekte/Anderes', BS9: ORDNER.BS9 });
+  });
+
+  it('M1: lässt sich die Zuordnung nicht speichern, wird das gemeldet', async () => {
+    await waehlen('BS9');
+    einstellungen.fehler = 'Das Netzlaufwerk ist nicht erreichbar';
+    await S().projektordnerWaehlen(ORDNER.BS9);
+    expect(S().meldung).toMatchObject({ art: 'fehler' });
+    expect(S().meldung!.text).toContain('Zuordnung des Projektordners zu BS9 nicht gespeichert');
+    // bis zum Beenden gilt sie
+    expect(S().ordnerWahl).toEqual({ BS9: ORDNER.BS9 });
+  });
+
+  it('N5: gleiches Kürzel in zwei Formularordnern – Zuordnung und angezeigte Pfade vermischen sich nicht, alte Einträge gelten weiter', async () => {
+    ds.dateien.set(`D:/FORMA2/${FORMULAR('BS9')}`, MUSTER);
+    useFormulare.setState({ projektordner: [ROOT, 'D:/FORMA2'], auswahl: { BS9: ['Alt'] } });
+    await S().projekteLaden();
+    const [a, b] = [projektVon('BS9'), projektVon('BS9', 'D:/FORMA2')];
+    expect([auswahlVon(S(), a), auswahlVon(S(), b)]).toEqual([['Alt'], ['Alt']]);
+    S().setAuswahl(b, ['Neu']);
+    expect([auswahlVon(S(), a), auswahlVon(S(), b)]).toEqual([['Alt'], ['Neu']]);
+    await waehlen('BS9', 'D:/FORMA2');
+    await S().projektordnerWaehlen('Z:/Projekte/H24 Hofstraße 24');
+    expect(ablageVon(S(), b)!.name).toBe('H24 Hofstraße 24');
+    expect(ablageVon(S(), a)!.name).toBe('BS9 Musterstraße 9');
+  });
+});
+
+describe('Entwurf und Verlauf', () => {
+  it('M3: Formular mit ungespeicherten Eingaben gelöscht – ein neues mit demselben Namen bekommt sie nicht', async () => {
+    await waehlen('BS9');
+    await oeffnen('BS9');
+    S().wertSetzen(memo(), 'Verworfen');
+    const p = S().projekt!;
+    expect(hatEntwurf(p, FORMULAR('BS9'))).toBe(true);
+    await formularLoeschen(S().formulare[0]);
+    expect(ds.dateien.has(`${ROOT}/${FORMULAR('BS9')}`)).toBe(false);
+    expect(hatEntwurf(p, FORMULAR('BS9'))).toBe(false);
+    ds.dateien.set(`${ROOT}/${FORMULAR('BS9')}`, MUSTER);
+    await S().formulareNeuLesen();
+    const o = await oeffnen('BS9');
+    expect(o.aenderungen).toEqual({});
+    expect(o.verlauf.schritte).toEqual([]);
+  });
+
+  it('M4: eingereichter Antrag bzw. fremde Sperre – auch Rückgängig, Wiederholen und der Verlauf ändern nichts', async () => {
+    await waehlen('BS9');
+    await oeffnen('BS9');
+    S().wertSetzen(memo(), 'Eingereicht');
+    const unveraendert = () => {
+      expect(S().rueckgaengig()).toBeNull();
+      S().zuVerlaufsstand(0);
+      expect(S().wiederholen()).toBeNull();
+      expect(wertVon(S().offen!, memo())).toBe('Eingereicht');
+      expect(S().offen!.verlauf.position).toBe(1);
+    };
+    const echt = sperrAnbindung.antrag;
+    sperrAnbindung.antrag = () => 'Antrag eingereicht.';
+    try {
+      unveraendert();
+    } finally {
+      sperrAnbindung.antrag = echt;
+    }
+    const sperre = { benutzer: 'a', computer: 'B', angemeldet: '', inGebrauch: '1' };
+    const eigen = S().offen!.sperre;
+    useFormulare.setState({ offen: { ...S().offen!, sperre: { art: 'fremd', sperre, daten: sperreSchreiben(sperre), bewertung: { art: 'benutzt', grund: '', aufhebbar: false, seit: null } } } });
+    unveraendert();
+    useFormulare.setState({ offen: { ...S().offen!, sperre: eigen } });
+    expect(S().rueckgaengig()).toBe(memo().schluessel);
+  });
+
+  it('M11: nach „Neu laden“ schreibt Strg+Z keine alten Werte über die fremde Änderung', async () => {
+    await waehlen('BS9');
+    await oeffnen('BS9');
+    S().wertSetzen(memo(), 'Meins');
+    await S().speichern();
+    // jemand anderes speichert eine andere Fassung (hier: wieder die ursprüngliche)
+    ds.dateien.set(`${ROOT}/${FORMULAR('BS9')}`, MUSTER);
+    await S().neuLaden();
+    const o = S().offen!;
+    expect(o.aenderungen).toEqual({});
+    expect(o.verlauf.position).toBe(0);
+    expect(o.verlauf.frueher).toHaveLength(1);
+    expect(S().rueckgaengig()).toBeNull();
+  });
+
+  it('N2: voller Speicher beim Aktualisieren eines Entwurfs ist ein Fehler, kein „in den Eingaben“', async () => {
+    await waehlen('BS9');
+    await oeffnen('BS9');
+    S().wertSetzen(memo(), 'Entwurf');
+    await S().schliessen();
+    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+    try {
+      await expect(S().formularAendern(FORMULAR('BS9'), { '0:Memo1': 'Neu' })).rejects.toThrow('nicht lokal sichern');
+    } finally {
+      setItem.mockRestore();
+    }
+    expect(entwurfVon(S().projekt!, FORMULAR('BS9'))!.aenderungen).not.toHaveProperty('0:Memo1');
+  });
+});
+
+describe('Web-Version: gleichnamige Dateien (M6)', () => {
+  /** dieselbe Vorlage, anderer Inhalt */
+  const anderes = async () => {
+    const { mitAenderungen } = await import('./store');
+    return mitAenderungen(MUSTER, { '0:Memo3': 'Projekt B' });
+  };
+  beforeEach(() => useFormulare.setState({ ds: null }));
+
+  it('Eingaben der ersten Datei stehen nicht in der zweiten – und sind in der ersten wieder da', async () => {
+    await S().dateiOeffnen();
+    S().wertSetzen(memo('Memo1'), 'Bauherrin A');
+    await S().schliessen();
+    datei.bytes = await anderes();
+    await S().dateiOeffnen();
+    expect(S().offen!.aenderungen).toEqual({});
+    await S().schliessen();
+    datei.bytes = MUSTER;
+    await S().dateiOeffnen();
+    expect(S().offen!.aenderungen).toEqual({ '0:Memo1': 'Bauherrin A' });
+    expect(frage.titel).toEqual([]);
+  });
+
+  it('Eingaben aus früheren Versionen (nur unter dem Dateinamen) nur nach Rückfrage; ohne Antwort bleiben sie liegen', async () => {
+    const alt = { 'datei|Bauantrag.frmsjf': { '0:Memo1': 'Von früher' } };
+    localStorage.setItem('formulare:entwuerfe', JSON.stringify(alt));
+    await S().dateiOeffnen();
+    expect(frage.titel).toEqual(['Frühere Eingaben übernehmen?']);
+    expect(S().offen!.aenderungen).toEqual({});
+    expect(JSON.parse(localStorage.getItem('formulare:entwuerfe')!)).toEqual(alt);
+    frage.antwort = 'uebernehmen';
+    await S().dateiOeffnen();
+    expect(S().offen!.aenderungen).toEqual({ '0:Memo1': 'Von früher' });
+    expect(JSON.parse(localStorage.getItem('formulare:entwuerfe')!)).not.toHaveProperty(['datei|Bauantrag.frmsjf']);
+  });
+});
+
+describe('Projektdatei (.oap)', () => {
+  it('M7: Fläche ohne lesbare Zahl – der Wert der Projektdatei bleibt, die Meldung sagt es', async () => {
+    ds.dateien.set(OAP('BS9'), oap('BS9', '', 640));
+    await waehlen('BS9');
+    await S().karteLaden();
+    const { IN_PROJEKTKARTE } = await import('./projektdaten');
+    const z = IN_PROJEKTKARTE.grundstuecksflaeche!;
+    S().karteSetzen(z.gruppe, z.id, 'ca. 650 m²');
+    S().karteSetzen(201, 40, 'Mustermann');
+    await S().karteSpeichern();
+    await warte();
+    expect(metaIn('BS9').grundstueck.flaeche).toBe(640);
+    expect(metaIn('BS9').bauherr.name).toBe('Mustermann');
+    expect(S().meldung!.text).toContain('„ca. 650 m²“ ist keine Zahl');
+    // geleert: auch dort weg
+    S().karteSetzen(z.gruppe, z.id, '');
+    await S().karteSpeichern();
+    await warte();
+    expect(metaIn('BS9').grundstueck.flaeche).toBeUndefined();
+  });
+
+  it('M9: nicht lesbar ist nicht „keine da“ – kein Stammdaten-Dialog, keine zweite Projektdatei', async () => {
+    const gut = ds.dateien.get(OAP('BS9'))!;
+    ds.dateien.set(OAP('BS9'), new Uint8Array([1, 2, 3]));
+    await waehlen('BS9');
+    expect(S().oapFehler).toBeTruthy();
+    await S().stammdatenErfassen('Test');
+    expect(S().stammdatenDialog).toBeNull();
+    await expect(S().projektdateiAnlegen({ ...leereMeta(), projektcode: 'BS9-2' })).rejects.toThrow('nicht lesbar');
+    // Projektdaten speichern: gespeichert, aber mit klarer Meldung statt Anlegen
+    await S().karteLaden();
+    S().karteSetzen(201, 40, 'Mustermann');
+    await S().karteSpeichern();
+    expect(S().stammdatenDialog).toBeNull();
+    expect(S().meldung!.text).toContain('nicht in die Projektdatei übernommen');
+    expect([...ds.dateien.keys()].filter((k) => k.endsWith('.oap'))).toHaveLength(2);
+    // wieder lesbar
+    ds.dateien.set(OAP('BS9'), gut);
+    await S().oapLaden();
+    expect(S().oapFehler).toBeNull();
+    expect(S().oap).toMatchObject({ pfad: 'Planung/BS9.oap' });
+  });
+
+  it('M13: die PLZ der Projektdatei geht der hier gemerkten vor; eine hier geänderte gilt sofort und kommt in die Projektdatei', async () => {
+    ds.dateien.set(OAP('BS9'), oap('BS9', '59494'));
+    localStorage.setItem('formulare:projektkarten-zusatz', JSON.stringify({ [`karte|${ROOT}|BS9`]: { '301:9010': '59000' } }));
+    await waehlen('BS9');
+    await S().karteLaden();
+    const plz = () => S().karte!.karte.eintraege.find((e) => e.id === 9010)!.text;
+    expect(plz()).toBe('59494');
+    S().karteSetzen(301, 9010, '59505');
+    await S().karteSpeichern();
+    await warte();
+    expect(plz()).toBe('59505');
+    expect(S().karte!.aenderungen).toEqual({});
+    expect(metaIn('BS9').adresse.plz).toBe('59505');
+    // in einer anderen App berichtigt
+    ds.dateien.set(OAP('BS9'), oap('BS9', '59500'));
+    await S().oapLaden();
+    expect(plz()).toBe('59500');
+    // ohne Projektdatei gilt die gemerkte
+    ds.dateien.delete(OAP('BS9'));
+    await waehlen('H24');
+    await waehlen('BS9');
+    await S().karteLaden();
+    expect(plz()).toBe('59505');
+  });
+});

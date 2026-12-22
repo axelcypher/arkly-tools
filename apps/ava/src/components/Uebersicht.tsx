@@ -14,10 +14,11 @@ const prozent = (n: number | null) => (n === null || !Number.isFinite(n) ? '' : 
 export function Uebersicht() {
   const projekt = useAva((s) => s.projekt)!;
   const kk = projekt.kk?.kk ?? null;
+  const arten = useAva((s) => s.einstellungen.rechnungen.arten);
   const zeilen = useMemo(() => {
     const gewerke = alleGewerke(kk, projekt.struktur?.gewerke ?? [], projekt.ava.rechnungen);
-    return gewerke.map((k) => gewerkAbrechnung(k, kk, projekt.struktur?.gewerke.find((g) => g.kennung === k) ?? null, projekt.ava.rechnungen));
-  }, [kk, projekt.struktur, projekt.ava.rechnungen]);
+    return gewerke.map((k) => gewerkAbrechnung(k, kk, projekt.struktur?.gewerke.find((g) => g.kennung === k) ?? null, projekt.ava.rechnungen, arten));
+  }, [kk, projekt.struktur, projekt.ava.rechnungen, arten]);
   const summe = (f: (z: (typeof zeilen)[number]) => number | null) => zeilen.reduce((s, z) => s + (f(z) ?? 0), 0);
   const ks = summe((z) => z.kostenschaetzung);
   const ka = summe((z) => z.kostenanschlag);

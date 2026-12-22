@@ -5,6 +5,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../platform/files', async (orig) => ({ ...(await orig<typeof import('../platform/files')>()), saveBinaryFile: vi.fn(async () => true), pickFile: vi.fn(async () => null) }));
 
+const frage = vi.hoisted(() => vi.fn());
+vi.mock('./Rueckfrage', async (orig) => ({ ...(await orig<typeof import('./Rueckfrage')>()), fragen: frage }));
+
+import { strToU8, zipSync } from 'fflate';
 import { ExcelDialog } from './ExcelDialog';
 import { dialogVerhaltenEinrichten } from './dialoge';
 import { vorlagenSpeicher } from '../excel/vorlage';
@@ -88,6 +92,29 @@ describe('Excel-Dialog', () => {
     });
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('„Liste.xlsx“: Die Datei ist keine gültige Excel-Datei');
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('eine andere Vorlage des Büros wird nur nach Rückfrage ersetzt; „Nur dieses Projekt“ lässt sie stehen', async () => {
+    const xlsx = zipSync({ 'xl/workbook.xml': strToU8('<workbook/>'), 'xl/worksheets/sheet1.xml': strToU8('{{projekt.name}}') });
+    localStorage.setItem('arch-tools:konfig:excel-vorlagen', JSON.stringify({ vorlage: { name: 'Büro.xlsx', date: '16.11.2026', base64: btoa('xlsx') } }));
+    const update = vi.fn();
+    const waehlen = async (antwort: 'projekt' | 'buero') => {
+      vi.mocked(pickFile as (accept: string) => Promise<File | null>).mockResolvedValueOnce(new File([xlsx as BlobPart], 'Neu.xlsx'));
+      frage.mockResolvedValueOnce(antwort);
+      const { host } = zeigen(() => {}, update);
+      act(() => host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click());
+      await act(async () => {
+        [...host.querySelectorAll('button')].find((b) => /Vorlage wählen …$/.test(b.textContent ?? ''))!.click();
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      act(() => root?.unmount());
+      host.remove();
+      return (JSON.parse(localStorage.getItem('arch-tools:konfig:excel-vorlagen')!) as { vorlage: { name: string } }).vorlage.name;
+    };
+    expect(await waehlen('projekt')).toBe('Büro.xlsx');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(await waehlen('buero')).toBe('Neu.xlsx');
+    expect(frage).toHaveBeenCalledTimes(2);
   });
 
   it('„Platzhalter-Referenz …“ öffnet den Referenz-Dialog der App', () => {

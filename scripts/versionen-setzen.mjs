@@ -10,6 +10,7 @@
 // Arkly es verlangt), löscht die Notizen, committet nach main und baut danach.
 //
 //   node scripts/versionen-setzen.mjs automatisch    im Release-Lauf (Ausgabe für den Commit, Release-Notizen als JSON)
+//   node scripts/versionen-setzen.mjs saetze <app> <x.y.z>   Release-Sätze einer Version (aus der Git-Historie)
 //   node scripts/versionen-setzen.mjs setzen <app> <x.y.z>   eine App von Hand an allen fünf Stellen setzen
 //
 // App-Liste und Tag-Schemata wie scripts/versionen-pruefen.mjs und .github/workflows/release.yml.
@@ -187,6 +188,31 @@ export function automatisch({ wurzel = '.', tags, inArkly = {} }) {
   return { zusammenfassung, notizen, warnungen: fehler.map((f) => `${f} – Notiz bleibt liegen`) };
 }
 
+/**
+ * Release-Sätze einer Version aus der Historie: alle Notizen, die seit der letzten kleineren veröffentlichten Version
+ * verarbeitet (gelöscht) wurden. So stehen die Sätze auch dann im Release, wenn der Bau nach dem Setzen der Version
+ * scheiterte und erst ein späterer Lauf baut – die Notizen selbst gibt es da nicht mehr. Arkly nennt die Sätze aller Apps.
+ */
+export function saetzeAusHistorie({ app, version, tags, wurzel = '.' }) {
+  const git = (...a) => execFileSync('git', a, { cwd: wurzel, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const vorige = veroeffentlicht(
+    app,
+    tags.filter((t) => vergleich(versionAusTag(app, t) ?? version, version) < 0),
+  );
+  const bereich = vorige ? `refs/tags/${tagVon(app, vorige)}..HEAD` : 'HEAD';
+  // nur die Commits des Release-Laufs: „Versionen: … (automatisch im Release-Lauf)“
+  const commits = git('log', '--reverse', '--format=%H', '--grep=^Versionen: ', bereich, '--', NOTIZEN).split('\n').filter(Boolean);
+  const eintraege = commits.flatMap((c) =>
+    git('diff-tree', '-r', '--no-renames', '--no-commit-id', '--name-only', '-z', '--diff-filter=D', c, '--', NOTIZEN)
+      .split('\0')
+      .filter((n) => n.endsWith('.json'))
+      .flatMap((n) => notizAus(n, git('show', `${c}^:${n}`)).eintraege),
+  );
+  const eigene = eintraege.filter((e) => e.app === app).map((e) => e.notiz);
+  const andere = app === SUITE ? APPS.filter((a) => a !== SUITE).flatMap((a) => eintraege.filter((e) => e.app === a).map((e) => `${NAMEN[a]}: ${e.notiz}`)) : [];
+  return [...eigene, ...andere].map((n) => `- ${n}`).join('\n');
+}
+
 /* ---------- Aufruf ---------- */
 
 function main() {
@@ -196,8 +222,14 @@ function main() {
     lockSetzen({ [a]: b });
     return;
   }
+  if (befehl === 'saetze' && APPS.includes(a) && /^\d+\.\d+\.\d+$/.test(b ?? '')) {
+    // lokale Tags: der Release-Lauf holt die volle Historie samt Tags
+    const tags = execFileSync('git', ['tag', '--list'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+    console.log(saetzeAusHistorie({ app: a, version: b, tags }));
+    return;
+  }
   if (befehl !== 'automatisch') {
-    console.error('Aufruf: versionen-setzen.mjs automatisch | setzen <app> <x.y.z>');
+    console.error('Aufruf: versionen-setzen.mjs automatisch | saetze <app> <x.y.z> | setzen <app> <x.y.z>');
     process.exit(2);
   }
   const tags = tagsAus(execFileSync('git', ['ls-remote', '--tags', '--refs', 'origin'], { encoding: 'utf8' }));

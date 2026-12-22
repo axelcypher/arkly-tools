@@ -131,9 +131,9 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
     befunde.push({
       art: 'warnung',
       titel: 'Projektdatei (.oap) fehlt – Stammdaten aus der alten projekt.json',
-      text: `${beschreibung(projekt)}. „Projekt ergänzen“ legt die Projektdatei mit diesen Stammdaten an; die ${PROJEKT_DATEI} bleibt liegen.`,
+      text: `${beschreibung(projekt)}. Der „Abgleich“ legt die Projektdatei mit diesen Stammdaten an; die ${PROJEKT_DATEI} bleibt liegen.`,
     });
-  else befunde.push({ art: 'warnung', titel: 'Projektdatei (.oap) fehlt', text: 'Jedes Projekt hat eine Projektdatei mit den Stammdaten. „Projekt ergänzen“ legt sie an. Geprüft wird gegen die vollständige Struktur.' });
+  else befunde.push({ art: 'warnung', titel: 'Projektdatei (.oap) fehlt', text: 'Jedes Projekt hat eine Projektdatei mit den Stammdaten. Der „Abgleich“ legt sie an. Geprüft wird gegen die vollständige Struktur.' });
   if (quelle.alteProjektJsonDefekt)
     befunde.push({
       art: 'hinweis',
@@ -213,7 +213,7 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
       befunde.push({
         art: 'hinweis',
         titel: PHASE_FEHLT,
-        text: `Das Dateinamenschema enthält die Planungsphase (${schema}); ohne Phase entfällt sie samt Trenner. Festlegen über „Planungsphase …“ im Kontextmenü der Projektkarte oder unter „Projekt ergänzen …“ › Stammdaten › Leistungen.`,
+        text: `Das Dateinamenschema enthält die Planungsphase (${schema}); ohne Phase entfällt sie samt Trenner. Festlegen über „Planungsphase …“ im Kontextmenü der Projektkarte oder im „Abgleich“ unter „Umfang“.`,
       });
     const abweichend = geprueft
       .map((e) => e.pfad)

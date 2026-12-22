@@ -93,7 +93,10 @@ describe('Zwischenstand, Verlauf und Speichern', () => {
     expect(useKosten.getState().dirty).toBe(true);
     useKosten.getState().undo();
     expect(useKosten.getState().project).toBe(p);
+    // zurück auf dem gespeicherten Stand: nichts zu speichern
+    expect(useKosten.getState().dirty).toBe(false);
     useKosten.getState().redo();
+    expect(useKosten.getState().dirty).toBe(true);
     expect(useKosten.getState().project.kosten?.mwst).toBe(7);
     // eine Änderung, die nichts ändert, erzeugt keinen Schritt
     useKosten.getState().update((x) => x);

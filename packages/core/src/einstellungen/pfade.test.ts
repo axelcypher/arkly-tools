@@ -131,4 +131,27 @@ describe('pfade', () => {
       expect([pfade['export.excel.flaechenrechner'], pfade['export.excel.grz'], pfade['export.excel.kosten']]).toEqual(['A {Inhalt}', 'G {Inhalt}', 'C {Inhalt}']);
     }
   });
+
+  it('ein unlesbarer Bereich ist nicht „nichts eingestellt“: Export und Übernahme brechen ab, letzte Werte gelten weiter', async () => {
+    const { attrappe, BASIS, installieren, legeAn } = await import('../__fixtures__/konfigAttrappe');
+    installieren();
+    try {
+      legeAn(`${BASIS}/allgemein.json`, { fotoordner: 'Bilder', pfade: { 'export.excel': 'E {Inhalt}' } });
+      const p = await import('./pfade');
+      const { pfadeUebernehmen } = await import('./uebernahme');
+      await p.pfadWerteLaden();
+      const kaputt = btoa('{ kaputt');
+      attrappe.dateien.set(`${BASIS}/allgemein.json`, kaputt);
+      localStorage.setItem('formulare:export', JSON.stringify({ antragsordner: 'Anträge' }));
+      await expect(p.exportPfadeLaden('grz')).rejects.toThrow('Einstellungen nicht lesbar (Gemeinsame Einstellungen aller Apps)');
+      await expect(p.pfadWertLesen('ablage.fotoordner')).rejects.toThrow('nicht lesbar');
+      await expect(pfadeUebernehmen()).rejects.toThrow('nicht lesbar');
+      expect(p.pfadWert('ablage.fotoordner')).toBe('Bilder');
+      expect(attrappe.dateien.get(`${BASIS}/allgemein.json`)).toBe(kaputt);
+      // ein anderer Bereich ist nicht betroffen
+      expect(await p.pfadWertLesen('ablage.kataster.zielpfad')).toBe('Kataster');
+    } finally {
+      delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    }
+  });
 });

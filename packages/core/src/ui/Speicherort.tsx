@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { isTauri } from '../platform/files';
-import { bereichName, gleicherPfad, konfigOrt, konfigOrtBeobachten, konfigOrtNeuPruefen, konfigOrtWechseln, konfigZielPruefen } from '../platform/konfig';
+import { bereichName, gleicherPfad, konfigOrt, konfigOrtBeobachten, konfigOrtNeuPruefen, konfigOrtWechseln, konfigZeigerNeu, konfigZielPruefen } from '../platform/konfig';
 import type { KonfigModus, KonfigOrt, KonfigUmzug } from '../platform/konfig';
 import { ordnerWaehlen, ordnerZeigen } from '../platform/projektordner';
 import { logger } from '../platform/log';
@@ -157,8 +157,19 @@ export function SpeicherortDialog({ onClose }: { onClose: () => void }) {
   const ordner = netzordner ?? (ort?.modus === 'netzwerk' ? ort.ordner : (ort?.netzordner ?? ''));
   const unveraendert = !!ort && gewaehlt === ort.modus && (gewaehlt === 'einzelplatz' || gleicherPfad(ordner, ort.ordner));
   const ohneOrdner = gewaehlt === 'netzwerk' && !ordner;
-  const wechselnGesperrt = !!laeuft || !ort || unveraendert || ohneOrdner;
-  const wechselnTitel = !ort ? 'Speicherort wird gelesen' : unveraendert ? 'Der Speicherort ist unverändert' : ohneOrdner ? 'Erst einen Ordner auf dem Netzlaufwerk wählen' : undefined;
+  /** Der Vermerk, wo die Einstellungen liegen, ist nicht lesbar: neu festlegen statt wechseln */
+  const unlesbar = anzeige === 'fehler';
+  const wechselnGesperrt = !!laeuft || (!ort && !unlesbar) || unveraendert || ohneOrdner || (unlesbar && !modus);
+  const wechselnTitel =
+    unlesbar && !modus
+      ? 'Erst „Einzelplatz“ oder „Netzwerkinstallation“ wählen'
+      : !ort && !unlesbar
+        ? 'Speicherort wird gelesen'
+        : unveraendert
+          ? 'Der Speicherort ist unverändert'
+          : ohneOrdner
+            ? 'Erst einen Ordner auf dem Netzlaufwerk wählen'
+            : undefined;
 
   const waehlen = async () => {
     try {
@@ -182,6 +193,23 @@ export function SpeicherortDialog({ onClose }: { onClose: () => void }) {
     setLaeuft(null);
     if (war === 'fehler') setMeldung(o ? { art: 'ok', text: 'Der Speicherort ist wieder lesbar.' } : { art: 'fehler', text: 'Der Speicherort ist weiterhin nicht lesbar.' });
     else setMeldung(o && !o.notbetrieb ? { art: 'ok', text: 'Das Netzlaufwerk ist wieder erreichbar.' } : { art: 'fehler', text: 'Das Netzlaufwerk ist weiterhin nicht erreichbar.' });
+  };
+
+  const neuFestlegen = async () => {
+    setMeldung(null);
+    setLaeuft('wechseln');
+    try {
+      const neu = await konfigZeigerNeu({ modus: gewaehlt, ordner });
+      log.info(neu ? `Speicherort neu festgelegt: ${gewaehlt} ${ordner}` : 'Speicherort war wieder lesbar – nicht neu festgelegt');
+      setModus(null);
+      setNetzordner(null);
+      setMeldung({ art: 'ok', text: neu ? 'Der Speicherort ist neu festgelegt. Es gelten die Einstellungen, die dort liegen.' : 'Der Speicherort ist wieder lesbar – es wurde nichts geändert.' });
+    } catch (e) {
+      log.error('Speicherort nicht neu festgelegt', e);
+      setMeldung({ art: 'fehler', text: fehlerText(e) });
+    } finally {
+      setLaeuft(null);
+    }
   };
 
   const wechseln = async () => {
@@ -237,7 +265,10 @@ export function SpeicherortDialog({ onClose }: { onClose: () => void }) {
       <p className="small-text muted">Gilt für alle Apps – für dieses Benutzerkonto auf diesem Rechner.</p>
       {anzeige === 'fehler' && (
         <div className="warning sp-notbetrieb" role="status">
-          <span>Der Speicherort ist nicht lesbar – Einzelheiten im Protokoll.</span>
+          <span>
+            Wo die Einstellungen liegen, ist auf diesem Rechner nicht lesbar (Einzelheiten im Protokoll). Hilft „Erneut versuchen“ nicht, unten den bisherigen Speicherort wählen und „Neu festlegen“ –
+            die Einstellungen selbst bleiben unverändert.
+          </span>
           <button className="small" disabled={!!laeuft} onClick={() => void erneut()}>
             {laeuft === 'pruefen' ? 'Wird geprüft …' : 'Erneut versuchen'}
           </button>
@@ -274,7 +305,7 @@ export function SpeicherortDialog({ onClose }: { onClose: () => void }) {
       <fieldset className="sp-wahl" disabled={!!laeuft}>
         <legend className="field-label">Installation</legend>
         <label className="radio-row">
-          <input type="radio" name="sp-modus" checked={gewaehlt === 'einzelplatz'} onChange={() => setModus('einzelplatz')} />
+          <input type="radio" name="sp-modus" checked={gewaehlt === 'einzelplatz' && !(unlesbar && !modus)} onChange={() => setModus('einzelplatz')} />
           <span>
             <strong>Einzelplatz</strong>
             <br />
@@ -298,7 +329,10 @@ export function SpeicherortDialog({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </fieldset>
-      <p className="small-text muted">Immer nur auf diesem Rechner bleiben: zuletzt geöffnete und angeheftete Projekte, Fenster, Farbschema und Leistenbreiten.</p>
+      <p className="small-text muted">
+        Immer nur auf diesem Rechner bleiben: Ihr Kürzel und Name, zuletzt geöffnete und angeheftete Projekte, Fenster, Farbschema und Leistenbreiten. Die Gesetzestexte von LEXIO (Ordner „baurecht“)
+        ziehen beim Wechsel nicht mit – den Ordner bei Bedarf von Hand kopieren.
+      </p>
 
       {meldung && (
         <p className={meldung.art === 'fehler' ? 'meldung fehler' : 'meldung ok'} role={meldung.art === 'fehler' ? 'alert' : 'status'}>
@@ -309,8 +343,8 @@ export function SpeicherortDialog({ onClose }: { onClose: () => void }) {
         <button onClick={onClose} disabled={!!laeuft}>
           Schließen
         </button>
-        <button className="primary" disabled={wechselnGesperrt} title={wechselnTitel} onClick={() => void wechseln()}>
-          {laeuft === 'wechseln' ? 'Bitte warten …' : 'Speicherort wechseln'}
+        <button className="primary" disabled={wechselnGesperrt} title={wechselnTitel} onClick={() => void (unlesbar ? neuFestlegen() : wechseln())}>
+          {laeuft === 'wechseln' ? 'Bitte warten …' : unlesbar ? 'Neu festlegen' : 'Speicherort wechseln'}
         </button>
       </div>
     </Modal>

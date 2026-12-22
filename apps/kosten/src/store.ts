@@ -81,12 +81,12 @@ export const useKosten = create<KostenState>()((set, get) => ({
   undo: () => {
     const { past, project, future } = get();
     if (!past.length) return;
-    set({ project: past[past.length - 1], past: past.slice(0, -1), future: [project, ...future], dirty: true });
+    set({ project: past[past.length - 1], past: past.slice(0, -1), future: [project, ...future], dirty: weichtAb(past[past.length - 1], get().basis) });
   },
   redo: () => {
     const { past, project, future } = get();
     if (!future.length) return;
-    set({ project: future[0], past: [...past, project], future: future.slice(1), dirty: true });
+    set({ project: future[0], past: [...past, project], future: future.slice(1), dirty: weichtAb(future[0], get().basis) });
   },
   markSaved: (datei, gespeichert, vorher, dokument) => {
     // inzwischen ein anderes Projekt geladen: Ergebnis nicht auf das neue Dokument übertragen
@@ -106,6 +106,11 @@ export function istLeer(p: Project): boolean {
   return !p.storeys.some((s) => s.shapes.length) && !p.kosten && !p.dateien?.length && gleich(p.meta, leereMeta()) && p.name === createProject().name;
 }
 
+/** ungespeichert, wenn der Stand vom gespeicherten (Datei) abweicht; ohne Datei immer (Rückgängig zum leeren Projekt bleibt eine Änderung) */
+export function weichtAb(p: Project, basis: Project | null): boolean {
+  return !basis || (p !== basis && !gleich(p, basis));
+}
+
 /* ---------- Änderungen am Projekt ---------- */
 
 const leer = (): Kosten => ({ positionen: [] });
@@ -116,14 +121,19 @@ export function setKosten(p: Project, patch: Partial<Kosten>): Project {
   return { ...p, kosten: next };
 }
 
+/** nach Kostengruppe geordnet, gleiche in ihrer Reihenfolge */
+const nachKg = (alle: KostenPosition[]) => alle.map((x, i) => ({ x, i })).sort((a, b) => a.x.kg.localeCompare(b.x.kg) || a.i - b.i).map(({ x }) => x);
+
+/** Position ändern; mit einer neuen Kostengruppe wandert sie an ihre Stelle */
 export function mapPosition(p: Project, id: string, fn: (x: KostenPosition) => KostenPosition): Project {
-  return setKosten(p, { positionen: (p.kosten?.positionen ?? []).map((x) => (x.id === id ? fn(x) : x)) });
+  const vorher = p.kosten?.positionen ?? [];
+  const positionen = vorher.map((x) => (x.id === id ? fn(x) : x));
+  return setKosten(p, { positionen: positionen.some((x, i) => x.kg !== vorher[i].kg) ? nachKg(positionen) : positionen });
 }
 
 /** Positionen anhängen; nach Kostengruppe einsortiert (stabil) */
 export function addPositionen(p: Project, neu: KostenPosition[]): Project {
-  const alle = [...(p.kosten?.positionen ?? []), ...neu];
-  return setKosten(p, { positionen: alle.map((x, i) => ({ x, i })).sort((a, b) => a.x.kg.localeCompare(b.x.kg) || a.i - b.i).map(({ x }) => x) });
+  return setKosten(p, { positionen: nachKg([...(p.kosten?.positionen ?? []), ...neu]) });
 }
 
 export function removePosition(p: Project, id: string): Project {

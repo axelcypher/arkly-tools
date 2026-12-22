@@ -13,7 +13,9 @@ import { heuteIso } from '../../lv/modell';
 import { brutto, rangfolge, summen } from '../../lv/rechnen';
 import { ASLV_NICHT_GESPEICHERT } from '../../format/aslv';
 import { vollerPfad } from '../../dateien';
+import { verwaisteNachtraege } from '../../lv/verwaist';
 import { gewerkOrdner, useAva } from '../../store';
+import { useVorhandeneLvs, VerwaistHinweis } from './Verwaist';
 import { vergabeWechselOk } from './Vergabe';
 import { NachtragPruefungDruck, NachtragPruefungTabelle, nachtragPositionAnlegen } from './Nachtrag';
 import { Angabe, DatumEingabe, Feld, TextEingabe, ZahlEingabe } from '../eingaben';
@@ -71,6 +73,10 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
 
   const auftragBieter = lv?.auftrag ? lv.bieter.find((b) => b.id === lv.auftrag!.bieterId) : undefined;
   const auftragNetto = lv?.auftrag ? (lv.auftrag.summeNetto ?? s?.bieter.get(lv.auftrag.bieterId)?.netto ?? 0) : 0;
+  /** Soll des Kostenanschlags: Auftrag und beauftragte Nachträge, je Zeile gerundet wie beim Übernehmen */
+  const auftragMitNachtraegen = brutto(auftragNetto, ust) + (lv?.nachtraege ?? []).filter((n) => n.status === 'beauftragt').reduce((x, n) => x + brutto(n.betrag ?? s?.nachtraege.get(n.nr) ?? 0, ust), 0);
+  const vorhanden = useVorhandeneLvs();
+  const verwaist = lv && nurAslv && vorhanden ? verwaisteNachtraege(projekt.ava.nachtraege, gewerk, vorhanden) : [];
   const rang = lv && s ? rangfolge(lv, s) : [];
 
   /** Beauftragung zurücknehmen gibt die Positionen des Nachtrags wieder frei – erst nachfragen */
@@ -171,6 +177,15 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
         <section className="ava-abschnitt">
           <h3>Nachträge</h3>
           {nurAslv && <p className="muted small-text">Die LV-Datei (.aslv) kennt keine Nachträge: Nummer, Bezeichnung, Datum und Status stehen deshalb in der Projektdatei. Die Positionen stehen im LV.</p>}
+          {verwaist.map((x) => (
+            <VerwaistHinweis
+              key={x.lv}
+              was="Nachträge"
+              lv={x.lv}
+              umfang={`${x.anzahl} ${x.anzahl === 1 ? 'Nachtrag' : 'Nachträge'}`}
+              belegt={lv.nachtraege.length ? 'dieses LV hat schon eigene Nachträge.' : null}
+            />
+          ))}
           {lv.auftrag ? (
             <p className="muted small-text">Neue oder geänderte Leistungen nach der Vergabe: Nachtrag anlegen, mit „+ Position“ seine Positionen im LV erfassen, unter „Prüfen“ die angebotenen gegen die geprüften Preise stellen.</p>
           ) : (
@@ -306,8 +321,8 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
                 </tr>
               </tfoot>
             </table>
-            {lv?.auftrag && blatt.anschlag.summe !== null && Math.abs(blatt.anschlag.summe - brutto(auftragNetto, ust)) > 0.02 && (
-              <div className="warning">Kostenanschlag in der Kostenkontrolle ({euro(blatt.anschlag.summe)}) weicht von der Auftragssumme im LV ({euro(brutto(auftragNetto, ust))}) ab – Nachträge oder Auftrag noch nicht übernommen?</div>
+            {lv?.auftrag && blatt.anschlag.summe !== null && Math.abs(blatt.anschlag.summe - auftragMitNachtraegen) > 0.02 && (
+              <div className="warning">Kostenanschlag in der Kostenkontrolle ({euro(blatt.anschlag.summe)}) weicht von Auftrag und beauftragten Nachträgen im LV ({euro(auftragMitNachtraegen)}) ab – Nachträge oder Auftrag noch nicht übernommen?</div>
             )}
           </>
         )}

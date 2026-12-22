@@ -23,10 +23,8 @@ fn projekt_datei_pruefen(root: &str, pfad: &str) -> Result<std::path::PathBuf, S
 
 /// Öffnet `pfad` (relativ zu `root`, mit „/“ getrennt) mit dem Standardprogramm des Systems.
 #[tauri::command]
-async fn projekt_datei_oeffnen(app: tauri::AppHandle, root: String, pfad: String) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    let p = projekt_datei_pruefen(&root, &pfad)?;
-    app.opener().open_path(p.to_string_lossy().to_string(), None::<&str>).map_err(|e| format!("{}: {}", p.display(), e))
+async fn projekt_datei_oeffnen(root: String, pfad: String) -> Result<(), String> {
+    system_oeffnen(&projekt_datei_pruefen(&root, &pfad)?)
 }
 
 /// Zeigt `pfad` (relativ zu `root`) im Dateimanager – den Ordner, in dem die Datei liegt, mit der Datei markiert.

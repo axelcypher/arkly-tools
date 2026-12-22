@@ -80,8 +80,8 @@ export function App() {
       const strg = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if (strg && (k === 's' || k === 'o')) {
+        e.preventDefault(); // auch hinter einem Dialog nicht das Speichern der Webansicht
         if (dialogOffen()) return;
-        e.preventDefault();
         void (k === 's' ? speichern() : oeffnen());
         return;
       }

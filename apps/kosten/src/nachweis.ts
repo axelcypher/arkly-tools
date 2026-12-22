@@ -243,7 +243,8 @@ function berechneNachweis(project: Project, result: ProjectResult, waende: IfcWa
   // Geschoss. Geschosse deutlich über dem Gelände zählen ganz als Decke. Ein Umriss, der teils auf dem Gelände,
   // teils über einem tieferen Geschoss liegt, ergibt je ein Teil in GRF und DEF (Kennung grf-/def- + Umriss).
   const unterstes = reihenfolge.find((x) => bgfVon(x.s.id) > 0) ?? reihenfolge[0];
-  const tiefe = unterstes && unterstes.e < -0.2 ? -unterstes.e : 0;
+  /** Tiefe des Fußbodens unter ±0,00, ab 20 cm (sonst keine Baugrube) */
+  const tiefeVon = (e: number) => (e < -0.2 ? -e : 0);
   const grf = neu('grf', 'plan');
   const bgi = neu('bgi', 'plan');
   const def = neu('def', 'plan');
@@ -259,14 +260,19 @@ function berechneNachweis(project: Project, result: ProjectResult, waende: IfcWa
       const sign = u.subtract ? -1 : 1;
       const flaeche = polygonArea(u.points);
       const teil = { geschoss: x.s.name, bezeichnung: umrissName(u), plan: [{ storeyId: x.s.id, points: u.points }] };
-      if (x === unterstes && tiefe > 0) bgi.teile.push({ ...teil, id: `bgi-${u.id}`, ansatz: `${fmt2(flaeche)} m² × ${fmt2(tiefe)} m`, wert: sign * flaeche * tiefe });
+      const tiefe = tiefeVon(x.e);
+      /** Teil der Gründungsfläche; liegt sein Fußboden unter ±0,00, dazu die Baugrube bis dorthin */
+      const gruenden = (a: number, extra: Partial<Teil> = {}) => {
+        grf.teile.push({ ...teil, id: `grf-${u.id}`, wert: sign * a, ...extra });
+        if (tiefe > 0) bgi.teile.push({ ...teil, ...(extra.plan ? { plan: extra.plan } : {}), id: `bgi-${u.id}`, ansatz: `${fmt2(a)} m² × ${fmt2(tiefe)} m`, wert: sign * a * tiefe });
+      };
       if (!amGelaende || (tiefer.length && !unten.length)) {
         def.teile.push({ ...teil, id: `def-${u.id}`, wert: sign * flaeche });
         continue;
       }
       if (!tiefer.length) {
         if (x !== unterstes) hoeher = true;
-        grf.teile.push({ ...teil, id: `grf-${u.id}`, wert: sign * flaeche });
+        gruenden(flaeche);
         continue;
       }
       let frei: MultiPolygon;
@@ -286,10 +292,10 @@ function berechneNachweis(project: Project, result: ProjectResult, waende: IfcWa
         continue;
       }
       if (x !== unterstes) hoeher = true;
-      if (aFrei > flaeche - 1e-6) grf.teile.push({ ...teil, id: `grf-${u.id}`, wert: sign * flaeche });
+      if (aFrei > flaeche - 1e-6) gruenden(flaeche);
       else {
         const ueber = diffMP([[ring(u.points)]], frei);
-        grf.teile.push({ ...teil, id: `grf-${u.id}`, ansatz: `${fmt2(aFrei)} von ${fmt2(flaeche)} m² ohne Geschoss darunter`, wert: sign * aFrei, plan: planVon(x.s.id, frei) });
+        gruenden(aFrei, { ansatz: `${fmt2(aFrei)} von ${fmt2(flaeche)} m² ohne Geschoss darunter`, plan: planVon(x.s.id, frei) });
         def.teile.push({ ...teil, id: `def-${u.id}`, ansatz: `${fmt2(flaeche - aFrei)} von ${fmt2(flaeche)} m² über einem tieferen Geschoss`, wert: sign * (flaeche - aFrei), plan: planVon(x.s.id, ueber) });
       }
     }
@@ -299,9 +305,9 @@ function berechneNachweis(project: Project, result: ProjectResult, waende: IfcWa
       hoeher ? '; dazu Teile höherer Geschosse, die neben einem tieferen auf dem Gelände stehen (Teilunterkellerung, Anbau)' : ''
     }.`;
   bgi.hinweis =
-    tiefe > 0
-      ? `Grob: Fläche von ${unterstes!.s.name} × Tiefe des Fußbodens unter ±0,00 (${fmt2(tiefe)} m). Kennwertsammlungen beziehen den Baugrubenrauminhalt bis zur Baugrubensohle einschließlich Arbeitsraum und Böschung; für KG 310 Menge ggf. von Hand festlegen.`
-      : 'Das unterste Geschoss liegt nicht unter ±0,00 – keine Baugrube abgeleitet.';
+    bgi.teile.length > 0
+      ? `Grob: Gründungsfläche je Geschoss × Tiefe seines Fußbodens unter ±0,00 (${[...new Set(bgi.teile.map((t) => t.geschoss))].join(', ')}). Kennwertsammlungen beziehen den Baugrubenrauminhalt bis zur Baugrubensohle einschließlich Arbeitsraum und Böschung; für KG 310 Menge ggf. von Hand festlegen.`
+      : 'Kein Geschoss der Gründungsfläche liegt unter ±0,00 – keine Baugrube abgeleitet.';
   if (unterstes)
     def.hinweis = `Geschossflächen über einem tieferen Geschoss; Geschosse mehr als ${fmt2(GELAENDE)} m über ${unterstes.s.name} bzw. ±0,00 zählen ganz (auch auskragende Teile).`;
 

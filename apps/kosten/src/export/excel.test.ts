@@ -120,7 +120,7 @@ describe('Kosten-Excel', () => {
   it('Muster-Vorlage mit Hilfeblatt; eigene Vorlage mit Block je Kostengruppe, Filter und Nachschlagen', async () => {
     const muster = await lesen(await buildSampleTemplate());
     expect(muster.worksheets.map((w) => w.name)).toEqual(['Kosten', 'Platzhalter']);
-    expect(texte(muster.getWorksheet('Kosten')!)).toContain('{{kg.mittel}}');
+    expect(texte(muster.getWorksheet('Kosten')!)).toContain('{{kg.mittel_genau}}');
 
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Eigen');
@@ -183,5 +183,26 @@ describe('Kosten-Excel', () => {
     expect(Number(bereich[1])).toBeLessThan(rr);
     expect(Number(bereich[2])).toBe(rr);
     expect(ws.getCell(`G${rr}`).value).toBe(64800);
+  });
+
+  it('Kostenfeststellung: auch Bauwerkskennwerte, Positionen und Stände ohne Bandbreite', () => {
+    let p = setKosten(projektMitKosten(), { stufe: 'feststellung' });
+    p = setKosten(p, { staende: [standAus(berechne(p), 'feststellung', '', '2026-05-02'), standAus(berechne(p), 'schaetzung', '', '2026-05-02')] });
+    const c = buildKostenContext(p);
+    expect([c.scalars['kennwert.bgf.von'], c.scalars['kennwert.bgf.bis']]).toEqual([2856, 2856]);
+    expect(c.collections.position[0]).toMatchObject({ kennwert_von: 1800, kennwert: 1800, kennwert_bis: 1800 });
+    expect(c.collections.stand[0].brutto_von).toBe(c.collections.stand[0].brutto);
+    // Gegenprobe: Stand einer Schätzung und Ermittlung als Schätzung behalten die Bandbreite
+    expect(c.collections.stand[1].brutto_von).toBeLessThan(Number(c.collections.stand[1].brutto));
+    expect(buildKostenContext(setKosten(p, { stufe: 'schaetzung' })).scalars['kennwert.bgf.von']).toBeLessThan(2856);
+  });
+
+  it('Summenformeln: keine Abweichung durch gerundete Zeilen', async () => {
+    const p = setKosten(projekt(), { positionen: ['300', '400', '500', '600', '700'].map((kg) => ({ id: kg, kg, bezeichnung: kg, bezug: 'pauschal', mittel: 100.4 })) });
+    const ws = (await lesen(await exportDefault(p))).getWorksheet('Kosten')!;
+    expect(formel(ws.getCell(zeileMit(ws, 'Gesamt netto'), 7)).result).toBeCloseTo(berechne(p).gesamtNetto[1], 6);
+    expect(formel(ws.getCell(zeileMit(ws, 'Summe'), 7)).result).toBeCloseTo(502, 6);
+    // eigene Vorlagen bekommen über die bisherigen Platzhalter weiter ganze Euro
+    expect(buildKostenContext(p).collections.kg[0].mittel).toBe(100);
   });
 });

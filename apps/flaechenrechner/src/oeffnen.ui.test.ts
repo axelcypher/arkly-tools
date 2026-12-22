@@ -6,15 +6,36 @@ import { createProject } from '@core/model';
 import { App } from './App';
 import { useEditor } from './store/store';
 
+const dialog = vi.hoisted(() => ({ geoeffnet: 0 }));
+const pdf = vi.hoisted(() => ({ gerendert: 0, geschlossen: 0, fertig: () => undefined as void }));
 vi.mock('@core/platform/projektDatei', async (original) => ({
   ...(await original<typeof import('@core/platform/projektDatei')>()),
-  projektDateiWaehlen: async () => ({ name: 'Haus kaputt.oap', pfad: null, bytes: new TextEncoder().encode('{kaputt') }),
+  projektDateiWaehlen: async () => (++dialog.geoeffnet, { name: 'Haus kaputt.oap', pfad: null, bytes: new TextEncoder().encode('{kaputt') }),
+}));
+vi.mock('@core/platform/files', async (original) => ({
+  ...(await original<typeof import('@core/platform/files')>()),
+  pickFile: async () => new File([new Uint8Array([1])], 'Grundriss.pdf'),
+}));
+vi.mock('./platform/pdf', () => ({
+  openPdf: async () => ({
+    numPages: 1,
+    render: () => (pdf.gerendert++, new Promise((r) => (pdf.fertig = () => r({ dataUrl: 'data:,', width: 100, height: 50, metersPerPixelAt1: 0.0001 })))),
+    destroy: () => void pdf.geschlossen++,
+  }),
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: ReturnType<typeof createRoot> | null = null;
-afterEach(() => {
+/** offene Meldungen schließen – sie stehen in einem Speicher außerhalb von React und blieben sonst für den nächsten Test offen */
+const meldungenSchliessen = async () => {
+  for (let i = 0; i < 10; i++) {
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    await act(async () => document.querySelector<HTMLButtonElement>('.modal.rf button')?.click());
+  }
+};
+afterEach(async () => {
+  await meldungenSchliessen();
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = '';
@@ -43,5 +64,53 @@ describe('Öffnen einer defekten Projektdatei (Q-6)', () => {
     expect(meldung.textContent).toContain('Das geöffnete Projekt bleibt unverändert.');
     expect(useEditor.getState().project.name).toBe('Bestand');
     expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+const starten = () => {
+  const p = createProject('Bestand');
+  useEditor.getState().loadProject(p, p, 'Bestand.oap');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  act(() => {
+    root = createRoot(host);
+    root.render(createElement(App));
+  });
+  return host;
+};
+
+describe('Strg+O und offene Dialoge', () => {
+  it('hinter einem Dialog öffnet Strg+O nichts; Gegenprobe ohne Dialog', async () => {
+    const host = starten();
+    const strgO = () => act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, bubbles: true, cancelable: true })));
+    act(() => useEditor.getState().setIfcOpen(true));
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+    dialog.geoeffnet = 0;
+    await strgO();
+    expect(dialog.geoeffnet).toBe(0);
+    act(() => useEditor.getState().setIfcOpen(false));
+    await strgO();
+    expect(dialog.geoeffnet).toBe(1);
+  });
+});
+
+describe('PDF-Plan importieren', () => {
+  it('Doppelklick auf „Importieren“: ein Lauf, ein Verlaufsschritt; Knöpfe währenddessen gesperrt', async () => {
+    starten();
+    const { planLaden } = await import('./components/BackgroundPanel');
+    await act(async () => planLaden(useEditor.getState().project.storeys[0].id));
+    const form = document.querySelector<HTMLFormElement>('[role="dialog"] form')!;
+    const absenden = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const schritte = useEditor.getState().past.length;
+    act(() => {
+      absenden();
+      absenden();
+    });
+    expect(pdf.gerendert).toBe(1);
+    expect([...form.querySelectorAll<HTMLButtonElement>('.dialog-buttons button')].map((b) => b.disabled)).toEqual([true, true]);
+    await act(async () => pdf.fertig());
+    expect(useEditor.getState().past.length).toBe(schritte + 1);
+    expect(useEditor.getState().project.storeys[0].background?.name).toBe('Grundriss.pdf');
+    expect(pdf.geschlossen).toBe(1);
   });
 });

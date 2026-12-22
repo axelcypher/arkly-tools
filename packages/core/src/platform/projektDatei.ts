@@ -1,9 +1,11 @@
 import { ARCHIV_ENDUNG, readProjectFile, writeArchive } from '../archive';
 import type { Project } from '../model';
+import { ProjectFormatError } from '../serialize';
 import { gleich, gleichesProjekt, zusammenfuehren } from '../zusammenfuehren';
 import type { GewaehlteDatei } from './files';
 import { dateiname, istPfad, ohneEndung, openFileWithPath, ordnerVon, saveMergedFile } from './files';
 import { logger } from './log';
+import { sichererName } from './pfade';
 
 const log = logger('datei');
 
@@ -55,7 +57,7 @@ export async function speichernAbwarten(): Promise<void> {
 }
 
 export function safeFileName(name: string) {
-  return name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Projekt';
+  return sichererName(name, { leer: 'Projekt' });
 }
 
 /** Projektdatei bzw. IFC-Modell öffnen (Desktop: nativer Dialog mit Pfad) */
@@ -73,6 +75,10 @@ export function projektDateiWaehlen(o: { mitIfc?: boolean; datei?: string | null
  * Projektname). Steht in der Zieldatei bereits dasselbe Projekt, werden Änderungen anderer Apps
  * übernommen statt überschrieben (siehe zusammenfuehren.ts). `basis` ist das Projekt, wie es zuletzt
  * geöffnet bzw. gespeichert wurde; ohne Basis wird die Datei ersetzt.
+ *
+ * Steht in der geöffneten Datei inzwischen etwas, das sich nicht übernehmen lässt (beschädigt, von einer neueren
+ * Fassung, ein anderes Projekt), wird sie nicht still ersetzt: Rückfrage mit „Speichern unter …“, „Ersetzen“ (mit
+ * Sicherungskopie im App-Ordner) und „Abbrechen“ (liefert null).
  */
 export async function projektSpeichern(o: {
   project: Project;
@@ -86,6 +92,8 @@ export async function projektSpeichern(o: {
   filterName?: string;
   /** Ergänzungen nur für die Datei (z. B. die im Browser hinterlegte Excel-Vorlage) */
   fuerDatei?: (p: Project) => Project;
+  /** Rückfrage, wenn sich der Inhalt der geöffneten Datei nicht übernehmen lässt (Vorgabe: Dialog der App) */
+  nachfragen?: (g: ErsetzenGrund) => Promise<'ersetzen' | 'unter' | null>;
 }): Promise<ProjektGespeichert | null> {
   // zweites Speichern während des ersten (Strg+S doppelt): würde die halb geschriebene Datei lesen
   if (speichertGerade) {
@@ -102,7 +110,55 @@ export async function projektSpeichern(o: {
   }
 }
 
+/** Warum sich der Inhalt der geöffneten Datei nicht mit dem Projekt zusammenführen lässt */
+export interface ErsetzenGrund {
+  art: 'unlesbar' | 'fremd';
+  datei: string;
+  /** Fehler beim Lesen (nur `unlesbar`) */
+  fehler?: unknown;
+}
+
+/** bricht das Schreiben in `build` ab – die Datei bleibt unverändert, die Rückfrage folgt */
+class NichtUebernehmbar extends Error {
+  constructor(readonly grund: Omit<ErsetzenGrund, 'datei'>) {
+    super(`Inhalt der Projektdatei nicht übernehmbar (${grund.art})`);
+  }
+}
+
+async function ersetzenFragen(g: ErsetzenGrund): Promise<'ersetzen' | 'unter' | null> {
+  const { fragen } = await import('../ui/Rueckfrage');
+  const text =
+    g.art === 'unlesbar'
+      ? 'Die Projektdatei wurde seit dem Öffnen verändert und lässt sich hier nicht mehr lesen – sie ist beschädigt oder stammt aus einer neueren Programmfassung.'
+      : 'In der Projektdatei steht inzwischen ein anderes Projekt. Die Änderungen lassen sich nicht zusammenführen.';
+  const a = await fragen<'abbrechen' | 'unter' | 'ersetzen'>({
+    titel: `‚${dateiname(g.datei)}‘ ersetzen?`,
+    text: `${text} Beim Ersetzen geht der Inhalt der Datei verloren; eine Sicherungskopie kommt in den App-Ordner.`,
+    ...(g.fehler ? { details: g.fehler instanceof ProjectFormatError ? [g.fehler.message, g.fehler.technisch].filter(Boolean).join('\n') : String(g.fehler) } : {}),
+    knoepfe: [
+      { id: 'abbrechen', label: 'Abbrechen' },
+      { id: 'ersetzen', label: 'Ersetzen', art: 'danger' },
+      { id: 'unter', label: 'Speichern unter …', art: 'primary' },
+    ],
+  });
+  return a === 'ersetzen' || a === 'unter' ? a : null;
+}
+
 async function speichernIntern(o: Parameters<typeof projektSpeichern>[0]): Promise<ProjektGespeichert | null> {
+  try {
+    return await schreiben(o, false);
+  } catch (e) {
+    if (!(e instanceof NichtUebernehmbar)) throw e;
+    const grund = { ...e.grund, datei: o.datei! };
+    log.warn(`Projektdatei nicht ersetzt: ${e.message}`, { datei: grund.datei, fehler: grund.fehler });
+    const a = await (o.nachfragen ?? ersetzenFragen)(grund);
+    if (a === 'unter') return schreiben({ ...o, unter: true }, false);
+    return a === 'ersetzen' ? schreiben(o, true) : null;
+  }
+}
+
+/** `ersetzen`: eine nicht übernehmbare Datei am bekannten Pfad ersetzen (nach Rückfrage), mit Sicherungskopie */
+async function schreiben(o: Parameters<typeof projektSpeichern>[0], ersetzen: boolean): Promise<ProjektGespeichert | null> {
   // Dateien, die erst fuerDatei ergänzt (z. B. die globale Excel-Vorlage) – nicht Teil des Projekts in der App.
   // Gleich heißt: gleiche Art, gleicher Name, gleicher Inhalt; eine andere Vorlage (etwa die projektbezogene eines
   // Kollegen) ist eine echte Änderung und bleibt erhalten.
@@ -120,30 +176,45 @@ async function speichernIntern(o: Parameters<typeof projektSpeichern>[0]): Promi
   const vorschlag = bisher ? dateiname(bisher) : `${safeFileName(o.datei ? ohneEndung(dateiname(o.datei)) : o.project.name)}.${ARCHIV_ENDUNG}`;
   let project = o.project;
   let zusammengefuehrt = false;
+  // ohne Rückfrage nur in eine Datei, aus der das Projekt stammt (basis) – ein neues Projekt (z. B. aus
+  // einer IFC übernommen) könnte sonst eine fremde Datei gleichen Namens überschreiben
+  const pfad = !o.unter && o.basis && bisher && istPfad(bisher) ? bisher : null;
+  let uebernommen = true;
+  /** am bekannten Pfad hat niemand das Ersetzen bestätigt, im Dialog schon (dort nur Sicherungskopie) */
+  const nichtUebernehmbar = (grund: Omit<ErsetzenGrund, 'datei'>) => {
+    if (pfad && !ersetzen) throw new NichtUebernehmbar(grund);
+    log.warn('Vorhandene Datei wird ersetzt', grund);
+  };
   const datei = await saveMergedFile({
     defaultName: vorschlag,
     defaultDir: ordnerVon(o.datei),
-    // ohne Rückfrage nur in eine Datei, aus der das Projekt stammt (basis) – ein neues Projekt (z. B. aus
-    // einer IFC übernommen) könnte sonst eine fremde Datei gleichen Namens überschreiben
-    pfad: !o.unter && o.basis && bisher && istPfad(bisher) ? bisher : null,
+    pfad,
     filterName: o.filterName ?? 'Projekt',
     extension: ARCHIV_ENDUNG,
     mime: 'application/zip',
+    sicherung: () => !uebernommen,
+    // läuft erneut, wenn jemand zwischen Lesen und Schreiben gespeichert hat – jedes Mal vom eigenen Stand aus
     build: (vorhanden) => {
+      project = o.project;
+      zusammengefuehrt = false;
+      uebernommen = !vorhanden;
       if (vorhanden && o.basis) {
+        let aufPlatte: Project | null = null;
         try {
-          const aufPlatte = readProjectFile(vorhanden);
+          aufPlatte = readProjectFile(vorhanden);
+        } catch (e) {
+          nichtUebernehmbar({ art: 'unlesbar', fehler: e });
+        }
+        if (aufPlatte) {
           if (gleichesProjekt(o.basis, aufPlatte)) {
+            uebernommen = true;
             project = zusammenfuehren(o.basis, o.project, aufPlatte);
             // nur Ergänzungen für die Datei (z. B. die globale Excel-Vorlage aus dem letzten Speichern) zählen nicht
             // als Änderung – sonst ginge nach jedem Speichern der Verlauf (Rückgängig) verloren
             zusammengefuehrt = !gleich(ohneZusatz(project), ohneZusatz(o.project));
             if (!zusammengefuehrt) project = o.project;
             if (zusammengefuehrt) log.info('Änderungen anderer Apps aus der Datei übernommen', { name: o.project.name });
-          }
-        } catch (e) {
-          // vorhandene Datei unlesbar oder kein Projekt – sie wird ersetzt
-          log.warn('Vorhandene Datei nicht lesbar, sie wird ersetzt', e);
+          } else nichtUebernehmbar({ art: 'fremd' });
         }
       }
       return writeArchive(o.fuerDatei ? o.fuerDatei(project) : project, { app: o.app });

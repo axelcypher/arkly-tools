@@ -1,11 +1,11 @@
 import { Symbol } from '@core/ui/Symbol';
 import { useDeferredValue, useMemo, useState } from 'react';
-import { computeProject, computeStorey, effektiveWofl, raumBodenVersatz, raumUmschliessung, raumUmAbzug, unterbau } from '@core/calc';
+import { computeProject, computeStorey, effektiveWofl, raumBodenVersatz, raumUmAbzug, unterbau } from '@core/calc';
 import { fmt2 } from '@core/format';
 import { isSelfIntersecting, perimeter } from '@core/geometry';
 import type { AbzugArt, Nutzungsgruppe, OutlineShape, Raumumschliessung, RoomShape, Shape, WoflKategorie } from '@core/model';
 import { istDachgeschoss, istKellergeschoss, shapeArea, storeyElevations } from '@core/model';
-import { ABZUG_ARTEN, AUSSERHALB_BGF_HINWEIS, NUTZUNGSGRUPPEN, UMSCHLIESSUNG, WOFL_HINWEIS, WOFL_KATEGORIEN, raumNutzung, woflArt, woflFaktor, woflHinweis } from '@core/norms';
+import { ABZUG_ARTEN, AUSSERHALB_BGF_HINWEIS, NUTZUNGSGRUPPEN, UMSCHLIESSUNG, WOFL_HINWEIS, WOFL_KATEGORIEN, raumNutzung, woflFaktor, woflHinweis } from '@core/norms';
 import { mapShape, mapStorey, useActiveStorey, useEditor, useSelectedShape, useSelectedShapes } from '../store/store';
 import { BackgroundPanel } from './BackgroundPanel';
 import { Pruefliste } from './Pruefliste';
@@ -26,6 +26,8 @@ import { RoofEditor } from './RoofEditor';
 import { Field, NumberField, TextField } from '@core/ui/fields';
 import { HilfeKnopf } from '@core/ui/Nachschlagewerk';
 import { abzugSetzen } from '../core/abzug';
+import { wohnflaecheVorschlagen } from '../core/woflVorschlag';
+import { RaumUmschliessungWahl } from './RaumUmschliessungWahl';
 import { FlaechenSpalte, Karte } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
 
@@ -662,20 +664,7 @@ function StoreyProperties() {
             <button
               className="small"
               title="Nach Raumname: Keller, Technik, Treppen, Garage, Dachboden … keine Wohnfläche; Balkon/Terrasse als Freisitz; übrige Räume anrechnen. Rückgängig mit Strg+Z."
-              onClick={() =>
-                upd((s) => ({
-                  ...s,
-                  shapes: s.shapes.map((sh) => {
-                    if (sh.kind !== 'room') return sh;
-                    const art = woflArt(sh.name, s, raumNutzung(sh));
-                    // Wohnung bleibt, wie sie ist – nie automatisch „Wohnung = Geschoss“ (WoFlV: Wohnfläche je Wohnung)
-                    const wohnung = sh.wofl.wohnung;
-                    if (art === 'keine') return { ...sh, wofl: { ...sh.wofl, kategorie: 'keine' as const } };
-                    if (art === 'freisitz') return { ...sh, wofl: { ...sh.wofl, kategorie: 'freisitz' as const, wohnung } };
-                    return sh.wofl.kategorie === 'keine' || sh.wofl.kategorie === 'freisitz' ? { ...sh, wofl: { ...sh.wofl, kategorie: 'voll' as const, wohnung } } : { ...sh, wofl: { ...sh.wofl, wohnung } };
-                  }),
-                }))
-              }
+              onClick={() => upd(wohnflaecheVorschlagen)}
             >
               Nach Raumnamen vorschlagen
             </button>
@@ -879,34 +868,10 @@ function auswertungOffenStart(): boolean {
 /** Raumumschließung eines Raums: automatisch aus dem Umriss, in dem er liegt, oder von Hand (FR-02) */
 function RaumUmschliessung({ shape, upd }: { shape: RoomShape; upd: (fn: (s: Shape) => Shape) => void }) {
   const storey = useActiveStorey();
-  const auto = !shape.rsVonHand && shape.umschliessung !== 'S';
-  const wert = raumUmschliessung(shape, storey);
-  const ausUmriss = raumUmschliessung({ ...shape, rsVonHand: false, umschliessung: 'R' }, storey);
   const draussen = !!shape.ausserhalbBgf && !shape.subtract;
   return (
     <Field label="Raumumschließung (DIN 277)" hint={draussen ? AUSSERHALB_BGF_HINWEIS : undefined}>
-      <select
-        value={draussen ? 'aussen' : auto ? 'auto' : shape.umschliessung}
-        title={UMSCHLIESSUNG.find((u) => u.id === wert)?.label}
-        onChange={(e) =>
-          upd((s) => {
-            if (s.kind !== 'room') return s;
-            const { ausserhalbBgf: _a, ...rest } = s;
-            void _a;
-            const v = e.target.value;
-            if (v === 'aussen') return { ...s, ausserhalbBgf: true };
-            return v === 'auto' ? { ...rest, umschliessung: 'R', rsVonHand: undefined } : { ...rest, umschliessung: v as Raumumschliessung, rsVonHand: true };
-          })
-        }
-      >
-        <option value="auto">wie der BGF-Umriss ({ausUmriss})</option>
-        {UMSCHLIESSUNG.map((u) => (
-          <option key={u.id} value={u.id} title={u.label}>
-            {u.kurz}
-          </option>
-        ))}
-        {!shape.subtract && <option value="aussen">außerhalb der BGF – nur Wohnfläche</option>}
-      </select>
+      <RaumUmschliessungWahl raum={shape} storey={storey} onChange={(fn) => upd((s) => (s.kind === 'room' ? fn(s) : s))} />
     </Field>
   );
 }

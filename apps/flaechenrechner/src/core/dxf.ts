@@ -5,6 +5,8 @@ import type { DxfLayer, DxfPolyline, DxfText, VectorBackground } from '@core/mod
  * Wandelt eine DXF-Datei in einen Vektor-Hintergrund um.
  * Unterstützt: LINE, LWPOLYLINE/POLYLINE (inkl. Bögen über "bulge"), CIRCLE, ARC, ELLIPSE, SPLINE (angenähert),
  * SOLID/3DFACE, TEXT/MTEXT sowie Blockreferenzen (INSERT, verschachtelt) und Bemaßungsblöcke.
+ * Gespiegelte Elemente (Normale 0,0,−1, etwa ein im CAD gespiegelter Türblock) stehen in der Datei in ihrem eigenen
+ * Koordinatensystem (OCS) und werden zurückgespiegelt.
  * Die y-Achse wird gespiegelt, weil die Zeichenfläche mit y nach unten arbeitet.
  */
 
@@ -50,7 +52,44 @@ export interface DxfImportResult {
   /** aus $INSUNITS erkannt (sonst geschätzt) */
   unitDetected: boolean;
   entityCount: number;
+  /** nicht vollständig übernommene Teile des Plans */
+  hinweise: string[];
 }
+
+/** Elemente, deren Koordinaten im Objektkoordinatensystem (OCS) stehen; alle anderen (LINE, MTEXT, SPLINE …) in Weltkoordinaten */
+const IN_OCS = new Set(['ARC', 'CIRCLE', 'LWPOLYLINE', 'POLYLINE', 'SOLID', 'TEXT', 'INSERT']);
+/** Für diese Elemente verwirft dxf-parser die Normale (Gruppen 210–230) */
+const OHNE_NORMALE = ['CIRCLE', 'TEXT', 'ELLIPSE'];
+/** höchstens so viele Wiederholungen eines Blockrasters – sonst hielte eine fehlerhafte Datei die App an */
+const MAX_RASTER = 5000;
+
+/** liest die z-Komponente der Normale mit, wo dxf-parser sie nicht liefert (als `normaleZ`) */
+function normalenMitlesen(parser: AnyEntity) {
+  for (const art of OHNE_NORMALE) {
+    const h = parser._entityHandlers?.[art];
+    if (!h) continue;
+    const lesen = h.parseEntity.bind(h);
+    h.parseEntity = (scanner: AnyEntity, gruppe: AnyEntity) => {
+      let z: number | undefined;
+      const naechste = scanner.next.bind(scanner);
+      scanner.next = () => {
+        const g = naechste();
+        if (g.code === 230) z = g.value;
+        return g;
+      };
+      try {
+        const e = lesen(scanner, gruppe);
+        if (z !== undefined) e.normaleZ = z;
+        return e;
+      } finally {
+        delete scanner.next; // wieder die Methode der Klasse
+      }
+    };
+  }
+}
+
+/** Normale zeigt nach unten: das Element ist gespiegelt */
+const gespiegelt = (e: AnyEntity): boolean => (e.extrusionDirectionZ ?? e.extrusionDirection?.z ?? e.normaleZ ?? 1) < 0;
 
 export function decodeDxfText(buf: ArrayBuffer): string {
   const utf8 = new TextDecoder('utf-8').decode(buf);
@@ -61,6 +100,7 @@ export function decodeDxfText(buf: ArrayBuffer): string {
 
 export function importDxf(text: string, name: string): DxfImportResult {
   const parser = new DxfParser();
+  normalenMitlesen(parser);
   let dxf: AnyEntity;
   try {
     dxf = parser.parseSync(text);
@@ -86,6 +126,7 @@ export function importDxf(text: string, name: string): DxfImportResult {
 
   const polylines: DxfPolyline[] = [];
   const texts: DxfText[] = [];
+  const hinweise = new Set<string>();
   const blocks: Record<string, AnyEntity> = dxf.blocks ?? {};
   let count = 0;
 
@@ -154,13 +195,15 @@ export function importDxf(text: string, name: string): DxfImportResult {
     return out;
   };
 
-  const walk = (entities: AnyEntity[], m: M, depth: number, inheritLayer?: string) => {
+  const walk = (entities: AnyEntity[], welt: M, depth: number, inheritLayer?: string) => {
     if (depth > 10 || !entities) return;
     for (const e of entities) {
       if (e.inPaperSpace) continue;
       // Entitäten auf Layer "0" in Blöcken erben den Layer der Blockreferenz
       const lname = e.layer === '0' && inheritLayer ? inheritLayer : e.layer;
       const layer = layerOf(lname);
+      // gespiegelt: die x-Achse des OCS zeigt nach −x (3D-Polylinien stehen immer in Weltkoordinaten)
+      const m = gespiegelt(e) && IN_OCS.has(e.type) && !e.is3dPolyline ? mul(welt, scale(-1, 1)) : welt;
       switch (e.type) {
         case 'LINE':
           if (e.vertices?.length >= 2) emit(layer, [e.vertices[0], e.vertices[1]], false, m);
@@ -188,7 +231,8 @@ export function importDxf(text: string, name: string): DxfImportResult {
           const mx = e.majorAxisEndPoint.x;
           const my = e.majorAxisEndPoint.y;
           const ra = Math.hypot(mx, my);
-          const rb = ra * (e.axisRatio ?? 1);
+          // Mittelpunkt und große Achse stehen in Weltkoordinaten; bei gespiegelter Normale läuft der Winkel andersherum
+          const rb = ra * (e.axisRatio ?? 1) * (gespiegelt(e) ? -1 : 1);
           const rot = Math.atan2(my, mx);
           const t0 = e.startAngle ?? 0;
           let t1 = e.endAngle ?? Math.PI * 2;
@@ -248,11 +292,19 @@ export function importDxf(text: string, name: string): DxfImportResult {
           if (!block) break;
           const base: Vec = block.position ?? { x: 0, y: 0 };
           const pos: Vec = e.position ?? { x: 0, y: 0 };
-          const t = mul(
-            m,
-            mul(translate(pos.x, pos.y), mul(rotate(((e.rotation ?? 0) * Math.PI) / 180), mul(scale(e.xScale ?? 1, e.yScale ?? 1), translate(-base.x, -base.y)))),
-          );
-          walk(block.entities ?? [], t, depth + 1, lname);
+          const block0 = mul(scale(e.xScale ?? 1, e.yScale ?? 1), translate(-base.x, -base.y));
+          const lage = mul(m, mul(translate(pos.x, pos.y), rotate(((e.rotation ?? 0) * Math.PI) / 180)));
+          // Raster (MINSERT): Abstände gelten entlang der gedrehten Achsen, unabhängig von der Skalierung des Blocks
+          const dx = e.columnSpacing || 0;
+          const dy = e.rowSpacing || 0;
+          let spalten = dx ? Math.max(1, e.columnCount ?? 1) : 1;
+          let zeilen = dy ? Math.max(1, e.rowCount ?? 1) : 1;
+          if (spalten * zeilen > MAX_RASTER) {
+            hinweise.add(`Block „${e.name}“: Raster mit ${spalten} × ${zeilen} Wiederholungen ist zu groß – nur das erste Element ist dargestellt.`);
+            spalten = 1;
+            zeilen = 1;
+          }
+          for (let z = 0; z < zeilen; z++) for (let sp = 0; sp < spalten; sp++) walk(block.entities ?? [], mul(lage, mul(translate(sp * dx, z * dy), block0)), depth + 1, lname);
           break;
         }
         case 'DIMENSION': {
@@ -292,6 +344,7 @@ export function importDxf(text: string, name: string): DxfImportResult {
     background: { type: 'vector', name, x: 0, y: 0, scale: unitScale, opacity: 0.8, visible: true, layers, polylines, texts },
     unitDetected,
     entityCount: count,
+    hinweise: [...hinweise],
   };
 }
 

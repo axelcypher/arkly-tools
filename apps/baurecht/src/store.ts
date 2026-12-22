@@ -15,6 +15,8 @@ import { isTauri } from '@core/platform/files';
 import { aktiverAntrag, baurechtAusRoh, leerePruefung, merkmaleAusRoh } from '@core/baurecht/projekt';
 import type { Ampel, FaktWert, Festlegung, ParagrafErgebnis } from '@core/baurecht/typen';
 import type { Project } from '@core/model';
+import { gleich } from '@core/zusammenfuehren';
+import { heuteIso } from '@core/datum';
 import type { TextStand } from '@core/baurecht/auswertung';
 import { mitgeliefert } from './regelpaket';
 import { VORGABE_MERKMALE } from '@core/bedingung';
@@ -29,10 +31,7 @@ export type Projektquelle =
   /** Datei aus dem Dateidialog (Web): Speichern lädt die geänderte Datei herunter */
   | { art: 'datei'; name: string; bytes: Uint8Array };
 
-export const heute = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+export const heute = () => heuteIso();
 
 export interface Zustand {
   quelle: Projektquelle | null;
@@ -126,6 +125,9 @@ export interface Zustand {
 
 const kopie = <T>(x: T): T => structuredClone(x);
 
+/** Auswahl, Sprungziele und Aufgeklapptes gehören zu einem Projekt und Antrag – beim Wechsel neu */
+const ANSICHT_LEER = { auswahl: null, zusammenhang: null, fokus: null, merkmaleAuf: null, vorfragenAuf: {}, vorfragenUnklar: {}, vorfragenStill: [], ueberstimmen: {} } satisfies Partial<Zustand>;
+
 function antraegeAus(roh: Record<string, unknown>): string[] {
   const f = (roh.formulare ?? (roh.erweiterungen as Record<string, unknown> | undefined)?.formulare) as { antraege?: Record<string, unknown> } | undefined;
   return Object.keys(f?.antraege ?? {}).sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
@@ -164,7 +166,7 @@ export const useBaurecht = create<Zustand>((set, get) => ({
     const antraege = antraegeAus(roh);
     const merkmale = merkmaleAusRoh(roh, antrag);
     const pruefung = baurechtAusRoh(roh).pruefungen[antrag] ?? leerePruefung();
-    set({ quelle, project, roh, antrag, antraege: antraege.includes(antrag) ? antraege : [...antraege, antrag], merkmale, merkmaleDatei: { ...merkmale }, pruefung: kopie(pruefung), pruefungDatei: kopie(pruefung), auswahl: null, zusammenhang: null, fokus: null, merkmaleAuf: null, vorfragenAuf: {}, vorfragenUnklar: {}, ueberstimmen: {} });
+    set({ quelle, project, roh, antrag, antraege: antraege.includes(antrag) ? antraege : [...antraege, antrag], merkmale, merkmaleDatei: { ...merkmale }, pruefung: kopie(pruefung), pruefungDatei: kopie(pruefung), ...ANSICHT_LEER });
   },
   gespeichert: (roh, quelle, seit, project) => {
     const s = get();
@@ -173,7 +175,6 @@ export const useBaurecht = create<Zustand>((set, get) => ({
     const merkmale = { ...merkmaleDatei };
     const pruefung = kopie(pruefungDatei);
     if (seit) {
-      const gleich = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
       for (const k of new Set([...Object.keys(s.merkmale), ...Object.keys(seit.merkmale)]))
         if (!gleich(s.merkmale[k], seit.merkmale[k])) {
           if (s.merkmale[k]) merkmale[k] = s.merkmale[k];
@@ -204,13 +205,13 @@ export const useBaurecht = create<Zustand>((set, get) => ({
     // Koordinaten) für die Ortsbindung unsichtbar
     set({ roh, quelle: quelle ?? s.quelle, merkmale, merkmaleDatei, pruefung, pruefungDatei: kopie(pruefungDatei), ...(project ? { project } : {}) });
   },
-  schliessen: () => set({ quelle: null, project: null, roh: null, antrag: 'Projekt', antraege: [], merkmale: {}, merkmaleDatei: {}, pruefung: leerePruefung(), pruefungDatei: leerePruefung(), auswahl: null, zusammenhang: null, merkmaleAuf: null, vorfragenAuf: {}, vorfragenUnklar: {}, ueberstimmen: {} }),
+  schliessen: () => set({ quelle: null, project: null, roh: null, antrag: 'Projekt', antraege: [], merkmale: {}, merkmaleDatei: {}, pruefung: leerePruefung(), pruefungDatei: leerePruefung(), ...ANSICHT_LEER }),
   antragWaehlen: (antrag) => {
     const roh = get().roh;
     if (!roh) return;
     const merkmale = merkmaleAusRoh(roh, antrag);
     const pruefung = baurechtAusRoh(roh).pruefungen[antrag] ?? leerePruefung();
-    set({ antrag, merkmale, merkmaleDatei: { ...merkmale }, pruefung: kopie(pruefung), pruefungDatei: kopie(pruefung), auswahl: null, zusammenhang: null, vorfragenAuf: {}, vorfragenUnklar: {}, ueberstimmen: {} });
+    set({ antrag, merkmale, merkmaleDatei: { ...merkmale }, pruefung: kopie(pruefung), pruefungDatei: kopie(pruefung), ...ANSICHT_LEER });
   },
   merkmalSetzen: (name, wert) => {
     const m = { ...get().merkmale };
@@ -332,7 +333,8 @@ export const useBaurecht = create<Zustand>((set, get) => ({
 
 /** ungespeicherte Änderungen */
 export function istGeaendert(s: Pick<Zustand, 'pruefung' | 'pruefungDatei' | 'merkmale' | 'merkmaleDatei'>): boolean {
-  return JSON.stringify(s.pruefung) !== JSON.stringify(s.pruefungDatei) || JSON.stringify(s.merkmale) !== JSON.stringify(s.merkmaleDatei);
+  // inhaltlich, nicht nach der Reihenfolge der Schlüssel (sonst bliebe nach Hin und Zurück „ungespeichert“ stehen)
+  return !gleich(s.pruefung, s.pruefungDatei) || !gleich(s.merkmale, s.merkmaleDatei);
 }
 
 /**
@@ -345,7 +347,7 @@ export function offeneFestlegungen(s: Pick<Zustand, 'pruefung' | 'pruefungDatei'
   // sondern überholt – das sagt der Kern)
   const datei = s.pruefungDatei.festlegungen;
   const neu = Object.entries(jetzt)
-    .filter(([id, f]) => JSON.stringify(f) !== JSON.stringify(datei[id]))
+    .filter(([id, f]) => !gleich(f, datei[id]))
     .map(([id]) => id);
   const aufgehoben = Object.keys(s.pruefungDatei.festlegungen).filter((id) => !jetzt[id]);
   return [...neu, ...aufgehoben];
@@ -356,11 +358,11 @@ export function offeneFestlegungen(s: Pick<Zustand, 'pruefung' | 'pruefungDatei'
  * geändert sind (ungespeichert) – verglichen werden Wert und Bestätigung, nicht nur die Bestätigung
  */
 export function offeneBestaetigungen(s: Pick<Zustand, 'pruefung' | 'pruefungDatei'>): string[] {
-  const kern = (f: FaktWert | undefined) => JSON.stringify(f ? { wert: f.wert, bestaetigt: f.bestaetigt ?? null } : null);
+  const kern = (f: FaktWert | undefined) => (f ? { wert: f.wert, bestaetigt: f.bestaetigt } : null);
   const ids = Object.entries(s.pruefung.fakten)
-    .filter(([id, f]) => f.bestaetigt && kern(f) !== kern(s.pruefungDatei.fakten[id]))
+    .filter(([id, f]) => f.bestaetigt && !gleich(kern(f), kern(s.pruefungDatei.fakten[id])))
     .map(([id]) => id);
   // das Planungsrecht für diesen Ort bestätigt: wie eine gesicherte Angabe
-  if (s.pruefung.planungsrechtOrt && JSON.stringify(s.pruefung.planungsrechtOrt) !== JSON.stringify(s.pruefungDatei.planungsrechtOrt ?? null)) ids.push(PLANUNGSRECHT);
+  if (s.pruefung.planungsrechtOrt && !gleich(s.pruefung.planungsrechtOrt, s.pruefungDatei.planungsrechtOrt)) ids.push(PLANUNGSRECHT);
   return ids;
 }

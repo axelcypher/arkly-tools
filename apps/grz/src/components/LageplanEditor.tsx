@@ -1104,14 +1104,23 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
               </path>
             );
           })}
-          {n.hauptanlagePolygone.map((pts, i) => (
-            <path key={`h${i}`} d={d(pts)} fill="url(#grz-hatch)" stroke="#1d3f96" strokeWidth={k * 2} fillRule="evenodd" pointerEvents="none" />
-          ))}
-          {n.anlagenPolygone.map((pts, i) => (
-            <path key={`a${i}`} d={d(pts)} fill={anlageFuellung.farbe} fillOpacity={anlageFuellung.deckung} stroke="#1d3f96" strokeWidth={k * 1.5} pointerEvents="none">
+          {/* alle Ringe in einem Pfad (evenodd): Löcher wie ein Innenhof bleiben frei */}
+          {n.hauptanlagePolygone.length > 0 && (
+            <path d={n.hauptanlagePolygone.map((p) => d(p)).join('')} fill="url(#grz-hatch)" stroke="#1d3f96" strokeWidth={k * 2} fillRule="evenodd" pointerEvents="none" />
+          )}
+          {n.anlagenPolygone.length > 0 && (
+            <path
+              d={n.anlagenPolygone.map((p) => d(p)).join('')}
+              fill={anlageFuellung.farbe}
+              fillOpacity={anlageFuellung.deckung}
+              stroke="#1d3f96"
+              strokeWidth={k * 1.5}
+              fillRule="evenodd"
+              pointerEvents="none"
+            >
               <title>Gebäudeteil als Garage/Nebenanlage</title>
             </path>
-          ))}
+          )}
           {n.grundstueckPolygone.map((pts, i) => (
             <path key={`g${i}`} d={d(pts)} fill="none" stroke="var(--text)" strokeWidth={k * 2.5} strokeDasharray={`${k * 10} ${k * 3} ${k * 2} ${k * 3}`} pointerEvents="none" />
           ))}

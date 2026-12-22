@@ -30,7 +30,21 @@ function oeffnen(): Promise<IDBDatabase> {
 }
 
 let db: Promise<IDBDatabase> | null = null;
-const verbindung = () => (db ??= oeffnen());
+/** eine Verbindung für alle Vorgänge; ist das Öffnen gescheitert oder die Verbindung weg, öffnet der nächste sie neu */
+function verbindung(): Promise<IDBDatabase> {
+  if (db) return db;
+  const p = oeffnen();
+  db = p;
+  const verwerfen = () => db === p && (db = null);
+  p.then((d) => {
+    d.onclose = verwerfen;
+    d.onversionchange = () => {
+      verwerfen();
+      d.close();
+    };
+  }, verwerfen);
+  return p;
+}
 
 /** laufende Schreibvorgänge (Stand und Fotos), damit das Schließen auf sie warten kann */
 const laufend = new Set<Promise<unknown>>();
@@ -58,7 +72,27 @@ export async function schreibenAbgeschlossen(): Promise<boolean> {
   return !gescheitert;
 }
 
+/** so lange darf ein einzelnes Schreiben dauern, bevor es als gescheitert gilt – ein hängendes blockierte sonst das Schließen */
+const SCHREIBEN_MAX_MS = 10_000;
+
+/**
+ * Endet das Schreiben nach dem Zeitlimit doch noch, bleibt die Reihenfolge richtig: IndexedDB führt readwrite-Transaktionen
+ * auf demselben Speicher in der Reihenfolge ihres Anlegens aus. Lesen hat kein Zeitlimit: ein langsam gelesener Zwischenstand
+ * gälte sonst als nicht vorhanden und würde überschrieben.
+ */
 function anfrage<T>(store: string, modus: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const arbeit = transaktion(store, modus, f);
+  if (modus === 'readonly') return arbeit;
+  return new Promise<T>((resolve, reject) => {
+    const uhr = setTimeout(() => {
+      db = null; // die Verbindung hängt: der nächste Vorgang versucht es mit einer neuen
+      reject(new Error(`Zwischenspeichern dauerte länger als ${SCHREIBEN_MAX_MS} ms`));
+    }, SCHREIBEN_MAX_MS);
+    arbeit.then(resolve, reject).finally(() => clearTimeout(uhr));
+  });
+}
+
+function transaktion<T>(store: string, modus: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return verbindung().then(
     (d) =>
       new Promise<T>((resolve, reject) => {
@@ -66,6 +100,8 @@ function anfrage<T>(store: string, modus: IDBTransactionMode, f: (s: IDBObjectSt
         const r = f(t.objectStore(store));
         t.oncomplete = () => resolve(r.result);
         t.onerror = () => reject(t.error);
+        // z. B. Speicherplatz voll beim Abschluss: dann kommt nur onabort – ohne es bliebe der Vorgang für immer offen
+        t.onabort = () => reject(t.error ?? new DOMException('Transaktion abgebrochen', 'AbortError'));
       }),
   );
 }

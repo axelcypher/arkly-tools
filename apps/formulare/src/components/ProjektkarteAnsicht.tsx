@@ -270,6 +270,7 @@ function Navigation({
   const adressbuch = useFormulare((s) => s.adressbuch);
   const vorgaben = useFormulare((s) => s.rollenVorgaben);
   const oap = useFormulare((s) => s.oap);
+  const oapFehler = useFormulare((s) => s.oapFehler);
   const { karteMehrere, setMeldung } = useFormulare.getState();
   const vorschlag = adressbuch ? vorgabenFuer(karte, adressbuch.adressen, vorgaben) : [];
   const vorgabeGruppen = new Set(vorschlag.map((v) => v.gruppe)).size;
@@ -360,7 +361,7 @@ function Navigation({
               <span className="pk-nav-name">
                 <Symbol name="tabelle" /> Projektdatei (.oap)
               </span>
-              <span className="pk-nav-kurz">{oap === 'fehlt' ? 'nicht gefunden' : oap.pfad.split('/').pop()}</span>
+              <span className="pk-nav-kurz">{oap === 'fehlt' ? (oapFehler ? 'nicht lesbar' : 'nicht gefunden') : oap.pfad.split('/').pop()}</span>
             </button>
           </div>
         )}
@@ -961,6 +962,7 @@ function Kreuze({ karte, eintraege, titelText, unter }: { karte: OffeneKarte; ei
  */
 function ProjektdatenAbgleich({ karte }: { karte: OffeneKarte }) {
   const oap = useFormulare((s) => s.oap);
+  const oapFehler = useFormulare((s) => s.oapFehler);
   const xlsx = useFormulare((s) => s.projektdaten);
   const vorlage = useFormulare((s) => s.oapVorlage);
   const { oapUebernehmen, oapEintragen, oapLaden, oapWaehlen, projektdatenUebernehmen, dateiAnsehen, stammdatenErfassen } = useFormulare.getState();
@@ -1004,12 +1006,15 @@ function ProjektdatenAbgleich({ karte }: { karte: OffeneKarte }) {
         </div>
       }
     >
-      <p className="pk-unterzeile muted">{oap && oap !== 'fehlt' ? oap.pfad : oap === 'fehlt' ? 'im Projektordner nicht gefunden' : 'wird gesucht …'}</p>
+      <p className="pk-unterzeile muted">{oap && oap !== 'fehlt' ? oap.pfad : oap === 'fehlt' ? (oapFehler ? `nicht lesbar: ${oapFehler}` : 'im Projektordner nicht gefunden') : 'wird gesucht …'}</p>
       <p className="muted pk-text">
         Die Projektdatei ist das gemeinsame Projektarchiv von QUADRIO (Flächenrechner), TERRIO (GRZ-Nachweis), NUMIO (Kostenermittlung) und ATLAS (Projektordner); darin stehen auch die
         Projektstammdaten. Beim Speichern der Projektdaten werden geänderte Angaben dort mitgeführt – nur diese, alles andere in der Datei bleibt.
       </p>
-      {oap === 'fehlt' && (
+      {oap === 'fehlt' && oapFehler && (
+        <p className="warning pk-text">Die Projektdatei ist gerade nicht lesbar (Netzlaufwerk getrennt, von einem anderen Programm gesperrt oder beschädigt). Bitte später „Neu einlesen“ – eine zweite wird nicht angelegt.</p>
+      )}
+      {oap === 'fehlt' && !oapFehler && (
         <p className="pk-text">
           Im Projektordner gibt es noch keine Projektdatei. Der Stammdaten-Dialog legt sie an – vorbelegt mit den Projektdaten, unter{' '}
           <code>{projektdateiPfad(vorlage, { nummer: projekt.ordner, kurzname: projekt.titel, vorhaben: karteText(karte, IN_PROJEKTKARTE.vorhaben!.gruppe, IN_PROJEKTKARTE.vorhaben!.id).trim() })}</code>.{' '}

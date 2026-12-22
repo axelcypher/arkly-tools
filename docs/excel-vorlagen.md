@@ -1400,6 +1400,8 @@ _Beispieldaten: Projekt „Musterhaus“, Grundstück 600 m², Bebauungsplan vom
 | `{{gebietsart}}` | Baugebiet nach BauNVO als Kürzel (WA, MI …) |  |
 | `{{gebietsart.bezeichnung}}` | „Baugebiet“, wenn eines eingetragen ist (Beschriftung), sonst leer |  |
 | `{{gebietsart.text}}` | Baugebiet mit Bezeichnung, z. B. „WA – allgemeines Wohngebiet“ |  |
+| `{{variante}}` | Variante des Lageplans, für die der Nachweis gilt (A, B …) – leer, wenn es nur eine gibt |  |
+| `{{variante.text}}` | „Variante B“ bzw. leer |  |
 | `{{stand}}` | Stand des Nachweises (im Druckdialog eingetragen) – leer, wenn nicht eingetragen |  |
 | `{{stand.text}}` | „Stand TT.MM.JJJJ“ bzw. leer |  |
 | `{{baunvo.fassung}}` | angewandte Fassung der BauNVO |  |
@@ -1440,18 +1442,24 @@ _Beispieldaten: Projekt „Musterhaus“, Grundstück 600 m², Bebauungsplan vom
 | `{{grz.ii.reserve}}` | zulässige minus angerechnete Grundfläche GR II (negativ = überschritten) | m² |
 | `{{grz.ii.status}}` | Ergebnis: „eingehalten“, „überschritten“ … |  |
 | `{{grz.ii.vergleich}}` | Begründung in m², z. B. „GR I 135,00 m² < 240,00 m² zulässig“ |  |
+| `{{grz.i_offen.bezeichnung}}` | „GRZ I mit ungeklärten Flächen („prüfen“)“ bei BauNVO 1990 ff. mit ungeklärten Terrassen oder Wegen, sonst leer |  |
+| `{{grz.i_offen.flaeche}}` | Grundfläche GR I einschließlich dieser Flächen | m² |
 | `{{grz.offen.bezeichnung}}` | „GRZ II mit ungeklärten Flächen („prüfen“)“ bzw. „GRZ …“ – leer ohne ungeklärte Flächen |  |
 | `{{grz.offen.flaeche}}` | Grundfläche einschließlich der ungeklärten Flächen (GR II bzw. GR) | m² |
 | `{{lageplan.angerechnet_auf}}` | „GR II“ (BauNVO 1990 ff.) bzw. „GR“ – Einzelwert für Spaltenüberschriften, obwohl er wie ein Feld von lageplan aussieht |  |
+| `{{unterirdisch.bezeichnung}}` | „Kellergeschoss außerhalb der Hauptanlage“, wenn es eines gibt, sonst leer |  |
+| `{{unterirdisch.anrechnung}}` | Anrechnung dieses Kellergeschosses: „GRZ II“, „prüfen“ … |  |
 | `{{unterirdisch.flaeche}}` | Kellergeschoss außerhalb der Hauptanlage (leer ohne) | m² |
 | `{{unterirdisch.angerechnet}}` | davon angerechnet | m² |
 | `{{garagen.frei}}` | anrechnungsfreie Garagenfläche nach § 19 Abs. 5 (1962) bzw. § 21a Abs. 3 (1968/1977) | m² |
 | `{{gr_absolut.bezeichnung}}` | Bezeichnung, z. B. „GR I (absolut)“ (leer ohne Festsetzung) |  |
 | `{{gr_absolut}}` | vorhandene GR I | m² |
+| `{{gr_absolut.mit_offenen}}` | einschließlich der ungeklärten („prüfen“) Flächen bzw. Räume, sonst leer | m² |
 | `{{gr_absolut.zulaessig}}` | festgesetzter Höchstwert | m² |
 | `{{gr_absolut.status}}` | Ergebnis |  |
 | `{{gr2_absolut.bezeichnung}}` | Bezeichnung wie im Nachweis, „GR II absolut (§ 19 Abs. 4 S. 2)“ – gemeint ist die GR II bei absolut festgesetzter GR (leer ohne absolute GR) |  |
 | `{{gr2_absolut}}` | vorhandene GR II | m² |
+| `{{gr2_absolut.mit_offenen}}` | GR II einschließlich der ungeklärten („prüfen“) Flächen, sonst leer | m² |
 | `{{gr2_absolut.zulaessig}}` | zulässige GR II, abgeleitet aus der festgesetzten GR: 1,5 × GR, höchstens 0,8 × Grundstücksfläche (§ 19 Abs. 4 Satz 2 BauNVO 1990 ff.) bzw. eine abweichende Bestimmung im Bebauungsplan (Satz 3) – kein festgesetzter Wert | m² |
 | `{{gr2_absolut.status}}` | Ergebnis |  |
 
@@ -1492,8 +1500,11 @@ Ergebnis:
 | `{{gfz.reserve}}` | zulässige minus angerechnete Geschossfläche (negativ = überschritten) | m² |
 | `{{gfz.status}}` | Ergebnis: „eingehalten“, „überschritten“ … |  |
 | `{{gfz.vergleich}}` | Begründung in m², z. B. „GR I 135,00 m² < 240,00 m² zulässig“ |  |
+| `{{gfz.offen.bezeichnung}}` | „GFZ mit zu prüfenden Aufenthaltsräumen“ (bzw. „… Geschossen“), sonst leer |  |
+| `{{gfz.offen.flaeche}}` | Geschossfläche einschließlich dieser Räume bzw. Geschosse | m² |
 | `{{gf_absolut.bezeichnung}}` | Bezeichnung, z. B. „GF (absolut)“ (leer ohne Festsetzung) |  |
 | `{{gf_absolut}}` | vorhandene GF | m² |
+| `{{gf_absolut.mit_offenen}}` | einschließlich der ungeklärten („prüfen“) Flächen bzw. Räume, sonst leer | m² |
 | `{{gf_absolut.zulaessig}}` | festgesetzter Höchstwert | m² |
 | `{{gf_absolut.status}}` | Ergebnis |  |
 | `{{bmz.bezeichnung}}` | „BMZ“ bei Festsetzung, sonst leer |  |
@@ -1510,6 +1521,7 @@ Ergebnis:
 | `{{bmz.vergleich}}` | Begründung in m³, z. B. „GR I 135,00 m² < 240,00 m² zulässig“ |  |
 | `{{bmz.baumasse}}` | Baumasse, vereinfacht aus Grundfläche × Geschosshöhe der Vollgeschosse | m³ |
 | `{{vollgeschosse}}` | Zahl der Vollgeschosse |  |
+| `{{vollgeschosse.uebereinander}}` | höchstens übereinanderliegende Vollgeschosse (kleiner als die Zahl, wenn Geschosse nebeneinander liegen) |  |
 | `{{vollgeschosse.roemisch}}` | als römische Zahl (II) |  |
 | `{{vollgeschosse.zulaessig}}` | zulässige Zahl laut Festsetzung |  |
 | `{{vollgeschosse.mindestens}}` | Mindestzahl laut Festsetzung |  |
@@ -1855,7 +1867,8 @@ Ergebnis:
 ## NUMIO (Kostenermittlung)
 
 Dateiname des Exports: `… Kosten <Stufe>.xlsx`. Das Standardlayout ist die Muster-Vorlage (Blatt „Kosten“) ohne
-Hilfeblatt. Beträge sind netto und auf ganze Euro gerundet; Kostengruppen nach DIN 276.
+Hilfeblatt. Beträge sind netto und auf ganze Euro gerundet; die Felder `…_genau` liefern sie auf Cent, damit
+Summenformeln (wie im Standardlayout) dasselbe ergeben wie der Druck. Kostengruppen nach DIN 276.
 
 <!-- erzeugt:numio – nicht von Hand ändern, scripts/excel-doku.mjs -->
 
@@ -1907,7 +1920,7 @@ _Beispieldaten: Kostenschätzung für das Projekt „Musterhaus“ (BGF 540 m²)
 | `{{stufe.lph}}` | Leistungsphase der Stufe, z. B. „LPh 2“ |  |
 | `{{stufe.hinweis}}` | bei Kostenvoranschlag, Kostenanschlag und Kostenfeststellung: Hinweis auf die Fortschreibung mit Kennwerten, sonst leer |  |
 | `{{preisstand}}` | Kostenstand (Preisstand) der Ermittlung |  |
-| `{{katalog}}` | Herkunft der Kennwerte in einer Zeile |  |
+| `{{katalog}}` | Herkunft der Kennwerte in einer Zeile, bei mehreren Katalogen alle |  |
 | `{{katalog.name}}` | Name der Kennwertsammlung |  |
 | `{{katalog.quelle}}` | Quelle der Kennwertsammlung |  |
 | `{{katalog.stand}}` | Stand der Kennwertsammlung |  |
@@ -2012,6 +2025,9 @@ Ergebnis:
 | `{{kg.von}}` | Summe netto, untere Grenze der Bandbreite | € |
 | `{{kg.mittel}}` | Summe netto, Mittelwert | € |
 | `{{kg.bis}}` | Summe netto, obere Grenze der Bandbreite | € |
+| `{{kg.von_genau}}` | wie von, auf Cent – für Summenformeln | € |
+| `{{kg.mittel_genau}}` | wie mittel, auf Cent – für Summenformeln | € |
+| `{{kg.bis_genau}}` | wie bis, auf Cent – für Summenformeln | € |
 
 Benannte Filter: keine – allgemeine Filter gehen.
 
@@ -2073,6 +2089,9 @@ Ergebnis:
 | `{{kg2.von}}` | Summe netto, untere Grenze der Bandbreite | € |
 | `{{kg2.mittel}}` | Summe netto, Mittelwert | € |
 | `{{kg2.bis}}` | Summe netto, obere Grenze der Bandbreite | € |
+| `{{kg2.von_genau}}` | wie von, auf Cent – für Summenformeln | € |
+| `{{kg2.mittel_genau}}` | wie mittel, auf Cent – für Summenformeln | € |
+| `{{kg2.bis_genau}}` | wie bis, auf Cent – für Summenformeln | € |
 
 Benannte Filter: keine – allgemeine Filter gehen.
 
@@ -2136,6 +2155,9 @@ Ergebnis:
 | `{{position.kosten}}` | Kosten netto, Mittel (auch bei ausgeschalteten Positionen berechnet) | € |
 | `{{position.kosten_von}}` | Kosten netto, untere Grenze | € |
 | `{{position.kosten_bis}}` | Kosten netto, obere Grenze | € |
+| `{{position.kosten_genau}}` | wie kosten, auf Cent – für Summenformeln | € |
+| `{{position.kosten_von_genau}}` | wie kosten_von, auf Cent – für Summenformeln | € |
+| `{{position.kosten_bis_genau}}` | wie kosten_bis, auf Cent – für Summenformeln | € |
 | `{{position.aktiv}}` | „ja“, wenn die Position gerechnet wird |  |
 | `{{position.quelle}}` | Herkunft des Kennwerts |  |
 | `{{position.bemerkung}}` | Bemerkung |  |

@@ -184,8 +184,8 @@ export interface EinheitFeld {
 
 /**
  * Zähleinheiten eines Abschnitts unter Beachtung des Profils, in Lesereihenfolge. Mit Kontext sind Einheiten,
- * deren Bedingung nicht zutrifft, als `entfaellt` markiert (Gruppe: ihre Bedingung; sonst: entfällt, wenn alle
- * ihre Felder entfallen; der Abschnitt wird hier nicht geprüft) und im Antrag ausgenommene als `ausgenommen` (nur,
+ * deren Bedingung nicht zutrifft, als `entfaellt` markiert (Gruppe: ihre Bedingung; außerdem immer, wenn alle ihre
+ * Felder bzw. Teile entfallen; der Abschnitt wird hier nicht geprüft) und im Antrag ausgenommene als `ausgenommen` (nur,
  * wenn sie nicht ohnehin entfallen).
  */
 export function einheiten(a: Abschnitt, profil: FormularProfil, k?: FormularKontext): Einheit[] {
@@ -211,9 +211,11 @@ export function einheiten(a: Abschnitt, profil: FormularProfil, k?: FormularKont
     for (const u of unter) {
       const z = k ? auswerten(u.gruppe!.bedingung, k) : 'ja';
       if (z === 'nein') u.entfaellt = true;
-      else if (z === 'offen') u.offen = true;
+      else if (z === 'offen' && !u.entfaellt) u.offen = true;
     }
-    return { id: `g:${g.id}`, felder, art: 'gruppe', regel: g.regel === 'alle' ? 'alle' : 'eins', gruppe: g, teile: [...eigene, ...unter] };
+    const teile = [...eigene, ...unter];
+    // entfallen alle Teile, ließe sich die Gruppe nie ausfüllen – sie entfällt mit
+    return { id: `g:${g.id}`, felder, art: 'gruppe', regel: g.regel === 'alle' ? 'alle' : 'eins', gruppe: g, teile, ...(teile.every((t) => t.entfaellt) ? { entfaellt: true } : {}) };
   };
   for (const g of gruppen) {
     if (g.regel === 'nie') continue;
@@ -227,6 +229,7 @@ export function einheiten(a: Abschnitt, profil: FormularProfil, k?: FormularKont
   const erstes = (e: Einheit) => Math.min(...e.felder.map((f) => index.get(f.schluessel)!));
   if (k)
     for (const e of out) {
+      if (e.entfaellt) continue;
       // eine Gruppe nach ihrer Bedingung; sonst entfällt die Einheit, wenn alle Felder entfallen, und ist offen, wenn
       // keines sicher erforderlich ist, aber eines offen
       const bedingungen = e.gruppe ? [e.gruppe.bedingung] : e.felder.map((f) => profil.bedingungen?.[f.schluessel]);

@@ -32,6 +32,8 @@ describe('Fotos des Projekts', () => {
     await fs.dateiAnlegen('/p/2026-014 Haus/09 Fotos', 'Bestand/Nord.entz', b);
     await fs.dateiAnlegen('/p/2026-014 Haus/09 Fotos', 'Bestand/Sued.png', b);
     await fs.dateiAnlegen('/p/2026-014 Haus/09 Fotos', 'Baustelle/2026-11/Decke.webp', b);
+    // eigene Entzerrung mit Endung im Namen (neben einem gleichnamigen anderen Foto)
+    await fs.dateiAnlegen('/p/2026-014 Haus/09 Fotos', 'Baustelle/2026-11/Decke.webp.entz', b);
     await fs.dateiAnlegen('/p/2026-014 Haus/09 Fotos', 'Baustelle/Notiz.txt', b);
     const geoeffnet: string[] = [];
     const host = document.createElement('div');
@@ -47,6 +49,7 @@ describe('Fotos des Projekts', () => {
     expect(nord.textContent).toContain('entzerrt');
     expect(nord.querySelector('.marke.ok')?.textContent).toBe('entzerrt');
     expect([...host.querySelectorAll('.fw-foto')].find((x) => x.textContent?.includes('Sued.png'))?.textContent).not.toContain('entzerrt');
+    expect([...host.querySelectorAll('.fw-foto')].find((x) => x.textContent?.includes('Decke.webp'))?.querySelector('.marke.ok')?.textContent).toBe('entzerrt');
     act(() => nord.click());
     expect(geoeffnet).toEqual(['/p/2026-014 Haus/09 Fotos|Bestand/Nord.jpg']);
   });

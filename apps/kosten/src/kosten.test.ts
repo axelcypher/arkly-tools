@@ -48,7 +48,7 @@ describe('Mengen', () => {
 
   it('festgelegte Menge gilt statt der abgeleiteten', () => {
     const m = mengen(mitKosten({ mengen: { bgf: 500 } }));
-    expect(m.bgf).toEqual({ wert: 500, abgeleitet: 540, festgelegt: true });
+    expect(m.bgf).toEqual({ wert: 500, abgeleitet: 540, festgelegt: true, ermittlung: 'DIN 277, alle Geschosse (R + S)' });
     expect(m.grf.festgelegt).toBe(false);
   });
 });
@@ -330,5 +330,13 @@ describe('Kostenstände', () => {
     const back = readProjectFile(writeArchive(p, { app: 'Test' }));
     expect(back.kosten).toEqual(p.kosten);
     expect(berechne(back).gesamtNetto).toEqual(berechne(p).gesamtNetto);
+  });
+
+  it('neue Kostengruppe: die Position wandert an ihre Stelle; andere Änderungen lassen die Reihenfolge stehen', () => {
+    const p = projektMitKosten();
+    const kgs = (q: typeof p) => q.kosten!.positionen.map((x) => x.kg);
+    expect(kgs(mapPosition(p, 'p300', (x) => ({ ...x, kg: '550' })))).toEqual(['400', '530', '540', '550', '700']);
+    const unsortiert = setKosten(p, { positionen: [...p.kosten!.positionen].reverse() });
+    expect(kgs(mapPosition(unsortiert, 'p300', (x) => ({ ...x, mittel: 1 })))).toEqual(['700', '540', '530', '400', '300']);
   });
 });

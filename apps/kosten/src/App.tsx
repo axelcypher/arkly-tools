@@ -101,9 +101,13 @@ export function App() {
 
   const onOpen = async () => {
     if (!(await weiterNachRueckfrage())) return;
+    const vorher = useKosten.getState();
     try {
-      const r = await oeffnen(setBusy, useKosten.getState().datei);
+      const r = await oeffnen(setBusy, vorher.datei);
       if (r) {
+        // während der Dateiwahl bzw. des Lesens weitergearbeitet: erst nach Rückfrage ersetzen
+        const jetzt = useKosten.getState();
+        if ((jetzt.dokument !== vorher.dokument || jetzt.project !== vorher.project) && !(await weiterNachRueckfrage())) return;
         useKosten.getState().load(r.project, r.datei, r.basis);
         setBericht(r.bericht);
         setBegonnen(true);

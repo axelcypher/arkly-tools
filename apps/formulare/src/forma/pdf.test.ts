@@ -6,7 +6,8 @@ import { pdfjs, pdfOeffnen, pdfSchliessen } from '../dokumente/pdf';
 import type { Feld } from './felder';
 import { felderDerSeite } from './felder';
 import { parseFormular } from './formular';
-import { bmpLesen, formularPdf, jpegLesen, pngLesen, textBreite, umbrechen, winAnsi } from './pdf';
+import { ersatzschriften } from './ersatzschrift';
+import { bmpLesen, formularPdf, fremdeZeichen, jpegLesen, pdfText, pngLesen, textBreite, umbrechen, winAnsi } from './pdf';
 
 const MUSTER = new Uint8Array(readFileSync(path.resolve(__dirname, '../__fixtures__/muster.frmsjf')));
 
@@ -57,6 +58,34 @@ describe('PDF aus dem Formular', { timeout: 30_000 }, () => {
     expect(t[0].join('|')).toContain('Müller – Straße 5 „Süd“ €');
   });
 
+  it('Namen außerhalb von Windows-1252 stehen richtig in der PDF (Ersatzschrift, nur mit den gebrauchten Zeichen) – nicht als „?“', async () => {
+    const memo = felder[0].find((f) => f.art === 'text')!;
+    const wert = (f: Feld) => (f === memo ? 'Kovačević Yılmaz Łukasz' : f.original);
+    expect(fremdeZeichen(formular, felder, wert)).toEqual([{ feld: memo.beschriftung, seite: 0, zeichen: 'čćıŁ' }]);
+    const ersatz = await ersatzschriften();
+    expect(fremdeZeichen(formular, felder, wert, ersatz)).toEqual([]);
+    const ohne = formularPdf(formular, felder, original);
+    const pdf = formularPdf(formular, felder, wert, { ersatz, titel: 'BS9 – Muster' });
+    const { texte: t } = await texte(pdf);
+    expect(t[0].join('').replace(/ /g, '')).toContain('KovačevićYılmazŁukasz');
+    // gekürzt: vier Zeichen statt der ganzen Schrift; ohne solche Zeichen gar nichts
+    expect(pdf.length - ohne.length).toBeLessThan(8000);
+    expect(new TextDecoder('latin1').decode(formularPdf(formular, felder, original, { ersatz }))).not.toContain('FontFile2');
+    // Titel mit „–“ als UTF-16 (in der Kodierung der PDF-Angaben wäre das Byte ein anderes Zeichen)
+    const doc = await pdfOeffnen(pdf);
+    try {
+      expect(((await doc.getMetadata()).info as { Title?: string }).Title).toBe('BS9 – Muster');
+    } finally {
+      await pdfSchliessen(doc);
+    }
+  });
+
+  it('nennt Felder mit Zeichen, die auch die Ersatzschrift nicht hat', async () => {
+    const memo = felder[0].find((f) => f.art === 'text')!;
+    const ersatz = await ersatzschriften();
+    expect(fremdeZeichen(formular, felder, (f) => (f === memo ? 'Čapek 王' : f.original), ersatz)).toEqual([{ feld: memo.beschriftung, seite: 0, zeichen: '王' }]);
+  });
+
   it('ohne Werte: leere Felder, aber alle Beschriftungen', async () => {
     const pdf = formularPdf(formular, felder, (f) => (f.art === 'kreuz' ? false : ''));
     const { texte: t } = await texte(pdf);
@@ -68,6 +97,17 @@ describe('PDF aus dem Formular', { timeout: 30_000 }, () => {
 describe('Text für die PDF', () => {
   it('Windows-1252, Unbekanntes als Fragezeichen', () => {
     expect(winAnsi('Aä€–√')).toEqual([0x41, 0xe4, 0x80, 0x96, 0x3f]);
+  });
+
+  it('Schreibweisen aus Word (geschützter Bindestrich, schmales Leerzeichen, zerlegte Umlaute) werden druckbar', () => {
+    expect(pdfText('Nord\u2011Süd 5\u202fm c\u030c\u200b')).toBe('Nord-Süd 5 m č');
+    expect(winAnsi(pdfText('u\u0308'))).toEqual([0xfc]);
+  });
+
+  it('Zeichen der Ersatzschrift sind so breit wie ihr Grundbuchstabe – der Umbruch bleibt', async () => {
+    const ersatz = (await ersatzschriften()).normal;
+    const s = { familie: 'Helvetica' as const, fett: false, kursiv: false, groesse: 10, ersatz };
+    expect(textBreite('Kovačević Łı', s)).toBeCloseTo(textBreite('Kovacevic Li', s), 5);
   });
 
   it('Breiten wie Arial (Helvetica) und Courier New (Courier)', () => {

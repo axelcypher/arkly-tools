@@ -6,8 +6,8 @@
 import { faktDefinitionen } from '@core/baurecht/auswertung';
 import { alsFakt, dienstAbfragen, flurstueckAbfragen, lageKennung } from '@core/baurecht/geodienste';
 import type { FaktWert } from '@core/baurecht/typen';
-import { faktName } from '@core/baurecht/typen';
-import { koordinatenVeraltet } from '@core/platform/geokodierung';
+import { faktName, wertAnzeige } from '@core/baurecht/typen';
+import { koordinatenFremd } from '@core/baurecht/ort';
 import { aktiveModule } from '@core/baurecht/paket';
 import { logger } from '@core/platform/log';
 import { holen } from '@core/recht/netz';
@@ -24,7 +24,7 @@ export async function lageAbfragen(): Promise<LageErgebnis> {
   const s = useBaurecht.getState();
   const k = s.project?.meta.koordinaten;
   if (!k) return { meldung: 'Keine Koordinaten in den Stammdaten – bitte die Adresse des Vorhabens eintragen (die Koordinaten werden dann ermittelt).', fehler: [] };
-  if (s.project && koordinatenVeraltet(s.project.meta)) return { meldung: 'Die Koordinaten passen nicht zur Adresse in den Stammdaten (Adresse geändert). Bitte die Koordinaten in den Stammdaten aktualisieren und dann die Lage erneut abfragen.', fehler: [] };
+  if (s.project && koordinatenFremd(s.project.meta)) return { meldung: 'Die Koordinaten passen nicht zur Adresse in den Stammdaten (Adresse geändert). Bitte die Koordinaten in den Stammdaten aktualisieren und dann die Lage erneut abfragen.', fehler: [] };
   const punkt = { x: k.ost, y: k.nord };
   // Ergebnisse gelten nur für diese Lage (ändern sich die Koordinaten, werden sie wieder zum Hinweis)
   const lage = lageKennung(k.ost, k.nord);
@@ -50,16 +50,22 @@ export async function lageAbfragen(): Promise<LageErgebnis> {
   const module = aktiveModule(s.paket.module, ags ?? (typeof s.pruefung.fakten['lage.ags']?.wert === 'string' ? (s.pruefung.fakten['lage.ags'].wert as string) : null));
   const defs = faktDefinitionen(module);
   const genau = !!umring && k.genauigkeit === 'adresse';
-  let abgefragt = 0;
+  // gezählt wird nur, wer vollständig geantwortet hat – „keine Treffer“ darf nichts verdecken, was offen blieb
+  let beantwortet = 0;
+  const nichtGeprueft: string[] = [];
+  const ohneWert: string[] = [];
   for (const [id, def] of Object.entries(defs)) {
     if (!def.geodienst) continue;
     try {
       const e = await dienstAbfragen(holen, def.geodienst, umring, punkt);
-      abgefragt++;
+      if (e.treffer || e.vollstaendigAbgefragt) beantwortet++;
+      else nichtGeprueft.push(faktName(def, id));
       const f = alsFakt(def, def.geodienst, e, { genau, heute: heute(), lage });
       if (f) fakten[id] = f;
+      else if (e.treffer) ohneWert.push(`${faktName(def, id)} (ohne Angabe des Dienstes)`);
       if (e.fehler) fehler.push(`${def.titel}: ${e.fehler}`);
     } catch (e) {
+      nichtGeprueft.push(faktName(def, id));
       fehler.push(`${def.titel}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
@@ -71,10 +77,16 @@ export async function lageAbfragen(): Promise<LageErgebnis> {
     return { meldung: 'Ergebnisse verworfen: Projekt, Antrag oder Koordinaten haben sich während der Abfrage geändert. Bitte erneut abfragen.', fehler: [] };
   }
   jetzt.geoFakten(fakten);
-  log.info('Lage abgefragt', { ags, dienste: abgefragt, fehler: fehler.length });
-  const treffer = Object.entries(fakten).filter(([id, f]) => id.startsWith('schutz.') && f.wert === true).map(([id]) => faktName(defs[id], id));
-  return {
-    meldung: `${ags ? `Gemeindeschlüssel ${ags}` : 'Kein Flurstück'} · ${abgefragt} Dienste abgefragt${treffer.length ? ` · Treffer: ${treffer.join(', ')}` : ' · keine Treffer (nur Hinweis, bitte bestätigen)'}`,
-    fehler,
-  };
+  log.info('Lage abgefragt', { ags, dienste: beantwortet, ohneAntwort: nichtGeprueft.length, fehler: fehler.length });
+  const mitWert = Object.entries(fakten)
+    .filter(([id, f]) => !!defs[id]?.geodienst && f.wert !== false && f.wert !== null)
+    .map(([id, f]) => (f.wert === true ? faktName(defs[id], id) : `${faktName(defs[id], id)}: ${wertAnzeige(f.wert, defs[id])}`));
+  const treffer = [...mitWert, ...ohneWert];
+  const teile = [
+    ags ? `Gemeindeschlüssel ${ags}` : 'Kein Flurstück',
+    `${beantwortet} von ${beantwortet + nichtGeprueft.length} Diensten beantwortet`,
+    treffer.length ? `Treffer: ${treffer.join(', ')}` : beantwortet && !nichtGeprueft.length ? 'keine Treffer (nur Hinweis, bitte bestätigen)' : beantwortet ? 'bei den beantworteten keine Treffer (nur Hinweis, bitte bestätigen)' : 'Schutzgebiete nicht geprüft',
+    ...(nichtGeprueft.length ? [`nicht geprüft: ${nichtGeprueft.join(', ')}`] : []),
+  ];
+  return { meldung: teile.join(' · '), fehler };
 }

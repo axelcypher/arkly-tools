@@ -1,18 +1,16 @@
 // Befehle der Formulare-App: FORMA-Projektordner, Sperrdateien, Projektkarte, Dokumente. Per include! in die
 // Hülle der App (lib.rs) und in die Rahmen-App (apps/suite) eingebunden, damit beide dieselben Befehle haben.
-// Voraussetzung: packages/core/tauri/commands.rs ist davor eingebunden (write_atomic, base64 …).
+// Voraussetzung: packages/core/tauri/commands.rs ist davor eingebunden (write_atomic, base64, die Bausteine aus dateien.rs …).
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use tauri::Manager;
 
 /// größte Datei, die gelesen wird (Formulare mit eingebetteten Bildern haben einige MB)
 const MAX_LESEN: u64 = 64 * 1024 * 1024;
-/// Obergrenze der Einträge beim Auflisten (Schutz vor versehentlich gewählten Laufwerken)
-const MAX_EINTRAEGE: usize = 50_000;
 
 /// Sperrdateien, die diese App angelegt hat: Inhalt und ein offener Griff darauf. Solange der Griff offen ist,
 /// kann kein anderes Programm die Datei löschen oder exklusiv öffnen – daran erkennt jeder Rechner im Netz, dass
@@ -64,25 +62,6 @@ fn wird_benutzt(p: &Path) -> bool {
 }
 
 #[derive(serde::Serialize)]
-struct Eintrag {
-    /// Pfad relativ zum aufgelisteten Ordner, mit „/“ getrennt
-    pfad: String,
-    ordner: bool,
-    groesse: u64,
-    /// letzte Änderung (ms seit 1970), 0 wenn unbekannt
-    geaendert: u64,
-}
-
-/// Änderungszeit in ms seit 1970 (0, wenn das Dateisystem sie nicht liefert)
-fn ms_seit_1970(m: &std::fs::Metadata) -> u64 {
-    m.modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
-#[derive(serde::Serialize)]
 struct Rechner {
     benutzer: String,
     computer: String,
@@ -91,87 +70,23 @@ struct Rechner {
 
 /// Setzt `rel` unter `root` – nur gewöhnliche Namen, kein „..“, kein absoluter Pfad.
 fn unterhalb(root: &str, rel: &str) -> Result<PathBuf, String> {
-    let root = Path::new(root);
-    if !root.is_absolute() {
-        return Err(format!("Kein vollständiger Pfad: {}", root.display()));
-    }
-    let mut out = root.to_path_buf();
-    let mut teile = 0;
-    for c in Path::new(rel).components() {
-        match c {
-            Component::Normal(n) => {
-                out.push(n);
-                teile += 1;
-            }
-            Component::CurDir => {}
-            _ => return Err(format!("Unzulässiger Pfad: {rel}")),
-        }
-    }
-    if teile == 0 {
-        return Err("Leerer Pfad".into());
-    }
-    Ok(out)
+    projekt_unterhalb(root, rel)
 }
 
 fn endung_ist(p: &Path, endung: &str) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case(endung))
 }
 
-fn base64_lesen(daten: &str) -> Result<Vec<u8>, String> {
-    base64::engine::general_purpose::STANDARD
-        .decode(daten.as_bytes())
-        .map_err(|e| format!("Ungültige Daten: {e}"))
-}
-
 /// Öffnet den Dialog zur Ordnerwahl. `None`, wenn der Benutzer abgebrochen hat.
 #[tauri::command]
 async fn pick_folder(app: tauri::AppHandle, title: String) -> Result<Option<String>, String> {
-    let picked = app.dialog().file().set_title(title).blocking_pick_folder();
-    match picked {
-        Some(p) => Ok(Some(p.into_path().map_err(|e| e.to_string())?.display().to_string())),
-        None => Ok(None),
-    }
-}
-
-fn sammle(dir: &Path, prefix: &str, tiefe: u32, out: &mut Vec<Eintrag>) -> Result<(), String> {
-    let lesen = std::fs::read_dir(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
-    for e in lesen {
-        let e = e.map_err(|e| format!("{}: {}", dir.display(), e))?;
-        let typ = e.file_type().map_err(|e| e.to_string())?;
-        if typ.is_symlink() {
-            continue;
-        }
-        let name = e.file_name().to_string_lossy().to_string();
-        let pfad = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
-        if out.len() >= MAX_EINTRAEGE {
-            return Err(format!("Mehr als {MAX_EINTRAEGE} Einträge – bitte einen kleineren Ordner wählen."));
-        }
-        let meta = e.metadata().ok();
-        let geaendert = meta.as_ref().map(ms_seit_1970).unwrap_or(0);
-        if typ.is_dir() {
-            out.push(Eintrag { pfad: pfad.clone(), ordner: true, groesse: 0, geaendert });
-            if tiefe > 1 {
-                sammle(&e.path(), &pfad, tiefe - 1, out)?;
-            }
-        } else {
-            let groesse = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-            out.push(Eintrag { pfad, ordner: false, groesse, geaendert });
-        }
-    }
-    Ok(())
+    ordner_waehlen(app, title).await
 }
 
 /// Listet Ordner und Dateien unter `root` bis zur Tiefe `tiefe` (1 = nur der Ordner selbst).
 #[tauri::command]
-async fn fs_list(root: String, tiefe: u32) -> Result<Vec<Eintrag>, String> {
-    let dir = Path::new(&root);
-    if !dir.is_absolute() {
-        return Err(format!("Kein vollständiger Pfad: {root}"));
-    }
-    let mut out = Vec::new();
-    sammle(dir, "", tiefe.max(1), &mut out)?;
-    out.sort_by_key(|e| e.pfad.to_lowercase());
-    Ok(out)
+async fn fs_list(root: String, tiefe: u32) -> Result<Vec<ProjektEintrag>, String> {
+    projekt_liste(root, tiefe).await
 }
 
 /// Liest eine Datei unter `root` (Base64) oder `None`, wenn es sie nicht gibt.
@@ -217,62 +132,17 @@ async fn fs_replace(root: String, pfad: String, contents_base64: String) -> Resu
 /// Dokumente, die die App bearbeiten darf (Vorschau mit Bearbeiten im Projektordner) – und die Projektdatei
 /// (.oap) mit den Projektstammdaten
 const DOKUMENTE: [&str; 5] = ["pdf", "xlsx", "xlsm", "docx", "oap"];
-/// so viele Sicherungskopien bleiben im App-Ordner
-const MAX_SICHERUNGEN: usize = 200;
-
-/// Ist das Dokument gerade in Excel oder Word geöffnet? Office legt daneben eine Besitzerdatei „~$…“ an
-/// (bei langen Namen ohne die ersten beiden Zeichen).
-fn office_offen(p: &Path) -> bool {
-    let (Some(ordner), Some(name)) = (p.parent(), p.file_name().and_then(|n| n.to_str())) else { return false };
-    let kurz: String = name.chars().skip(2).collect();
-    ordner.join(format!("~${name}")).exists() || (!kurz.is_empty() && ordner.join(format!("~${kurz}")).exists())
-}
-
-/// Kopie der bisherigen Fassung im App-Ordner (Sicherungen), älteste werden gelöscht
-fn sicherung(app: &tauri::AppHandle, p: &Path) -> Result<PathBuf, String> {
-    let ordner = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("Sicherungen");
-    std::fs::create_dir_all(&ordner).map_err(|e| format!("{}: {}", ordner.display(), e))?;
-    let zeit = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let ziel = ordner.join(format!("{zeit}-{name}"));
-    std::fs::copy(p, &ziel).map_err(|e| format!("Sicherung von {}: {}", p.display(), e))?;
-    if let Ok(eintraege) = std::fs::read_dir(&ordner) {
-        let mut alle: Vec<_> = eintraege.flatten().map(|e| e.path()).collect();
-        alle.sort();
-        let zuviel = alle.len().saturating_sub(MAX_SICHERUNGEN);
-        for alt in alle.into_iter().take(zuviel) {
-            let _ = std::fs::remove_file(alt);
-        }
-    }
-    Ok(ziel)
-}
 
 /// Ersetzt ein vorhandenes Dokument (PDF, Excel, Word, Projektdatei) atomar – vorher mit Sicherungskopie im App-Ordner.
-/// Abgelehnt, wenn es in Excel/Word geöffnet ist; ist es in einem anderen Programm geöffnet, scheitert das Ersetzen.
+/// Abgelehnt, wenn es in Excel/Word geöffnet ist; ist es in einem anderen Programm geöffnet, scheitert das Ersetzen. Mit
+/// `stand` (Größe und Änderungszeit vom Lesen, z. B. aus `projekt_lesen`) nur, wenn es seitdem niemand geändert hat.
 #[tauri::command]
-async fn doc_replace(app: tauri::AppHandle, root: String, pfad: String, contents_base64: String) -> Result<(), String> {
+async fn doc_replace(app: tauri::AppHandle, root: String, pfad: String, contents_base64: String, stand: Option<ErwarteterStand>) -> Result<(), String> {
     let p = unterhalb(&root, &pfad)?;
     if !DOKUMENTE.iter().any(|e| endung_ist(&p, e)) {
         return Err(format!("{}: Nur PDF-, Excel-, Word- und Projektdateien dürfen hier gespeichert werden", p.display()));
     }
-    if !p.is_file() {
-        return Err(format!("{}: Datei nicht gefunden", p.display()));
-    }
-    if office_offen(&p) {
-        return Err(format!("{}: Die Datei ist gerade in Excel bzw. Word geöffnet – bitte dort schließen", p.display()));
-    }
-    let bytes = base64_lesen(&contents_base64)?;
-    let kopie = sicherung(&app, &p)?;
-    let ziel = p.clone();
-    tauri::async_runtime::spawn_blocking(move || write_atomic(&ziel, &bytes))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| match e.raw_os_error() {
-            Some(5) | Some(32) | Some(33) => format!("{}: Die Datei ist in einem anderen Programm geöffnet – bitte dort schließen", p.display()),
-            _ => format!("{}: {}", p.display(), e),
-        })?;
-    log::info!("Dokument gespeichert: {} (Sicherung: {})", p.display(), kopie.display());
-    Ok(())
+    dokument_ersetzen(&app, &p, base64_lesen(&contents_base64)?, stand).await
 }
 
 /// Legt ein neues Dokument (PDF, Excel, Word) oder eine Projektdatei (.oap) an, z. B. eine exportierte PDF. Fehlt der
@@ -287,11 +157,10 @@ async fn doc_create(root: String, pfad: String, contents_base64: String) -> Resu
         std::fs::create_dir_all(ordner).map_err(|e| format!("{}: {}", ordner.display(), e))?;
     }
     let bytes = base64_lesen(&contents_base64)?;
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&p).map_err(|e| match e.kind() {
+    neu_anlegen(&p, &bytes).map_err(|e| match e.kind() {
         std::io::ErrorKind::AlreadyExists => format!("{}: Die Datei gibt es schon", p.display()),
         _ => format!("{}: {}", p.display(), e),
     })?;
-    f.write_all(&bytes).and_then(|_| f.sync_all()).map_err(|e| format!("{}: {}", p.display(), e))?;
     log::info!("Dokument angelegt: {}", p.display());
     Ok(())
 }
@@ -364,11 +233,10 @@ async fn form_create(root: String, pfad: String, contents_base64: String) -> Res
         return Err(format!("{}: Projektordner nicht gefunden", p.display()));
     }
     let bytes = base64_lesen(&contents_base64)?;
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&p).map_err(|e| match e.kind() {
+    neu_anlegen(&p, &bytes).map_err(|e| match e.kind() {
         std::io::ErrorKind::AlreadyExists => format!("{}: Das Formular gibt es schon", p.display()),
         _ => format!("{}: {}", p.display(), e),
     })?;
-    f.write_all(&bytes).and_then(|_| f.sync_all()).map_err(|e| format!("{}: {}", p.display(), e))?;
     log::info!("Formular angelegt: {}", p.display());
     Ok(())
 }
@@ -387,9 +255,7 @@ async fn doc_copy(root: String, von: String, nach: String) -> Result<(), String>
     let (q, z) = (quelle.clone(), ziel.clone());
     tauri::async_runtime::spawn_blocking(move || -> std::io::Result<()> {
         let mut aus = std::fs::File::open(&q)?;
-        let mut ein = std::fs::OpenOptions::new().write(true).create_new(true).open(&z)?;
-        std::io::copy(&mut aus, &mut ein)?;
-        ein.sync_all()
+        neu_anlegen_mit(&z, |ein| std::io::copy(&mut aus, ein).map(|_| ()))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -410,23 +276,7 @@ async fn doc_rename(root: String, von: String, nach: String) -> Result<(), Strin
     if ist_forma_datei(&quelle) || ist_forma_datei(&ziel) {
         return Err(format!("{}: Dateien von FORMA werden nur in FORMA umbenannt", quelle.display()));
     }
-    if !quelle.is_file() {
-        return Err(format!("{}: Datei nicht gefunden", quelle.display()));
-    }
-    if office_offen(&quelle) {
-        return Err(format!("{}: Die Datei ist gerade in Excel bzw. Word geöffnet – bitte dort schließen", quelle.display()));
-    }
-    // nur Groß-/Kleinschreibung geändert: unter Windows ist das dieselbe Datei
-    let gleiche_datei = von.to_lowercase() == nach.to_lowercase();
-    if ziel.exists() && !gleiche_datei {
-        return Err(format!("{}: Die Datei gibt es schon", ziel.display()));
-    }
-    std::fs::rename(&quelle, &ziel).map_err(|e| match e.raw_os_error() {
-        Some(5) | Some(32) | Some(33) => format!("{}: Die Datei ist in einem anderen Programm geöffnet – bitte dort schließen", quelle.display()),
-        _ => format!("{}: {}", quelle.display(), e),
-    })?;
-    log::info!("Umbenannt: {} → {}", quelle.display(), ziel.display());
-    Ok(())
+    dokument_umbenennen(&quelle, &ziel)
 }
 
 /// Benennt ein Formular (.frmsjf) im selben Ordner um. Während des Umbenennens liegt neben dem alten Namen eine
@@ -509,7 +359,7 @@ async fn doc_delete(app: tauri::AppHandle, root: String, pfad: String) -> Result
     if office_offen(&p) {
         return Err(format!("{}: Die Datei ist gerade in Excel bzw. Word geöffnet – bitte dort schließen", p.display()));
     }
-    let kopie = sicherung(&app, &p)?;
+    let kopie = projekt_sicherung(&app, &p)?;
     std::fs::remove_file(&p).map_err(|e| match e.raw_os_error() {
         Some(5) | Some(32) | Some(33) => format!("{}: Die Datei ist in einem anderen Programm geöffnet – bitte dort schließen", p.display()),
         _ => format!("{}: {}", p.display(), e),
@@ -531,14 +381,21 @@ async fn lock_create(
         return Err(format!("{}: Keine Sperrdatei (.frmtmp)", p.display()));
     }
     let bytes = base64_lesen(&contents_base64)?;
-    // create_new: schlägt fehl, wenn die Datei existiert – nie eine fremde Sperre überschreiben
-    match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-        Ok(mut f) => {
-            f.write_all(&bytes).and_then(|_| f.flush()).map_err(|e| format!("{}: {}", p.display(), e))?;
-            drop(f);
-            // offen halten, solange das Formular geöffnet ist (nur lesend – FORMA darf die Sperre lesen)
-            let griff = griff_oeffnen(&p).map_err(|e| format!("{}: {}", p.display(), e))?;
-            sperren.0.lock().map_err(|e| e.to_string())?.insert(p.clone(), (bytes, griff));
+    // nie eine fremde Sperre überschreiben
+    match neu_anlegen(&p, &bytes) {
+        Ok(()) => {
+            // offen halten, solange das Formular geöffnet ist (nur lesend – FORMA darf die Sperre lesen). Gelingt das nicht,
+            // die gerade angelegte Datei wieder entfernen: Sonst bliebe das Formular gesperrt, ohne dass es jemand weiß
+            let halten = griff_oeffnen(&p)
+                .map_err(|e| format!("{}: {}", p.display(), e))
+                .and_then(|griff| Ok((sperren.0.lock().map_err(|e| e.to_string())?, griff)));
+            match halten {
+                Ok((mut m, griff)) => m.insert(p.clone(), (bytes, griff)),
+                Err(e) => {
+                    let _ = std::fs::remove_file(&p);
+                    return Err(e);
+                }
+            };
             log::info!("Gesperrt: {}", p.display());
             Ok(true)
         }
@@ -860,18 +717,7 @@ fn machine_info() -> Rechner {
 /// Zeigt einen Ordner im Dateimanager bzw. öffnet eine Datei mit dem zugehörigen Programm.
 #[tauri::command]
 async fn open_path(pfad: String) -> Result<(), String> {
-    let p = Path::new(&pfad);
-    if !p.is_absolute() || !p.exists() {
-        return Err(format!("Nicht gefunden: {pfad}"));
-    }
-    #[cfg(target_os = "windows")]
-    let programm = "explorer";
-    #[cfg(target_os = "macos")]
-    let programm = "open";
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let programm = "xdg-open";
-    std::process::Command::new(programm).arg(p).spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    system_oeffnen(Path::new(&pfad))
 }
 
 /// Beim Beenden: eigene Sperrdateien nicht liegen lassen, sonst bleiben die Formulare für die Kollegen gesperrt.

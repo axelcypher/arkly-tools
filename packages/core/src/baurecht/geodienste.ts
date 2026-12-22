@@ -75,20 +75,69 @@ function innen(p: Punkt, u: Punkt[]): boolean {
   return drin;
 }
 
+/** höchstens `n` Einträge, gleichmäßig über die Liste verteilt */
+const ausgeduennt = <T>(liste: T[], n: number): T[] => (liste.length <= n ? liste : Array.from({ length: n }, (_, i) => liste[Math.floor((i * liste.length) / n)]));
+
+/** Abstand eines Punkts vom Umring */
+function abstandZum(p: Punkt, u: Punkt[]): number {
+  let min = Infinity;
+  for (let i = 0; i < u.length; i++) {
+    const a = u[i];
+    const b = u[(i + 1) % u.length];
+    const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+    const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l2)) : 0;
+    min = Math.min(min, Math.hypot(p.x - a.x - t * (b.x - a.x), p.y - a.y - t * (b.y - a.y)));
+  }
+  return min;
+}
+
+/** Punkte auf dem um `puffer` nach außen versetzten Umring: je Kante parallel, um vorspringende Ecken im Bogen */
+function pufferRing(u: Punkt[], puffer: number, abstand: number): Punkt[] {
+  const n = u.length;
+  const flaeche = u.reduce((s, p, i) => s + p.x * u[(i + 1) % n].y - u[(i + 1) % n].x * p.y, 0);
+  const sinn = flaeche >= 0 ? 1 : -1;
+  // Winkel der Außennormalen je Kante
+  const winkel = u.map((a, i) => Math.atan2(-(u[(i + 1) % n].x - a.x) * sinn, (u[(i + 1) % n].y - a.y) * sinn));
+  const ring: Punkt[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = u[i];
+    const b = u[(i + 1) % n];
+    const versatz = { x: Math.cos(winkel[i]) * puffer, y: Math.sin(winkel[i]) * puffer };
+    const teile = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / abstand));
+    for (let k = 0; k <= teile; k++) ring.push({ x: a.x + ((b.x - a.x) * k) / teile + versatz.x, y: a.y + ((b.y - a.y) * k) / teile + versatz.y });
+    // Drehung zur nächsten Kante, nach außen positiv
+    const w = winkel[(i + 1) % n] - winkel[i];
+    const drehung = Math.atan2(Math.sin(w), Math.cos(w)) * sinn;
+    if (drehung <= 0) continue;
+    const stufen = Math.ceil((drehung * puffer) / abstand);
+    for (let k = 1; k < stufen; k++) {
+      const x = winkel[i] + (drehung * sinn * k) / stufen;
+      ring.push({ x: b.x + Math.cos(x) * puffer, y: b.y + Math.sin(x) * puffer });
+    }
+  }
+  // an einspringenden Ecken ragen die versetzten Kanten zu nah ans oder ins Flurstück – diese Punkte entfallen
+  return ring.filter((p) => !innen(p, u) && abstandZum(p, u) >= puffer - 0.01);
+}
+
 /**
- * Prüfpunkte für Punktabfragen (WMS): Mittelpunkt, Eckpunkte, ein Raster im Inneren des Flurstücks (höchstens 25
- * Punkte) und Punkte entlang des um den Puffer erweiterten Umrings (alle `abstand` m). Ohne Umring: Punkt und Kreis
- * mit Pufferradius. Es bleiben Stichproben – kleine Flächen zwischen den Punkten können fehlen.
+ * Prüfpunkte für Punktabfragen (WMS): Mittelpunkt, Eckpunkte (höchstens 30, gleichmäßig verteilt), ein Raster im Inneren
+ * des Flurstücks (höchstens 25 Punkte) und Punkte auf dem um den Puffer erweiterten Umring (alle `abstand` m, so weit
+ * `hoechstens` reicht). Ohne Umring: Punkt und Kreis mit Pufferradius. Es bleiben Stichproben – kleine Flächen zwischen
+ * den Punkten können fehlen.
  */
-export function pruefpunkte(umring: Punkt[] | null, punkt: Punkt, puffer: number, abstand = 10, hoechstens = 96): Punkt[] {
+export function pruefpunkte(roh: Punkt[] | null, punkt: Punkt, puffer: number, abstand = 10, hoechstens = 96): Punkt[] {
+  // ohne doppelte Ecken (ALKIS schließt den Umring mit dem ersten Punkt)
+  const umring = (roh ?? []).filter((p, i, l) => {
+    const davor = l[(i + l.length - 1) % l.length];
+    return p.x !== davor.x || p.y !== davor.y;
+  });
   const out: Punkt[] = [];
-  if (!umring || umring.length < 3) {
+  if (umring.length < 3) {
     out.push(punkt);
     for (let i = 0; i < 12; i++) out.push({ x: punkt.x + puffer * Math.cos((i * Math.PI) / 6), y: punkt.y + puffer * Math.sin((i * Math.PI) / 6) });
     return out;
   }
-  const m = mitte(umring);
-  out.push(m, ...umring);
+  out.push(mitte(umring), ...ausgeduennt(umring, 30));
   // Raster im Inneren (Biotope, Naturdenkmale auf dem Grundstück)
   const xs = umring.map((p) => p.x);
   const ys = umring.map((p) => p.y);
@@ -97,25 +146,7 @@ export function pruefpunkte(umring: Punkt[] | null, punkt: Punkt, puffer: number
   const innere: Punkt[] = [];
   for (let x = x0 + raster / 2; x < x1; x += raster) for (let y = y0 + raster / 2; y < y1; y += raster) if (innen({ x, y }, umring)) innere.push({ x, y });
   out.push(...innere.slice(0, 25));
-  // Umring um den Puffer nach außen schieben (vom Mittelpunkt weg) und dicht abtasten
-  const aussen = umring.map((p) => {
-    const dx = p.x - m.x;
-    const dy = p.y - m.y;
-    const l = Math.hypot(dx, dy) || 1;
-    return { x: p.x + (dx / l) * puffer, y: p.y + (dy / l) * puffer };
-  });
-  const ring: Punkt[] = [];
-  for (let i = 0; i < aussen.length; i++) {
-    const a = aussen[i];
-    const b = aussen[(i + 1) % aussen.length];
-    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / abstand));
-    for (let k = 0; k < n; k++) ring.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
-  }
-  // gekürzt wird nur der Ring – Mitte, Ecken und Raster bleiben vollständig
-  const platz = Math.max(16, hoechstens - out.length);
-  if (ring.length <= platz) return [...out, ...ring];
-  const schritt = ring.length / platz;
-  return [...out, ...Array.from({ length: platz }, (_, i) => ring[Math.floor(i * schritt)])];
+  return [...out, ...ausgeduennt(pufferRing(umring, puffer, abstand), Math.max(16, hoechstens - out.length))];
 }
 
 /* ---------- Abfrage eines Dienstes ---------- */
@@ -143,7 +174,9 @@ export function gfiAus(text: string, attribut?: string): { treffer: boolean; wer
   if (/ServiceException/i.test(t)) throw new Error(`Dienst meldet einen Fehler: ${/<ServiceException[^>]*>([\s\S]*?)<\/ServiceException>/i.exec(t)?.[1]?.trim() ?? 'unbekannt'}`);
   // nur eine echte GML-Antwort zählt – eine Wartungs- oder Fehlerseite ist kein „kein Treffer“
   if (!/<msGMLOutput[\s>]|<(\w+:)?FeatureCollection[\s>]/.test(t)) throw new Error('Antwort des Dienstes nicht im erwarteten Format (kein GML)');
-  const treffer = /<\w+_feature>/.test(t) || /<gml:featureMember>/.test(t);
+  // MapServer nennt das Element nach der Ebene („Vogelschutzgebiete_feature“) – Namen mit Bindestrich, Punkt oder Umlaut
+  // und Attribute zählen genauso; andere Server melden `featureMember(s)` bzw. `member`, leer = kein Treffer
+  const treffer = /<[^\s<>/!?]+_feature[\s>]/.test(t) || /<(?:[\w.-]+:)?(?:featureMembers?|member)(?:\s[^>]*)?>\s*<(?!\/)/.test(t);
   const wert = treffer && attribut ? tag(t, attribut) : undefined;
   return { treffer, ...(wert ? { wert } : {}) };
 }
@@ -252,7 +285,7 @@ export function geoZusammenfuehren(alt: Record<string, FaktWert>, neu: Record<st
     if (a?.herkunft === 'manuell') {
       // das Ergebnis des Dienstes bleibt an der Angabe von Hand – der Widerspruch wird daraus bestimmt, nicht aus der
       // Bearbeitung (sonst ließe er sich durch zweimaliges Umstellen löschen)
-      out[id] = mitDienst(a, { wert: n.wert, sicherheit: n.sicherheit, ...(n.quelle ? { quelle: n.quelle } : {}), ...(n.stand ? { stand: n.stand } : {}) });
+      out[id] = mitDienst(a, { wert: n.wert, sicherheit: n.sicherheit, ...(n.quelle ? { quelle: n.quelle } : {}), ...(n.stand ? { stand: n.stand } : {}), ...(n.lage ? { lage: n.lage } : {}) });
       continue;
     }
     if (a?.bestaetigt && a.wert === n.wert && (!n.lage || a.bestaetigt.lage === n.lage) && n.sicherheit === 'hinweis') {
@@ -270,7 +303,9 @@ export function geoZusammenfuehren(alt: Record<string, FaktWert>, neu: Record<st
  */
 export function faktenZurLage(fakten: Record<string, FaktWert>, lage: string | null, ohneLage = OHNE_LAGE): Record<string, FaktWert> {
   const out: Record<string, FaktWert> = {};
-  for (const [id, f] of Object.entries(fakten)) {
+  for (const [id, eintrag] of Object.entries(fakten)) {
+    // das Ergebnis eines Dienstes an einer früheren Lage widerspricht einer Angabe an der jetzigen nicht mehr
+    const f = lage && eintrag.dienst?.lage && eintrag.dienst.lage !== lage ? mitDienst(eintrag, undefined) : eintrag;
     // ohne (gültige) Koordinaten gehört kein lagegebundenes Ergebnis mehr sicher zum Vorhaben – auch nicht der
     // Gemeindeschlüssel aus ALKIS oder ein bestätigtes „kein Schutzgebiet“
     const gebunden = !!f.lage || !!f.bestaetigt?.lage;

@@ -33,10 +33,11 @@ export function RechnungenAnsicht({ gewerk }: { gewerk?: string }) {
     return () => clearTimeout(t);
   }, [hinweis]);
   const kk = projekt.kk?.kk ?? null;
+  const arten = useAva((s) => s.einstellungen.rechnungen.arten);
   const abrechnungen = useMemo(() => {
     const liste = gewerk ? [gewerk] : alleGewerke(kk, projekt.struktur?.gewerke ?? [], projekt.ava.rechnungen);
-    return liste.map((g) => gewerkAbrechnung(g, kk, gewerkOrdner(projekt, g), projekt.ava.rechnungen));
-  }, [gewerk, kk, projekt]);
+    return liste.map((g) => gewerkAbrechnung(g, kk, gewerkOrdner(projekt, g), projekt.ava.rechnungen, arten));
+  }, [gewerk, kk, projekt, arten]);
   const zeilen = abrechnungen
     .flatMap((a) => a.rechnungen)
     .filter((r) => (!nurHinweise || r.hinweise.length) && (!suche || `${r.nr} ${r.text} ${r.gewerk}`.toLowerCase().includes(suche.toLowerCase())))

@@ -6,7 +6,7 @@ import { logger } from '@core/platform/log';
 import { Field, NumberField, TextField } from '@core/ui/fields';
 import { entzerrung } from '../geo/ebene';
 import type { Entzerrung, Ergebnis } from '../geo/ebene';
-import { ausgabe, autoAufloesung, bereichVon, messwert } from '../geo/messen';
+import { ausgabe, autoAufloesung, bereichVon, messwert, VERDREHT } from '../geo/messen';
 import { linseGueltig, schaetzeLinse } from '../geo/verzeichnung';
 import { ECKEN, MESS_NAMEN } from '../model';
 import type { Ebene, Foto, Methode } from '../model';
@@ -405,7 +405,7 @@ function MessPanel({ foto, ebene, e }: { foto: Foto; ebene: Ebene; e: Entzerrung
     for (const m of ebene.messungen) {
       const w = werte.get(m.id)!;
       if (!w.gueltig) zeilen.push([m.name, MESS_NAMEN[m.art], 'nicht messbar', ''].join('\t'));
-      else zeilen.push([m.name, MESS_NAMEN[m.art], fmtPlain(w.laenge, 3), w.flaeche !== undefined ? fmtPlain(w.flaeche, 3) : ''].join('\t'));
+      else zeilen.push([m.name, MESS_NAMEN[m.art], fmtPlain(w.laenge, 3), w.verdreht ? VERDREHT : w.flaeche !== undefined ? fmtPlain(w.flaeche, 3) : ''].join('\t'));
     }
     try {
       if (!navigator.clipboard) throw new Error('Zwischenablage nicht verfügbar');
@@ -458,6 +458,10 @@ function MessPanel({ foto, ebene, e }: { foto: Foto; ebene: Ebene; e: Entzerrung
                 {!w.gueltig ? (
                   <span className="ef-ungueltig" title="Ein Punkt liegt nach der geänderten Referenz nicht mehr in der Ebene (hinter dem Horizont) – Punkte neu setzen.">
                     nicht messbar
+                  </span>
+                ) : w.verdreht ? (
+                  <span className="ef-ungueltig" title="Die Umrisslinien kreuzen sich, der Flächenwert wäre falsch – Punkte in Umlaufrichtung setzen oder verschieben.">
+                    {VERDREHT}
                   </span>
                 ) : w.flaeche !== undefined ? (
                   <>

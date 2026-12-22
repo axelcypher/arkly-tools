@@ -221,7 +221,7 @@ export const PFAD_EINSTELLUNGEN: PfadEinstellung[] = [
   {
     id: 'ablage.permio.antragsordner',
     bezug: { art: 'projekt' },
-    apps: ['formulare'],
+    apps: ['formulare', 'ordner'],
     thema: 'ablage',
     art: 'pfad',
     bezeichnung: 'Antragsordner',
@@ -492,7 +492,7 @@ export const PFAD_EINSTELLUNGEN: PfadEinstellung[] = [
   {
     id: 'vorlagen.atlas.vorlagenordner',
     bezug: { art: 'absolut' },
-    apps: ['ordner'],
+    apps: ['ordner', 'formulare'],
     thema: 'vorlagen',
     art: 'ordner',
     bezeichnung: 'Vorlagenordner',

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { anzeigeName } from '../antrag';
 import type { Vorlage } from '../antragStore';
@@ -27,6 +27,7 @@ export function FormularHinzufuegenDialog({ onClose }: { onClose: () => void }) 
   const [wahl, setWahl] = useState<Vorlage | null>(null);
   const [inUmfang, setInUmfang] = useState(true);
   const [laeuft, setLaeuft] = useState(false);
+  const laeuftJetzt = useRef(false);
 
   useEffect(() => {
     let aktiv = true;
@@ -41,9 +42,12 @@ export function FormularHinzufuegenDialog({ onClose }: { onClose: () => void }) 
   const liste = (vorlagen ?? []).filter((v) => !q || `${v.name} ${v.datei} ${v.herkunft}`.toLowerCase().includes(q));
 
   const los = async (v: Vorlage | null = wahl) => {
-    if (!v) return;
+    // auch nicht zweimal (Doppelklick, während das erste noch angelegt wird)
+    if (!v || laeuftJetzt.current) return;
+    laeuftJetzt.current = true;
     setLaeuft(true);
     const ok = await formularHinzufuegen(v, umfangDa && inUmfang);
+    laeuftJetzt.current = false;
     setLaeuft(false);
     if (ok) onClose();
   };

@@ -37,27 +37,47 @@ export interface Vorlagetext {
 
 const BEREICH = 'ava-texte';
 
-export async function vorlagenLaden(): Promise<Vorlagetext[]> {
-  const roh = await konfigLesen(BEREICH);
-  if (!Array.isArray(roh)) return [];
-  // fehlerhafte Einträge im gemeinsamen Ordner nicht durchreichen: Pflichtfelder absichern
-  return (roh as Partial<Vorlagetext>[])
-    .filter((v): v is Partial<Vorlagetext> & { kurztext: string } => !!v && typeof v === 'object' && typeof v.kurztext === 'string')
-    .map(
-      (v) =>
-        ({
-          ...v,
-          id: typeof v.id === 'string' && v.id ? v.id : neueId('t'),
-          art: v.art === 'vorbemerkung' || v.art === 'hinweis' ? v.art : undefined,
-          gruppe: typeof v.gruppe === 'string' ? v.gruppe : '',
-          langtext: Array.isArray(v.langtext) ? v.langtext : [],
-          geaendert: typeof v.geaendert === 'string' ? v.geaendert : '',
-        }) as Vorlagetext,
-    );
+/**
+ * Einträge der gemeinsamen Datei: fehlerhafte Pflichtfelder absichern, Unlesbares getrennt halten. Eine fehlende Kennung
+ * folgt aus der Lage in der Datei, damit Lesen und Ändern denselben Eintrag meinen.
+ */
+function aufteilen(roh: unknown): { vorlagen: Vorlagetext[]; unlesbar: unknown[] } {
+  const vorlagen: Vorlagetext[] = [];
+  const unlesbar: unknown[] = [];
+  (Array.isArray(roh) ? (roh as unknown[]) : []).forEach((x, i) => {
+    const v = x as Partial<Vorlagetext> | null;
+    if (!v || typeof v !== 'object' || typeof v.kurztext !== 'string') {
+      unlesbar.push(x);
+      return;
+    }
+    vorlagen.push({
+      ...v,
+      id: typeof v.id === 'string' && v.id ? v.id : `t-ohne-${i}`,
+      art: v.art === 'vorbemerkung' || v.art === 'hinweis' ? v.art : undefined,
+      gruppe: typeof v.gruppe === 'string' ? v.gruppe : '',
+      langtext: Array.isArray(v.langtext) ? v.langtext : [],
+      geaendert: typeof v.geaendert === 'string' ? v.geaendert : '',
+    } as Vorlagetext);
+  });
+  return { vorlagen, unlesbar };
 }
 
-export function vorlagenAendern(f: (v: Vorlagetext[]) => Vorlagetext[]): Promise<Vorlagetext[]> {
-  return schreibend(konfigAendern(BEREICH, (roh) => f(Array.isArray(roh) ? (roh as Vorlagetext[]) : [])));
+export async function vorlagenLaden(): Promise<Vorlagetext[]> {
+  return aufteilen(await konfigLesen(BEREICH)).vorlagen;
+}
+
+export async function vorlagenAendern(f: (v: Vorlagetext[]) => Vorlagetext[]): Promise<Vorlagetext[]> {
+  let neu: Vorlagetext[] = [];
+  await schreibend(
+    konfigAendern(BEREICH, (roh) => {
+      // unbekannter Aufbau (z. B. einer neueren Version): nicht mit einer leeren Liste überschreiben
+      if (roh !== null && roh !== undefined && !Array.isArray(roh)) throw new Error('Die Vorlagetexte haben einen unbekannten Aufbau (neuere Version?) und bleiben unverändert.');
+      const { vorlagen, unlesbar } = aufteilen(roh);
+      neu = f(vorlagen);
+      return [...neu, ...unlesbar];
+    }),
+  );
+  return neu;
 }
 
 export function vorlageAusPosition(p: Position, gruppe: string): Vorlagetext {

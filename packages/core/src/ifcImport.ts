@@ -7,7 +7,7 @@ import type { IfcExtract, IfcMeshPart } from './ifcData';
 import type { DxfPolyline, IfcStand, Lageplan, LageplanFlaeche, Nutzungsgruppe, OutlineShape, Storey, VectorBackground } from './model';
 import { createLageplanFlaeche, createOutline, createProject, createRoom, createStorey, istKellergeschoss } from './model';
 import { modellRoofParams, sohlenPolygon } from './calc';
-import { inMP } from './polygon';
+import { areaMP, inMP, intersectMP, unionAll } from './polygon';
 import type { DachModell } from './roofMesh';
 import { meshRoofStats } from './roofMesh';
 import { dachAusModell } from './roofFit';
@@ -82,6 +82,31 @@ export const LAGEPLAN_NAME = /lageplan/i;
  */
 export const istGelaendeElement = (e: { type: string }) => e.type === 'IFCSITE' || e.type === 'IFCGEOGRAPHICELEMENT';
 
+/** Bauteile eines Geschosses, aus denen seine BGF-Umrisse entstehen */
+function umrissTeile(x: IfcExtract, storey: number): { teile: Float32Array[]; oeffnungen: Float32Array[] } {
+  const im = x.elements.filter((e) => e.storey === storey);
+  return {
+    teile: [...im.filter(isOutlinePart).map((e) => e.tris), ...x.spaces.filter((sp) => sp.storey === storey).map((sp) => sp.tris)],
+    oeffnungen: im.filter((e) => OPENING_TYPES.has(e.type)).map((e) => e.tris),
+  };
+}
+
+/** so weit liegen Fußböden übereinanderliegender Geschosse mindestens auseinander [m] (wie in TERRIO, massNutzung.ts) */
+const GESCHOSSHOCH = 1.5;
+
+/**
+ * Liegt ein um `abstand` höheres Geschoss über dem anderen – oder daneben (Anbau, Garage, Split-Level)? Geschosshoch
+ * auseinander genügt eine Überdeckung von 10 % des kleineren Grundrisses (mehr als eine gemeinsame Außenwand); darunter
+ * muss es überwiegend darüber liegen (Kriechkeller). Ohne Grundriss (Dachspitze ohne Wände) entscheidet der Abstand.
+ */
+function liegtDarueber(unten: Point[][], oben: Point[][], abstand: number): boolean {
+  const hoch = abstand > GESCHOSSHOCH;
+  if (!unten.length || !oben.length) return hoch;
+  const [a, b] = [unionAll(unten), unionAll(oben)];
+  const kleiner = Math.min(areaMP(a), areaMP(b));
+  return kleiner > 1e-6 && areaMP(intersectMP(a, b)) >= (hoch ? 0.1 : 0.5) * kleiner;
+}
+
 export function buildFromIfc(x: IfcExtract, o: IfcImportOptions): IfcImportResult {
   const report: string[] = [];
   // Das Lageplan-Geschoss ist kein Gebäudegeschoss – egal, wo es im IFC einsortiert ist
@@ -94,12 +119,24 @@ export function buildFromIfc(x: IfcExtract, o: IfcImportOptions): IfcImportResul
   const storeys: Storey[] = [];
   const storeyByIfcIndex = new Map<number, Storey>();
 
+  /** BGF-Umrisse eines Geschosses aus Wänden, Öffnungen und Räumen (je Geschoss nur einmal ermittelt) */
+  const umrisse = new Map<number, Point[][]>();
+  const umrisseVon = (i: number): Point[][] => {
+    let u = umrisse.get(i);
+    if (!u) {
+      const t = umrissTeile(x, i);
+      u = outlinesFromParts(t.teile, t.oeffnungen);
+      umrisse.set(i, u);
+    }
+    return u;
+  };
+
   order.forEach((s) => {
-    // nächstes Geschoss mit höherer Kote (Geschosse auf gleicher Höhe, z. B. „Lageplan“, zählen nicht)
-    const next = order.find((o) => o.elevation > s.elevation + 1e-6);
+    // nächstes Geschoss darüber; ein Anbau daneben mit etwas höherem Fußboden ist keins (Split-Level, Garage)
+    const next = order.find((o) => o.elevation > s.elevation + 1e-6 && liegtDarueber(umrisseVon(s.i), umrisseVon(o.i), o.elevation - s.elevation));
     let h = next ? next.elevation - s.elevation : NaN;
     if (!next) {
-      // oberstes Geschoss: Oberkante der Wände, sonst 3 m
+      // kein Geschoss darüber: Oberkante der Wände, sonst 3 m
       let top = -Infinity;
       for (const e of x.elements) {
         if (e.storey !== s.i || !e.type.startsWith('IFCWALL')) continue;
@@ -255,17 +292,14 @@ export function buildFromIfc(x: IfcExtract, o: IfcImportOptions): IfcImportResul
   if (o.outlines) {
     order.forEach((s, k) => {
       const st = storeyFor(s.i);
-      const parts = x.elements.filter((e) => e.storey === s.i && isOutlinePart(e));
-      const openings = x.elements.filter((e) => e.storey === s.i && OPENING_TYPES.has(e.type)).map((e) => e.tris);
-      const spaceTris = x.spaces.filter((sp) => sp.storey === s.i).map((sp) => sp.tris);
-      const partTris = parts.map((p) => p.tris).concat(spaceTris);
-      let outlines = outlinesFromParts(partTris, openings);
+      let outlines = umrisseVon(s.i);
       // Dachgeschoss: BGF bis dorthin, wo die Dachhaut die Fußbodenebene schneidet (nicht nur bis zu den Drempel-/Innenwänden)
       const below = k > 0 ? storeyFor(order[k - 1].i).shapes.filter((x): x is OutlineShape => x.kind === 'outline' && !x.subtract).map((x) => x.points) : [];
       const dach = dachUeberFussboden(x.elements.filter((e) => e.storey === s.i && isRoofPart(e)), s.elevation);
       if (outlines.length && below.length && dach.length && anteilUeberdeckt(outlines, dach) > 0.5) {
         const vorher = outlines.reduce((a, q) => a + polygonArea(q), 0);
-        const erweitert = outlinesFromParts(partTris, openings, { flaechen: dach, innerhalb: below });
+        const { teile, oeffnungen } = umrissTeile(x, s.i);
+        const erweitert = outlinesFromParts(teile, oeffnungen, { flaechen: dach, innerhalb: below });
         const nachher = erweitert.reduce((a, q) => a + polygonArea(q), 0);
         if (nachher > vorher + 0.5) {
           outlines = erweitert;

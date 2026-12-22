@@ -412,9 +412,28 @@ fn netz_agent_mit(zeit_ms: u64, tls: std::sync::Arc<rustls::ClientConfig>, proxy
         .tls_config(tls)
         .user_agent(concat!("arch-tools Baurecht/", env!("CARGO_PKG_VERSION"), " (+https://github.com/axelcypher/arch-tools)"));
     if let Some(p) = &proxy.proxy {
-        b = b.proxy(ureq::Proxy::new(p).map_err(|e| format!("Proxy „{p}“ ungültig: {e}"))?);
+        b = b.proxy(ureq::Proxy::new(p).map_err(|e| format!("Proxy „{}“ ungültig: {}", netz_proxy_anzeige(p), netz_proxy_anzeige_im_text(&e.to_string())))?);
     }
     Ok(b.build())
+}
+
+/// Agent je Zeitlimit und Proxy, einmal gebaut: Er hält Verbindungen offen – die vielen kleinen Abfragen an denselben
+/// Geodienst brauchen dann nicht jede einen neuen TLS-Aufbau
+fn netz_agent_gemerkt(zeit_ms: u64, proxy: &NetzProxyWahl) -> Result<ureq::Agent, String> {
+    type Agenten = std::collections::HashMap<(u64, Option<String>), ureq::Agent>;
+    static AGENTEN: std::sync::OnceLock<std::sync::Mutex<Agenten>> = std::sync::OnceLock::new();
+    let schluessel = (zeit_ms, proxy.proxy.clone());
+    let mut agenten = AGENTEN.get_or_init(Default::default).lock().map_err(|e| e.to_string())?;
+    if let Some(a) = agenten.get(&schluessel) {
+        return Ok(a.clone());
+    }
+    let a = netz_agent_mit(zeit_ms, netz_tls()?, proxy)?;
+    // es gibt nur wenige Zeitlimits und Proxys; begrenzt, falls die Webansicht doch viele nennt
+    if agenten.len() >= 16 {
+        agenten.clear();
+    }
+    agenten.insert(schluessel, a.clone());
+    Ok(a)
 }
 
 #[cfg(test)]
@@ -490,6 +509,48 @@ mod netz_verbindung_tests {
         let w = netz_proxy_waehlen("recht.nrw.de", &socks, None);
         assert!(!w.hinweis.as_deref().unwrap().contains("geheim"), "{w:?}");
         assert_eq!(netz_proxy_anzeige("proxy:3128"), "proxy:3128");
+    }
+
+    #[test]
+    fn ungueltiger_proxy_ohne_zugangsdaten_in_der_meldung() {
+        // ureq lehnt Zugangsdaten ohne Doppelpunkt ab (nur ein Token oder ein Name)
+        let env = |n: &str| (n == "HTTPS_PROXY").then(|| "http://geheimes-token@proxy:3128".to_string());
+        let w = netz_proxy_waehlen("recht.nrw.de", &env, None);
+        let fehler = netz_agent_mit(1000, netz_tls().unwrap(), &w).err().expect("Proxy-Adresse ungültig");
+        assert!(fehler.contains("http://***@proxy:3128"), "{fehler}");
+        assert!(!fehler.contains("geheim"), "{fehler}");
+    }
+
+    #[test]
+    fn verbindung_wird_fuer_weitere_abrufe_wiederverwendet() {
+        use std::io::{BufRead, Write};
+        // kleiner Server, der je Verbindung beliebig viele Anfragen beantwortet und die Verbindungen zählt
+        let horcher = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let adresse = format!("http://{}/", horcher.local_addr().unwrap());
+        let verbindungen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let zaehler = verbindungen.clone();
+        std::thread::spawn(move || {
+            for strom in horcher.incoming().flatten() {
+                zaehler.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut leser = std::io::BufReader::new(strom.try_clone().unwrap());
+                    let mut strom = strom;
+                    let mut zeile = String::new();
+                    while leser.read_line(&mut zeile).map(|n| n > 0).unwrap_or(false) {
+                        if zeile == "\r\n" {
+                            let _ = strom.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+                        }
+                        zeile.clear();
+                    }
+                });
+            }
+        });
+        let ohne = netz_proxy_wahl(None, "Test", None);
+        for _ in 0..5 {
+            let a = netz_agent_gemerkt(4321, &ohne).unwrap();
+            assert_eq!(a.get(&adresse).call().unwrap().into_string().unwrap(), "ok");
+        }
+        assert_eq!(verbindungen.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

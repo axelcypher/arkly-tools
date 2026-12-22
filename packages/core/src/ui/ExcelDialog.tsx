@@ -2,7 +2,7 @@ import type { ReactNode, RefObject } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { VorlagenHinweis } from '../excel/pruefung';
-import type { VorlagenSpeicher } from '../excel/vorlage';
+import type { Vorlage, VorlagenSpeicher } from '../excel/vorlage';
 import { vorlagePruefen } from '../excel/vorlage';
 import type { Project } from '../model';
 import { exportDateinameAusMuster, exportPfade, type ExportApp } from '../einstellungen/pfade';
@@ -12,7 +12,7 @@ import { logger } from '../platform/log';
 import { excelAlsPdf, PDF_NUR_DESKTOP, pdfMoeglich } from '../platform/pdf';
 import { exportDateiname, exportOrdner } from '../platform/projektDatei';
 import { Modal } from './Dialog';
-import { fragen } from './Rueckfrage';
+import { fehlerText, fragen } from './Rueckfrage';
 import { ersetzenFragen } from '../excel/direktExport';
 
 const log = logger('excel');
@@ -49,6 +49,7 @@ export interface ExcelDialogProps {
   benennung?: { app: ExportApp; werte: GlobaleQuelle; inhalt: string };
 }
 
+const gleicheBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 const PDF_MIME = 'application/pdf';
 const pfadMitEndung = (pfad: string, endung: string) => pfad.replace(/\.[^.\\/]*$/, '') + '.' + endung;
 
@@ -63,8 +64,9 @@ export function ExcelDialog(props: ExcelDialogProps) {
   const pdfGesperrt = pdf && !pdfMoeglich();
   /** im PDF-Modus: die .xlsx daneben mitspeichern */
   const [excelMit, setExcelMit] = useState(false);
-  // Zähler, damit Änderungen an der im Browser hinterlegten Vorlage neu gelesen werden
+  // Zähler, damit Änderungen an der für das Büro hinterlegten Vorlage neu gelesen werden
   const [rev, setRev] = useState(0);
+  useEffect(() => speicher.beobachten(() => setRev((r) => r + 1)), [speicher]);
   const template = useMemo(() => speicher.aktuelle(project), [project, rev, speicher]);
   const [mode, setMode] = useState<'default' | 'template'>(template ? 'template' : 'default');
   const [busy, setBusy] = useState(false);
@@ -95,18 +97,75 @@ export function ExcelDialog(props: ExcelDialogProps) {
       return;
     }
     setHinweis(pruefung.hinweis ?? null);
-    // gehört zum Projekt (wird im Archiv mitgespeichert) und gilt künftig auch für neue Projekte
+    // gehört zum Projekt (wird im Archiv mitgespeichert)
     update((p) => speicher.setzen(p, f.name, daten));
-    setError(speicher.setGlobale(f.name, daten) ? null : 'Die Vorlage ist zu groß, um sie für weitere Projekte zu hinterlegen – sie wird nur mit diesem Projekt gespeichert.');
-    setRev(rev + 1);
+    setError(null);
     setMode('template');
     setPruefung(null);
+    await fuersBuero(f.name, daten);
   };
 
-  const removeTemplate = () => {
+  /** Vorlage auch für Projekte ohne eigene hinterlegen – im ganzen Büro; eine andere wird nur nach Rückfrage ersetzt */
+  const fuersBuero = async (name: string, daten: Uint8Array) => {
+    const nichtHinterlegt = (e: unknown) => {
+      log.warn('Excel-Vorlage nicht hinterlegt', e);
+      setError(`Die Vorlage ist nur mit diesem Projekt gespeichert, nicht für das Büro: ${fehlerText(e)}`);
+    };
+    let da: Vorlage | null;
+    try {
+      da = await speicher.globaleLesen();
+    } catch (e) {
+      return nichtHinterlegt(e);
+    }
+    if (da && gleicheBytes(da.daten, daten)) return;
+    if (da) {
+      const wahl = await fragen<'projekt' | 'buero'>({
+        titel: 'Auch für das Büro hinterlegen?',
+        text: `„${name}“ gilt für dieses Projekt. Für Projekte ohne eigene Vorlage ist im ganzen Büro „${da.name}“${da.datum ? ` vom ${da.datum}` : ''} hinterlegt.`,
+        knoepfe: [
+          { id: 'buero', label: 'Im Büro ersetzen', art: 'danger' },
+          { id: 'projekt', label: 'Nur dieses Projekt', art: 'primary' },
+        ],
+      });
+      if (wahl !== 'buero') return;
+    }
+    try {
+      await speicher.hinterlegen(name, daten);
+    } catch (e) {
+      nichtHinterlegt(e);
+    }
+  };
+
+  const removeTemplate = async () => {
+    const buero = speicher.globale();
+    const imProjekt = !!template?.ausProjekt;
+    let auchBuero = false;
+    if (buero) {
+      const wahl = await fragen<'abbrechen' | 'projekt' | 'buero'>({
+        titel: 'Vorlage entfernen?',
+        text: imProjekt
+          ? `Für Projekte ohne eigene Vorlage ist im ganzen Büro „${buero.name}“ hinterlegt. Bleibt sie, gilt sie danach auch für dieses Projekt.`
+          : `„${buero.name}“ ist für das ganze Büro hinterlegt und gilt für alle Projekte ohne eigene Vorlage.`,
+        knoepfe: [
+          { id: 'abbrechen', label: 'Abbrechen' },
+          { id: 'buero', label: 'Für das Büro entfernen', art: 'danger' },
+          ...(imProjekt ? [{ id: 'projekt' as const, label: 'Nur aus dem Projekt', art: 'primary' as const }] : []),
+        ],
+      });
+      if (wahl !== 'projekt' && wahl !== 'buero') return;
+      auchBuero = wahl === 'buero';
+    }
+    setError(null);
+    if (auchBuero) {
+      try {
+        await speicher.hinterlegteEntfernen();
+      } catch (e) {
+        log.warn('Hinterlegte Excel-Vorlage nicht entfernt', e);
+        setError(`Nicht entfernt: ${fehlerText(e)}`);
+        return;
+      }
+    }
     update((p) => speicher.entfernen(p));
-    speicher.removeGlobale();
-    setRev(rev + 1);
     setHinweis(null);
     setPruefung(null);
   };
@@ -126,7 +185,14 @@ export function ExcelDialog(props: ExcelDialogProps) {
   const downloadSample = async () => {
     setBusy(true);
     try {
-      await saveBinaryFile({ defaultName: props.musterName, defaultDir: exportOrdner(props.datei), data: await props.buildSampleTemplate(), filterName: 'Excel-Arbeitsmappe', extension: 'xlsx', mime: XLSX_MIME });
+      await saveBinaryFile({
+        defaultName: props.musterName,
+        defaultDir: exportOrdner(props.datei),
+        data: await props.buildSampleTemplate(),
+        filterName: 'Excel-Arbeitsmappe',
+        extension: 'xlsx',
+        mime: XLSX_MIME,
+      });
     } catch (e) {
       log.error('Muster-Vorlage fehlgeschlagen', e);
       setError(String(e));
@@ -145,7 +211,15 @@ export function ExcelDialog(props: ExcelDialogProps) {
   /** PDF speichern (Dialog), auf Wunsch die .xlsx mit gleichem Namen daneben; false bei Abbruch */
   const pdfSpeichern = async (xlsx: Uint8Array): Promise<boolean> => {
     const daten = await excelAlsPdf(xlsx);
-    const pfad = await saveMergedFile({ defaultName: dateiname('pdf'), defaultDir: exportOrdner(props.datei), filterName: 'PDF-Dokument', extension: 'pdf', mime: PDF_MIME, vorhandenLesen: false, build: () => daten });
+    const pfad = await saveMergedFile({
+      defaultName: dateiname('pdf'),
+      defaultDir: exportOrdner(props.datei),
+      filterName: 'PDF-Dokument',
+      extension: 'pdf',
+      mime: PDF_MIME,
+      vorhandenLesen: false,
+      build: () => daten,
+    });
     if (!pfad) return false;
     if (excelMit && isTauri()) {
       const { invoke } = await import('@tauri-apps/api/core');
@@ -184,11 +258,11 @@ export function ExcelDialog(props: ExcelDialogProps) {
 
   const vorlageKnoepfe = (
     <div className="button-row indent">
-      <button type="button" className="small" onClick={chooseTemplate}>
+      <button type="button" className="small" onClick={() => void chooseTemplate()}>
         {template ? 'Andere Vorlage wählen …' : 'Vorlage wählen …'}
       </button>
       {template && (
-        <button type="button" className="small danger" onClick={removeTemplate}>
+        <button type="button" className="small danger" onClick={() => void removeTemplate()}>
           Vorlage entfernen
         </button>
       )}
@@ -236,7 +310,7 @@ export function ExcelDialog(props: ExcelDialogProps) {
               <span className="small-text">
                 {template.name}{' '}
                 <span className="muted">
-                  ({template.ausProjekt ? 'im Projekt gespeichert' : 'hinterlegt'} am {template.datum})
+                  ({template.ausProjekt ? 'im Projekt gespeichert' : 'für das Büro hinterlegt'} am {template.datum})
                 </span>
               </span>
             ) : (
@@ -300,7 +374,11 @@ export function ExcelDialog(props: ExcelDialogProps) {
         </div>
       </form>
       {/* eigener Dialog über dem Excel-Dialog – außerhalb, damit dessen Bildlauf ihn nicht beschneidet */}
-      {referenzOffen && createPortal(props.referenz(() => setReferenzOffen(false)), document.body)}
+      {referenzOffen &&
+        createPortal(
+          props.referenz(() => setReferenzOffen(false)),
+          document.body,
+        )}
     </Modal>
   );
 }

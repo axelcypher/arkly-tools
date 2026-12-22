@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { strToU8, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ZellInhalt } from './xlsx';
@@ -107,6 +107,14 @@ describe('Zellen mit Typ schreiben', () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(neu as unknown as ArrayBuffer);
     expect(wb.getWorksheet('Liste')!.getCell('E3').value).toBe('Musterbau, AB2');
+  });
+
+  it('Wahrheitswerte von Formeln stehen mit ihrem Typ in der Datei (sonst zeigt Excel 1 statt WAHR)', () => {
+    const blatt = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="B1"><v>1</v></c></row><row r="2"><c r="B2" t="b"><f t="shared" ref="B2:B3" si="0">B1&gt;0</f><v>1</v></c></row><row r="3"><c r="B3" t="b"><f t="shared" si="0"/><v>1</v></c></row></sheetData></worksheet>`;
+    const xml = (o?: { ergebnisseAuffrischen: boolean }) => strFromU8(unzipSync(xlsxAendern(minimaleMappe(blatt), new Map([[0, new Map<string, string | ZellInhalt>([['B2', { formel: 'B1>5' }]])]]), o))['xl/worksheets/sheet1.xml']);
+    expect(xml({ ergebnisseAuffrischen: true })).toContain('<c r="B2" t="b"><f>B1&gt;5</f><v>0</v></c>');
+    // ausgeschriebene geteilte Formel ohne Nachrechnen: das bisherige Ergebnis bleibt WAHR
+    expect(xml()).toContain('<c r="B3" t="b"><f>B2&gt;0</f><v>1</v></c>');
   });
 
   it('schreibt geteilte Formeln aus, wenn ihre Hauptzelle geändert wird', () => {

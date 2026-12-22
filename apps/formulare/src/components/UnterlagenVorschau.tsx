@@ -46,13 +46,22 @@ export function UnterlagenVorschau({ ablage, start, onClose }: { ablage: AblageO
   const basis = verbinde(ablage.root, ablage.pfad);
   // Reihenfolge des Antragsumfangs – die Pläne eines Plansatzes an seiner Stelle
   const liste = useMemo(() => unterlagenReihenfolge(roh, dateien.flatMap(dateienVon)), [roh, dateien]);
-  const [index, setIndex] = useState(() => Math.max(0, start ? liste.findIndex((d) => d.pfad === start) : 0));
+  // gemerkt ist die Datei, nicht nur ihre Stelle: Kommt beim Neulesen des Ordners eine dazu oder fällt eine weg, bleibt
+  // dasselbe Dokument vorn (sonst gälte „Bereit“ plötzlich für ein anderes). Gibt es sie nicht mehr: die an ihrer Stelle
+  const [gewaehlt, setGewaehlt] = useState(() => ({ pfad: start ?? liste[0]?.pfad, stelle: Math.max(0, start ? liste.findIndex((d) => d.pfad === start) : 0) }));
+  const gefunden = liste.findIndex((d) => d.pfad === gewaehlt.pfad);
+  const index = gefunden >= 0 ? gefunden : Math.max(0, Math.min(gewaehlt.stelle, liste.length - 1));
+  const setIndex = (i: number) => setGewaehlt({ pfad: liste[i]?.pfad, stelle: i });
+  // die Stelle mitführen, falls die Datei später wegfällt
+  useEffect(() => {
+    if (gefunden >= 0 && gefunden !== gewaehlt.stelle) setGewaehlt({ pfad: gewaehlt.pfad, stelle: gefunden });
+  }, [gefunden, gewaehlt]);
   const [zoom, setZoom] = useState(0);
   const [bytes, setBytes] = useState<{ pfad: string; daten: Uint8Array } | null>(null);
   const [fehler, setFehler] = useState('');
   useEscSchliessen(onClose);
 
-  const aktuell = liste[Math.min(index, liste.length - 1)];
+  const aktuell = liste[index];
   const art = aktuell ? dateiArt(aktuell.pfad) : 'sonst';
   const schema = useFormulare(namensschemaVon);
   const reihenfolgeBuero = useFormulare(reihenfolgeBueroVon);
@@ -73,14 +82,18 @@ export function UnterlagenVorschau({ ablage, start, onClose }: { ablage: AblageO
     if (!ds || !aktuell || (art !== 'pdf' && art !== 'bild')) return setBytes(null);
     let aktiv = true;
     ds.lies(basis, `${ordner}/${aktuell.pfad}`)
-      .then((d) => aktiv && setBytes(d ? { pfad: aktuell.pfad, daten: d } : null))
+      .then((d) => {
+        if (!aktiv) return;
+        setBytes(d ? { pfad: aktuell.pfad, daten: d } : null);
+        if (!d) setFehler(`${aktuell.pfad} ist nicht mehr da – inzwischen verschoben oder gelöscht?`);
+      })
       .catch((e: unknown) => aktiv && setFehler(e instanceof Error ? e.message : String(e)));
     return () => {
       aktiv = false;
     };
-  }, [ds, basis, ordner, aktuell?.pfad, art]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ds, basis, ordner, aktuell?.pfad, aktuell?.geaendert, aktuell?.groesse, art]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const blaettern = (d: number) => setIndex((i) => Math.max(0, Math.min(liste.length - 1, i + d)));
+  const blaettern = (d: number) => setIndex(Math.max(0, Math.min(liste.length - 1, index + d)));
   const zoomen = (d: number) => setZoom((z) => VORSCHAU_ZOOM[Math.max(0, Math.min(VORSCHAU_ZOOM.length - 1, VORSCHAU_ZOOM.indexOf(z) + d))]);
   useEffect(() => {
     const taste = (e: KeyboardEvent) => {

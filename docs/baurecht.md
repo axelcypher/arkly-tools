@@ -41,7 +41,8 @@ Die Ampel steht nie nur als Farbe da, immer auch als Wort.
   1000 px alle Einträge ohne Rang neben „Mehr“; kompakt wird die Leiste nur im ungünstigsten Fall (viele Marken).
   „Fehlerprotokoll …“ im Menü „Darstellung und Hilfe“ der Titelleiste ist die Fehlersuche der App.
 - **Koordinaten:** Ergebnisse der Geodienste und Bestätigungen zur Lage gelten nur, solange die Koordinaten zur Adresse
-  in den Stammdaten passen. Fehlen sie oder wurde die Adresse geändert, sind sie nur noch Hinweis (auch der
+  in den Stammdaten passen. Fehlen sie oder wurde die Adresse geändert (auch zu einer ohne Straße, für die
+  sich keine neuen Koordinaten abfragen lassen), sind sie nur noch Hinweis (auch der
   Gemeindeschlüssel aus ALKIS); der Kopf zeigt „Keine Koordinaten“ bzw. „Koordinaten veraltet“, „Bestätigen …“ wird dann
   nicht angeboten. Ortsgebunden sind alle Angaben zu Lage, Schutzgebieten, Planungsrecht (Pläne, Satzungen, Sperren),
   Grundstück (Straßen, Gewässer, Zufahrten), Ortsrecht und Zuständigkeit – auch von Hand und unbestätigt; nach einem
@@ -428,6 +429,9 @@ gesichert, geplant). **Ein Treffer gilt als gesichert. Kein Treffer bleibt ein H
 Ob seit dem Datenstand des Dienstes eine neue Verordnung bekanntgemacht wurde, lässt sich nicht automatisch prüfen –
 nach einem Blick ins Amtsblatt bzw. der Auskunft der Behörde „Bestätigen …“. So entsteht kein falsches „entfällt“.
 
+- Der Puffer ist ein Ring senkrecht zu den Kanten des Flurstücks (mit Eckbögen), abgefragt an höchstens 96 Punkten.
+- Antwortet ein Dienst nicht, sagt die Meldung „n von m Diensten beantwortet“ und nennt die übrigen als „nicht geprüft“;
+  ein Ergebnis von einer früheren Lage zählt dann nicht mehr (jedes Dienstergebnis trägt seine Lage).
 - Ein späterer **Treffer geht immer vor** – auch einem bestätigten „kein Treffer“.
 - Widerspricht ein Dienst einer Angabe von Hand (z. B. Treffer gegen „nein“), bleibt die Angabe, aber sie ist als
   **Widerspruch** markiert; was nur an ihr hängt, wird „prüfen“, bis sie geändert oder geklärt ist.
@@ -470,9 +474,16 @@ Enter den Hauptknopf aus; Pflichtfelder gibt es dort keine; der Titel steht im K
 - Quellen: Rechtsinformationssystem des Bundes (wo vorhanden), gesetze-im-internet.de, recht.nrw.de (stabiler Link
   „aktuellste Fassung“, Fassungsliste mit künftigen Fassungen), Ortsrecht als PDF/HTML, MVV TB des DIBt.
 - Jede Norm wird höchstens einmal am Tag an der Quelle geprüft (bedingte Abfragen), „Rechtsstand prüfen“ sofort. Die
-  Fassungen liegen im gemeinsamen Konfigurationsordner unter `baurecht/recht/` – für alle Projekte gleich, nie
-  überschrieben; ist eine Quelle nicht erreichbar, arbeitet die App mit dem letzten Stand und sagt es. Ist eine Norm
+  Fassungen liegen im gemeinsamen Konfigurationsordner unter `baurecht/recht/` – für alle Projekte gleich. Der Text
+  einer Fassung wird nie durch einen anderen ersetzt; was die Quelle über ihn sagt (gültig ab/bis, aufgehoben,
+  angekündigte Fassungen), wird fortgeschrieben. Kehrt die Quelle zu einem früheren Text zurück, gilt er wieder. Ist eine Quelle nicht erreichbar, arbeitet die App mit dem letzten Stand und sagt es. Ist eine Norm
   seit **14 Tagen** nicht mehr an der Quelle bestätigt (oder nie), wird aus „entfällt“ ein „prüfen“.
+- **Fassungsdatum unbekannt:** Nennt die Quelle kein Datum (meist Ortsrecht als PDF), erfindet die App keines, sondern
+  zeigt „Fassungsdatum unbekannt, abgerufen am …“. Liegt der Abruf nach dem Stichtag, wird aus „entfällt“ ein „prüfen“.
+- **Neu einlesen:** Ändert sich, wie die App eine Quelle einliest (`EINLESEN` in `recht/quellen.ts` erhöhen), oder die
+  Adresse bzw. der mitgelieferte Text im Regelpaket, wird der Text ohne bedingte Abfrage neu geholt.
+- **Ablage nicht beschreibbar oder nicht lesbar:** Geholte Texte gelten in dieser Sitzung und werden beim nächsten
+  Abruf nachgetragen; ein nicht lesbares Verzeichnis wird nicht überschrieben. Der Fehler steht im Fehlerprotokoll.
 - Die Texte werden zu viert parallel geholt und kommen **gebündelt** in die Ansicht: höchstens alle 250 ms ein
   Zwischenstand, am Ende der Rest – nicht je Text eine neue Auswertung (`TEXTE_BUENDELN_MS` in `pruefung.ts`).
 - **Stichtag:** Eine Fassung mit bekanntem Ende vor der Einreichung deckt den Stichtag nicht; gilt zum Stichtag laut
@@ -571,7 +582,7 @@ stehende Live-Region) mit „Jetzt speichern“, der Fokus geht dorthin; „Jetz
 dann auf „Drucken / PDF …“; jedes Speichern bei offenem Protokoll (auch Strg+S) meldet sich in dessen Live-Region, ohne
 den Fokus zu verschieben. Eine abgelegte, noch nicht gespeicherte Prüfung ist auch nach dem Wiederöffnen erkennbar
 (Meldung mit „Jetzt speichern“, Eintrag „noch nicht in der Datei gespeichert“). Derselbe Stand (gleiche Ampeln,
-Fassungen, Regelpaket, Stichtag) wird nicht zweimal abgeschlossen; abgeschlossene Prüfungen stehen mit Datum und
+Fassungen, Regelpaket, Stichtag, Angaben, Merkmale und Festlegungen) wird nicht zweimal abgeschlossen; abgeschlossene Prüfungen stehen mit Datum und
 Uhrzeit. Mit „ohne „entfällt““ vermerkt das Ergebnis, dass diese Vorschriften im Ausdruck fehlen. Nach jedem Speichern
 steht im Kopf kurz „Gespeichert“ (bzw. „– keine Änderungen“), auch angesagt; einen Dialog beim Speichern gibt es nicht.
 „Jetzt speichern“ ist während des Speicherns
@@ -679,7 +690,7 @@ bricht sonst ab.
 - Ablage und Speicherort der Einstellungen: Bei einer Netzwerkinstallation liegt die Ablage auf dem Netzlaufwerk und
   gilt für alle Rechner des Büros. Beim Wechsel des Speicherorts zieht sie nicht mit – sie ist nur ein Zwischenspeicher,
   die Fassungen werden am neuen Ort neu geholt. Im Notbetrieb (Netzlaufwerk nicht erreichbar) ist sie nicht verfügbar;
-  neu geholte Fassungen werden dann nicht abgelegt.
+  neu geholte Fassungen gelten dann nur in der laufenden Sitzung.
 - Netzfehler: Nur Verbindungsfehler und Zeitüberschreitungen werden wiederholt, nicht „Host nicht freigegeben“ o. Ä.
 - Kern im gemeinsamen Unterbau: `packages/core/src/recht/` (Adapter, Prüfsummen, Rechtsstand),
   `packages/core/src/baurecht/` (Format, Bedingungen, Auswertung, Projektdatei, Geodienste).

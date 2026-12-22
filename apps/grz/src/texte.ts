@@ -110,6 +110,15 @@ export function flaechenVergleich(kurz: string, k: Kennzahl): string | undefined
   return t;
 }
 
+/**
+ * Was in der GF-Spanne offen ist: Räume mit Aufenthaltsnutzung ohne geforderte lichte Höhe und/oder Geschosse mit
+ * unklarer Höhe – „Aufenthaltsräumen“, „Geschossen“ bzw. beides (für „mit zu prüfenden …“)
+ */
+export function gfOffenWas(n: Pick<Nachweis, 'raeume' | 'geschosse'>): string {
+  const t = [n.raeume.some((r) => r.zuPruefen) && 'Aufenthaltsräumen', n.geschosse.some((g) => g.hoeheUnklar && !g.vollgeschoss) && 'Geschossen'].filter(Boolean);
+  return t.join(' und ') || 'Aufenthaltsräumen';
+}
+
 export const HAFTUNG = 'TERRIO rechnet nach und zeigt die angewandte Fassung; die Verantwortung für den Nachweis bleibt bei der Entwurfsverfasserin bzw. dem Entwurfsverfasser.';
 
 /** Regel im Nachschlagewerk, die eine Anrechnung begründet */

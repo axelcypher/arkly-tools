@@ -80,7 +80,8 @@ import { felderDerSeite } from './forma/felder';
 import type { Formular } from './forma/formular';
 import { formularBytes, kennung, parseFormular, setzeAngekreuzt, setzeMemoText, stand } from './forma/formular';
 import { bezeichner } from './forma/dfm';
-import { formularPdf } from './forma/pdf';
+import { ersatzschriften } from './forma/ersatzschrift';
+import { formularPdf, fremdeZeichen } from './forma/pdf';
 import type { FormularProfil } from './profil';
 import { leeresProfil, profilSchluessel } from './profil';
 import type { FormularEintrag, Projekt } from './projekte';
@@ -763,6 +764,10 @@ export const useAntrag = create<AntragState>((set, get) => {
       return false;
     }
     const oap = useFormulare.getState().oap;
+    if (useFormulare.getState().oapFehler) {
+      nichtGespeichert(projekt, info, 'Die Projektdatei ist gerade nicht lesbar', 'bitte gleich noch einmal versuchen');
+      return false;
+    }
     if (!oap || oap === 'fehlt') {
       info.dialog = true;
       await f.stammdatenErfassen(
@@ -950,8 +955,23 @@ export const useAntrag = create<AntragState>((set, get) => {
       }
       const ziele = liste.map((f) => ({ f, ziel: exportVorschlag(f.pfad) }));
       const pfadVon = (z: ExportZiel) => `${z.ordner ? `${z.ordner}/` : ''}${z.name}`;
+      // verglichen wird der ganze Pfad, ohne Groß-/Kleinschreibung (wie Windows)
+      const vergeben = new Map<string, string>();
+      const doppelt = new Map<string, string>();
+      for (const { f, ziel } of ziele) {
+        const k = pfadVon(ziel).toLowerCase();
+        const erstes = vergeben.get(k);
+        // gleicher Zielname wie ein anderes Formular: nicht dessen eben erzeugte PDF ersetzen, sondern melden
+        if (erstes) doppelt.set(f.pfad, erstes);
+        else vergeben.set(k, f.name);
+      }
       const vorhanden: string[] = [];
-      for (const { ziel } of ziele) if (await ds.lies(basis, pfadVon(ziel)).catch(() => null)) vorhanden.push(ziel.name);
+      const schonDa = new Set<string>();
+      for (const { f, ziel } of ziele) {
+        if (doppelt.has(f.pfad) || !(await ds.lies(basis, pfadVon(ziel)).catch(() => null))) continue;
+        vorhanden.push(ziel.name);
+        schonDa.add(pfadVon(ziel).toLowerCase());
+      }
       let ersetzen = false;
       if (vorhanden.length) {
         const a = await fragen({
@@ -978,10 +998,12 @@ export const useAntrag = create<AntragState>((set, get) => {
         for (const [i, { f, ziel }] of ziele.entries()) {
           const pfad = pfadVon(ziel);
           try {
-            const da = vorhanden.includes(ziel.name);
-            if (da && !ersetzen) uebersprungen++;
+            const da = schonDa.has(pfad.toLowerCase());
+            if (doppelt.has(f.pfad)) fehlgeschlagen.push(`${f.name}: gleicher Dateiname wie „${doppelt.get(f.pfad)}“ (${ziel.name}) – bitte einzeln exportieren oder den Dateinamen in den Einstellungen unterscheiden`);
+            else if (da && !ersetzen) uebersprungen++;
             else {
-              const pdf = await pdfVon(projekt, f.pfad);
+              const { pdf, fehlend } = await pdfErzeugen(projekt, f.pfad);
+              if (fehlend.length) throw new Error(`Zeichen lassen sich nicht drucken (${fehlend.join('; ')}) – bitte einzeln exportieren`);
               if (da) await ds.dokumentErsetzen(basis, pfad, pdf);
               else await ds.dokumentAnlegen(basis, pfad, pdf);
               fertig.push({ pfad: f.pfad, name: ziel.name, ordner: ziel.ordner });
@@ -1708,6 +1730,7 @@ export const useAntrag = create<AntragState>((set, get) => {
       const schreibenFertig = klammer();
       try {
         const pdf = await pdfVon(projekt, formularPfad);
+        if (!pdf) return null;
         const pfad = `${ziel.ordner ? `${ziel.ordner}/` : ''}${ziel.name}`;
         const da = await ds.lies(basis, pfad).catch(() => null);
         if (da && !ersetzen) throw new Error(`${ziel.name} gibt es in ${ziel.ordner || 'diesem Ordner'} schon`);
@@ -1739,6 +1762,7 @@ export const useAntrag = create<AntragState>((set, get) => {
       if (!projekt) return false;
       try {
         const pdf = await pdfVon(projekt, formularPfad);
+        if (!pdf) return false;
         const v = exportVorschlag(formularPfad);
         const ordner = basis ? verbinde(basis, zielOrdner(get(), projekt)) : null;
         const ok = await saveBinaryFile({ defaultName: v.name, defaultDir: ordner, data: pdf, filterName: 'PDF', extension: 'pdf', mime: 'application/pdf' });
@@ -1985,12 +2009,40 @@ autofillAnbindung.speichern = (datei, z) => void useAntrag.getState().zustaendeS
 
 /* ---------- Export ---------- */
 
-/** PDF eines Formulars des Projekts – mit allen Eingaben, auch den noch nicht gespeicherten */
-export async function pdfVon(projekt: Projekt, pfad: string): Promise<Uint8Array> {
+/**
+ * PDF eines Formulars des Projekts – mit allen Eingaben, auch den noch nicht gespeicherten; `fehlend`: Felder mit
+ * Zeichen, die sich nicht drucken lassen (in der PDF stünde „?“)
+ */
+async function pdfErzeugen(projekt: Projekt, pfad: string): Promise<{ pdf: Uint8Array; fehlend: string[] }> {
   const eintrag = formularEintrag(pfad);
   const { formular, felder } = await formularLesen(projekt, pfad, eintrag);
   const { wert } = werteVon(projekt, pfad);
-  return formularPdf(formular, felder, wert, { titel: `${projekt.ordner} – ${anzeigeName(ohneEndung(nurName(pfad)))}` });
+  let fremd = fremdeZeichen(formular, felder, wert);
+  // nur, wenn ein Zeichen außerhalb der Standardschriften vorkommt („Kovačević“): die Ersatzschrift laden und einbetten
+  const ersatz = fremd.length
+    ? await ersatzschriften().catch((e: unknown) => {
+        log.error(`Ersatzschrift für die PDF nicht geladen: ${e instanceof Error ? e.message : String(e)}`);
+        return undefined;
+      })
+    : undefined;
+  if (ersatz) fremd = fremdeZeichen(formular, felder, wert, ersatz);
+  const pdf = formularPdf(formular, felder, wert, { titel: `${projekt.ordner} – ${anzeigeName(ohneEndung(nurName(pfad)))}`, ...(ersatz ? { ersatz } : {}) });
+  return { pdf, fehlend: fremd.map((x) => `${x.feld}, Seite ${x.seite + 1}: ${[...x.zeichen].join(' ')}`) };
+}
+
+/** PDF eines Formulars; lassen sich Zeichen nicht drucken, erst nach Rückfrage – null bei Abbruch */
+export async function pdfVon(projekt: Projekt, pfad: string): Promise<Uint8Array | null> {
+  const { pdf, fehlend } = await pdfErzeugen(projekt, pfad);
+  if (!fehlend.length) return pdf;
+  const a = await fragen({
+    titel: 'Zeichen lassen sich nicht drucken',
+    text: `In der PDF stünde an diesen Stellen ein Fragezeichen:\n${fehlend.slice(0, 8).join('\n')}${fehlend.length > 8 ? `\n… und ${fehlend.length - 8} weitere` : ''}`,
+    knoepfe: [
+      { id: 'abbrechen', label: 'Abbrechen' },
+      { id: 'trotzdem', label: 'Trotzdem exportieren', art: 'danger' },
+    ],
+  });
+  return a === 'trotzdem' ? pdf : null;
 }
 
 /** Vorschlag für den Export: Zielordner und Dateiname nach den Einstellungen */

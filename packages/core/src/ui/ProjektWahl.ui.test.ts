@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readProjectFile } from '../archive';
 import { createProject } from '../model';
 import { projektdateiAnlegen, SpeicherProjektordner } from '../platform/projektordner';
+import { allgemeinAendern } from '../platform/konfig';
 import type { GewaehltesProjekt } from './ProjektWahl';
 import { ProjektWahl } from './ProjektWahl';
 
@@ -87,6 +88,38 @@ describe('Projektwahl (QUADRIO, TERRIO, NUMIO)', () => {
     await warten();
     expect(JSON.parse(localStorage.getItem('arch-tools:lokal:angeheftet')!).pfade).toEqual(['/p/Altbau_2019-003']);
     expect(host.querySelector('[aria-label="Angeheftet"]')?.textContent).toContain('2019-003');
+  });
+
+  it('scheitert die App beim Übernehmen, steht der Fehler da und das Projekt gilt nicht als zuletzt geöffnet; Einstellungen folgen', async () => {
+    localStorage.setItem('arch-tools:konfig:allgemein', JSON.stringify({ projekte: ['/p'] }));
+    const fs = new SpeicherProjektordner();
+    const p = createProject('Kita am Park');
+    await fs.ordnerAnlegen('/p', '2025-007 Kita');
+    await fs.ordnerAnlegen('/q', '2026-001 Schule');
+    await projektdateiAnlegen(fs, '/p/2025-007 Kita', '2025-007.oap', p, 'Test');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    act(() => {
+      root = createRoot(host);
+      root.render(
+        createElement(ProjektWahl, {
+          app: 'X',
+          fs,
+          onGewaehlt: async () => {
+            throw new Error('Modell unlesbar');
+          },
+        }),
+      );
+    });
+    await warten();
+    act(() => karte(host, 'Kita am Park').click());
+    await warten();
+    expect(host.textContent).toContain('Modell unlesbar');
+    expect(localStorage.getItem('arch-tools:lokal:zuletzt')).toBeNull();
+    // im Einstellungsdialog einen Stammordner ergänzt: die Übersicht folgt
+    await act(async () => void (await allgemeinAendern({ projekte: ['/p', '/q'] })));
+    await warten();
+    expect(host.textContent).toContain('/q');
   });
 
   it('ohne Stammordner: Hinweis und Datei öffnen', async () => {

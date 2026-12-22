@@ -14,14 +14,15 @@
  */
 
 import { unzlibSync, zlibSync } from 'fflate';
-import type { Abschnitt, Bieter, Einbehalt, Hinweis, Lv, LvElement, LvKopf, OzMaske, Position, Preis } from '../lv/modell';
-import { neueId, STANDARD_OZ_MASKE } from '../lv/modell';
+import type { Abschnitt, Bieter, Einbehalt, Hinweis, Lv, LvElement, LvKopf, Nachtrag, OzMaske, Position, Preis } from '../lv/modell';
+import { neueId, positionen, STANDARD_OZ_MASKE } from '../lv/modell';
 import type { Summen } from '../lv/rechnen';
 import { brutto, rund2, summen } from '../lv/rechnen';
 import type { Formattext } from './rtf';
 import { alsText, ersteZeile, gleicherText, istRtf, kurztextRtf, rtfLesen, rtfSchreiben } from './rtf';
 import type { XDokument, XElement } from './xmlDom';
 import { attr, attrSetzen, elemente, erstes, kinderSetzen, kopie, neuesElement, tiefeVon, xmlParsen, xmlSchreiben } from './xmlDom';
+import { xmlSauber } from './xmlText';
 
 export const ASLV_ENDUNG = 'aslv';
 
@@ -46,6 +47,10 @@ export const ASLV_NICHT_GESPEICHERT = {
   bieterKontakt: 'Kontakt des Bieters',
   preisanteile: 'Preisanteile',
   positionsart: 'Grund-, Wahl- und Zulagepositionen',
+  bezug: 'Bezug von Wahl- und Zulagepositionen',
+  pauschal: 'Pauschalpreise',
+  preisBemerkung: 'Bemerkung zu Preisen',
+  epAnteile: 'Aufteilung der Einheitspreise',
 } as const;
 
 export type AslvNichtGespeichert = keyof typeof ASLV_NICHT_GESPEICHERT;
@@ -70,8 +75,16 @@ export function aslvVerluste(datei: Lv, lv: Lv): AslvNichtGespeichert[] {
     if ((a?.bemerkung ?? '') !== (b.bemerkung ?? '')) out.add('bieterBemerkung');
     if (j(a?.kontakt) !== j(b.kontakt)) out.add('bieterKontakt');
   }
-  const arten = (l: LvElement[]): boolean => l.some((e) => (e.art === 'abschnitt' ? arten(e.kinder) : e.art === 'position' && e.positionsart !== 'normal' && e.positionsart !== 'bedarf'));
-  if (arten(lv.elemente)) out.add('positionsart');
+  // Was an Positionen und Preisen hängt, liest die Datei nie: steht es im LV, ginge es verloren
+  for (const { pos } of positionen(lv)) {
+    if (pos.positionsart !== 'normal' && pos.positionsart !== 'bedarf') out.add('positionsart');
+    if (pos.bezug) out.add('bezug');
+    for (const p of Object.values(pos.preise)) {
+      if (p.pauschal != null) out.add('pauschal');
+      if (p.bemerkung) out.add('preisBemerkung');
+      if (p.anteile?.some((a) => a !== null && a !== undefined)) out.add('epAnteile');
+    }
+  }
   return [...out];
 }
 
@@ -324,11 +337,14 @@ interface Schreiber {
   naechsteId: number;
   /** Elemente nach ID, die es in der Datei schon gibt */
   nachId: Map<number, XElement>;
+  /** schon einem Element des Modells zugeordnet (doppelte Kennungen in der Datei: das zweite wird neu angelegt) */
+  vergeben: Set<XElement>;
   /** Tiefe eines Elements für die Einrückung */
   tiefe: (el: XElement) => number;
   /** das LV, wie es in der Datei steht (xmlId → Element) – Summen werden nur geschrieben, wo sich etwas geändert hat */
   basis: Map<number, LvElement>;
   basisSummen: Summen | null;
+  /** das LV der Datei; null beim Anlegen einer neuen Datei – dann wird alles geschrieben */
   basisLv: Lv | null;
 }
 
@@ -336,7 +352,8 @@ interface Schreiber {
 export const zahlText = (n: number) => String(Number(n.toFixed(6)));
 
 /** Parameter setzen (null = entfernen); ändert nur, was anders ist. true, wenn geändert wurde. */
-function paramSetzen(s: Schreiber, el: XElement, name: string, wert: string | null): boolean {
+function paramSetzen(s: Schreiber, el: XElement, name: string, neu: string | null): boolean {
+  const wert = neu === null ? null : xmlSauber(neu);
   let liste = paramListe(el);
   const vorhanden = elemente(liste, 'Parameter').find((p) => attr(p, 'Name') === name);
   if (wert === null) {
@@ -450,7 +467,10 @@ const TAG: Record<string, string> = { abschnitt: 'Folder', position: 'Point', hi
 function xmlFuer(s: Schreiber, el: LvElement): XElement {
   const tag = el.art === 'hinweis' && el.vorbemerkung ? 'PreHint' : TAG[el.art];
   const vorhanden = el.xmlId !== undefined ? s.nachId.get(el.xmlId) : undefined;
-  if (vorhanden && vorhanden.name === tag) return vorhanden;
+  if (vorhanden && vorhanden.name === tag && !s.vergeben.has(vorhanden)) {
+    s.vergeben.add(vorhanden);
+    return vorhanden;
+  }
   const neu = neuesItem(s, el);
   paramSetzenNeu(neu, 'ApsGAEBItemID', gaebId());
   paramSetzenNeu(neu, 'MELinked', '');
@@ -497,9 +517,13 @@ function positionSchreiben(s: Schreiber, x: XElement, pos: Position, bieterIds: 
   a = textSetzen(s, x, 'EH', pos.einheit) || a;
   // Menge: an der Position, wenn sie dort geführt wird, und beim Kostenansatz (Bieter 0) – dort steht sie meist
   const vorherPos = pos.xmlId !== undefined ? s.basis.get(pos.xmlId) : undefined;
-  if (param(x, 'ME') !== undefined) a = zahlSetzen(s, x, 'ME', pos.menge) || a;
+  const altPos = vorherPos?.art === 'position' ? vorherPos : undefined;
+  const mengeNeu = !altPos || altPos.menge !== pos.menge;
+  // weicht die Menge des Kostenansatzes von der LV-Menge ab, muss die LV-Menge an der Position stehen
+  const eigeneMenge = pos.preise['0']?.menge != null && pos.preise['0'].menge !== pos.menge;
+  if (mengeNeu || eigeneMenge) if (param(x, 'ME') !== undefined || eigeneMenge) a = zahlSetzen(s, x, 'ME', pos.menge) || a;
   const mengeK = pos.preise['0']?.menge ?? pos.menge;
-  const mengeAlt = vorherPos?.art === 'position' ? (vorherPos.preise['0']?.menge ?? vorherPos.menge) : undefined;
+  const mengeAlt = altPos ? (altPos.preise['0']?.menge ?? altPos.menge) : undefined;
   if (mengeAlt === undefined || mengeAlt !== mengeK) {
     let b0 = bieterIn(x, 0);
     if (!b0 && mengeK !== null) b0 = bieterAnlegen(s, x, 0, 'false');
@@ -508,15 +532,23 @@ function positionSchreiben(s: Schreiber, x: XElement, pos: Position, bieterIds: 
       a = true;
     }
   }
-  a = (pos.kostengruppe ? textSetzen(s, x, 'KostGr', pos.kostengruppe) : paramSetzen(s, x, 'KostGr', null)) || a;
-  a = (pos.positionsart === 'bedarf' ? textSetzen(s, x, 'EV', '1') : paramSetzen(s, x, 'EV', null)) || a;
-  const vorher = vorherPos;
+  if (altPos && (altPos.nachtrag ?? 0) !== (pos.nachtrag ?? 0)) a = zahlSetzen(s, x, 'CONo', pos.nachtrag ?? 0) || a;
+  // nur bei einer Änderung: leere Kostengruppe und andere EV-Werte des Originalprogramms bleiben sonst stehen
+  if (!altPos || (altPos.kostengruppe ?? '') !== (pos.kostengruppe ?? '')) a = (pos.kostengruppe ? textSetzen(s, x, 'KostGr', pos.kostengruppe) : paramSetzen(s, x, 'KostGr', null)) || a;
+  if (!altPos || (altPos.positionsart === 'bedarf') !== (pos.positionsart === 'bedarf')) a = (pos.positionsart === 'bedarf' ? textSetzen(s, x, 'EV', '1') : paramSetzen(s, x, 'EV', null)) || a;
   for (const id of bieterIds) {
     const preis = pos.preise[String(id)];
     let b = bieterIn(x, id);
     const ep = preis?.ep ?? null;
-    if (vorher?.art === 'position' && b && gleicherPreis(vorher, pos, id)) continue;
+    if (altPos && b && gleicherPreis(altPos, pos, id)) continue;
+    // Menge des Bieters nachführen – bliebe die alte stehen, gälte sie beim nächsten Lesen als abweichende Bietermenge
+    if (id !== 0 && b && (param(b, 'ME') !== undefined || preis?.menge != null) && zahlSetzen(s, b, 'ME', preis?.menge ?? pos.menge)) {
+      geaendert(s, b);
+      a = true;
+    }
     if (ep === null) {
+      // ohne Preis war der Bieter schon vorher: ein Gesamtbetrag ohne Einheitspreis bleibt stehen
+      if (b && altPos && (altPos.preise[String(id)]?.ep ?? null) === null) continue;
       if (b) {
         a = paramSetzen(s, b, 'EP', null) || a;
         a = paramSetzen(s, b, 'GB', null) || a;
@@ -533,6 +565,7 @@ function positionSchreiben(s: Schreiber, x: XElement, pos: Position, bieterIds: 
     let ba = zahlSetzen(s, b, 'EP', ep);
     ba = zahlSetzen(s, b, 'GBoA', gb) || ba;
     ba = zahlSetzen(s, b, 'GB', gb) || ba;
+    if (id !== 0 && preis?.menge != null) ba = zahlSetzen(s, b, 'ME', preis.menge) || ba;
     if (ba) geaendert(s, b);
     a = ba || a;
   }
@@ -567,17 +600,31 @@ function folderSummenSchreiben(s: Schreiber, x: XElement, el: Abschnitt, abschni
   if (a) geaendert(s, x);
 }
 
+/** Elemente, die die App nicht kennt (andere Tags), bleiben hinter ihrem bisherigen Vorgänger (ohne ihn: am Anfang) */
+function mitFremden(alt: XElement[], neu: XElement[]): XElement[] {
+  const out = [...neu];
+  const bleiben = new Set(neu);
+  let davor: XElement | undefined;
+  for (const e of alt) {
+    if (['Folder', 'Point', 'Hint', 'PreHint'].includes(e.name)) {
+      if (bleiben.has(e)) davor = e;
+      continue;
+    }
+    out.splice(davor ? out.indexOf(davor) + 1 : 0, 0, e);
+    davor = e;
+  }
+  return out;
+}
+
 function elementeSchreiben(s: Schreiber, liste: XElement, model: LvElement[], lv: Lv, sums: ReturnType<typeof summen>, bieterIds: number[]) {
   const neu: XElement[] = [];
   const angelegt: XElement[] = [];
   for (const el of model) {
     const x = xmlFuer(s, el);
-    if (!s.nachId.has(Number(attr(x, 'ID')))) angelegt.push(x);
+    if (!s.vergeben.has(x)) angelegt.push(x);
     neu.push(x);
   }
-  // Elemente, die die App nicht kennt (andere Tags), bleiben an ihrer Stelle am Ende erhalten
-  const fremd = elemente(liste).filter((e) => !['Folder', 'Point', 'Hint', 'PreHint'].includes(e.name));
-  kinderSetzen(liste, [...neu, ...fremd], s.tiefe(liste), s.d.zeilenende);
+  kinderSetzen(liste, mitFremden(elemente(liste), neu), s.tiefe(liste), s.d.zeilenende);
   for (const x of angelegt) einruecken(s, x, s.tiefe(x));
   model.forEach((el, i) => {
     const x = neu[i];
@@ -589,13 +636,13 @@ function elementeSchreiben(s: Schreiber, liste: XElement, model: LvElement[], lv
         a = textSetzen(s, x, 'OZ', el.oz) || a;
         if (a) geaendert(s, x);
         let kinderListe = erstes(x, 'ItemList');
-        if (!kinderListe) {
+        if (!kinderListe && el.kinder.length) {
           kinderListe = neuesElement('ItemList');
           const k = elemente(x);
           k.splice(2, 0, kinderListe);
           kinderSetzen(x, k, s.tiefe(x), s.d.zeilenende);
         }
-        elementeSchreiben(s, kinderListe, el.kinder, lv, sums, bieterIds);
+        if (kinderListe) elementeSchreiben(s, kinderListe, el.kinder, lv, sums, bieterIds);
         folderSummenSchreiben(s, x, el, sums.abschnitte.get(el.id) ?? new Map(), bieterIds);
       } else if (a) geaendert(s, x);
     }
@@ -605,14 +652,17 @@ function elementeSchreiben(s: Schreiber, liste: XElement, model: LvElement[], lv
 function kopfSchreiben(s: Schreiber, lvEl: XElement, k: LvKopf) {
   const p = params(lvEl);
   let a = false;
+  // nur schreiben, was sich gegenüber dem gelesenen Stand ändert – Vorgaben für fehlende Angaben kommen so nicht in die Datei
+  const alt = s.basisLv?.kopf;
+  const neu = (feld: keyof LvKopf) => !alt || (alt[feld] ?? '') !== (k[feld] ?? '');
   // Bezeichnung kann als RTF in der Datei stehen: dann nur ersetzen, wenn sich der lesbare Text ändert
-  a = (istRtf(p.get('Text1')) ? kurztextSetzen(s, lvEl, k.bezeichnung) : textSetzen(s, lvEl, 'Text1', k.bezeichnung)) || a;
+  if (neu('bezeichnung')) a = (istRtf(p.get('Text1')) ? kurztextSetzen(s, lvEl, k.bezeichnung) : textSetzen(s, lvEl, 'Text1', k.bezeichnung)) || a;
   a = textSetzen(s, lvEl, 'LVNr', k.nummer) || a;
   const datum = (name: string, wert: string | undefined) => {
-    const alt = p.get(name);
-    const altWert = name === 'LVDateOffen' ? zeitpunktLesen(alt) : datumLesen(alt);
+    const roh = p.get(name);
+    const altWert = name === 'LVDateOffen' ? zeitpunktLesen(roh) : datumLesen(roh);
     if ((altWert ?? '') === (wert ?? '')) return false;
-    return paramSetzen(s, lvEl, name, wert ? datumSchreiben(wert, alt) : '');
+    return paramSetzen(s, lvEl, name, wert ? datumSchreiben(wert, roh) : '');
   };
   a = datum('LVDate', k.datum) || a;
   a = datum('LVDateOffen', k.eroeffnung) || a;
@@ -621,34 +671,40 @@ function kopfSchreiben(s: Schreiber, lvEl: XElement, k: LvKopf) {
   a = datum('LVDateEnde', k.ausfuehrungBis) || a;
   a = textSetzen(s, lvEl, 'LVVergabeArt', k.vergabeart) || a;
   a = rtfTextSetzen(s, lvEl, 'LVPrBez', k.projekt) || a;
-  a = textSetzen(s, lvEl, 'LVPrName', k.projektName && p.get('LVPrName')?.trim() === k.projektName ? p.get('LVPrName') : k.projektName) || a;
+  if (neu('projektName')) a = textSetzen(s, lvEl, 'LVPrName', k.projektName) || a;
   a = rtfTextSetzen(s, lvEl, 'LVAGAdr', k.auftraggeber) || a;
   a = rtfTextSetzen(s, lvEl, 'LVErsteller', k.ersteller) || a;
   a = rtfTextSetzen(s, lvEl, 'LVAdrOffen', k.abgabeort) || a;
-  a = textSetzen(s, lvEl, 'LVWaehrung', k.waehrung) || a;
-  a = zahlSetzen(s, lvEl, 'LVMwSt', k.mwst) || a;
+  if (neu('waehrung')) a = textSetzen(s, lvEl, 'LVWaehrung', k.waehrung) || a;
+  if (neu('mwst')) a = zahlSetzen(s, lvEl, 'LVMwSt', k.mwst) || a;
   a = textSetzen(s, lvEl, 'KGRTyp', k.kostengliederung) || a;
   if (a) geaendert(s, lvEl);
 }
 
-function ozMaskeSchreiben(lvEl: XElement, m: OzMaske) {
+/** OZ-Maske schreiben: nur Angaben, die von der gelesenen Maske abweichen (`alt` = null: alle) */
+function ozMaskeSchreiben(lvEl: XElement, m: OzMaske, alt: OzMaske | null) {
   const maske = erstes(lvEl, 'OZMask');
   if (!maske) return;
+  const setzen = (e: XElement, name: string, vorher: string | number | boolean | undefined, wert: string | number | boolean) => {
+    if (vorher !== wert) attrSetzen(e, name, String(wert));
+  };
   ['OZ1', 'OZ2', 'OZ3', 'OZ4'].forEach((n, i) => {
     const e = erstes(maske, n);
     const ebene = m.ebenen[i];
     if (!e || !ebene) return;
-    attrSetzen(e, 'Name', ebene.name);
-    attrSetzen(e, 'Count', String(ebene.stellen));
-    attrSetzen(e, 'Step', String(ebene.schritt));
-    attrSetzen(e, 'Enabled', ebene.aktiv ? 'true' : 'false');
+    const v = alt?.ebenen[i];
+    setzen(e, 'Name', v?.name, xmlSauber(ebene.name));
+    setzen(e, 'Count', v?.stellen, ebene.stellen);
+    setzen(e, 'Step', v?.schritt, ebene.schritt);
+    setzen(e, 'Enabled', v?.aktiv, ebene.aktiv);
   });
   const p = erstes(maske, 'OZP');
   if (p) {
-    attrSetzen(p, 'Count', String(m.position.stellen));
-    attrSetzen(p, 'Step', String(m.position.schritt));
+    setzen(p, 'Count', alt?.position.stellen, m.position.stellen);
+    setzen(p, 'Step', alt?.position.schritt, m.position.schritt);
   }
-  attrSetzen(maske, 'Count', String(m.ebenen.filter((e) => e.aktiv).length));
+  const aktiv = (x: OzMaske) => x.ebenen.filter((e) => e.aktiv).length;
+  setzen(maske, 'Count', alt ? aktiv(alt) : undefined, aktiv(m));
 }
 
 function bieterSchreiben(s: Schreiber, lvEl: XElement, lv: Lv, sums: ReturnType<typeof summen>) {
@@ -664,25 +720,28 @@ function bieterSchreiben(s: Schreiber, lvEl: XElement, lv: Lv, sums: ReturnType<
   }
   for (const b of lv.bieter) {
     let x = liste ? bieterIn(lvEl, b.id) : undefined;
+    const sum = sums.bieter.get(b.id);
+    const altSumme = s.basisSummen?.bieter.get(b.id);
+    const altBieter = s.basisLv?.bieter.find((y) => y.id === b.id);
+    const unveraendert =
+      !!altSumme && !!sum && !!s.basisLv && Math.abs(altSumme.ohneNachlass - sum.ohneNachlass) < 0.005 && (altBieter?.nachlass ?? 0) === (b.nachlass ?? 0) && s.basisLv.kopf.mwst === lv.kopf.mwst;
+    // Bieter, den die Datei nicht führt (der Kostenansatz wird beim Lesen ergänzt): nur anlegen, wenn er etwas trägt
+    if (!x && unveraendert && altBieter?.name === b.name) continue;
+    const neu = !x;
     if (!x) {
       x = bieterAnlegen(s, lvEl, b.id, b.id === 0 ? 'false' : 'true');
       const ctr = neuesElement('CTR', zeitAttr(s), [neuesElement('ParameterList'), neuesElement('Address', zeitAttr(s), [neuesElement('ParameterList')])]);
       kinderSetzen(x, [...elemente(x), ctr], s.tiefe(x), s.d.zeilenende);
       einruecken(s, ctr, s.tiefe(ctr));
     }
-    const sum = sums.bieter.get(b.id);
-    const nameNeu = param(x, 'Name') !== b.name;
-    let a = textSetzen(s, x, 'Name', b.name);
+    const nameNeu = neu || altBieter?.name !== b.name;
+    let a = nameNeu && textSetzen(s, x, 'Name', b.name);
     const adresse = erstes(erstes(x, 'CTR'), 'Address');
-    if (adresse && (nameNeu || param(adresse, 'Name1') === undefined)) {
+    if (adresse && nameNeu) {
       const aa = textSetzen(s, adresse, 'Name1', b.name);
       if (aa) geaendert(s, adresse);
     }
-    a = zahlSetzen(s, x, 'AUF', b.nachlass ? b.nachlass : param(x, 'AUF') !== undefined ? 0 : null) || a;
-    const altSumme = s.basisSummen?.bieter.get(b.id);
-    const altBieter = s.basisLv?.bieter.find((y) => y.id === b.id);
-    const unveraendert =
-      !!altSumme && !!sum && !!s.basisLv && Math.abs(altSumme.ohneNachlass - sum.ohneNachlass) < 0.005 && (altBieter?.nachlass ?? 0) === (b.nachlass ?? 0) && s.basisLv.kopf.mwst === lv.kopf.mwst;
+    if ((altBieter?.nachlass ?? 0) !== (b.nachlass ?? 0)) a = zahlSetzen(s, x, 'AUF', b.nachlass ? b.nachlass : param(x, 'AUF') !== undefined ? 0 : null) || a;
     if (sum && !unveraendert) {
       a = zahlSetzen(s, x, 'GBoA', sum.ohneNachlass) || a;
       a = zahlSetzen(s, x, 'GB', sum.netto) || a;
@@ -693,21 +752,39 @@ function bieterSchreiben(s: Schreiber, lvEl: XElement, lv: Lv, sums: ReturnType<
   }
 }
 
-function auftragSchreiben(s: Schreiber, lvEl: XElement, lv: Lv, sums: ReturnType<typeof summen>) {
+/**
+ * Auftragssummen: Hauptauftrag (Order 0) und Gesamtauftrag mit allen Nachträgen. Welche Nachträge des Originalprogramms
+ * im Gesamtauftrag stecken, steht nicht im Modell – deshalb wird der Betrag der Datei nur um das geändert, was sich in
+ * der App geändert hat (`vorherNachtraege`: Nachträge der App beim letzten Speichern), nicht neu gebildet.
+ */
+function auftragSchreiben(s: Schreiber, lvEl: XElement, lv: Lv, sums: Summen, vorherNachtraege: Nachtrag[]) {
   const alt = zahl(param(lvEl, 'LVOrderBidderID'));
   const neu = lv.auftrag ? lv.auftrag.bieterId : -1;
-  if (alt === null && neu === -1) return;
+  if (neu === -1 && (alt === null || alt < 0)) return;
   let a = zahlSetzen(s, lvEl, 'LVOrderBidderID', neu);
   if (lv.auftrag) {
-    const sum = sums.bieter.get(lv.auftrag.bieterId);
-    const netto = lv.auftrag.summeNetto ?? sum?.netto ?? 0;
-    const nachtraege = lv.nachtraege.filter((n) => n.status === 'beauftragt').reduce((x, n) => x + (n.betrag ?? sums.nachtraege.get(n.nr) ?? 0), 0);
-
+    /** Hauptauftrag, Nachträge der App (beauftragt) und Positionen mit Nachtragsnummern, die die App nicht führt */
+    const betraege = (l: Lv, sm: Summen, liste: Nachtrag[]) => {
+      const haupt = l.auftrag?.summeNetto ?? sm.bieter.get(l.auftrag?.bieterId ?? -1)?.netto ?? 0;
+      const fremde = [...sm.nachtraege].filter(([nr]) => !liste.some((n) => n.nr === nr));
+      const eigene = liste.filter((n) => n.status === 'beauftragt').reduce((x, n) => x + (n.betrag ?? sm.nachtraege.get(n.nr) ?? 0), 0);
+      return { haupt: rund2(haupt), gesamt: rund2(haupt + eigene + fremde.reduce((x, [, b]) => x + b, 0)), fremde: fremde.length };
+    };
+    const jetzt = betraege(lv, sums, lv.nachtraege);
+    // gleicher Auftragnehmer wie in der Datei: Änderungen fortschreiben, sonst neu bilden
+    const vorher = s.basisLv?.auftrag?.bieterId === neu && s.basisSummen ? betraege(s.basisLv, s.basisSummen, vorherNachtraege) : null;
+    const ustNeu = !vorher || s.basisLv?.kopf.mwst !== lv.kopf.mwst;
     for (const o of elemente(erstes(erstes(lvEl, 'Ordering'), 'OrderList'), 'Order')) {
       const id = attr(o, 'OrderID');
-      const n = id === '0' ? netto : id === ORDER_GESAMT ? netto + nachtraege : null;
-      if (n === null) continue;
-      let oa = zahlSetzen(s, o, 'GB', rund2(n));
+      if (id !== '0' && id !== ORDER_GESAMT) continue;
+      const teil = id === '0' ? 'haupt' : 'gesamt';
+      const differenz = vorher ? rund2(jetzt[teil] - vorher[teil]) : 0;
+      // alle fremden Nachträge jetzt in der App geführt: der Gesamtauftrag ist vollständig bekannt
+      const uebernommen = teil === 'gesamt' && !!vorher?.fremde && !jetzt.fremde;
+      if (!ustNeu && !differenz && !uebernommen) continue;
+      const inDatei = zahl(param(o, 'GB'));
+      const n = vorher && inDatei !== null && !uebernommen ? rund2(inDatei + differenz) : jetzt[teil];
+      let oa = zahlSetzen(s, o, 'GB', n);
       oa = zahlSetzen(s, o, 'GBBrutto', brutto(n, lv.kopf.mwst)) || oa;
       if (oa) geaendert(s, o);
       a = oa || a;
@@ -718,9 +795,14 @@ function auftragSchreiben(s: Schreiber, lvEl: XElement, lv: Lv, sums: ReturnType
 
 /**
  * Schreibt das LV in die vorhandene Datei: liest `bytes` frisch und ändert nur, was im Modell anders ist.
- * Ohne Änderung kommt `bytes` unverändert zurück.
+ * Ohne Änderung kommt `bytes` unverändert zurück. `vorherNachtraege`: Nachträge der App, wie sie beim letzten Speichern
+ * galten (sie stehen in der Projektdatei, nicht in der .aslv) – Grundlage für die Fortschreibung des Gesamtauftrags.
  */
-export function aslvSchreiben(bytes: Uint8Array, lv: Lv, jetzt = new Date()): Uint8Array {
+export function aslvSchreiben(bytes: Uint8Array, lv: Lv, jetzt = new Date(), vorherNachtraege: Nachtrag[] = []): Uint8Array {
+  return schreiben(bytes, lv, jetzt, vorherNachtraege, false);
+}
+
+function schreiben(bytes: Uint8Array, lv: Lv, jetzt: Date, vorherNachtraege: Nachtrag[], neueDatei: boolean): Uint8Array {
   const d = aslvDokument(bytes);
   const vorher = xmlSchreiben(d);
   const lvEl = erstes(d.wurzel, 'LV')!;
@@ -731,7 +813,7 @@ export function aslvSchreiben(bytes: Uint8Array, lv: Lv, jetzt = new Date()): Ui
       if (['Folder', 'Point', 'Hint', 'PreHint'].includes(k.name)) {
         const id = Number(attr(k, 'ID'));
         if (Number.isFinite(id)) {
-          nachId.set(id, k);
+          if (!nachId.has(id)) nachId.set(id, k);
           maxId = Math.max(maxId, id);
         }
       }
@@ -744,7 +826,7 @@ export function aslvSchreiben(bytes: Uint8Array, lv: Lv, jetzt = new Date()): Ui
   const basis = new Map<number, LvElement>();
   const merke = (liste: LvElement[]) => {
     for (const e of liste) {
-      if (e.xmlId !== undefined) basis.set(e.xmlId, e);
+      if (e.xmlId !== undefined && !basis.has(e.xmlId)) basis.set(e.xmlId, e);
       if (e.art === 'abschnitt') merke(e.kinder);
     }
   };
@@ -755,8 +837,9 @@ export function aslvSchreiben(bytes: Uint8Array, lv: Lv, jetzt = new Date()): Ui
     naechsteId: maxId + 1,
     nachId,
     basis,
-    basisSummen: summen(basisLv),
-    basisLv,
+    vergeben: new Set(),
+    basisSummen: neueDatei ? null : summen(basisLv),
+    basisLv: neueDatei ? null : basisLv,
     tiefe: (el) => {
       let t = tiefen.get(el);
       if (t === undefined) {
@@ -770,20 +853,20 @@ export function aslvSchreiben(bytes: Uint8Array, lv: Lv, jetzt = new Date()): Ui
   const sums = summen(lv);
   const bieterIds = lv.bieter.map((b) => b.id);
   kopfSchreiben(s, lvEl, lv.kopf);
-  ozMaskeSchreiben(lvEl, lv.ozMaske);
+  ozMaskeSchreiben(lvEl, lv.ozMaske, s.basisLv?.ozMaske ?? null);
   bieterSchreiben(s, lvEl, lv, sums);
   tiefen.clear();
   let liste = erstes(lvEl, 'ItemList');
-  if (!liste) {
+  if (!liste && lv.elemente.length) {
     liste = neuesElement('ItemList');
     const k = elemente(lvEl);
     const nachBieter = k.findIndex((e) => e.name === 'BieterList');
     k.splice(nachBieter >= 0 ? nachBieter + 1 : k.length, 0, liste);
     kinderSetzen(lvEl, k, 1, d.zeilenende);
   }
-  elementeSchreiben(s, liste, lv.elemente, lv, sums, bieterIds);
+  if (liste) elementeSchreiben(s, liste, lv.elemente, lv, sums, bieterIds);
   tiefen.clear();
-  auftragSchreiben(s, lvEl, lv, sums);
+  auftragSchreiben(s, lvEl, lv, sums, vorherNachtraege);
   const nachher = xmlSchreiben(d);
   if (nachher === vorher) return bytes;
   return aslvPacken(nachher);
@@ -799,7 +882,7 @@ export function aslvNeu(lv: Lv, jetzt = new Date()): Uint8Array {
     `  <LV ${z('lv')} ID="1" Data-Version="1">\r\n` +
     '    <GRGen ID="0"/>\r\n    <TEGen ID="0"/>\r\n' +
     `    <Preisanteile>\r\n      <Count>${lv.preisanteile.length}</Count>\r\n` +
-    [1, 2, 3, 4, 5, 6].map((i) => `      <PA${i}>${(lv.preisanteile[i - 1] ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</PA${i}>\r\n`).join('') +
+    [1, 2, 3, 4, 5, 6].map((i) => `      <PA${i}>${xmlSauber(lv.preisanteile[i - 1] ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</PA${i}>\r\n`).join('') +
     '    </Preisanteile>\r\n' +
     `    <OZMask Count="2">\r\n      <OZL Name="" Count="1" Step="1" Enabled="true"/>\r\n      <OZ1 Name="Abschnitt" Count="2" Step="1" Enabled="true"/>\r\n      <OZ2 Name="Titel" Count="2" Step="1" Enabled="false"/>\r\n      <OZ3 Name="" Count="2" Step="1" Enabled="false"/>\r\n      <OZ4 Name="" Count="2" Step="1" Enabled="false"/>\r\n      <OZP Name="" Count="4" Step="10" Enabled="true"/>\r\n    </OZMask>\r\n` +
     '    <ParameterList/>\r\n' +
@@ -816,7 +899,7 @@ export function aslvNeu(lv: Lv, jetzt = new Date()): Uint8Array {
   const d = aslvDokument(leer);
   const lvEl = erstes(d.wurzel, 'LV')!;
   const holds = erstes(erstes(lvEl, 'Contract'), 'HoldList')!;
-  const s: Schreiber = { d, jetzt: t, naechsteId: 2, nachId: new Map(), tiefe: (el) => Math.max(0, tiefeVon(d.wurzel, el)), basis: new Map(), basisSummen: null, basisLv: null };
+  const s: Schreiber = { d, jetzt: t, naechsteId: 2, nachId: new Map(), vergeben: new Set(), tiefe: (el) => Math.max(0, tiefeVon(d.wurzel, el)), basis: new Map(), basisSummen: null, basisLv: null };
   const neu = lv.einbehalte.map((e) => {
     const h = neuesElement('Hold', zeitAttr(s), [neuesElement('ParameterList')]);
     paramSetzenNeu(h, 'Text1', e.text);
@@ -828,7 +911,7 @@ export function aslvNeu(lv: Lv, jetzt = new Date()): Uint8Array {
   for (const h of neu) einruecken(s, h, s.tiefe(h));
   // die OZ-Maske des Modells, dann alles Weitere über den gewöhnlichen Weg
   const ohneIds: Lv = { ...lv, elemente: ohneXmlIds(lv.elemente) };
-  return aslvSchreiben(aslvPacken(xmlSchreiben(d)), ohneIds, jetzt);
+  return schreiben(aslvPacken(xmlSchreiben(d)), ohneIds, jetzt, [], true);
 }
 
 function ohneXmlIds(el: LvElement[]): LvElement[] {

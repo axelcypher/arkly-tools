@@ -105,8 +105,19 @@ jobs:
           NOTIZEN: ${{ runner.temp }}/notizen.json
           WAHL: ${{ inputs.app }}
           PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           apps='[]'
+          # Update-Manifeste, die die installierten Apps abfragen; „?“ = nicht abrufbar (dann entscheidet allein der Tag)
+          manifeste=$(gh release view updater --json assets --jq '.assets[].name' 2>/dev/null || echo '?')
+          # Steht die Version $2 der App $1 im Update-Manifest? Fehlt sie trotz Tag, ist ein früherer Lauf nach dem
+          # Anlegen des Releases gescheitert – ohne neuen Bau erführe keine installierte App von der Version.
+          im_manifest() {
+            [ "$manifeste" = '?' ] && return 0
+            printf '%s\n' "$manifeste" | grep -qx "$1.json" || return 1
+            m=$(gh release download updater --pattern "$1.json" --output - 2>/dev/null | jq -r '.version // ""') || return 0
+            [ -z "$m" ] || [ "$m" = "$2" ]
+          }
           # dieselbe Liste und dieselben Tag-Schemata in scripts/versionen-pruefen.mjs (Versionsprüfung im PR)
           for d in flaechenrechner grz kosten ordner entzerrung formulare ava baurecht suite; do
             # der öffentliche Schlüssel in der App muss zum Signierschlüssel passen, sonst lehnen die Apps jedes Update ab
@@ -137,11 +148,16 @@ jobs:
             if [ "$EVENT" = "workflow_dispatch" ]; then
               if [ "$WAHL" != "alle" ] && [ "$WAHL" != "$d" ]; then continue; fi
             elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-              echo "$d: Tag $tag existiert bereits – kein neues Release."
-              continue
+              if im_manifest "$d" "$v"; then
+                echo "$d: Tag $tag existiert bereits – kein neues Release."
+                continue
+              fi
+              echo "::warning::$d: Tag $tag existiert, das Update-Manifest nennt die Version aber nicht – Release wird neu gebaut."
             fi
-            # Sätze aus den Versionsnotizen für die Release-Notiz (falls dieser Lauf die Version gesetzt hat)
-            notiz=$( [ -f "$NOTIZEN" ] && jq -r --arg d "$d" '.[$d] // ""' "$NOTIZEN" || true)
+            # Sätze aus den Versionsnotizen für die Release-Notiz – aus der Historie, damit sie auch dann nicht verloren
+            # gehen, wenn ein früherer Lauf die Version gesetzt, aber nicht gebaut hat; sonst die dieses Laufs
+            notiz=$(node scripts/versionen-setzen.mjs saetze "$d" "$v" || true)
+            [ -n "$notiz" ] || notiz=$( [ -f "$NOTIZEN" ] && jq -r --arg d "$d" '.[$d] // ""' "$NOTIZEN" || true)
             apps=$(echo "$apps" | jq -c --arg d "$d" --arg v "$v" --arg tag "$tag" --arg name "$name" --arg web "$web" --arg notiz "$notiz" '. + [{app: $d, version: $v, tag: $tag, name: $name, web: $web, notiz: $notiz}]')
           done
           echo "matrix={\"include\":$apps}" >> "$GITHUB_OUTPUT"
@@ -173,8 +189,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      # Fremde Actions sind auf den Commit festgelegt: Dieser Job hat den Signierschlüssel der Updates und Schreibrechte
+      # im Repo – ein verschobener Tag dürfte dort nichts ausführen. Anheben: Commit des neuen Tags eintragen
+      # (git ls-remote <repo> 'refs/tags/<tag>^{}').
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # Zweig stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/${{ matrix.app }}/src-tauri
       - run: npm ci
@@ -198,7 +219,7 @@ jobs:
             baurecht) npx vitest run --maxWorkers="$WORKER" --project core --project regeln --project baurecht ;;
             *) npx vitest run --maxWorkers="$WORKER" --project core --project "$APP" ;;
           esac
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

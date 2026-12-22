@@ -16,9 +16,11 @@ import type { AvaProjekt, RechnungsDatensatz } from '../avaDaten';
 import { avaAendern } from '../avaDaten';
 import type { AvaDateien, DateiStand } from '../dateien';
 import { liesVollstaendig } from '../dateien';
+import { bueroAngabe } from '../einstellungen';
 import type { AvaEinstellungen, MailVorlage } from '../einstellungen';
 import { neueId } from '../lv/modell';
 import type { Gewerk } from '../projekt';
+import { unterGewerk } from '../projekt';
 import { dateinameSicher, nameBilden } from './benennung';
 import type { Wert } from '@core/platzhalter';
 import { globaleAva } from '../platzhalter';
@@ -208,7 +210,7 @@ export function deckblattDaten(k: Kontext, d: RechnungsDatensatz): DeckblattDate
     rechnungsDatum: d.rechnungsdatum,
     ...(k.e.rechnungen.nrAufDeckblatt ? { nr: d.nr } : {}),
     pruefung,
-    buero: k.e.deckblatt.buero,
+    buero: bueroAngabe(k.e),
     bearbeiter: `i.A. ${k.e.deckblatt.bearbeiter || m.bearbeiter || ''}`.trim(),
     fusszeile: k.e.deckblatt.fusszeile,
     schlusstext: k.e.deckblatt.schlusstext,
@@ -231,9 +233,10 @@ export function rechnungsDateiname(k: Kontext, d: RechnungsDatensatz): string {
 
 /** Zielordner des Gewerks (Auftrag) relativ zum Projektordner */
 export function auftragsordner(k: Kontext, g: Gewerk | null, gewerk: string): string {
-  if (g) return `${g.pfad}/${k.e.ablage.auftrag}`;
-  return `${k.e.ablage.gewerke}/${gewerkZweistellig(gewerk)}/${k.e.ablage.auftrag}`;
+  return unterGewerk(g, k.e.ablage.gewerke, gewerk, k.e.ablage.auftrag);
 }
+
+const gleicheBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
  * Schritt 2: Scan ablegen – umbenannt in den Auftragsordner; mit `deckblatt` wird es digital vorangestellt.
@@ -260,8 +263,11 @@ export async function scanAblegen(
   try {
     await k.fs.scanUebernehmen(scan.ordner, scan.datei, k.ordner, ziel, daten);
   } catch (e) {
-    // liegt die Datei trotzdem im Projekt (z. B. Scan nicht löschbar), ist das ein Teilerfolg: Datei eintragen
-    if (!(await k.fs.lies(k.ordner, ziel).catch(() => null))) throw e;
+    // liegt die Datei trotzdem vollständig im Projekt (z. B. Scan nicht löschbar), ist das ein Teilerfolg: Datei
+    // eintragen. Eine abgebrochene oder fremde Datei gleichen Namens zählt nicht – sonst stünde sie als Rechnung da.
+    const angekommen = await k.fs.lies(k.ordner, ziel).catch(() => null);
+    const erwartet = daten ?? (await k.fs.lies(scan.ordner, scan.datei).catch(() => null))?.daten;
+    if (!angekommen || !erwartet || !gleicheBytes(angekommen.daten, erwartet)) throw e;
     warnung = e instanceof Error ? e.message : String(e);
   }
   try {

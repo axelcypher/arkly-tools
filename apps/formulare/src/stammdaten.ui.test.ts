@@ -16,6 +16,7 @@ import { createProject, leereMeta } from '@core/model';
 import { cp1252Schreiben } from './forma/cp1252';
 import type { Projektkarte } from './forma/projektkarte';
 import { useAntrag } from './antragStore';
+import { useEinrichten } from './einrichten';
 import { useFormulare } from './store';
 import { VORGABE_NAMENSSCHEMA } from '@core/namensschema';
 
@@ -291,6 +292,45 @@ describe('Formular einrichten', () => {
     expect(useFormulare.getState().profile['nw019999|2026A'].gruppen).toBeUndefined();
   });
 
+  it('„Feld im Formular wählen“: nicht das Feld selbst; inzwischen Eingestelltes bleibt; eine andere Auswahl beendet es', async () => {
+    const host = await oeffnen();
+    const profil = () => useFormulare.getState().profile['nw019999|2026A'];
+    await einrichtenUmschalten(host);
+    await klick(imFormular(host, '0:Memo1'));
+    // das Feld selbst: abgewiesen, mit Meldung
+    await klick(knopf(panel(host), 'Feld im Formular wählen'));
+    await klick(imFormular(host, '0:Memo1'));
+    expect(profil()).toBeUndefined();
+    expect(useFormulare.getState().meldung?.text).toContain('nicht von sich selbst abhängen');
+    // während des Wählens anderes eingestellt (hier wie aus einem zweiten Klick): es bleibt
+    await klick(knopf(panel(host), 'Feld im Formular wählen'));
+    const waehlen = useEinrichten.getState().waehlen!;
+    act(() => useFormulare.getState().profilSetzen('nw019999|2026A', { abschnitte: {}, zaehlt: {}, feldTitel: { '0:Memo3': 'Ort' } }));
+    act(() => waehlen('0:CheckBox1'));
+    expect(profil().feldTitel).toEqual({ '0:Memo3': 'Ort' });
+    expect(Object.keys(profil().bedingungen ?? {})).toEqual(['0:Memo1']);
+    // andere Auswahl: der nächste Klick wählt aus, statt die Bedingung des vorigen zu setzen
+    await klick(knopf(panel(host), 'Feld im Formular wählen'));
+    await klick(imBaum(host, 'a:0:Panel1'));
+    expect(useEinrichten.getState().waehlen).toBeNull();
+  });
+
+  it('Bedingung „ist gleich …“ auf ein Kästchen umgestellt (Feld im Formular gewählt): wird „ist angekreuzt“', async () => {
+    const host = await oeffnen();
+    act(() =>
+      useFormulare.getState().profilSetzen('nw019999|2026A', {
+        abschnitte: {},
+        zaehlt: {},
+        bedingungen: { '0:Memo1': { art: 'gruppe', op: 'und', teile: [{ art: 'feld', feld: '0:Memo3', pruefung: 'gleich', wert: 'Soest' }] } },
+      }),
+    );
+    await einrichtenUmschalten(host);
+    await klick(imFormular(host, '0:Memo1'));
+    await klick(knopfMit(panel(host), 'Feld im Formular wählen'));
+    await klick(imFormular(host, '0:CheckBox1'));
+    expect(useFormulare.getState().profile['nw019999|2026A'].bedingungen).toEqual({ '0:Memo1': { art: 'gruppe', op: 'und', teile: [{ art: 'feld', feld: '0:CheckBox1', pruefung: 'ausgefuellt' }] } });
+  });
+
   it('Gruppen verschachteln: Untergruppe aus Feldern einer Gruppe, „Teil von“, zwei Gruppen im Baum gruppieren und wieder auflösen', async () => {
     const host = await oeffnen();
     const gruppen = () => useFormulare.getState().profile['nw019999|2026A']?.gruppen;
@@ -562,7 +602,7 @@ describe('Projektdatei (.oap) als Quelle der Projektstammdaten', () => {
     act(() => void host.querySelector<HTMLSelectElement>('select[aria-label="Projektdatei"]')!.dispatchEvent(new Event('change', { bubbles: true })));
     await warte();
     expect(useFormulare.getState().oap).toMatchObject({ pfad: 'Planung/Berechnungen/Variante.oap' });
-    expect(useFormulare.getState().oapWahl).toEqual({ BS9: 'Planung/Berechnungen/Variante.oap' });
+    expect(useFormulare.getState().oapWahl).toEqual({ 'C:/FORMA|BS9': 'Planung/Berechnungen/Variante.oap' });
   });
 
   it('fehlt die Projektdatei, legt sie der Stammdaten-Dialog an – vorbelegt aus der Projektkarte, am gemeinsamen Ort', async () => {

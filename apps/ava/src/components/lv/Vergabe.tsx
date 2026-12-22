@@ -6,7 +6,9 @@ import { abstandText, summen } from '../../lv/rechnen';
 import type { PruefZeile, Vergabe, VergabeBieter } from '../../lv/vergabe';
 import { begruendungVorschlag, mitAuftrag, pruefung, vergabeBieterSetzen, vergabeSetzen, vergabeVon, vorschlagBieter, ABWEICHEND } from '../../lv/vergabe';
 import { datumDE, euro } from '../../abrechnung/pruefung';
+import { verwaisteVergaben } from '../../lv/verwaist';
 import { useAva } from '../../store';
+import { useVorhandeneLvs, VerwaistHinweis } from './Verwaist';
 import { Angabe, DatumEingabe, Feld, TextEingabe, ZahlEingabe, zahlDE } from '../eingaben';
 import { Druck } from '../Druck';
 
@@ -71,6 +73,10 @@ export function VergabeAnsicht() {
   const gewaehlt = zeilen.find((z) => z.id === angabenFuer);
   const vz = zeilen.find((z) => z.id === vorschlag);
   const nurAslv = offen.format === 'aslv';
+  const vergaben = useAva((x) => x.projekt?.ava.vergaben);
+  const vorhanden = useVorhandeneLvs();
+  const verwaist = vorhanden ? verwaisteVergaben(vergaben, offen.gewerk, vorhanden) : [];
+  const belegt = (vergaben ?? []).some((x) => !!x && typeof x === 'object' && (x as Vergabe).gewerk === offen.gewerk && (x as Vergabe).lv === offen.datei.pfad);
 
   const termin = (patch: Partial<Vergabe['termin']>) => void schreiben((x) => ({ ...x, termin: { ...x.termin, ...patch } }));
   const bieter = (z: PruefZeile, patch: Partial<VergabeBieter>) => void schreiben((x) => vergabeBieterSetzen(x, z.id, z.name, patch));
@@ -85,6 +91,9 @@ export function VergabeAnsicht() {
 
   return (
     <div className="ava-vergabe">
+      {verwaist.map((x) => (
+        <VerwaistHinweis key={x} was="Vergabe" lv={x} belegt={belegt ? 'zu diesem LV sind schon Angaben zur Vergabe eingetragen; erst diese leeren.' : null} />
+      ))}
       <section className="ava-abschnitt">
         <h3>Öffnungstermin</h3>
         <div className="feldraster">

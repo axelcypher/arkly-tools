@@ -6,6 +6,7 @@ import {
   allgemeinAus,
   konfigAendern,
   konfigLesen,
+  KonfigNichtErreichbar,
   konfigOrt,
   konfigBeobachten,
   konfigOrtBeobachten,
@@ -135,9 +136,12 @@ interface OrdnerState {
   setStammordner: (p: string) => void;
   setVorlagenordner: (p: string) => void;
   setAllgemein: (patch: Partial<AllgemeineEinstellungen>) => void;
-  /** Einstellungen aus dem Konfigurationsordner laden (beim Start) */
+  /**
+   * Einstellungen aus dem Konfigurationsordner laden (beim Start und nach jedem Wechsel des Orts bzw. Zustands). Noch
+   * nicht gespeicherte eigene Änderungen (Struktur, Vorlagenordner) bleiben dabei erhalten: Sie werden am neuen Ort
+   * geschrieben, sobald das geht, bzw. als Konflikt gemeldet, wenn dort inzwischen etwas anderes steht.
+   */
   konfigLaden: () => Promise<void>;
-  /** anderen Konfigurationsordner wählen (null = lokal); fehlende Bereiche werden mitgenommen */
   /** Desktop: Vorlagenordner (neu) einlesen */
   ladeVorlagen: () => Promise<void>;
   /** Browser: über den Dateidialog gewählter Vorlagenordner */
@@ -225,8 +229,11 @@ const eigenesMit = (roh: Record<string, unknown>, struktur: Struktur, vorlagenor
 export const useOrdner = create<OrdnerState>()((set, get) => {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let schreiben: Promise<void> = Promise.resolve();
+  /** angestoßene, noch nicht beendete Schreibvorgänge der Struktur */
+  let schreibtGerade = 0;
   /** jetzt schreiben – nur, wenn die Datei seit dem Lesen unverändert ist; sonst Konflikt melden */
   const jetztSpeichern = (): Promise<void> => {
+    schreibtGerade++;
     schreiben = schreiben.then(async () => {
       const { struktur, vorlagenordner, konfigStandEigen, konflikt, strukturFehler, rohEigen } = get();
       if (konflikt || strukturFehler) return;
@@ -234,10 +241,19 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
         const wert = eigenesMit(rohEigen, struktur, vorlagenordner);
         const r = await konfigSchreibenWennUnveraendert(BEREICH, wert, konfigStandEigen);
         if (r.ok) set({ konfigStandEigen: r.stand, rohEigen: wert, strukturNichtGeschrieben: null, ...gespeichert() });
-        else set({ konflikt: { roh: r.aktuell } });
+        else {
+          // Netzlaufwerk eben weggefallen: verglichen wurde mit der lokalen Kopie (fehlt sie oder ist sie älter, weicht sie
+          // ab) – das ist kein Konflikt mit einem anderen Rechner, es ließ sich nur nicht schreiben
+          const ort = await konfigOrt();
+          if (ort?.notbetrieb) throw new KonfigNichtErreichbar(ort.ordner);
+          set({ konflikt: { roh: r.aktuell } });
+        }
       } catch (e) {
         set({ konfigFehler: `${NICHT_GESPEICHERT}: ${fehlertext(e)}`, strukturNichtGeschrieben: fehlertext(e) });
       }
+    });
+    schreiben = schreiben.finally(() => {
+      schreibtGerade--;
     });
     return schreiben;
   };
@@ -255,6 +271,8 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
     timer = null;
     return jetztSpeichern();
   };
+  /** eigene Änderungen an der Struktur, die (noch) nicht in projektordner.json stehen – ein Neuladen darf sie nicht ersetzen */
+  const eigenesOffen = () => !!timer || schreibtGerade > 0 || get().strukturNichtGeschrieben !== null || get().konflikt !== null;
   const strukturSchreiben = async () => {
     await speichernJetzt();
     if (get().strukturNichtGeschrieben) await jetztSpeichern();
@@ -288,6 +306,8 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
   let nochmalLaden = false;
   const konfigLadenJetzt = async () => {
     try {
+      // ein laufendes Schreiben abwarten – sonst gälte gleich ein veralteter Stand
+      await schreiben;
       const [rohAllgemein, rohEigenGelesen] = await Promise.all([konfigLesen('allgemein'), konfigLesen(BEREICH)]);
       // nach dem Lesen: Fällt das Netzlaufwerk dabei weg, gilt schon der Notbetrieb
       const ort = await konfigOrt();
@@ -298,6 +318,32 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
         const oap = alterOapPfad(lokal.struktur);
         await allgemeinAendern({ projekte: anfang.allgemein.projekte, ...(oap ? { oapPfad: oap } : {}) });
       }
+      if (eigenesOffen()) {
+        // Netzlaufwerk weg oder wieder da, anderer Ort: die eigene, noch nicht gespeicherte Fassung bleibt. Der Stand
+        // (`konfigStandEigen`) bleibt der, von dem sie ausgeht – steht am Ort etwas anderes, meldet das Schreiben den Konflikt
+        const { konfigFehler, konflikt } = get();
+        const allgemein = allgemeinAus(rohAllgemein ?? (darfSchreiben ? await konfigLesen('allgemein') : null));
+        set({
+          konfig: ort,
+          // die Meldung „nicht gespeichert“ gilt weiter, bis das Schreiben gelingt
+          konfigFehler: konfigFehler?.startsWith(NICHT_GESPEICHERT) ? konfigFehler : null,
+          allgemein,
+          stammordner: allgemein.projekte[0] ?? '',
+          // offener Konflikt: entschieden wird über das, was jetzt dort steht
+          ...(konflikt && darfSchreiben && rohEigenGelesen != null && konfigStand(rohEigenGelesen) !== konfigStand(konflikt.roh) ? { konflikt: { roh: rohEigenGelesen } } : {}),
+          // am (neuen) Ort gibt es die Datei nicht: sie wird mit der eigenen Fassung angelegt
+          ...(!konflikt && darfSchreiben && rohEigenGelesen == null ? { konfigStandEigen: null } : {}),
+          geladen: true,
+        });
+        // wieder erreichbar: ein gescheitertes Schreiben nachholen (ein verzögertes folgt von selbst)
+        if (darfSchreiben && !get().konflikt && !timer) {
+          await jetztSpeichern();
+          const s = get();
+          // das Ordnerschema für alle Apps ließ sich im Notbetrieb ebenfalls nicht schreiben
+          if (!s.konflikt && s.strukturNichtGeschrieben === null && !s.strukturFehler && s.struktur.ordnername !== s.allgemein.ordnerSchema) allgemeinSetzen({ ordnerSchema: s.struktur.ordnername });
+        }
+        return;
+      }
       const anfangEigen = { struktur: anfang.struktur, vorlagenordner: anfang.vorlagenordner };
       let rohEigen = rohEigenGelesen;
       if (rohEigen == null && darfSchreiben) {
@@ -306,10 +352,16 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
         rohEigen = r.ok ? anfangEigen : r.aktuell;
       }
       const allgemein = rohAllgemein == null && darfSchreiben ? allgemeinAus(await konfigLesen('allgemein')) : allgemeinAus(rohAllgemein);
+      // während des Lesens hier geändert: noch einmal von vorn – die eigene Änderung bleibt (oben)
+      if (eigenesOffen()) {
+        nochmalLaden = true;
+        return;
+      }
       const eigen = rohEigen ?? anfangEigen;
       set({
         konfig: ort,
-        konfigFehler: null,
+        // Notbetrieb: die Meldung „nicht gespeichert“ bleibt stehen – sie erklärt, warum wieder der alte Wert gilt
+        konfigFehler: ort?.notbetrieb && get().konfigFehler?.startsWith(NICHT_GESPEICHERT) ? get().konfigFehler : null,
         allgemein,
         stammordner: allgemein.projekte[0] ?? '',
         ...eigenAus(eigen),
@@ -352,7 +404,8 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
       // Schutz vor versehentlichem Leeren über die Textansicht; im Baum lassen sich alle Ordner einzeln löschen
       if (!ordner.length) return LEERE_ORDNERLISTE;
       await get().strukturErsetzen({ ...get().struktur, ordner }, 'Ordnerliste übernommen.');
-      set({ ordnerEntwurf: null });
+      // während des Sicherns weitergetippt: der neuere Entwurf bleibt
+      if (get().ordnerEntwurf === entwurf) set({ ordnerEntwurf: null });
       return null;
     },
     rueckgaengig: null,
@@ -363,13 +416,19 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
       eigeneSpeichern();
     },
     strukturErsetzen: async (neu, grund, { sicherung = true } = {}) => {
-      const { struktur: alt, vorlagenordner, strukturFehler, strukturRoh } = get();
-      if (sicherung || strukturFehler) {
+      let vorher = get();
+      for (let gesichert = !sicherung && !vorher.strukturFehler; !gesichert; ) {
+        const { struktur, vorlagenordner, strukturFehler, strukturRoh } = vorher;
         // eine unlesbare Struktur wird so gesichert, wie sie in der Datei steht (ein leerer Wert eingepackt – Sicherungen
         // ohne Inhalt gelten als ungültig)
-        const inhalt = { struktur: (strukturFehler ? strukturRoh || { inhalt: strukturRoh } : alt) as Struktur, vorlagenordner };
+        const inhalt = { struktur: (strukturFehler ? strukturRoh || { inhalt: strukturRoh } : struktur) as Struktur, vorlagenordner };
         await sichern(inhalt, grund, 'Die Sicherung der bisherigen Struktur ließ sich nicht anlegen – die Struktur bleibt unverändert.');
+        // während des Sicherns geändert (langsames Netz): auch diesen Stand sichern, bevor er ersetzt wird
+        const jetzt = get();
+        gesichert = jetzt.struktur === struktur && jetzt.strukturFehler === strukturFehler;
+        vorher = jetzt;
       }
+      const { struktur: alt, strukturFehler } = vorher;
       // die unlesbare Fassung lässt sich nicht „rückgängig“ herstellen – sie liegt in den Sicherungen
       set({ struktur: neu, strukturFehler: null, strukturRoh: null, rueckgaengig: strukturFehler ? null : { struktur: alt, text: grund } });
       eigeneSpeichern();
@@ -496,7 +555,8 @@ useOrdner.subscribe((s, vorher) => {
 
 // Speicherort der Einstellungen (core, für alle Apps): vor dem Wechsel Ausstehendes speichern, danach neu lesen –
 // auch nach einem Wechsel in einem anderen Fenster und wenn das Netzlaufwerk wieder erreichbar ist
-konfigVorWechsel(() => useOrdner.getState().speichernJetzt());
+// (auch ein vorher gescheitertes Schreiben erneut versuchen)
+konfigVorWechsel(() => useOrdner.getState().strukturSchreiben());
 // vor dem Ende von Fenster bzw. Tab (Schließen, Andocken, Herauslösen, Update): ein verzögertes Schreiben sofort ausführen und
 // abwarten – auch ohne gemeldete ungespeicherte Änderungen. Mehrfach aufgerufen („Weiter warten“, „Erneut versuchen“), wartet
 // strukturSchreiben ein laufendes Schreiben ab bzw. versucht ein gescheitertes erneut.

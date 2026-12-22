@@ -7,7 +7,7 @@ erhalten.
 
 ## Arbeitsweise
 
-- **Einstieg:** Ohne Gebäude und Lageplan-Flächen zeigt die App nur die Einstiegskarte (Projekt wählen, Datei öffnen –
+- **Einstieg:** Ohne Gebäude und Lageplan (Flächen, Grundstücksgrenze, Unterlage) zeigt die App nur die Einstiegskarte (Projekt wählen, Datei öffnen –
   auch IFC –, Neues Projekt = mit leerem Lageplan beginnen); Festsetzungen, Plan und Nachweis erscheinen danach.
   Nach jedem Öffnen erscheint die Ansicht, auch bei einem Projekt ohne Gebäude; dann sagt ein Hinweis oben, dass
   der Gebäudeumriss aus QUADRIO oder einem IFC-Modell kommt. Der IFC-Bericht ist nur dann gelb, wenn er etwas
@@ -35,7 +35,8 @@ erhalten.
   neu aufzusetzen. Geschosse, Räume und Lageplan-Flächen werden über ihre IFC-GlobalId zugeordnet (ältere Projekte
   über Nummer/Name bzw. Überdeckung). Felder, die seit dem letzten Import nicht von Hand geändert wurden, übernehmen
   den neuen IFC-Wert; von Hand geänderte bleiben erhalten – hat sich auch das IFC geändert, meldet der Bericht
-  einen Konflikt. Festsetzungen, Einstufungen und Nutzungen bleiben unberührt.
+  einen Konflikt. Festsetzungen, Einstufungen und Nutzungen bleiben unberührt. Wird währenddessen weitergearbeitet oder
+  ein anderes Projekt geöffnet, verwirft TERRIO das Ergebnis mit einer Meldung, statt etwas zu überschreiben.
 - **Regeln nachschlagen:** „Berechnungsregeln …“ im Menü „Darstellung und Hilfe“ der Titelleiste bzw. F1 öffnet das Nachschlagewerk mit den
   angewandten Vorschriften (Zitat, Fundstelle, Link, Suche); die `?`-Knöpfe an den Abschnitten zeigen nur die
   dort maßgebenden Regeln. In TERRIO zeigt es nur die eigenen Regeln (keine WoFlV); die Suche findet § 19
@@ -115,6 +116,18 @@ sich übersteuern, maßgebend ist die Planurkunde. Ohne Datum gilt das aktuelle 
 | BauO NW 1962/1970 | 01.10.1962 – 31.12.1984 | vollständig über der festgelegten Geländeoberfläche und auf mindestens zwei Dritteln der eigenen Grundfläche die lichte Höhe für Aufenthaltsräume (2,50 m; im Einfamilienhaus und im Dachraum 2,30 m). Kellergeschosse, die im Mittel mehr als 1,40 m über das Gelände ragen, werden angerechnet. |
 | BauO NW 1984/1995, BauO NRW 2000 | 01.01.1985 – 31.12.2018 | Deckenoberkante im Mittel mehr als 1,60 m über Gelände und Höhe mindestens 2,30 m (bis OK Fußboden darüber bzw. OK Dachhaut). Geneigte Dachflächen: über mehr als drei Viertel der eigenen Grundfläche; Staffelgeschoss (nur das oberste Geschoss, zurückgesetzt gegenüber einem oberirdischen Geschoss darunter): über mehr als zwei Drittel der Grundfläche darunter. |
 | BauO NRW 2018 | ab 01.01.2019 | Deckenoberkante im Mittel mehr als 1,60 m über Gelände und lichte Höhe mindestens 2,30 m über mehr als drei Viertel der Grundfläche des Geschosses darunter. Fällt ein Geschoss nur wegen eines größeren Geschosses darunter durch (z. B. EG über Tiefgarage), steht ein Hinweis im Nachweis. |
+
+**Geschoss darüber und darunter:** Als Geschoss über bzw. unter einem anderen gilt nur, was mindestens 1,50 m höher bzw.
+tiefer liegt und sich im Grundriss überdeckt (mindestens 10 % der kleineren Fläche). Ein Anbau daneben mit etwas anderem
+Fußboden (Höhenversatz, Split-Level) ist kein Geschoss darüber; mehrere Geschosse unmittelbar darunter zählen als
+Bezugsfläche zusammen. Die 1,50 m und 10 % sind Festlegungen des Tools, keine Werte der Bauordnung – im Zweifel das
+Vollgeschoss von Hand festlegen.
+
+- **Zahl der Vollgeschosse nebeneinander:** Liegen Geschosse nebeneinander, zeigt der Nachweis die Zahl aller
+  Vollgeschosse. Kommt die Prüfung mit den höchstens übereinanderliegenden zu einem anderen Ergebnis, steht „prüfen“ mit Hinweis.
+- **Geschosshöhe unklar:** Frühere IFC-Importe trugen bei Geschossen nebeneinander den Höhenversatz (z. B. 0,30 m) als
+  Geschosshöhe ein. Solche Geschosse stehen auf „prüfen“, die Geschossfläche wird ohne und mit ihnen angegeben;
+  Geschosshöhe in QUADRIO berichtigen oder das Vollgeschoss festlegen.
 
 Grundflächen und Höhenraster der Vollgeschossprüfung rechnen nach Außenmaßen ohne Balkone, Loggien und Terrassen:
 nur Umrisse mit Raumumschließung R (§ 2 Abs. 6 BauO NRW 2018, § 2 Abs. 5 BauO NRW 2000).
@@ -241,6 +254,9 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
 - **Absolute GR und GR II (BauNVO 1990):** Ist die Grundfläche absolut festgesetzt, wird auch die GR II geprüft:
   höchstens 1,5 × GR, höchstens bis zu einer GRZ von 0,8, nie unter der GR selbst (§ 19 Abs. 4 Satz 2); eine
   festgesetzte „GRZ II höchstens“ (Satz 3) geht vor – eigene Karte, Zeile im Druck und Platzhalter `gr2_absolut`.
+  Absolute GR, GR II und GF stehen wie die Kennzahlen ohne und mit ungeklärten Flächen („bis …“); wären sie erst mit
+  ihnen überschritten, lautet das Ergebnis „prüfen“. Ohne Grundstücksfläche lässt sich die Grenze von 0,8 nicht
+  prüfen: Liegt die GR II über der GR, steht „prüfen“.
 - **Zu prüfende Aufenthaltsräume:** Räume, die nach Nutzung Aufenthaltsräume sind, aber die lichte Höhe nicht
   erreichen, sind zum Aufenthalt bestimmt (§ 2 Abs. 7 BauO NRW) und zählen vor 1990 zur Geschossfläche. Die GFZ steht
   deshalb ohne und mit ihnen („mit zu prüfenden Räumen bis …“, Rechenweg, Drucknotiz), Status „prüfen“, wenn sie
@@ -292,7 +308,8 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   0,30 m, einstellbar; gilt für Dach und Decken).
 - **Terrassen und offene Fälle:** Unter „Einstufung offener Fälle“ lässt sich nach BauNVO 1990 außer „zählt zur
   GRZ II“ (Vorgabe, wenn die Fläche zählt) und „zählt nicht“ auch „zählt zur Hauptanlage (GRZ I)“ wählen – z. B. für
-  eine angebaute, ebenerdige Terrasse, die viele Bauaufsichten der Hauptanlage zurechnen.
+  eine angebaute, ebenerdige Terrasse, die viele Bauaufsichten der Hauptanlage zurechnen. Die Liste enthält jeden
+  offenen Fall des Nachweises, auch Gebäudeteile, Kellergeschosse außerhalb der Hauptanlage und Garagen in MK, GE, GI (1962).
 - **Gebäudeteile:** Hat ein Geschoss mehrere Umrisse (z. B. eine im IFC modellierte angebaute Garage), lassen sie sich
   unter „Gebäudeteile“ als „Garage / Carport“ oder „Nebenanlage“ kennzeichnen. Sie zählen dann nicht zur
   Hauptanlage, sondern wie eine Lageplan-Fläche dieser Nutzung (§ 19 Abs. 4 BauNVO 1990, § 21a 1968/1977 bzw.
@@ -372,7 +389,11 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   Projekt mitgespeichert, aber getrennt von dessen Vorlage.
   - Im Standardlayout sind die Kennzahlen Formeln aus den Zellen (GRZ = Grundfläche / Grundstücksfläche), dazu die
     zulässige Fläche (zulässig × Grundstücksfläche) und das Ergebnis als Vergleich – Prüfer können nachrechnen.
-    Die offene Spanne steht als eigene Zeile „GRZ II bei Anrechnung offener Flächen“.
+    Die offene Spanne steht als eigene Zeile „… mit ungeklärten Flächen („prüfen“)“ bzw. „GFZ mit zu prüfenden
+    Aufenthaltsräumen“; das Ergebnis bezieht sie ein und ist damit dasselbe wie in App und Druck.
+    Absolute Festsetzungen, BMZ und ein Kellergeschoss außerhalb der Hauptanlage haben eigene Zeilen; gibt es mehrere
+    Varianten, nennt der Kopf die gewählte. Eigene Vorlagen, die aus einer älteren Muster-Vorlage entstanden sind,
+    behalten deren Formeln – die Muster-Vorlage neu erzeugen oder das Ergebnis über `{{grz.status}}` usw. ausgeben.
   - Die Lageplan-Flächen haben die Spalten „eindeutig“ und „angerechnet“; die Summe über „eindeutig“ ist der Wert
     der App (keine doppelt gezählten Überlagerungen).
 

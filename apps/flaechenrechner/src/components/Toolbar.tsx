@@ -1,4 +1,4 @@
-import { eingabeAbschliessen } from '@core/platform/eingabe';
+import { dialogOffen, eingabeAbschliessen } from '@core/platform/eingabe';
 import { APP_NAMEN } from '@core/appNamen';
 import { useEffect } from 'react';
 import { computeProject } from '@core/calc';
@@ -112,7 +112,7 @@ export function Toolbar() {
 
   const onSave = (unter = false) => projektSpeichernAktion(unter);
 
-  // Strg+S / Strg+Umschalt+S / Strg+O
+  // Strg+S / Strg+Umschalt+S überall (übernimmt ein offenes Feld), Strg+O nicht hinter einem Dialog – wie in den anderen Apps
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -122,7 +122,7 @@ export function Toolbar() {
         void onSave(e.shiftKey);
       } else if (k === 'o') {
         e.preventDefault();
-        void onOpen();
+        if (!dialogOffen()) void onOpen();
       }
     };
     window.addEventListener('keydown', onKey);

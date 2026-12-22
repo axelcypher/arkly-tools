@@ -16,7 +16,6 @@ import {
   abrechnungsSumme,
   aufmassSetzen,
   aufmassVon,
-  aufmassZuordnen,
   MENGENERMITTLUNG,
   mengenJeOz,
   mengenUebernehmen,
@@ -29,6 +28,7 @@ import { gewerkOrdner, useAva } from '../../store';
 import { vollerPfad } from '../../dateien';
 import { aufmassAusGaeb, gaebAufmassLesen, x31Schreiben } from '../../format/gaebAufmass';
 import { ozBreite } from '../lv/LvEditor';
+import { useVorhandeneLvs, VerwaistHinweis } from '../lv/Verwaist';
 import { AnsichtKarte } from '../AnsichtKarte';
 import { DatumEingabe, TextEingabe, zahlDE } from '../eingaben';
 
@@ -89,9 +89,8 @@ export function AufmassAnsicht() {
   const auswahl = zeilen.find((z) => z.pos.id === gewaehlt) ?? null;
   // dieselben Gründe, aus denen die OZ fest sind: verschickt, Angebote, Auftrag, Nachträge
   const mengenFest = ozFestGrund(lv)?.replace('die OZ bleiben fest', 'die LV-Mengen bleiben fest') ?? null;
-  // das offene LV zählt immer als vorhanden (auch wenn die Projektstruktur gerade nicht aktuell ist)
-  const vorhandeneLvs = [...(gewerkOrdner(projekt, gewerk)?.lvs.map((l) => l.pfad) ?? []), pfad];
-  const verwaist = useMemo(() => verwaisteAufmasse(projekt.ava.aufmasse, gewerk, vorhandeneLvs), [projekt.ava.aufmasse, gewerk, vorhandeneLvs.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vorhandeneLvs = useVorhandeneLvs();
+  const verwaist = useMemo(() => (vorhandeneLvs ? verwaisteAufmasse(projekt.ava.aufmasse, gewerk, vorhandeneLvs) : []), [projekt.ava.aufmasse, gewerk, vorhandeneLvs?.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Aufmaß auf dem frischen Stand der Projektdatei ändern */
   const schreiben = (f: (x: Aufmass) => Aufmass) =>
@@ -444,27 +443,13 @@ export function AufmassAnsicht() {
       >
         {abrechnen && !lv.auftrag && <div className="meldung warnung ava-aufmass-meldung">Noch kein Auftrag vermerkt – gerechnet wird mit den Preisen des Kostenansatzes.</div>}
         {verwaist.map((v) => (
-          <div key={v.lv} className="meldung warnung ava-aufmass-meldung ava-aufmass-vorschlag">
-            <span>
-              Aufmaß zur LV-Datei „{v.lv}“, die es nicht mehr gibt (umbenannt oder verschoben?): {anzahl(v.zeilen.length, 'Zeile', 'Zeilen')},{' '}
-              {anzahl(v.staende.length, 'Abrechnungsstand', 'Abrechnungsstände')}
-              {a.zeilen.length || a.staende.length ? ' – dieses LV hat schon ein Aufmaß; erst dessen Stände löschen.' : '.'}
-            </span>
-            <button
-              type="button"
-              className="small"
-              disabled={a.zeilen.length > 0 || a.staende.length > 0}
-              title={a.zeilen.length || a.staende.length ? 'Dieses LV hat schon ein Aufmaß – erst dessen Stände löschen' : `Dem LV „${pfad}“ zuordnen`}
-              onClick={() =>
-                void useAva
-                  .getState()
-                  .avaAendern((ava) => ({ ...ava, aufmasse: aufmassZuordnen(ava.aufmasse, gewerk, v.lv, pfad) }))
-                  .catch((e) => meldung('Nicht gespeichert', 'Die Projektdatei ließ sich nicht schreiben.', e))
-              }
-            >
-              Diesem LV zuordnen
-            </button>
-          </div>
+          <VerwaistHinweis
+            key={v.lv}
+            was="Aufmaß"
+            lv={v.lv}
+            umfang={`${anzahl(v.zeilen.length, 'Zeile', 'Zeilen')}, ${anzahl(v.staende.length, 'Abrechnungsstand', 'Abrechnungsstände')}`}
+            belegt={a.zeilen.length || a.staende.length ? 'dieses LV hat schon ein Aufmaß; erst dessen Stände löschen.' : null}
+          />
         ))}
         <div className="ava-lv-tabelle" ref={tabelle} tabIndex={0} onKeyDown={tasten} aria-label="Positionen mit Mengen – ↑/↓ wählen, rechts die Aufmaßzeilen">
           <table className="summary-table text fest waehlbar ava-lv-zeilen ava-aufmass-zeilen" style={{ '--ava-oz-breite': `${ozBreite(lv)}ch` } as React.CSSProperties}>

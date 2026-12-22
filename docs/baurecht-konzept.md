@@ -122,7 +122,8 @@ Am 12.11.2026 geprüft:
 
 - **Cache im gemeinsamen Konfigurationsordner** (`konfig_basis`, `recht/`): für alle Apps und alle Projekte des Büros
   gleich, Formulare liest daraus ebenfalls.
-- Je Norm eine Liste der Fassungen; **jede Fassung wird nur einmal geschrieben und nie geändert**
+- Je Norm eine Liste der Fassungen; **ihr Text wird nie geändert** (fortgeschrieben werden
+  nur die Angaben der Quelle dazu: gültig ab/bis, aufgehoben, angekündigte Fassungen)
   (`<norm>/<gültig-ab>.json` im heutigen Format `Gesetz`/`Paragraf`, erweitert um `gueltigAb`, `gueltigBis`,
   `abgerufen`, `quelle` und die **Prüfsumme je Absatz**). Alte Fassungen bleiben: Festlegungen und Protokolle
   verweisen darauf, und historische Fassungen (BauNVO 1962/1968/1977/1990) werden gebraucht.

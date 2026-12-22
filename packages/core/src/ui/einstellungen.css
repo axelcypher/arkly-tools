@@ -1,0 +1,100 @@
+/* Einstellungsdialog, Ergänzungen zu base.css (.einst-…): Namensschema, Büroprofil, Übernahme alter Werte */
+
+.einst-namensschema {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.einst-namensschema h6 {
+  margin: var(--s2) 0 0;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.einst-namensschema p {
+  margin: 0;
+}
+/* zwei Spalten nur, wenn beide breit genug für „Plannummer bzw. Dokumentnummer“ sind – sonst untereinander */
+.einst-stellen {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--s2);
+}
+.einst-stellen label,
+.einst-index {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.einst-index input {
+  width: 80px;
+}
+.einst-kuerzel p {
+  margin: 2px 0 var(--s1);
+}
+.einst-kuerzel-tabelle {
+  table-layout: fixed;
+  margin-bottom: var(--s1);
+}
+.einst-kuerzel-spalte {
+  width: 76px;
+}
+/* Schreibweisen: Platz für „BVA, BAUVORANF“ */
+.einst-kuerzel-zusatz {
+  width: 140px;
+}
+.einst-kuerzel-lph {
+  width: 72px;
+}
+.einst-kuerzel-weg {
+  width: 32px;
+}
+.einst-kuerzel-tabelle input {
+  width: 100%;
+  min-width: 0;
+}
+.einst-kuerzel-tabelle td:first-child input {
+  text-transform: uppercase;
+}
+.einst-kuerzel-tabelle td:first-child input::placeholder {
+  text-transform: none;
+}
+.einst-kuerzel-neu input {
+  border-style: dashed;
+}
+.einst-eintrag-kopf > h5 {
+  margin: 0;
+  font-size: inherit;
+}
+
+/* Datei mit „Wählen …“ (Logo, Briefbogen) */
+.einst-datei {
+  display: flex;
+  gap: var(--s2);
+}
+.einst-datei > input {
+  flex: 1;
+  min-width: 0;
+}
+.einst-kurz {
+  max-width: 120px;
+}
+
+/* gewählte Antwort bei abweichenden alten Angaben (gilt erst mit „Übernehmen“) */
+.einst-abweichung button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.einst-lesefehler {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.einst-lesefehler > p {
+  margin: 0;
+}

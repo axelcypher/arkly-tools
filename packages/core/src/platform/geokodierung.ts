@@ -36,7 +36,11 @@ export const koordinatenVeraltet = (m: ProjectMeta) => abfragbar(m.adresse) && m
 /** Koordinaten für QGIS kopieren: „Ost, Nord“ mit Punkt als Dezimalzeichen, dazu das Bezugssystem */
 export const koordinatenFuerQgis = (k: Pick<Koordinaten, 'ost' | 'nord'>) => `${k.ost.toFixed(2)}, ${k.nord.toFixed(2)}`;
 
-const heute = () => new Date().toISOString().slice(0, 10);
+/** Datum am Ort des Rechners – nicht UTC, das kurz nach Mitternacht noch gestern ist */
+const heute = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 /** Abfrage beim Dienst; null, wenn nichts gefunden wurde. Wirft bei Netz- oder Dienstfehlern. */
 export async function koordinatenAbfragen(a: Anschrift, signal?: AbortSignal): Promise<Koordinaten | null> {
@@ -69,25 +73,29 @@ export async function koordinatenAbfragen(a: Anschrift, signal?: AbortSignal): P
 /**
  * Stammdaten mit Koordinaten zur aktuellen Adresse: fragt nur, wenn die Adresse abfragbar ist und sich seit der
  * letzten Abfrage geändert hat. Findet der Dienst nichts oder ist er nicht erreichbar, entfallen veraltete
- * Koordinaten (eine alte Lage zur neuen Adresse wäre irreführend); `hinweis` sagt dann, warum.
+ * Koordinaten (eine alte Lage zur neuen Adresse wäre irreführend); `hinweis` sagt dann, warum. Mit `erzwingen` („Neu
+ * abfragen“) auch bei unveränderter Adresse – scheitert das, bleiben die bisherigen, sie gehören zu dieser Adresse.
  */
-export async function mitKoordinaten(m: ProjectMeta, zeitlimit = 8000): Promise<{ meta: ProjectMeta; hinweis?: string }> {
-  if (!koordinatenVeraltet(m) || !abruf) return { meta: m };
+export async function mitKoordinaten(m: ProjectMeta, zeitlimit = 8000, erzwingen = false): Promise<{ meta: ProjectMeta; hinweis?: string }> {
+  const veraltet = koordinatenVeraltet(m);
+  if ((!veraltet && !(erzwingen && abfragbar(m.adresse))) || !abruf) return { meta: m };
   const ab = typeof AbortController === 'function' ? new AbortController() : null;
   const uhr = ab ? setTimeout(() => ab.abort(), zeitlimit) : null;
+  const bleibt = !veraltet && m.koordinaten ? ' Die bisherigen bleiben.' : '';
   const ohne = (): ProjectMeta => {
+    if (bleibt) return m;
     const x = { ...m };
     delete x.koordinaten;
     return x;
   };
   try {
     const k = await koordinatenAbfragen(m.adresse, ab?.signal);
-    if (!k) return { meta: ohne(), hinweis: `Zur Adresse „${adresseSchluessel(m.adresse)}“ wurden keine Koordinaten gefunden.` };
+    if (!k) return { meta: ohne(), hinweis: `Zur Adresse „${adresseSchluessel(m.adresse)}“ wurden keine Koordinaten gefunden.${bleibt}` };
     log.info(`Koordinaten: ${k.adresse} → ${koordinatenFuerQgis(k)} (EPSG:25832, ${k.genauigkeit})`);
     return { meta: { ...m, koordinaten: k } };
   } catch (e) {
     log.warn(`Koordinaten nicht ermittelt: ${e instanceof Error ? e.message : String(e)}`);
-    return { meta: ohne(), hinweis: 'Die Koordinaten ließen sich nicht abfragen (keine Verbindung zum Dienst) – später über „Koordinaten abfragen“ erneut versuchen.' };
+    return { meta: ohne(), hinweis: `Die Koordinaten ließen sich nicht abfragen (keine Verbindung zum Dienst) – später erneut versuchen.${bleibt}` };
   } finally {
     if (uhr) clearTimeout(uhr);
   }

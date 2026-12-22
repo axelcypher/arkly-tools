@@ -7,6 +7,8 @@
  *
  *   NUR=nw-05974040/denkmalbereich SEITEN=1-12 npm run texterkennung -w @akh/baurecht-regeln
  *
+ * Wird im Text kein Fassungsdatum erkannt, bricht das Werkzeug ab: dann `DATUM=JJJJ-MM-TT` aus dem Scan mitgeben.
+ *
  * Braucht poppler-utils (pdftoppm) und tesseract-ocr mit tesseract-ocr-deu.
  */
 import { execFileSync } from 'node:child_process';
@@ -41,7 +43,9 @@ it('Text eines Scans erkennen', async () => {
     zeilen.push(...readFileSync(join(tmp, `${bild}.txt`), 'utf8').split('\n'));
   }
   const paragrafen = satzungParagrafen(zeilen, q.url);
-  const datum = satzungsDatum(zeilen) ?? new Date().toISOString().slice(0, 10);
+  // das Datum im Dateinamen gilt in der App als Fassungsdatum: nie den heutigen Tag einsetzen
+  const datum = process.env.DATUM ?? satzungsDatum(zeilen);
+  if (!datum || !/^\d{4}-\d{2}-\d{2}$/.test(datum)) throw new Error('Kein Fassungsdatum erkannt – bitte aus dem Scan ablesen und mitgeben: DATUM=JJJJ-MM-TT');
   const ziel = join(WURZEL, 'texte', modulId);
   mkdirSync(ziel, { recursive: true });
   writeFileSync(join(ziel, `${norm}@${datum}.json`), `${JSON.stringify({ quelle: q.url, texterkennung: true, durchgesehen: false, paragrafen }, null, 1)}\n`);

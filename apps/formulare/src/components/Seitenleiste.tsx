@@ -8,6 +8,7 @@ import { ablageVon, auswahlVon, formularDatei, hatEntwurf, istGeaendert, useForm
 import { aktiveFassung, aktiverEingereicht, antragSperre, useAntrag, wechselLaeuft, zeilenFassung } from '../antragStore';
 import { AntragsAblage, SammelExportKnopf } from './AntragsAblage';
 import type { FormularEintrag } from '../projekte';
+import { projektSchluessel } from '../projekte';
 import { formularLoeschen, formularUmbenennen } from '../dateiAktionen';
 import { AblageBaum } from './AblageBaum';
 import { ausUmfangEntfernen, FassungsWahl, formularePunkte, StatusPunkt, umfangZeigen } from './Antrag';
@@ -70,8 +71,9 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
   const karte = useFormulare((s) => s.karte);
   const ablage = useFormulare((s) => ablageVon(s, s.projekt));
   const oap = useFormulare((s) => s.oap);
+  const oapFehler = useFormulare((s) => s.oapFehler);
   const auswahl = useFormulare((s) => auswahlVon(s, s.projekt));
-  const eigeneAuswahl = useFormulare((s) => !!s.projekt && !!s.auswahl[s.projekt.ordner]);
+  const eigeneAuswahl = useFormulare((s) => !!s.projekt && (!!s.auswahl[projektSchluessel(s.projekt)] || !!s.auswahl[s.projekt.ordner]));
   const ablageordner = useFormulare((s) => s.ablageordner.length);
   const { projektWaehlen, formularOeffnen, setHaupt, setAuswahl } = useFormulare.getState();
   const [pfadeBearbeiten, setPfadeBearbeiten] = useState(false);
@@ -335,7 +337,12 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
                 <Symbol name="ordner" /> Kein Projektordner – zuordnen …
               </button>
             ) : (
-              oap === 'fehlt' && (
+              oap === 'fehlt' &&
+              (oapFehler ? (
+                <button className="fo-hinweis-knopf" title={`Die Projektdatei (.oap) ist da oder der Ordner nicht erreichbar, lesen lässt sie sich nicht: ${oapFehler}`} onClick={() => void useFormulare.getState().oapLaden()}>
+                  <Symbol name="neuLaden" /> Projektdatei nicht lesbar – erneut versuchen
+                </button>
+              ) : (
                 <button
                   className="fo-hinweis-knopf"
                   title="Im Projektordner gibt es noch keine Projektdatei (.oap)"
@@ -343,7 +350,7 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
                 >
                   <Symbol name="tabelle" /> Keine Projektdatei – Stammdaten erfassen …
                 </button>
-              )
+              ))
             )}
           </div>
           {/* Projektdaten (für das ganze Projekt) und Antragsdaten (nur für den aktiven Antrag) – ein Knopf in zwei Hälften */}
@@ -499,10 +506,10 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
                   <div className="nav-pfade">
                     <label className="small-text">
                       Angezeigte Pfade für {projekt.ordner} (je Zeile, Platzhalter * und ?)
-                      <textarea rows={4} defaultValue={auswahl.join('\n')} key={auswahl.join('\n')} onBlur={(e) => setAuswahl(projekt.ordner, e.target.value.split('\n'))} />
+                      <textarea rows={4} defaultValue={auswahl.join('\n')} key={auswahl.join('\n')} onBlur={(e) => setAuswahl(projekt, e.target.value.split('\n'))} />
                     </label>
                     {eigeneAuswahl && (
-                      <button className="small" onClick={() => setAuswahl(projekt.ordner, null)}>
+                      <button className="small" onClick={() => setAuswahl(projekt, null)}>
                         Vorgabe verwenden
                       </button>
                     )}

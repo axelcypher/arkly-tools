@@ -1,6 +1,6 @@
 import type { Unzipped, ZipOptions } from 'fflate';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import type { Project } from './model';
+import type { ArchivEintrag, Project } from './model';
 import { benutzteDateien, istVorlage } from './model';
 import type { DateiArt } from './model';
 import { KEINE_PROJEKTDATEI, mitErweiterungen, parseProject, parseProjectData, ProjectFormatError } from './serialize';
@@ -15,6 +15,7 @@ import { KEINE_PROJEKTDATEI, mitErweiterungen, parseProject, parseProjectData, P
  *   modell/dach.bin          Dachhaut aus dem IFC-Modell (Float64, little endian)
  *   modell/gelaende.bin      Geländeoberfläche aus dem IFC-Modell (Float64, little endian)
  *   quellen/<id>/<name>      Originaldateien der Importe (IFC, DXF, PDF) und die Excel-Vorlage
+ *   (weitere)                Einträge, die diese Fassung nicht kennt, werden unverändert wieder geschrieben
  *
  * Reine JSON-Projektdateien früherer Versionen lassen sich weiterhin öffnen.
  */
@@ -89,8 +90,17 @@ export function writeArchive(p: Project, opts: { app?: string; date?: Date } = {
     return { ...rest, pfad };
   });
 
+  // Einträge, die diese Fassung nicht kennt: zurück an ihre Stelle, im Inhaltsverzeichnis wie vorher
+  for (const e of p.archivEintraege ?? []) {
+    if (files[e.id] || e.id === MANIFEST || e.id === PROJEKT) continue;
+    files[e.id] = [e.daten, { level: 6 }];
+    if (e.art) inhalt.push({ pfad: e.id, art: e.art, ...(e.name ? { name: e.name } : {}) });
+  }
+
   // unbekannte Abschnitte (andere Apps, neuere Fassungen) wieder auf die oberste Ebene
-  const projekt = { ...mitErweiterungen(p), storeys, dachModell, gelaendeModell, dateien: dateien.length ? dateien : undefined };
+  const { archivEintraege: _eintraege, ...ohneEintraege } = p;
+  void _eintraege;
+  const projekt = { ...mitErweiterungen(ohneEintraege), storeys, dachModell, gelaendeModell, dateien: dateien.length ? dateien : undefined };
   const manifest: Manifest = {
     format: ARCHIV_FORMAT,
     version: ARCHIV_VERSION,
@@ -123,6 +133,7 @@ export function readProjectFile(bytes: Uint8Array): Project {
   }
   const raw = readJson(zip, PROJEKT);
   if (!isObj(raw)) throw new ProjectFormatError('Im Archiv fehlt das Projekt (projekt.json).');
+  raw.archivEintraege = unbekannteEintraege(zip, manifest, raw);
 
   if (Array.isArray(raw.storeys)) {
     for (const s of raw.storeys) {
@@ -148,6 +159,22 @@ export function readProjectFile(bytes: Uint8Array): Project {
     raw.dateien = raw.dateien.filter(isObj).map((d) => ({ ...d, daten: typeof d.pfad === 'string' ? zip[d.pfad] : undefined }));
   }
   return parseProjectData(raw);
+}
+
+/** Einträge, auf die kein bekannter Verweis zeigt – sie werden beim Speichern unverändert wieder geschrieben */
+function unbekannteEintraege(zip: Unzipped, manifest: Partial<Manifest>, raw: Record<string, unknown>): ArchivEintrag[] | undefined {
+  const bekannt = new Set<unknown>([MANIFEST, PROJEKT]);
+  for (const s of Array.isArray(raw.storeys) ? raw.storeys : []) if (isObj(s) && isObj(s.background)) bekannt.add(s.background.bild);
+  for (const m of [raw.dachModell, raw.gelaendeModell]) if (isObj(m)) bekannt.add(m.datei);
+  for (const d of Array.isArray(raw.dateien) ? raw.dateien : []) if (isObj(d)) bekannt.add(d.pfad);
+  const verzeichnis = new Map((Array.isArray(manifest.inhalt) ? manifest.inhalt : []).filter(isObj).map((e) => [e.pfad, e]));
+  const out = Object.entries(zip)
+    .filter(([pfad]) => !bekannt.has(pfad) && !pfad.endsWith('/'))
+    .map(([pfad, daten]): ArchivEintrag => {
+      const m = verzeichnis.get(pfad);
+      return { id: pfad, ...(typeof m?.art === 'string' ? { art: m.art } : {}), ...(typeof m?.name === 'string' ? { name: m.name } : {}), daten };
+    });
+  return out.length ? out : undefined;
 }
 
 function readJson(zip: Unzipped, name: string): unknown {

@@ -7,6 +7,8 @@
  * (Gemeinsam für die Apps ATLAS – Mails prüfen und benennen – und FABRIO – Mailverlauf.)
  */
 
+import { zeichenAus } from '../dokumente/xml';
+
 /** Eintrag im Verzeichnis einer Compound-File-Datei */
 export interface CfbEintrag {
   name: string;
@@ -81,7 +83,8 @@ export function cfbLesen(b: Uint8Array): { ordner: (id: number) => Map<string, C
       rechts: ddv.getUint32(o + 72, true),
       kind: ddv.getUint32(o + 76, true),
       start: ddv.getUint32(o + 116, true),
-      groesse: ddv.getUint32(o + 120, true),
+      // mehr als die ganze Datei kann kein Strom enthalten (beschädigte Angabe: bis 4 GB Speicher)
+      groesse: Math.min(ddv.getUint32(o + 120, true), b.length),
     });
   }
   const wurzel = eintraege[0];
@@ -102,14 +105,17 @@ export function cfbLesen(b: Uint8Array): { ordner: (id: number) => Map<string, C
   };
   const ordner = (id: number) => {
     const m = new Map<string, CfbEintrag>();
-    const besuche = (i: number, tiefe = 0) => {
-      if (i >= eintraege.length || i === 0xffffffff || tiefe > 500) return;
+    // jeder Eintrag nur einmal: In einer beschädigten Datei können die Verweise im Kreis laufen
+    const besucht = new Set<number>();
+    const offen = [eintraege[id]?.kind ?? 0xffffffff];
+    while (offen.length) {
+      const i = offen.pop()!;
+      if (i >= eintraege.length || besucht.has(i)) continue;
+      besucht.add(i);
       const e = eintraege[i];
       m.set(e.name, e);
-      besuche(e.links, tiefe + 1);
-      besuche(e.rechts, tiefe + 1);
-    };
-    besuche(eintraege[id]?.kind ?? 0xffffffff);
+      offen.push(e.rechts, e.links);
+    }
     return m;
   };
   return { ordner, strom, eintraege };
@@ -222,8 +228,8 @@ export function htmlText(html: string): string {
     .replace(/\s+/g, ' ')
     .replace(/<br\s*\/?>|<hr(\s[^>]*)?>|<\/(p|div|tr|li|h\d|blockquote|table)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => zeichenAus(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d: string) => zeichenAus(Number(d)))
     .replace(/&([a-z]+);/gi, (x, n: string) => benannt[n] ?? x)
     .replace(/[ \t]*\n[ \t]*/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
@@ -351,8 +357,17 @@ const bytesAus = (s: string) => Uint8Array.from(s, (z) => z.charCodeAt(0) & 0xff
 
 /** „=?utf-8?Q?M=C3=BCller?=“ bzw. „=?utf-8?B?…?=“ in Kopfzeilen */
 function kopfDekodieren(s: string): string {
-  return s.replace(/=\?([^?]+)\?([bq])\?([^?]*)\?=(\s+(?==\?))?/gi, (_, cs: string, art: string, inhalt: string) => {
-    const roh = art.toLowerCase() === 'b' ? atob(inhalt.replace(/[^a-z0-9+/=]/gi, '')) : inhalt.replace(/_/g, ' ').replace(/=([0-9a-f]{2})/gi, (_x, h: string) => String.fromCharCode(parseInt(h, 16)));
+  return s.replace(/=\?([^?]+)\?([bq])\?([^?]*)\?=(\s+(?==\?))?/gi, (ganz, cs: string, art: string, inhalt: string) => {
+    let base64 = '';
+    if (art.toLowerCase() === 'b') {
+      try {
+        base64 = atob(inhalt.replace(/[^a-z0-9+/=]/gi, ''));
+      } catch {
+        // beschädigte Kodierung: so stehen lassen – der Rest der Mail bleibt lesbar
+        return ganz;
+      }
+    }
+    const roh = art.toLowerCase() === 'b' ? base64 : inhalt.replace(/_/g, ' ').replace(/=([0-9a-f]{2})/gi, (_x, h: string) => String.fromCharCode(parseInt(h, 16)));
     return dekodierer(cs).decode(bytesAus(roh));
   });
 }
@@ -400,6 +415,21 @@ function adresseZerlegen(s: string): { name: string; mail: string } {
 }
 
 /**
+ * Adresse aus einer noch kodierten Kopfzeile: erst zerlegen, dann den Namen dekodieren – im Namen dürfen Komma und
+ * spitze Klammer stehen („Müller, Hans“). Ist (gegen die Norm) die ganze Adresse kodiert, umgekehrt.
+ */
+function adresseAusKopf(roh: string): { name: string; mail: string } {
+  const a = adresseZerlegen(roh);
+  if (!a.mail.includes('@') || a.mail.includes('=?')) return adresseZerlegen(kopfDekodieren(roh));
+  return { name: kopfDekodieren(a.name).replace(/^"(.*)"$/, '$1'), mail: a.mail };
+}
+
+/** Kopfzeile mit mehreren Adressen an den Kommas trennen – nicht in Anführungszeichen und kodierten Wörtern */
+function adressenTrennen(roh: string): string[] {
+  return (roh.match(/(?:"(?:[^"\\]|\\.)*"|=\?[^?]*\?[bq]\?[^?]*\?=|[^,"]|")+/gi) ?? []).map((x) => x.trim()).filter(Boolean);
+}
+
+/**
  * Internet-Nachricht (.eml, message/rfc822) – nur was zum Bestimmen des Absenders gebraucht wird: Betreff, Absender,
  * Empfänger, Versand, Text (text/plain, sonst HTML ohne Tags). Die Form ist dieselbe wie bei `msgKopf` (Klasse „eml“).
  */
@@ -408,13 +438,9 @@ export function emlKopf(bytes: Uint8Array): MsgKopf {
   for (let i = 0; i < bytes.length; i += 0x8000) roh += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   const { kopf, text } = teilLesen(roh);
   if (!kopf.has('from')) throw new Error('Keine Internet-Nachricht (.eml)');
-  const von = adresseZerlegen(kopfDekodieren(kopf.get('from') ?? ''));
+  const von = adresseAusKopf(kopf.get('from') ?? '');
   const liste = (feld: string, art: 'an' | 'cc'): MsgEmpfaenger[] =>
-    kopfDekodieren(kopf.get(feld) ?? '')
-      .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
-      .map((x) => x.trim())
-      .filter(Boolean)
-      .map((x) => ({ ...adresseZerlegen(x), art }));
+    adressenTrennen(kopf.get(feld) ?? '').map((x) => ({ ...adresseAusKopf(x), art }));
   const betreff = kopfDekodieren(kopf.get('subject') ?? '');
   const datum = kopf.has('date') ? new Date(kopf.get('date')!) : undefined;
   const id = kopf.get('message-id');

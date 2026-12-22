@@ -16,6 +16,7 @@ import {
   satzungParagrafen,
   satzungsDatum,
 } from './quellen';
+import { heuteIso } from '../datum';
 import { absaetze, aenderungen, isoDatum, pruefsumme, pruefsummen, titelOhneFussnote, zeilen } from './text';
 
 const fixture = (name: string) => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), 'utf8');
@@ -215,4 +216,10 @@ describe('Ortsrecht (Dateien)', () => {
     );
     expect(mvvtbAusgabe(l)).toEqual({ ausgabe: '2025/1', url: 'https://www.dibt.de/fileadmin/T/MVVTB_2025-1.pdf' });
   });
+});
+
+it('heutiger Tag am Ort, nicht nach UTC', () => {
+  // ein Zeitpunkt kurz nach Mitternacht Ortszeit gehört zum neuen Tag – unabhängig von der Zeitzone des Rechners
+  expect(heuteIso(new Date(2026, 6, 1, 0, 30))).toBe('2026-07-01');
+  expect(heuteIso(new Date(2026, 11, 31, 23, 30))).toBe('2026-12-31');
 });

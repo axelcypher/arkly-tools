@@ -20,6 +20,7 @@ import {
   GELAENDE_QUELLE,
   GF_ART,
   GF_ART_KURZ,
+  gfOffenWas,
   HAFTUNG,
   kennzahlWert,
   roemisch,
@@ -63,7 +64,14 @@ export function GrzGfzView() {
   const setM = (patch: Partial<MassNutzung>) => st.update((p) => setMassNutzung(p, patch), undefined, 'Festsetzung ändern');
   const auto = recht({ ...m, baunvo: undefined, bauo: undefined });
   const flaechen = project.lageplan?.flaechen ?? [];
-  const offeneNutzungen = LAGEPLAN_NUTZUNGEN.filter((x) => anrechnungRegel(x.id, n.recht.baunvo) === 'pruefen' && flaechen.some((f) => !f.nachbar && f.nutzung === x.id));
+  // offene Fälle aus dem Nachweis selbst: Lageplan-Flächen, Gebäudeteile und Kellergeschosse außerhalb der Hauptanlage – dazu
+  // die Flächen anderer Varianten (die Einstufung gilt für alle)
+  const regelOffen = (x: LageplanNutzung) => anrechnungRegel(x, n.recht.baunvo, m.gebietsart) === 'pruefen';
+  const offeneNutzungen = LAGEPLAN_NUTZUNGEN.filter(
+    (x) =>
+      regelOffen(x.id) &&
+      (n.lageplan.some((l) => !l.nachbar && l.nutzung === x.id) || flaechen.some((f) => !f.nachbar && f.nutzung === x.id) || (x.id === 'unterirdisch' && (n.unterirdisch?.flaeche ?? 0) > 0.005)),
+  );
   const updFlaeche = (id: string, patch: Partial<LageplanFlaeche>) => st.update((p) => mapFlaeche(p, id, (f) => ({ ...f, ...patch })), undefined, flaechenAktion(patch));
   const sel = selectedIds.length <= 1 ? flaechen.find((f) => f.id === selected) : undefined;
   const mehrere = selectedIds.length > 1 ? flaechen.filter((f) => selectedIds.includes(f.id)) : [];
@@ -655,7 +663,7 @@ export function GrzGfzView() {
           <div className="metric-row grz-kennzahlen">
             <KpiZeile titel={n.recht.baunvo === '1990' ? 'GRZ I' : 'GRZ'} k={n.grz} einheit="Grundfläche" kurz={n.recht.baunvo === '1990' ? 'GR I' : 'GR'} />
             {n.grz2 && <KpiZeile titel="GRZ II" k={n.grz2} einheit="mit § 19 Abs. 4" kurz="GR II" />}
-            <KpiZeile titel="GFZ" k={n.gfz} einheit="Geschossfläche" kurz="GF" offenText="mit zu prüfenden Räumen bis" />
+            <KpiZeile titel="GFZ" k={n.gfz} einheit="Geschossfläche" kurz="GF" offenText={`mit zu prüfenden ${gfOffenWas(n)} bis`} />
             {n.bmz && <KpiZeile titel="BMZ" k={n.bmz} einheit="Baumasse" kurz="BM" />}
             <div className={kachelKlasse(n.vollgeschosse.status)}>
               <div className="metric-kopf">
@@ -982,7 +990,14 @@ function AbsolutTabelle({ zeilen }: { zeilen: { titel: string; a: Absolut | unde
                 <StatusMarke s={z.a.status} />
               </div>
             </td>
-            <td className="num">{fmt2(z.a.flaeche)} m²</td>
+            <td className="num">
+              {fmt2(z.a.flaeche)} m²
+              {z.a.flaecheMitOffenen !== undefined && (
+                <div className="muted small-text" title="einschließlich der ungeklärten („prüfen“) Flächen bzw. Räume">
+                  bis {fmt2(z.a.flaecheMitOffenen)} m²
+                </div>
+              )}
+            </td>
             <td className="num">{fmt2(z.a.zulaessig)} m²</td>
           </tr>
         ))}

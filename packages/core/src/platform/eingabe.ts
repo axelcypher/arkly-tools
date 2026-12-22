@@ -11,9 +11,15 @@ export function istEingabeZiel(t: EventTarget | null): boolean {
   return t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable;
 }
 
-/** Ein modaler Dialog, eine Bericht-/Druckansicht oder ein Menü ist offen – Kürzel der Zeichenflächen ruhen */
+/**
+ * Alles, was über der App liegt und die Tastatur für sich hat: Dialoge, Bericht-/Druckansicht, Projektwahl
+ * (`.pw-ebene`), Menüs. Einzige Stelle mit diesen Selektoren – die Apps fragen `dialogOffen()`.
+ */
+const UEBER_DER_APP = '.modal-backdrop, .report-backdrop, .pw-ebene, [aria-modal="true"], [role="dialog"], [role="alertdialog"], .menue[role="menu"]';
+
+/** Ein modaler Dialog, eine Bericht-/Druckansicht oder ein Menü ist offen – Kürzel der App und der Zeichenflächen ruhen */
 export function dialogOffen(): boolean {
-  return typeof document !== 'undefined' && !!document.querySelector('.modal-backdrop, .report-backdrop, [aria-modal="true"], .menue[role="menu"]');
+  return typeof document !== 'undefined' && !!document.querySelector(UEBER_DER_APP);
 }
 
 /**

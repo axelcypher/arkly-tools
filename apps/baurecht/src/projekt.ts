@@ -11,6 +11,7 @@ import { logger } from '@core/platform/log';
 import { projektdateiSchreiben, tauriProjektordner } from '@core/platform/projektordner';
 import { projektdateiAendern, projektdateiRoh } from '@core/projektdatei';
 import type { GewaehltesProjekt } from '@core/ui/ProjektWahl';
+import { fehlerText, meldung } from '@core/ui/Rueckfrage';
 import type { Project } from '@core/model';
 import type { Projektquelle } from './store';
 import { useBaurecht } from './store';
@@ -37,9 +38,16 @@ export async function ausProjektwahl(g: GewaehltesProjekt): Promise<void> {
 export async function dateiOeffnen(): Promise<boolean> {
   const f = await pickFile('.oap');
   if (!f) return false;
-  const bytes = new Uint8Array(await f.arrayBuffer());
-  useBaurecht.getState().projektSetzen({ art: 'datei', name: f.name, bytes }, readProjectFile(bytes), projektdateiRoh(bytes));
-  return true;
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    useBaurecht.getState().projektSetzen({ art: 'datei', name: f.name, bytes }, readProjectFile(bytes), projektdateiRoh(bytes));
+    return true;
+  } catch (e) {
+    // keine bzw. eine beschädigte Projektdatei: sagen statt schweigen – das offene Projekt bleibt
+    log.warn('Datei nicht geöffnet', { fehler: fehlerText(e) });
+    await meldung('Projekt nicht geöffnet', fehlerText(e), e);
+    return false;
+  }
 }
 
 /**

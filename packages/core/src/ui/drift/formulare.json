@@ -1,0 +1,29 @@
+{
+  "grenzen": {
+    "schriftgrade": 102,
+    "abstaende": 344,
+    "farben": 45,
+    "farbenCode": 2,
+    "toteKlassen": 26,
+    "baseUeberschreibungen": 16,
+    "speicher": 27,
+    "dateiMenues": 1,
+    "dateiKuerzel": 5,
+    "dialogSelektoren": 1,
+    "druckHuellen": 0,
+    "titel": 1,
+    "schliessen": 0
+  },
+  "ausnahmen": [
+    {
+      "regel": "toteKlassen",
+      "muster": "^\\.(textWidgetAnnotation|choiceWidgetAnnotation)$",
+      "grund": "Klassen von pdf.js, die erst im Viewer entstehen"
+    },
+    {
+      "regel": "toteKlassen",
+      "muster": "^\\.e1$",
+      "grund": "Überschriftenebene der Word-Ansicht, zusammengesetzt aus e und der Ebene"
+    }
+  ]
+}

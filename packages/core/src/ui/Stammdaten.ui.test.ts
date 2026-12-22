@@ -34,7 +34,9 @@ describe('Stammdaten-Dialog', () => {
     document.body.appendChild(host);
     act(() => {
       root = createRoot(host);
-      root.render(createElement(StammdatenDialog, { titel: 'Projektdatei anlegen', text: 'Im Ordner liegt noch keine Projektdatei.', meta: leereMeta(), onSpeichern: gespeichert, onAbbrechen: () => {} }));
+      root.render(
+        createElement(StammdatenDialog, { titel: 'Projektdatei anlegen', text: 'Im Ordner liegt noch keine Projektdatei.', meta: leereMeta(), onSpeichern: gespeichert, onAbbrechen: () => {} }),
+      );
     });
     expect(host.textContent).toContain('Im Ordner liegt noch keine Projektdatei.');
     // frisch geöffnet: keine Fehlerkästen, Pflichtfeld markiert
@@ -66,7 +68,13 @@ describe('Stammdaten-Dialog', () => {
       kurzname: 'Buchenstraße',
       leistungsphasen: [4],
       beteiligte: [{ rolle: 'Tragwerk', name: '', kontakt: '' }],
-      bauherr: { name: 'Mustermann', kontakte: [{ art: 'email', wert: 'a@example.org' }, { art: 'email', wert: 'b@example.org' }] },
+      bauherr: {
+        name: 'Mustermann',
+        kontakte: [
+          { art: 'email', wert: 'a@example.org' },
+          { art: 'email', wert: 'b@example.org' },
+        ],
+      },
     });
   });
 
@@ -116,7 +124,12 @@ describe('Stammdaten-Dialog', () => {
     expect(liste(rolle)).toContain('Vermessung (ÖbVI)');
     // NRW: Prüfsachverständige für Brandschutz (§ 68 Abs. 2) und Standsicherheit (§ 68 Abs. 3), Schall- und Wärmeschutz (§ 68 Abs. 4), SiGeKo – nur als Vorschlag
     expect(liste(rolle)).toEqual(
-      expect.arrayContaining(['Prüfsachverständige/-r für Brandschutz', 'Prüfsachverständige/-r für Standsicherheit', 'Staatlich anerkannte/-r Sachverständige/-r für Schall- und Wärmeschutz', 'SiGeKo (BaustellV)']),
+      expect.arrayContaining([
+        'Prüfsachverständige/-r für Brandschutz',
+        'Prüfsachverständige/-r für Standsicherheit',
+        'Staatlich anerkannte/-r Sachverständige/-r für Schall- und Wärmeschutz',
+        'SiGeKo (BaustellV)',
+      ]),
     );
     // Gegenprobe: die Schnellwahl-Knöpfe bleiben die bisherigen acht – Bodengutachten ja, die neuen Rollen nicht
     const schnell = [...host.querySelectorAll('[aria-label="Beteiligte nach Rolle hinzufügen"] button')].map((b) => b.textContent?.trim() ?? '');
@@ -143,7 +156,9 @@ describe('Stammdaten-Dialog', () => {
     document.body.appendChild(host);
     act(() => {
       root = createRoot(host);
-      root.render(createElement(StammdatenDialog, { titel: 'X', meta: { ...leereMeta(), projektcode: 'BS5' }, onSpeichern: () => Promise.reject(new Error('Ordner schreibgeschützt')), onAbbrechen: () => {} }));
+      root.render(
+        createElement(StammdatenDialog, { titel: 'X', meta: { ...leereMeta(), projektcode: 'BS5' }, onSpeichern: () => Promise.reject(new Error('Ordner schreibgeschützt')), onAbbrechen: () => {} }),
+      );
     });
     await act(async () => knopf(host, 'Projektdatei anlegen').click());
     expect(host.textContent).toContain('Ordner schreibgeschützt');
@@ -160,7 +175,9 @@ describe('Stammdaten: Koordinaten der Adresse', () => {
     document.body.appendChild(host);
     act(() => {
       root = createRoot(host);
-      root.render(createElement(StammdatenDialog, { titel: 'Stammdaten', meta: leereMeta(), projektnummerPflicht: false, speichernText: 'Übernehmen', onSpeichern: gespeichert, onAbbrechen: () => {} }));
+      root.render(
+        createElement(StammdatenDialog, { titel: 'Stammdaten', meta: leereMeta(), projektnummerPflicht: false, speichernText: 'Übernehmen', onSpeichern: gespeichert, onAbbrechen: () => {} }),
+      );
     });
     eingabe(feld(host, 'Bauvorhaben – Straße und Hausnummer'), 'Prinzipalmarkt 10');
     eingabe(feld(host, 'Ort'), 'Münster');
@@ -174,6 +191,33 @@ describe('Stammdaten: Koordinaten der Adresse', () => {
     await act(async () => knopf(host, 'Übernehmen').click());
     expect(gespeichert.mock.calls[0][0].koordinaten).toMatchObject({ epsg: 25832, ost: 405577.31, adresse: 'Prinzipalmarkt 10, Münster' });
     geokodiererSetzen(null);
+  });
+
+  it('„Neu abfragen“ ohne Verbindung löscht gültige Koordinaten nicht; Mitarbeiter aus den Einstellungen als Vorschlag', async () => {
+    localStorage.setItem('arch-tools:konfig:allgemein', JSON.stringify({ mitarbeiter: ['TP', 'AK'] }));
+    const { geokodiererSetzen, mitKoordinaten } = await import('../platform/geokodierung');
+    geokodiererSetzen(async () => ({ ok: true, status: 200, json: async () => [{ lat: '51.96236', lon: '7.62571', place_rank: 30 }] }));
+    const { meta } = await mitKoordinaten({ ...leereMeta(), adresse: { strasse: 'Prinzipalmarkt 10', plz: '', ort: 'Münster' } });
+    geokodiererSetzen(async () => {
+      throw new Error('Netz');
+    });
+    const gespeichert = vi.fn<(m: ProjectMeta) => void>();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    act(() => {
+      root = createRoot(host);
+      root.render(createElement(StammdatenDialog, { titel: 'Stammdaten', meta, projektnummerPflicht: false, speichernText: 'Übernehmen', onSpeichern: gespeichert, onAbbrechen: () => {} }));
+    });
+    await act(async () => {
+      knopf(host, 'Neu abfragen').click();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(host.querySelector('.sd-koordinaten')!.textContent).toContain('Die bisherigen bleiben');
+    expect([...host.querySelectorAll('datalist option')].map((o) => (o as HTMLOptionElement).value)).toEqual(expect.arrayContaining(['TP', 'AK']));
+    await act(async () => knopf(host, 'Übernehmen').click());
+    expect(gespeichert.mock.calls[0][0].koordinaten).toEqual(meta.koordinaten);
+    geokodiererSetzen(null);
+    localStorage.clear();
   });
 });
 

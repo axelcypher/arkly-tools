@@ -162,11 +162,13 @@ export function App() {
   }, []);
 
   // Texte der aktiven Normen zum Stichtag
+  // je geöffneter Datei, nicht je Projektobjekt: Speichern liest das Projekt neu und holte sonst jedes Mal alle Texte
+  const offen = !project ? null : quelle?.art === 'ordner' ? quelle.datei : (quelle?.name ?? '');
   const modulSchluessel = stand.module.map((m) => `${m.id}@${m.version}`).join(',');
   useEffect(() => {
-    if (!project) return;
+    if (offen === null) return;
     void texteLaden(stand.module, stand.einreichung);
-  }, [project, modulSchluessel, stand.einreichung]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [offen, modulSchluessel, stand.einreichung]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Titelleiste (Beenden, Rahmen-App): nur „gespeichert“, wenn keine Entwürfe übrig bleiben
   const speichernMitMeldung = useCallback(async () => speichern(), []);

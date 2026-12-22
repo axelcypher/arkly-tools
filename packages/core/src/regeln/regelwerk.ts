@@ -545,7 +545,7 @@ export const REGELN: Regel[] = [
     text: [
       'Für „Deckenoberkante im Mittel über der Geländeoberfläche“ wird das Gelände alle 0,5 m in 0,4 m Abstand vor den Außenwänden des jeweiligen Geschosses abgegriffen und gemittelt. Quelle: die festgelegte Höhe (Eingabe), sonst das **Geländemodell** aus der IFC (Gelände, Geländeelemente, Bauteile des Lageplan-Geschosses), sonst Lageplan-Flächen mit Höhe.',
       'Am Hang ergibt sich so für ein talseitig freiliegendes Untergeschoss ein anderes Mittel als für das Erdgeschoss. Nach BauO NW 1962/1970 („vollständig über der Geländeoberfläche“) zählt der höchste Geländepunkt am Geschoss. Die 3D-Ansicht zeigt Gelände und Bezugsebenen.',
-      'Decken mindestens die Hälfte der Probenpunkte keine Höhenangabe ab, nimmt das Tool ±0,00 an und weist darauf hin.',
+      'Liegt für weniger als die Hälfte der Probenpunkte eine Höhenangabe vor, nimmt das Tool ±0,00 an und weist darauf hin.',
     ],
     quellen: [BAUO2018],
     stichworte: ['Geländeoberfläche', 'Gelände', 'Hang', 'Mittel', 'Geländemodell', 'Lageplan', '3D'],
@@ -602,15 +602,15 @@ export interface Treffer {
 }
 
 /**
- * Volltextsuche über Titel, Kurztext, Stichworte, Text und Zitate. Jedes Suchwort muss vorkommen;
- * Treffer in Titel und Stichworten wiegen schwerer.
- */
-/**
  * Regelsätze, die nur ihre eigenen Regeln zeigen – auch bei der Suche. In TERRIO führt „Terrasse“ sonst zur
  * WoFlV von QUADRIO statt zu § 19 BauNVO.
  */
 const NUR_EIGENE_REGELN: RegelApp[] = ['grz'];
 
+/**
+ * Volltextsuche über Titel, Kurztext, Stichworte, Text und Zitate. Jedes Suchwort muss vorkommen;
+ * Treffer in Titel und Stichworten wiegen schwerer.
+ */
 export function suche(q: string, o: { app?: RegelApp; themen?: string[] } = {}): Treffer[] {
   const worte = normalisiere(q).split(' ').filter(Boolean);
   const out: Treffer[] = [];

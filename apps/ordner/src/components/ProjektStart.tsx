@@ -73,7 +73,10 @@ export function ProjektStart({
   }, [sichtbar]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let aktuell = true;
-    void angeheftetLesen().then((a) => aktuell && setAngeheftet(a));
+    void angeheftetLesen().then(
+      (a) => aktuell && setAngeheftet(a),
+      () => undefined, // nicht lesbar: ohne Angeheftete
+    );
     return () => {
       aktuell = false;
     };
@@ -133,7 +136,11 @@ export function ProjektStart({
         : [{ label: 'Wieder aktiv', aktion: () => void statusSetzen(p, 'aktiv') }]),
       ...(status === 'aktiv' ? [{ label: 'Als Akquise kennzeichnen', aktion: () => void statusSetzen(p, 'akquise') }] : []),
       ...(status === 'akquise' ? [{ label: 'Beauftragt (aktiv)', aktion: () => void statusSetzen(p, 'aktiv') }] : []),
-      { label: dran ? 'Lösen' : 'Anheften', titel: 'Angeheftete Projekte stehen vorne – in allen Apps', aktion: () => void anheftenUmschalten(p.schluessel).then(setAngeheftet) },
+      {
+        label: dran ? 'Lösen' : 'Anheften',
+        titel: 'Angeheftete Projekte stehen vorne – in allen Apps',
+        aktion: () => void anheftenUmschalten(p.schluessel).then(setAngeheftet, (e) => void meldung('Anheften nicht gespeichert', e instanceof Error ? e.message : String(e))),
+      },
     ];
   };
 

@@ -18,7 +18,9 @@ const AMPELN = ['rot', 'gelb', 'gruen'] as const;
 function gemerkt(): { gruppierung: Gruppierung; ampeln: Ampel[] } {
   try {
     const r = JSON.parse(localStorage.getItem(SPEICHER) ?? '{}') as { gruppierung?: Gruppierung; ampeln?: Ampel[] };
-    return { gruppierung: r.gruppierung === 'thema' || r.gruppierung === 'ebene' ? r.gruppierung : 'offen', ampeln: Array.isArray(r.ampeln) && r.ampeln.length ? r.ampeln : [...AMPELN] };
+    // nur bekannte Ampeln: ein fremder Wert im Speicher blendete sonst alles aus
+    const ampeln = AMPELN.filter((a) => Array.isArray(r.ampeln) && r.ampeln.includes(a));
+    return { gruppierung: r.gruppierung === 'thema' || r.gruppierung === 'ebene' ? r.gruppierung : 'offen', ampeln: ampeln.length ? ampeln : [...AMPELN] };
   } catch {
     return { gruppierung: 'offen', ampeln: [...AMPELN] };
   }
@@ -156,7 +158,7 @@ function NormKarte({
             {laedt && <span className="br-laedt">Text wird geholt …</span>}
             {n.fassung && (
               <span>
-                Fassung {n.fassung.text}
+                {n.fassung.datumUnbekannt ? `${n.fassung.text}, abgerufen am ${datum(n.fassung.gueltigAb)}` : `Fassung ${n.fassung.text}`}
                 {n.fassung.texterkennung ? ' · Text aus Texterkennung' : ''}
               </span>
             )}

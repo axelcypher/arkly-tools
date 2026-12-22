@@ -129,8 +129,8 @@ describe('Rechnungsprüfung – Fehlerfälle ohne doppelte Einträge', () => {
     const s = await projektLesen(fs, P, k.e);
     const r = await rechnungErfassen(k, s.kostenkontrolle!.pfad, erfassung);
     const original = fs.scanUebernehmen.bind(fs);
-    fs.scanUebernehmen = async (_so, _sd, root, ziel, daten) => {
-      fs.setze(root, ziel, daten ?? new Uint8Array([1]));
+    fs.scanUebernehmen = async (so, sd, root, ziel, daten) => {
+      fs.setze(root, ziel, daten ?? (await fs.lies(so, sd))!.daten);
       throw new Error('Übernommen, aber der Scan ließ sich nicht aus dem Scanordner entfernen');
     };
     const ab = await scanAblegen(k, r.datensatz, s.gewerke[1], { ordner: SCANS, datei: 'Scan_20261112_093000.pdf' }, { name: 'AB2: Fenster/Muster?.pdf' });
@@ -142,6 +142,13 @@ describe('Rechnungsprüfung – Fehlerfälle ohne doppelte Einträge', () => {
       throw new Error('Netzlaufwerk weg');
     };
     await expect(scanAblegen(k, r.datensatz, s.gewerke[1], { ordner: SCANS, datei: 'Scan_20261112_093000.pdf' }, { name: 'Anders.pdf' })).rejects.toThrow('Netzlaufwerk weg');
+    // abgebrochen geschrieben: die Teildatei gilt nicht als Rechnung
+    fs.scanUebernehmen = async (so, sd, root, ziel) => {
+      fs.setze(root, ziel, (await fs.lies(so, sd))!.daten.slice(0, 20));
+      throw new Error('Datenträger voll');
+    };
+    await expect(scanAblegen(k, r.datensatz, s.gewerke[1], { ordner: SCANS, datei: 'Scan_20261112_093000.pdf' }, { name: 'Teil.pdf' })).rejects.toThrow('Datenträger voll');
+    expect(avaAus(projektdateiRoh((await fs.lies(P, k.oap))!.daten).ava).rechnungen[0].datei).toBe(ab.pfad);
     fs.scanUebernehmen = original;
   });
 

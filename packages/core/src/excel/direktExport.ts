@@ -1,5 +1,6 @@
 import type { VorlagenHinweis } from './pruefung';
 import { berechnungsordnerPfad, exportDateinameAusMuster, exportPfade, exportPfadeLaden, type ExportApp, type ExportPfade } from '../einstellungen/pfade';
+import { verbinde } from '../platform/pfade';
 import { istVollstaendig, projektordnerAusDatei } from './projektordner';
 import type { GlobaleQuelle } from '../platzhalter';
 import { phaseQuelle, projektPlanphase } from '../planphase';
@@ -62,8 +63,6 @@ export const GRUND_WEB = 'Direkt in den Berechnungsordner speichern geht nur in 
 export const GRUND_UNGESPEICHERT = 'Erst das Projekt speichern – der Berechnungsordner liegt im Projektordner. Bis dahin „Datei → Exportieren → Excel …“.';
 export const GRUND_KEIN_PROJEKTORDNER = 'Kein Berechnungsordner: Die Projektdatei liegt nicht im Projektordner. „Datei → Exportieren → Excel …“ wählt den Speicherort frei.';
 
-const trenner = (pfad: string) => (pfad.includes('\\') ? '\\' : '/');
-const verbinde = (ordner: string, name: string) => `${ordner.replace(/[\\/]+$/, '')}${trenner(ordner)}${name}`;
 
 /** Wie der Export-Dialog startet: Excel oder PDF, ggf. mit den Hinweisen der Vorlagenprüfung */
 export interface ExportDialogStart {

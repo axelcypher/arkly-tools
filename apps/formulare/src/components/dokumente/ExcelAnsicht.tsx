@@ -67,24 +67,35 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
     [aenderungen, blattNr, blatt],
   );
 
-  const setzen = (r: string, wert: string) => {
-    const original = blatt?.zellen.get(r)?.eingabe ?? '';
-    const neu: Aenderungen = new Map([...aenderungen].map(([k, v]) => [k, new Map(v)]));
-    const m = neu.get(blattNr) ?? new Map<string, string>();
-    if (wert === original) m.delete(r);
-    else m.set(r, wert);
-    neu.set(blattNr, m);
-    setDateiEntwurf([...neu.values()].some((x) => x.size) ? neu : null);
-  };
+  /** Zelle eintragen; liefert alle Änderungen danach. Unverändertes setzt keinen neuen Entwurf (auch das `blur` nach dem Übernehmen) */
+  const setzen = useCallback(
+    (r: string, wert: string): Aenderungen => {
+      const bisher = (useFormulare.getState().dateiEntwuerfe[dateiSchluessel(datei)] as Aenderungen | undefined) ?? new Map<number, Map<string, string>>();
+      const original = blatt?.zellen.get(r)?.eingabe ?? '';
+      if ((bisher.get(blattNr)?.get(r) ?? original) === wert) return bisher;
+      const neu: Aenderungen = new Map([...bisher].map(([k, v]) => [k, new Map(v)]));
+      const m = neu.get(blattNr) ?? new Map<string, string>();
+      if (wert === original) m.delete(r);
+      else m.set(r, wert);
+      if (m.size) neu.set(blattNr, m);
+      else neu.delete(blattNr);
+      setDateiEntwurf(neu.size ? neu : null, datei);
+      return neu;
+    },
+    [datei, blatt, blattNr, setDateiEntwurf],
+  );
 
   const speichern = useCallback(async () => {
-    if (!geaendertAnzahl) return;
+    // die Zelle, in der gerade getippt wird (Strg+S ohne Enter), gehört dazu
+    const alle = bearbeiten ? setzen(bearbeiten, eingabe) : aenderungen;
+    if (bearbeiten) setBearbeiten(null);
+    if (![...alle.values()].some((m) => m.size)) return;
     try {
-      await dateiSpeichern(xlsxAendern(datei.bytes, aenderungen));
+      await dateiSpeichern(xlsxAendern(datei.bytes, alle));
     } catch (e) {
       setFehler(e instanceof Error ? e.message : String(e));
     }
-  }, [aenderungen, datei.bytes, dateiSpeichern, geaendertAnzahl]);
+  }, [aenderungen, bearbeiten, datei.bytes, dateiSpeichern, eingabe, setzen]);
   useSpeichernTaste(() => void speichern(), bearbeitbar);
 
   useEffect(() => {
@@ -157,7 +168,8 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
     <div className="dok">
       <DateiKopf
         datei={datei}
-        geaendert={geaendertAnzahl > 0}
+        // auch eine Zelle, in der gerade getippt wird, lässt sich speichern
+        geaendert={geaendertAnzahl > 0 || (!!bearbeiten && eingabe !== eingabeVon(bearbeiten))}
         bearbeitbar={bearbeitbar}
         hinweis={datei.inOffice ? 'Nur ansehen: Die Mappe ist gerade in Excel geöffnet.' : fehler || (geaendertAnzahl ? `${geaendertAnzahl} Zelle(n) geändert – Formeln rechnet Excel beim nächsten Öffnen neu.` : undefined)}
         onSpeichern={() => void speichern()}

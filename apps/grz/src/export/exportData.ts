@@ -5,8 +5,8 @@ import { polygonArea } from '@core/geometry';
 import { nutzungLabel, versiegelungInfo } from '@core/lageplan';
 import type { Project, RoomShape } from '@core/model';
 import type { Kennzahl, Nachweis } from '../massNutzung';
-import { baunvoLabel, bauoLabel, istAufenthaltsraum, massNachweis, sachlicheHinweise } from '../massNutzung';
-import { ANRECHNUNG, AUFENTHALT, flaechenVergleich, GELAENDE_QUELLE, GF_ART, GRUNDSTUECK_QUELLE, HAFTUNG, kennzahlStellenVon, roemisch, STATUS } from '../texte';
+import { aktiveVariante, baunvoLabel, bauoLabel, istAufenthaltsraum, massNachweis, sachlicheHinweise, varianten } from '../massNutzung';
+import { ANRECHNUNG, AUFENTHALT, flaechenVergleich, gfOffenWas, GELAENDE_QUELLE, GF_ART, GRUNDSTUECK_QUELLE, HAFTUNG, kennzahlStellenVon, roemisch, STATUS } from '../texte';
 import { bebauungsplanText, GEBIETSARTEN } from '@core/model';
 import { datumText } from '@core/ui/DruckKopf';
 import { flaechenNummern, rechenweg, teilName } from '../rechenweg';
@@ -72,6 +72,7 @@ function absolutWerte(prefix: string, a: Nachweis['grAbsolut'], bezeichnung: str
   return {
     [`${prefix}.bezeichnung`]: a ? bezeichnung : '',
     [prefix]: a ? r2(a.flaeche) : '',
+    [`${prefix}.mit_offenen`]: opt(a?.flaecheMitOffenen, r2),
     [`${prefix}.zulaessig`]: a ? r2(a.zulaessig) : '',
     [`${prefix}.status`]: a ? STATUS[a.status].label : '',
   };
@@ -80,6 +81,9 @@ function absolutWerte(prefix: string, a: Nachweis['grAbsolut'], bezeichnung: str
 export function buildGrzContext(project: Project, date = new Date(), n: Nachweis = massNachweis(project)): ExportContext {
   const G = n.grundstueck.flaeche;
   const m = project.massNutzung ?? {};
+  // nur bei mehr als einer Variante des Lageplans – sonst gibt es nichts zu unterscheiden
+  const variante = varianten(project).length > 1 ? aktiveVariante(project) : '';
+  const grz1Offen = n.grz2 ? n.grz.flaecheMitOffenen : undefined;
   const scalars: Record<string, Value> = {
     ...projektWerte(project, date),
     'bplan.datum': m.planDatum ? datumText(m.planDatum) : '',
@@ -88,6 +92,8 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
     gebietsart: m.gebietsart ?? '',
     'gebietsart.bezeichnung': m.gebietsart ? 'Baugebiet' : '',
     'gebietsart.text': m.gebietsart ? (GEBIETSARTEN.find((g) => g.id === m.gebietsart)?.label ?? m.gebietsart) : '',
+    variante,
+    'variante.text': variante ? `Variante ${variante}` : '',
     stand: m.stand ? datumText(m.stand) : '',
     'stand.text': m.stand ? `Stand ${datumText(m.stand)}` : '',
     ...absolutWerte('gr_absolut', n.grAbsolut, n.recht.baunvo === '1990' ? 'GR I (absolut)' : 'GR (absolut)'),
@@ -104,7 +110,12 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
     'bauo.fassung': bauoLabel(n.recht.bauo),
     'recht.hinweise': n.recht.hinweise.join(' '),
     // offene Spanne („prüfen“): zur GRZ II (1990) bzw. zur GRZ
-    'grz.offen.bezeichnung': (n.grz2 ?? n.grz).mitOffenen !== undefined ? `${n.grz2 ? 'GRZ II' : 'GRZ'} mit ungeklärten Flächen („prüfen“)` : '',
+    'grz.offen.bezeichnung': (n.grz2 ?? n.grz).flaecheMitOffenen !== undefined ? `${n.grz2 ? 'GRZ II' : 'GRZ'} mit ungeklärten Flächen („prüfen“)` : '',
+    // dieselbe Spanne für die GRZ I (1990: Terrassen, Wege) und die GFZ (zu prüfende Räume bzw. Geschosse)
+    'grz.i_offen.bezeichnung': grz1Offen !== undefined ? 'GRZ I mit ungeklärten Flächen („prüfen“)' : '',
+    'grz.i_offen.flaeche': opt(grz1Offen, r4),
+    'gfz.offen.bezeichnung': n.gfz.flaecheMitOffenen !== undefined ? `GFZ mit zu prüfenden ${gfOffenWas(n)}` : '',
+    'gfz.offen.flaeche': opt(n.gfz.flaecheMitOffenen, r4),
     'grundstueck.flaeche_nachweis': opt(G, r4),
     'grundstueck.quelle': GRUNDSTUECK_QUELLE[n.grundstueck.quelle],
     gelaende: r2(n.gelaende.hoehe),
@@ -117,6 +128,8 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
     ...kennzahlWerte('grz.ii', n.grz2, 'GR II'),
     'grz.offen.flaeche': opt((n.grz2 ?? n.grz).flaecheMitOffenen, r4),
     'lageplan.angerechnet_auf': n.grz2 ? 'GR II' : 'GR',
+    'unterirdisch.bezeichnung': n.unterirdisch && n.unterirdisch.flaeche > 0.005 ? 'Kellergeschoss außerhalb der Hauptanlage' : '',
+    'unterirdisch.anrechnung': n.unterirdisch && n.unterirdisch.flaeche > 0.005 ? ANRECHNUNG[n.unterirdisch.anrechnung] : '',
     'unterirdisch.flaeche': n.unterirdisch ? r2(n.unterirdisch.flaeche) : '',
     'unterirdisch.angerechnet': n.unterirdisch ? r2(n.unterirdisch.angerechnet) : '',
     'garagen.frei': opt(n.garagenFrei, r2),
@@ -124,6 +137,7 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
     'gf.aufenthalt': r2(n.gfAufenthalt),
     ...kennzahlWerte('gfz', n.gfz, 'GF'),
     vollgeschosse: n.vollgeschosse.anzahl,
+    'vollgeschosse.uebereinander': n.vollgeschosse.uebereinander,
     'vollgeschosse.roemisch': roemisch(n.vollgeschosse.anzahl),
     'vollgeschosse.zulaessig': n.vollgeschosse.zulaessig ?? '',
     'vollgeschosse.status': STATUS[n.vollgeschosse.status].label,

@@ -1,12 +1,13 @@
-import { bueroName } from '@core/platform/konfig';
 import { meldung } from '@core/ui/Rueckfrage';
 import type { BerichtKopf } from '../../bauleitung/berichte';
 import { emlBauen } from '../../abrechnung/mail';
+import { bueroAngabe } from '../../einstellungen';
+import { ordnerPfad } from '../../projekt';
 import { schreibend, useAva } from '../../store';
 
 export function berichtKopf(): BerichtKopf {
   const { projekt, einstellungen } = useAva.getState();
-  return { meta: projekt!.meta, projektName: projekt!.name, buero: einstellungen.deckblatt.buero || bueroName() };
+  return { meta: projekt!.meta, projektName: projekt!.name, buero: bueroAngabe(einstellungen) };
 }
 
 /**
@@ -19,10 +20,10 @@ export function berichtAblegen(name: string, pdf: Uint8Array, unterordner?: stri
 
 async function ablegen(name: string, pdf: Uint8Array, unterordner?: string): Promise<string> {
   const { projekt, einstellungen, fs } = useAva.getState();
-  const ordner = [einstellungen.ablage.bauleitung, unterordner].filter(Boolean).join('/');
+  const ordner = ordnerPfad(einstellungen.ablage.bauleitung, unterordner);
   const basis = name.replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|]+/g, ' ').trim();
   for (let i = 1; i < 50; i++) {
-    const pfad = `${ordner}/${basis}${i > 1 ? ` (${i})` : ''}.pdf`;
+    const pfad = ordnerPfad(ordner, `${basis}${i > 1 ? ` (${i})` : ''}.pdf`);
     if (await fs.anlegen(projekt!.ordner, pfad, pdf)) return pfad;
   }
   throw new Error(`${ordner}/${basis}.pdf: kein freier Dateiname`);

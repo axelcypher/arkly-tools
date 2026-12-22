@@ -90,4 +90,16 @@ describe('Seite FABRIO in den Einstellungen', () => {
     expect(useFabrioEntwurf.getState().entwurf).toMatchObject({ pruefung: VORGABE.pruefung, ablage: { gewerke: 'LV' } });
     expect(useAva.getState().einstellungen.pruefung.skontoProzent).toBe(3);
   });
+
+  it('Typ einer Rechnungsart ist wählbar und wird gespeichert', async () => {
+    const wahl = [...document.querySelectorAll<HTMLElement>('.einst .feld, .einst label')].find((f) => f.textContent?.startsWith('Typ von „R“'))!.querySelector('select')!;
+    expect(wahl.value).toBe('einzel');
+    act(() => {
+      wahl.value = 'abschlag';
+      wahl.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => knopf('Übernehmen').click());
+    await warten();
+    expect(roh()!.rechnungen.arten.find((a) => a.kuerzel === 'R')).toMatchObject({ abschlag: true });
+  });
 });

@@ -289,7 +289,7 @@ export interface FaktWert {
   /** widersprechende Angabe (z. B. Treffer im Geodienst gegen „nein“ von Hand) – macht Grün gelb */
   widerspruch?: string;
   /** bei Angaben von Hand: das letzte Ergebnis des Dienstes – daraus wird der Widerspruch bei jedem Setzen neu bestimmt */
-  dienst?: { wert: string | number | boolean | null; quelle?: string; stand?: string; sicherheit: 'sicher' | 'hinweis' };
+  dienst?: { wert: string | number | boolean | null; quelle?: string; stand?: string; sicherheit: 'sicher' | 'hinweis'; /** Lage, an der der Dienst gefragt wurde (fehlt in älteren Dateien) */ lage?: string };
 }
 
 /** Festlegung von Hand (Abschnitt 8) */
@@ -386,7 +386,7 @@ export interface NormErgebnis {
   paragrafen: ParagrafErgebnis[];
   zaehler: Record<Ampel, number>;
   /** Fassung des Texts, die verwendet wurde */
-  fassung?: { gueltigAb: string; text: string; url: string; abgerufen: string; texterkennung?: boolean };
+  fassung?: { gueltigAb: string; /** Quelle ohne Datum: `gueltigAb` ist nur der Tag des ersten Abrufs */ datumUnbekannt?: true; text: string; url: string; abgerufen: string; texterkennung?: boolean };
   /** Text fehlt (nicht abrufbar, Web-Version) */
   ohneText?: boolean;
   /** Regeldatei fehlt für diese Norm */

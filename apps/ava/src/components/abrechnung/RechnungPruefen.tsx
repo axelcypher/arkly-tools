@@ -32,7 +32,7 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
   const kk = projekt.kk?.kk ?? null;
   const gewerke = useMemo(() => alleGewerke(kk, projekt.struktur?.gewerke ?? [], projekt.ava.rechnungen), [kk, projekt.struktur, projekt.ava.rechnungen]);
   const [gewerk, setGewerk] = useState(vorgabeGewerk ?? gewerke[0] ?? 'G1');
-  const abrechnung = useMemo(() => gewerkAbrechnung(gewerk, kk, gewerkOrdner(projekt, gewerk), projekt.ava.rechnungen), [gewerk, kk, projekt]);
+  const abrechnung = useMemo(() => gewerkAbrechnung(gewerk, kk, gewerkOrdner(projekt, gewerk), projekt.ava.rechnungen, e.rechnungen.arten), [gewerk, kk, projekt, e.rechnungen.arten]);
   const firmaVorgabe = projekt.ava.gewerke[gewerk]?.firma || abrechnung.firma || '';
   const [firma, setFirma] = useState(firmaVorgabe);
   const [art, setArt] = useState(e.rechnungen.arten[0]?.kuerzel ?? 'AB');
@@ -77,7 +77,7 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
   const gewerkWechseln = (g: string) => {
     setGeaendert(true);
     setGewerk(g);
-    const a = gewerkAbrechnung(g, kk, gewerkOrdner(projekt, g), projekt.ava.rechnungen);
+    const a = gewerkAbrechnung(g, kk, gewerkOrdner(projekt, g), projekt.ava.rechnungen, e.rechnungen.arten);
     setFirma(projekt.ava.gewerke[g]?.firma || a.firma || '');
     const n = naechsteLfd(a, art);
     setLfd(n);

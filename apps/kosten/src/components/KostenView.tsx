@@ -9,7 +9,7 @@ import { Field, NumberField, TextField } from '@core/ui/fields';
 import { istKg, istRisiko, kg1, KG_ERSTE_EBENE, KG_RISIKO, kgName, kgUnter, standardBezug } from '../din276';
 import { gliederung, gliederungFuer } from '../katalog';
 import type { Ergebnis, PositionErgebnis } from '../kosten';
-import { berechne, euro, euroSpanne, standAus, vergleiche } from '../kosten';
+import { berechne, euro, euroSpanne, kennwertHerkunft, standAus, vergleiche } from '../kosten';
 import type { MengenBezug } from '../mengen';
 import { MENGEN_BEZUEGE, MENGEN_INFO } from '../mengen';
 import { addPositionen, mapPosition, removePosition, setKosten, useKosten } from '../store';
@@ -36,8 +36,11 @@ function fokussieren(id: string) {
 export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMenge?: (b: MengenBezug) => void }) {
   const project = useKosten((s) => s.project);
   const waende = useBauteile((s) => s.waende);
-  const e = useMemo(() => berechne(project, undefined, waende), [project, waende]);
+  const bauteilStatus = useBauteile((s) => s.status);
+  // bauteilStatus: der Hinweis zur Innenwandfläche nennt, ob das IFC-Modell lesbar war
+  const e = useMemo(() => berechne(project, undefined, waende), [project, waende, bauteilStatus]);
   const k: Kosten = project.kosten ?? { positionen: [] };
+  const herkunft = kennwertHerkunft(k);
   const st = useKosten.getState();
   const setK = (patch: Partial<Kosten>) => st.update((p) => setKosten(p, patch));
   const stufe = stufeVon(k.stufe);
@@ -142,12 +145,10 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
           </label>
           <p className="muted small-text">
             Faktor auf die Kennwerte: <strong>{e.faktor.toLocaleString('de-DE', { maximumFractionDigits: 4 })}</strong>
-            {k.katalog && (
+            {herkunft && (
               <>
                 <br />
-                Kennwerte: {k.katalog.name}
-                {k.katalog.quelle ? ` (${k.katalog.quelle})` : ''}
-                {k.katalog.stand ? `, Stand ${k.katalog.stand}` : ''}
+                Kennwerte: {herkunft}
               </>
             )}
           </p>
@@ -256,9 +257,9 @@ function MengeZeile({ b, e, onMenge }: { b: MengenBezug; e: Ergebnis; onMenge?: 
     });
   return (
     <tr className={m.festgelegt ? 'festgelegt' : ''}>
-      <td title={`${info.label}: ${info.ermittlung}`}>
+      <td title={`${info.label}: ${m.ermittlung}`}>
         {onMenge ? (
-          <button className="link" onClick={() => onMenge(b)} title={`${info.label} prüfen: ${info.ermittlung}`}>
+          <button className="link" onClick={() => onMenge(b)} title={`${info.label} prüfen: ${m.ermittlung}`}>
             <strong>{info.kurz}</strong>
           </button>
         ) : (

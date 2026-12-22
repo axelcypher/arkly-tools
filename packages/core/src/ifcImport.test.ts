@@ -384,3 +384,25 @@ describe('IFC-Import: normative Korrekturen (FR-02, FR-06, FR-16, FR-17)', () =>
     expect(r.report.some((z) => /Geschoss Spitzboden ohne BGF übernommen.*BGF-Umriss ergänzen/.test(z))).toBe(true);
   });
 });
+
+describe('IFC-Import: Geschosshöhe bei Geschossen nebeneinander', () => {
+  const wand = (storey: number, x0: number, x1: number, z0: number, z1: number) =>
+    part('IFCWALL', storey, [...box(x0, 0, x1, 0.3, z0, z1), ...box(x0, 9.7, x1, 10, z0, z1), ...box(x0, 0.3, x0 + 0.3, 9.7, z0, z1), ...box(x1 - 0.3, 0.3, x1, 9.7, z0, z1)]);
+  const hoehen = (geschosse: [string, number][], elements: IfcMeshPart[]) => {
+    const x: IfcExtract = { ...extract(false), storeys: geschosse.map(([name, elevation], i) => ({ name, elevation, expressId: i + 1 })), elements };
+    const r = buildFromIfc(x, { rooms: false, outlines: true, roof: false, wohnflaeche: false });
+    return Object.fromEntries(r.storeys.map((s) => [s.name, s.hoehe]));
+  };
+
+  it('Anbau daneben mit +0,30 m: das EG bleibt geschosshoch (nicht 0,30 m)', () => {
+    expect(hoehen([['EG', 0], ['Anbau', 0.3]], [wand(0, 0, 10, 0, 3), wand(1, 10, 16, 0.3, 3.3)])).toEqual({ EG: 3, Anbau: 3 });
+  });
+
+  it('Garage daneben auf −0,15 m; das OG liegt nur über dem Haus', () => {
+    expect(hoehen([['Garage', -0.15], ['EG', 0], ['OG', 2.9]], [wand(0, 10, 16, -0.15, 2.6), wand(1, 0, 10, 0, 2.7), wand(2, 0, 10, 2.9, 5.4)])).toEqual({ Garage: 2.75, EG: 2.9, OG: 2.5 });
+  });
+
+  it('Gegenprobe: niedriger Kriechkeller unter dem EG endet am EG, Dachspitze ohne Wände über dem DG zählt', () => {
+    expect(hoehen([['Kriechkeller', -1.2], ['EG', 0], ['Dachspitze', 2.8]], [wand(0, 0, 10, -1.2, -0.2), wand(1, 0, 10, 0, 4)])).toMatchObject({ Kriechkeller: 1.2, EG: 2.8 });
+  });
+});

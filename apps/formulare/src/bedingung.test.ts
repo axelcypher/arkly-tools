@@ -134,6 +134,19 @@ describe('Bedingungen in der Gliederung', () => {
     expect(feldErforderlich(brandschutz, a, profil, k())).toBe(true);
   });
 
+  it('Gruppe, deren Teile alle entfallen: sie entfällt mit – sonst bliebe sie für immer offen (auch als Teil einer „alle nötig“-Gruppe)', () => {
+    const wert = (f: Feld) => (f === name ? 'Muster' : f.art === 'kreuz' ? false : '');
+    const nurSonderbau = profil.bedingungen!['0:Brandschutz'];
+    const g: FormularProfil = { ...profil, gruppen: [{ id: 'g1', regel: 'eins', felder: ['0:Brandschutz'] }] };
+    expect(einheiten(a, g, formularKontext({}, a.felder, wert)).find((e) => e.id === 'g:g1')!.entfaellt).toBe(true);
+    expect(fuellstand([a.felder], g, wert)).toEqual({ gefuellt: 1, gesamt: 2 });
+    // verschachtelt: die Untergruppe entfällt, die obere richtet sich nach dem Rest
+    const v: FormularProfil = { ...profil, bedingungen: { '0:Brandschutz': nurSonderbau }, gruppen: [{ id: 'g1', regel: 'eins', felder: ['0:Brandschutz'], in: 'g2' }, { id: 'g2', regel: 'alle', felder: ['0:Name'] }] };
+    expect(fuellstand([a.felder], v, wert)).toEqual({ gefuellt: 1, gesamt: 2 });
+    // trifft die Bedingung zu, ist die Gruppe wieder erforderlich
+    expect(fuellstand([a.felder], g, (f) => (f === sonderbau ? true : wert(f)))).toEqual({ gefuellt: 2, gesamt: 3 });
+  });
+
   it('Abschnitte nach Antragsmerkmal – der Füllstand zählt nur erforderliche', () => {
     const p: FormularProfil = { ...profil, abschnitte: { '0:-': { bedingung: und(gk345) } } };
     const wert = (f: Feld) => (f === name ? 'Muster' : f.art === 'kreuz' ? false : '');

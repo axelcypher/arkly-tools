@@ -44,4 +44,28 @@ describe('FABRIO: Speicherort der Einstellungen', () => {
     await useAva.getState().einstellungenSetzen({ ...useAva.getState().einstellungen, scan: { ...useAva.getState().einstellungen.scan, ordner: 'C' } });
     expect(lies(`${NAS}/ava.json`)).toMatchObject({ scan: { ordner: 'C' } });
   });
+
+  it('Büroname nur in den gemeinsamen Einstellungen: er steht auch auf dem Rechnungsdeckblatt', async () => {
+    legeAn(`${BASIS}/allgemein.json`, { buero: 'Muster Architekten' });
+    const { konfig } = await laden();
+    await konfig.allgemeinLaden();
+    const { VORGABE } = await import('./einstellungen');
+    const { deckblattDaten } = await import('./abrechnung/ablauf');
+    const { createProject } = await import('@core/model');
+    const k = { meta: createProject('Test').meta, projektName: 'Test', e: VORGABE } as Parameters<typeof deckblattDaten>[0];
+    const d = { gewerk: 'G8', art: 'AB', firma: 'F', betrag: 1 } as Parameters<typeof deckblattDaten>[1];
+    expect(deckblattDaten(k, d).buero).toBe('Muster Architekten');
+    expect(deckblattDaten({ ...k, e: { ...VORGABE, deckblatt: { ...VORGABE.deckblatt, buero: 'Eigenes Büro' } } }, d).buero).toBe('Eigenes Büro');
+  });
+
+  it('Bereiche einer neueren Version bleiben beim Speichern in der Datei', async () => {
+    legeAn(`${BASIS}/ava.json`, { zukunft: { an: true }, scan: { ordner: 'A', aufloesung: 300 } });
+    const { useAva } = await laden();
+    await useAva.getState().einstellungenLaden();
+    for (const ordner of ['B', 'C']) {
+      const e = useAva.getState().einstellungen;
+      await useAva.getState().einstellungenSetzen({ ...e, scan: { ...e.scan, ordner } });
+    }
+    expect(lies(`${BASIS}/ava.json`)).toMatchObject({ zukunft: { an: true }, scan: { ordner: 'C', aufloesung: 300 } });
+  });
 });

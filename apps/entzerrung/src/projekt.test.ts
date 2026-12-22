@@ -22,10 +22,17 @@ const datei = vi.hoisted(() => ({
   knoepfe: [] as string[][],
   tauri: false,
   gezeigt: [] as string[],
+  /** Rückfragen „Änderungen speichern?“ und ihre Antwort (true = weiter) */
+  rueckfragen: 0,
+  weiter: true,
   /** so oft scheitert ordnerZeigen noch */
   zeigenFehler: 0,
   /** IndexedDB-Attrappe: Schreiben scheitert (Transaktion meldet einen Fehler) */
   idbFehler: false,
+  /** Transaktion bricht beim Abschluss ab (nur onabort, z. B. Speicherplatz voll) */
+  idbAbbruch: false,
+  /** Transaktionen enden erst auf Abruf */
+  idbWarten: null as null | (() => void)[],
   /** zuletzt bei vorDemSchliessen angemeldete Funktion (ihr Ergebnis direkt prüfen) */
   vorbereitung: null as null | (() => Promise<void | boolean> | void | boolean),
 }));
@@ -67,7 +74,7 @@ vi.mock('@core/ui/Rueckfrage', async (original) => ({
     datei.meldungen.push(`${titel}|${text}`);
   },
   // vor Neu/Öffnen mit ungespeicherten Änderungen: „Nicht speichern“
-  aenderungenSpeichern: async () => true,
+  aenderungenSpeichern: async () => (datei.rueckfragen++, datei.weiter),
 }));
 
 /** kleine IndexedDB-Attrappe: zwei Speicher, Ergebnisse asynchron wie im Browser */
@@ -82,7 +89,7 @@ function attrappe() {
     createObjectStore: () => undefined,
     transaction: (store: string) => {
       const m = daten[store];
-      const t: { oncomplete?: () => void; onerror?: () => void; error?: Error; objectStore: () => unknown } = {
+      const t: { oncomplete?: () => void; onerror?: () => void; onabort?: () => void; error?: Error; objectStore: () => unknown } = {
         objectStore: () => ({
           put: (v: unknown, k: string) => anfrage(() => m.set(k, v)),
           get: (k: string) => anfrage(() => m.get(k)),
@@ -94,7 +101,11 @@ function attrappe() {
         if (datei.idbFehler) {
           t.error = new Error('Speicher voll');
           t.onerror?.();
-        } else t.oncomplete?.();
+        } else if (datei.idbAbbruch) {
+          t.error = new Error('Speicherplatz voll');
+          t.onabort?.();
+        } else if (datei.idbWarten) datei.idbWarten.push(() => t.oncomplete?.());
+        else t.oncomplete?.();
       }, 0);
       return t;
     },
@@ -132,8 +143,12 @@ beforeEach(() => {
   datei.knoepfe = [];
   datei.tauri = false;
   datei.idbFehler = false;
+  datei.idbAbbruch = false;
+  datei.idbWarten = null;
   datei.gezeigt = [];
   datei.zeigenFehler = 0;
+  datei.rueckfragen = 0;
+  datei.weiter = true;
   datei.antwort = null;
   idb.stand.clear();
   idb.fotos.clear();
@@ -566,5 +581,220 @@ describe('vor dem Schließen: gescheitertes Schreiben meldet false („nicht ges
     const abgebrochen = speichern();
     expect(await vorbereiten()).toBe(true);
     expect(await abgebrochen).toBe(false);
+  });
+});
+
+describe('Speichern unter während eines laufenden Speicherns', () => {
+  it('folgt danach mit Dialog; nach einem Dokumentwechsel entfällt es', async () => {
+    useEntz.getState().fotoHinzufuegen('f1', 'Süd', 'image/jpeg', 100, 80, bytes(5));
+    const pfade: (string | null)[] = [];
+    let weiter: (v: string) => void = () => undefined;
+    datei.speichern = (o) => {
+      pfade.push(o.pfad);
+      return pfade.length === 1 ? new Promise((r) => (weiter = r)) : Promise.resolve('/Projekt/Kopie.entz');
+    };
+    const erstes = speichern();
+    const unter = speichern(true);
+    weiter('/Projekt/Süd.entz');
+    expect(await erstes).toBe(true);
+    expect(await unter).toBe(true);
+    expect(pfade).toEqual([null, null]);
+    expect(useEntz.getState().dateiname).toBe('/Projekt/Kopie.entz');
+    // anderes Dokument, bevor das erste Speichern fertig ist: das neue nicht ungefragt speichern
+    pfade.length = 0;
+    const altes = speichern();
+    const danach = speichern(true);
+    await neu();
+    useEntz.getState().fotoHinzufuegen('f2', 'Nord', 'image/jpeg', 100, 80, bytes(5));
+    weiter('/Projekt/Kopie.entz');
+    await altes;
+    expect(await danach).toBe(false);
+    expect(pfade).toHaveLength(1);
+  });
+});
+
+describe('Zwischenstand beim Start und ein inzwischen begonnenes Dokument', () => {
+  const g = globalThis as { window?: unknown };
+  let vorher: unknown;
+  beforeEach(() => {
+    vorher = g.window;
+    g.window = new EventTarget();
+  });
+  afterEach(() => {
+    g.window = vorher;
+  });
+  /** Zwischenstand der letzten Sitzung: Foto „Alt“ */
+  const ablegenAlt = (dirty: boolean) => {
+    const alt = { id: 'alt', name: 'Alt', mime: 'image/png', breite: 10, hoehe: 8, linse: { k1: 0, k2: 0 }, hilfslinien: [], ebenen: [] };
+    idb.stand.set('stand', { doc: { fotos: [alt] }, dateiname: null, dirty });
+    idb.fotos.set('alt', bytes(4, 1));
+  };
+  const namen = () => useEntz.getState().doc.fotos.map((f) => f.name);
+  /** Start mit langsamem Lesen; `waehrend` läuft, bevor der Zwischenstand gelesen ist */
+  async function start(waehrend: () => void | Promise<void>) {
+    datei.idbWarten = [];
+    const lauf = zwischenspeicherStarten();
+    await new Promise((r) => setTimeout(r, 5));
+    await waehrend();
+    const offen = datei.idbWarten;
+    datei.idbWarten = null;
+    offen.forEach((f) => f());
+    return lauf;
+  }
+
+  it('leer und unverändert: der Zwischenstand wird geladen', async () => {
+    ablegenAlt(true);
+    const ende = await start(() => undefined);
+    expect(namen()).toEqual(['Alt']);
+    expect(useEntz.getState().dirty).toBe(true);
+    ende();
+  });
+
+  it('währenddessen ein Foto hinzugefügt: es bleibt samt Verlauf und wird zwischengespeichert; gespeicherter alter Stand ohne Frage', async () => {
+    ablegenAlt(false);
+    const ende = await start(() => useEntz.getState().fotoHinzufuegen('neu', 'Neu', 'image/png', 10, 8, bytes(4, 2)));
+    expect(namen()).toEqual(['Neu']);
+    expect(useEntz.getState().vergangenheit).toHaveLength(1);
+    expect(datei.fragen).toEqual([]);
+    expect(await datei.vorbereitung!()).toBe(true);
+    expect((idb.stand.get('stand') as { doc: { fotos: { name: string }[] } }).doc.fotos.map((f) => f.name)).toEqual(['Neu']);
+    ende();
+  });
+
+  it('ungespeicherte Änderungen der letzten Sitzung werden angeboten: verwerfen bzw. laden (nach der Rückfrage zum offenen Dokument)', async () => {
+    ablegenAlt(true);
+    datei.antwort = 'verwerfen';
+    let ende = await start(() => useEntz.getState().fotoHinzufuegen('neu', 'Neu', 'image/png', 10, 8, bytes(4, 2)));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(datei.fragen).toEqual(['Ungespeicherte Entzerrung der letzten Sitzung']);
+    expect(namen()).toEqual(['Neu']);
+    ende();
+    useEntz.getState().laden({ fotos: [] }, {}, null);
+    ablegenAlt(true);
+    datei.antwort = 'laden';
+    ende = await start(() => useEntz.getState().fotoHinzufuegen('neu', 'Neu', 'image/png', 10, 8, bytes(4, 2)));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(datei.rueckfragen).toBe(1);
+    expect(namen()).toEqual(['Alt']);
+    expect(useEntz.getState().bilder.alt).toEqual(bytes(4, 1));
+    ende();
+  });
+
+  it('zweimal gestartet (React in der Entwicklung): einmal geladen, keine Frage', async () => {
+    ablegenAlt(true);
+    datei.antwort = 'verwerfen'; // käme die Frage doch, soll sie enden
+    const enden = await Promise.all([zwischenspeicherStarten(), zwischenspeicherStarten()]);
+    expect(namen()).toEqual(['Alt']);
+    expect(datei.fragen).toEqual([]);
+    enden.forEach((f) => f());
+  });
+
+  it('Öffnen dauert, inzwischen wurde etwas geändert: erneute Rückfrage, Abbrechen behält die Änderung', async () => {
+    const z = packen({ fotos: [{ id: 'a1', name: 'Hof', mime: 'image/png', breite: 10, hoehe: 8, linse: { k1: 0, k2: 0 }, hilfslinien: [], ebenen: [] }] }, { a1: bytes(4) });
+    datei.weiter = false;
+    datei.oeffnen = async () => {
+      useEntz.getState().fotoHinzufuegen('neu', 'Neu', 'image/png', 10, 8, bytes(4, 2));
+      return { name: 'Hof.entz', pfad: null, bytes: z };
+    };
+    await oeffnen();
+    expect(datei.rueckfragen).toBe(1);
+    expect(namen()).toEqual(['Neu']);
+    // Gegenprobe: nichts geändert – keine zweite Frage
+    useEntz.getState().laden({ fotos: [] }, {}, null);
+    datei.rueckfragen = 0;
+    datei.oeffnen = async () => ({ name: 'Hof.entz', pfad: null, bytes: z });
+    await oeffnen();
+    expect(datei.rueckfragen).toBe(0);
+    expect(namen()).toEqual(['Hof']);
+  });
+});
+
+describe('IndexedDB: Abbruch, Hängen, gescheitertes Öffnen', () => {
+  it('Transaktion bricht beim Abschluss ab: das Schreiben gilt als gescheitert statt endlos zu warten; danach geht es wieder', async () => {
+    datei.idbAbbruch = true;
+    expect(await fotoSchreiben('f1', bytes(3))).toBe(false);
+    datei.idbAbbruch = false;
+    expect(await fotoSchreiben('f1', bytes(3))).toBe(true);
+  });
+
+  it('hängendes Schreiben endet nach dem Zeitlimit', async () => {
+    vi.useFakeTimers();
+    try {
+      datei.idbWarten = [];
+      let ergebnis: boolean | null = null;
+      void fotoSchreiben('f1', bytes(3)).then((ok) => (ergebnis = ok));
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(ergebnis).toBeNull();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(ergebnis).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gescheitertes Öffnen bleibt nicht hängen: der nächste Versuch öffnet neu', async () => {
+    vi.resetModules();
+    const neuGeladen = await import('./speicher');
+    const g = globalThis as unknown as { indexedDB?: { open: () => unknown } };
+    const echt = g.indexedDB!;
+    g.indexedDB = {
+      open: () => {
+        const r: { onerror?: () => void; error: Error } = { error: new Error('gesperrt') };
+        setTimeout(() => r.onerror?.(), 0);
+        return r;
+      },
+    };
+    expect(await neuGeladen.fotoSchreiben('f1', bytes(3))).toBe(false);
+    g.indexedDB = echt;
+    expect(await neuGeladen.fotoSchreiben('f1', bytes(3))).toBe(true);
+  });
+});
+
+describe('Foto aus dem Projekt: .entz gehört zu einem anderen Foto gleichen Namens', () => {
+  const root = '/p/2026-014 Haus/09 Fotos';
+  /** IMG.jpg mit Entzerrung IMG.entz, daneben IMG.png ohne eigene */
+  async function ordner() {
+    const fs = new SpeicherProjektordner();
+    await fs.dateiAnlegen(root, 'IMG.jpg', bytes(4, 1));
+    await fs.dateiAnlegen(root, 'IMG.png', bytes(4, 2));
+    const foto = { id: 'a1', name: 'IMG', mime: 'image/jpeg', breite: 10, hoehe: 8, linse: { k1: 0, k2: 0 }, hilfslinien: [], ebenen: [] };
+    await fs.dateiAnlegen(root, 'IMG.entz', packen({ fotos: [foto] }, { a1: bytes(4, 1) }));
+    return { fs, foto };
+  }
+  const offen = () => useEntz.getState().dateiname;
+  const g = globalThis as { createImageBitmap?: unknown };
+  beforeEach(() => {
+    g.createImageBitmap = async () => ({ width: 10, height: 8, close: () => undefined });
+  });
+  afterEach(() => {
+    delete g.createImageBitmap;
+  });
+
+  it('zugehöriges Foto öffnet ohne Frage; beim anderen fragt RECTIO, Abbrechen lässt alles, wie es ist', async () => {
+    const { fs } = await ordner();
+    await fotoImProjektOeffnen(fs, root, 'IMG.jpg');
+    expect(datei.fragen).toEqual([]);
+    expect(offen()).toBe(`${root}/IMG.entz`);
+    await neu();
+    datei.antwort = 'abbrechen';
+    await fotoImProjektOeffnen(fs, root, 'IMG.png');
+    expect(datei.fragen).toEqual(['Entzerrung gehört zu einem anderen Foto']);
+    expect(offen()).toBeNull();
+    datei.antwort = 'oeffnen';
+    await fotoImProjektOeffnen(fs, root, 'IMG.png');
+    expect(offen()).toBe(`${root}/IMG.entz`);
+  });
+
+  it('„Neue Entzerrung“ bekommt eine eigene Datei mit Endung; gibt es sie, öffnet sie ohne Frage', async () => {
+    const { fs, foto } = await ordner();
+    datei.antwort = 'neu';
+    await fotoImProjektOeffnen(fs, root, 'IMG.png');
+    expect(useEntz.getState()).toMatchObject({ dateiname: `${root}/IMG.png.entz`, dateiStand: null });
+    expect(Object.values(useEntz.getState().bilder)).toEqual([bytes(4, 2)]);
+    await fs.dateiAnlegen(root, 'IMG.png.entz', packen({ fotos: [{ ...foto, mime: 'image/png' }] }, { a1: bytes(4, 2) }));
+    datei.fragen = [];
+    await fotoImProjektOeffnen(fs, root, 'IMG.png');
+    expect(datei.fragen).toEqual([]);
+    expect(offen()).toBe(`${root}/IMG.png.entz`);
   });
 });

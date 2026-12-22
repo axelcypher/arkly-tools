@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readProjectFile, writeArchive } from './archive';
 import { rectPoints } from './geometry';
 import { addDatei, createLageplanFlaeche, createOutline, createProject, createStorey } from './model';
-import { parseProject, serializeProject } from './serialize';
+import { parseProject, parseProjectData, serializeProject } from './serialize';
 
 // 1×1-PNG
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -162,5 +162,44 @@ describe('Abschnitte anderer Apps', () => {
     expect(wieder.zukunft).toEqual(roh.zukunft);
     expect(wieder.erweiterungen).toBeUndefined();
     expect(readProjectFile(writeArchive(gelesen)).erweiterungen).toEqual(gelesen.erweiterungen);
+  });
+});
+
+describe('Dateien und Archiveinträge neuerer Fassungen', () => {
+  it('unbekannte Art, unbekannte Felder und Einträge ohne bekannten Verweis bleiben beim Speichern erhalten', () => {
+    const dateien = unzipSync(writeArchive(createProject('X')));
+    const roh = JSON.parse(strFromU8(dateien['projekt.json'])) as Record<string, unknown>;
+    roh.dateien = [{ id: 'df1', name: 'Punkte.xyz', art: 'punktwolke', datum: '01.07.2026', genauigkeit: 3, pfad: 'quellen/df1/Punkte.xyz' }];
+    const manifest = JSON.parse(strFromU8(dateien['manifest.json'])) as { inhalt: unknown[] };
+    manifest.inhalt.push({ pfad: 'zukunft/daten.bin', art: 'zukunft', name: 'Daten' });
+    const zip = zipSync({
+      ...dateien,
+      'manifest.json': strToU8(JSON.stringify(manifest)),
+      'projekt.json': strToU8(JSON.stringify(roh)),
+      'quellen/df1/Punkte.xyz': new Uint8Array([1, 2, 3]),
+      'zukunft/daten.bin': new Uint8Array([4, 5]),
+      'ohne-verzeichnis.txt': new Uint8Array([6]),
+    });
+    // zweimal lesen und schreiben, dazwischen als Zwischenstand (parseProjectData) wiederhergestellt
+    const einmal = parseProjectData(structuredClone(readProjectFile(zip)));
+    const wieder = unzipSync(writeArchive(readProjectFile(writeArchive(einmal))));
+    expect([...wieder['quellen/df1/Punkte.xyz']]).toEqual([1, 2, 3]);
+    expect([...wieder['zukunft/daten.bin']]).toEqual([4, 5]);
+    expect([...wieder['ohne-verzeichnis.txt']]).toEqual([6]);
+    const projekt = JSON.parse(strFromU8(wieder['projekt.json'])) as Record<string, unknown>;
+    expect(projekt.dateien).toEqual(roh.dateien);
+    expect(projekt.archivEintraege).toBeUndefined();
+    const inhalt = (JSON.parse(strFromU8(wieder['manifest.json'])) as { inhalt: { pfad: string }[] }).inhalt;
+    expect(inhalt.filter((e) => e.pfad === 'zukunft/daten.bin')).toEqual([{ pfad: 'zukunft/daten.bin', art: 'zukunft', name: 'Daten' }]);
+    expect(serializeProject(einmal)).not.toContain('archivEintraege');
+  });
+
+  it('eigene Dateien gelten nicht als unbekannt; nicht mehr benutzte Pläne entfallen weiterhin', () => {
+    const p = createProject('X');
+    p.dateien = [{ id: 'a', name: 'alt.pdf', art: 'pdf', datum: '', daten: new Uint8Array([1]) }, { id: 'b', name: 'lage.pdf', art: 'pdf', datum: '', daten: new Uint8Array([2]) }];
+    p.lageplan = { flaechen: [], unterlage: { type: 'raster', name: 'Lageplan', dataUrl: 'data:image/png;base64,AA==', widthPx: 1, heightPx: 1, metersPerPixel: 1, x: 0, y: 0, opacity: 1, visible: true, quelle: 'b' } };
+    const back = readProjectFile(writeArchive(p));
+    expect(back.archivEintraege).toBeUndefined();
+    expect(back.dateien?.map((d) => d.id)).toEqual(['b']);
   });
 });

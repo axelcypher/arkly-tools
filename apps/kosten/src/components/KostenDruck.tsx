@@ -3,7 +3,7 @@ import { fmt2 } from '@core/format';
 import type { Spanne } from '@core/model';
 import { istKg, istRisiko, kg1, KG_ERSTE_EBENE, kgName } from '../din276';
 import type { PositionErgebnis } from '../kosten';
-import { berechne, bezugLabel, euro, HAFTUNG, katalogText } from '../kosten';
+import { berechne, bezugLabel, euro, HAFTUNG, kennwertHerkunft } from '../kosten';
 import { istSpaeteStufe, ohneBandbreite, SPAETE_STUFE_HINWEIS, STUFEN, stufeLabel, stufeVon } from '../stufen';
 import { MENGEN_BEZUEGE, MENGEN_INFO } from '../mengen';
 import { druckenAls } from '@core/platform/projektDatei';
@@ -20,7 +20,10 @@ export function KostenDruck({ onClose }: { onClose: () => void }) {
   useEscSchliessen(onClose);
   const project = useKosten((s) => s.project);
   const waende = useBauteile((s) => s.waende);
-  const e = useMemo(() => berechne(project, undefined, waende), [project, waende]);
+  const status = useBauteile((s) => s.status);
+  const laedt = status === 'laedt';
+  // status: der Hinweis zur Innenwandfläche nennt, ob das IFC-Modell lesbar war
+  const e = useMemo(() => berechne(project, undefined, waende), [project, waende, status]);
   const [positionen, setPositionen] = useState(true);
   const [mengen, setMengen] = useState(true);
   const [staende, setStaende] = useState(true);
@@ -52,7 +55,7 @@ export function KostenDruck({ onClose }: { onClose: () => void }) {
             </label>
           )}
           <button onClick={onClose}>Schließen</button>
-          <button className="primary" onClick={() => druckenAls({ datei: useKosten.getState().datei, projektName: project.name, zusatz: `Kosten ${stufeLabel(project.kosten?.stufe)}` })}>
+          <button className="primary" disabled={laedt} title={laedt ? 'Die Wände des IFC-Modells werden noch gelesen …' : undefined} onClick={() => druckenAls({ datei: useKosten.getState().datei, projektName: project.name, zusatz: `Kosten ${stufeLabel(project.kosten?.stufe)}` })}>
             Drucken / PDF …
           </button>
         </div>
@@ -69,7 +72,7 @@ export function KostenDruck({ onClose }: { onClose: () => void }) {
             </tr>
             <tr>
               <td>Kennwerte</td>
-              <td>{katalogText(k.katalog) || 'eigene Eingaben'}</td>
+              <td>{kennwertHerkunft(k) || 'eigene Eingaben'}</td>
             </tr>
             {k.indexBasis !== undefined && k.indexAktuell !== undefined && (
               <tr>
@@ -145,7 +148,7 @@ export function KostenDruck({ onClose }: { onClose: () => void }) {
           <p className="report-keyfigures">
             Bauwerk (KG 300 + 400, brutto):{' '}
             {e.kennwerte
-              .map((kw) => `${zahl(kw.wert[1], 0)} €/${kw.einheit} ${kw.kurz}${Math.round(kw.wert[0]) !== Math.round(kw.wert[2]) ? ` (${zahl(kw.wert[0], 0)} – ${zahl(kw.wert[2], 0)})` : ''}`)
+              .map((kw) => `${zahl(kw.wert[1], 0)} €/${kw.einheit} ${kw.kurz}${bandbreite && Math.round(kw.wert[0]) !== Math.round(kw.wert[2]) ? ` (${zahl(kw.wert[0], 0)} – ${zahl(kw.wert[2], 0)})` : ''}`)
               .join(' · ')}
           </p>
         )}
@@ -219,7 +222,7 @@ export function KostenDruck({ onClose }: { onClose: () => void }) {
                     <td className="num">
                       {b === 'we' ? e.mengen[b].wert : fmt2(e.mengen[b].wert)} {MENGEN_INFO[b].einheit}
                     </td>
-                    <td>{e.mengen[b].festgelegt ? `von Hand festgelegt (abgeleitet: ${fmt2(e.mengen[b].abgeleitet)} ${MENGEN_INFO[b].einheit})` : MENGEN_INFO[b].ermittlung}</td>
+                    <td>{e.mengen[b].festgelegt ? `von Hand festgelegt (abgeleitet: ${fmt2(e.mengen[b].abgeleitet)} ${MENGEN_INFO[b].einheit})` : e.mengen[b].ermittlung}</td>
                   </tr>
                 ))}
               </tbody>

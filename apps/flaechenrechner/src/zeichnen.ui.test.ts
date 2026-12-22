@@ -180,6 +180,71 @@ describe('QUADRIO: Zeichenfläche (Einstieg, Rückgängig im Entwurf)', () => {
     expect(umriss().points).not.toEqual(vorher);
     expect(umriss().pruefen).toBeFalsy();
   });
+
+  describe('Ziehen abbrechen', () => {
+    /** Umriss gewählt, erster Eckpunkt um 40 px gezogen (Maustaste noch gedrückt) */
+    function amEckpunktZiehen() {
+      const p = createProject('Haus');
+      p.storeys[0].shapes.push(createOutline(rectPoints({ x: 0, y: 0 }, { x: 5, y: 4 })));
+      useEditor.getState().loadProject(p, p, 'Haus.oap');
+      const host = render();
+      const svg = host.querySelector('svg.canvas')!;
+      act(() => useEditor.getState().select(p.storeys[0].shapes[0].id));
+      const griff = host.querySelector('.griff circle.vertex-handle')!;
+      const x = Number(griff.getAttribute('cx'));
+      const y = Number(griff.getAttribute('cy'));
+      const zeiger = (el: Element, art: string, dx: number) => act(() => void el.dispatchEvent(new PointerEvent(art, { button: 0, clientX: x + dx, clientY: y, pointerId: 1, bubbles: true })));
+      zeiger(griff.parentElement!, 'pointerdown', 0);
+      zeiger(svg, 'pointermove', 40);
+      return { svg, vorher: p.storeys[0].shapes[0].points, punkte: () => useEditor.getState().project.storeys[0].shapes[0].points, bewegen: (dx: number) => zeiger(svg, 'pointermove', dx), svgEreignis: (art: string) => zeiger(svg, art, 40) };
+    }
+
+    it('Strg+Z während des Ziehens: Stand vor dem Ziehen, weitere Mausbewegungen ändern nichts mehr', () => {
+      const z = amEckpunktZiehen();
+      expect(z.punkte()).not.toEqual(z.vorher);
+      taste('z', true);
+      expect(z.punkte()).toEqual(z.vorher);
+      z.bewegen(80);
+      expect(z.punkte()).toEqual(z.vorher);
+      // Wiederholen bleibt möglich – das Weiterziehen hätte den Stand still überschrieben
+      expect(useEditor.getState().future).toHaveLength(1);
+    });
+
+    it('Zeiger abgebrochen bzw. Fenster verliert den Fokus: das Ziehen endet; Gegenprobe: sonst geht es weiter', () => {
+      const enden: ((z: ReturnType<typeof amEckpunktZiehen>) => void)[] = [
+        (z) => z.svgEreignis('pointercancel'),
+        (z) => z.svgEreignis('lostpointercapture'),
+        () => act(() => void window.dispatchEvent(new Event('blur'))),
+      ];
+      for (const ende of enden) {
+        const z = amEckpunktZiehen();
+        const stand = z.punkte();
+        ende(z);
+        z.bewegen(120);
+        expect(z.punkte()).toEqual(stand);
+        act(() => root?.unmount());
+        document.body.innerHTML = '';
+      }
+      const z = amEckpunktZiehen();
+      const stand = z.punkte();
+      z.bewegen(120);
+      expect(z.punkte()).not.toEqual(stand);
+    });
+
+    it('Leertaste gedrückt und Fenster gewechselt: danach wird wieder gezeichnet statt verschoben', () => {
+      const p = createProject('Haus');
+      useEditor.getState().loadProject(p, p, 'Haus.oap');
+      const host = render();
+      const svg = host.querySelector('svg.canvas')!;
+      act(() => useEditor.getState().setTool('polygon'));
+      taste(' ');
+      klick(svg, 100, 100);
+      expect(host.querySelectorAll('.draft-start')).toHaveLength(0);
+      act(() => void window.dispatchEvent(new Event('blur')));
+      klick(svg, 100, 100);
+      expect(host.querySelectorAll('.draft-start')).toHaveLength(1);
+    });
+  });
 });
 
 describe('QUADRIO: Kontextmenü der Zeichenfläche und Werkzeugleiste (gemeinsames Menü und Symbole)', () => {

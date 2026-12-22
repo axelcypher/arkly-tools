@@ -75,6 +75,9 @@ async function drucken() {
   if (ansicht !== 'seite') setAnsicht(ansicht);
 }
 
+/** Liegt ein Dialog über der Ansicht? */
+const dialogOffen = () => !!document.querySelector('[aria-modal="true"]');
+
 /** Feld nach Rückgängig/Wiederholen zeigen */
 const zeige = (schluessel: string | null) => schluessel && requestAnimationFrame(() => springeZuFeld(schluessel));
 
@@ -180,6 +183,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       // F8: zur nächsten offenen Angabe (Prüfliste)
       if (e.key === 'F8' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (dialogOffen()) return;
         const s = useFormulare.getState();
         if (s.offen && s.haupt === 'formular' && !useEinrichten.getState().aktiv) {
           e.preventDefault();
@@ -190,6 +194,12 @@ export function App() {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const s = useFormulare.getState();
       const taste = e.key.toLowerCase();
+      // im Dialog gelten die Kürzel nicht der Ansicht dahinter: Strg+Z/Y gehört dort dem Eingabefeld, die übrigen tun
+      // nichts (auch nicht „Seite speichern“ bzw. „Seite drucken“ des Browsers)
+      if (dialogOffen()) {
+        if (['s', 'k', 'p', 'e'].includes(taste)) e.preventDefault();
+        return;
+      }
       if (taste === 's') {
         e.preventDefault();
         if (s.haupt === 'datei') window.dispatchEvent(new Event('formulare:datei-speichern'));

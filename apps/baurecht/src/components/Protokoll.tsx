@@ -1,6 +1,7 @@
 import { appMitWas } from '@core/appNamen';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { offenText } from '@core/baurecht/kurz';
+import { inhaltKennung } from '@core/baurecht/projekt';
 import { MERKMAL_TITEL } from '@core/baurecht/fakten';
 import { VORGABE_MERKMALE } from '@core/bedingung';
 import type { Ampel, FaktWert, ParagrafErgebnis } from '@core/baurecht/typen';
@@ -265,8 +266,12 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
   // … und dieselben Fassungen (eine neue Fassung bei gleichen Ampeln ist ein neuer Stand)
   const fassungenJetzt = verwendeteFassungen(a);
   const gleicheFassungen = !!zuletzt && Object.keys(fassungenJetzt).length === Object.keys(zuletzt.fassungen).length && Object.entries(fassungenJetzt).every(([k, v]) => zuletzt.fassungen[k] === v);
+  // … und dieselben Angaben, Merkmale und Festlegungen, auch wenn sie keine Ampel ändern (ältere Protokolle ohne Prüfsumme
+  // lassen sich nicht vergleichen – dann ist ein erneutes Abschließen möglich)
+  const inhalt = inhaltKennung(a.fakten, merkmale, Object.fromEntries(vonHand.map((p) => [p.id, p.festlegung!])));
   const schonAbgeschlossen =
     !!zuletzt &&
+    zuletzt.inhalt === inhalt &&
     gleicheFassungen &&
     zuletzt.paket === paket.version &&
     zuletzt.einreichung === pruefstand.einreichung &&
@@ -369,6 +374,7 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
       zaehler: a.zaehler,
       ampeln,
       offen: offen.length + ueberholt.length + ohneRegel.length,
+      inhalt,
     });
     // sichtbar und angesagt, Fokus auf die Meldung (der Knopf ist danach gesperrt – sonst fiele der Fokus auf die Seite)
     fokusNachMeldung.current = true;

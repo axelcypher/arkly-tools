@@ -6,6 +6,7 @@ import { istKg, istRisiko, KG_RISIKO, kg1, kg2, kgInBasis, kgName, kgUnter } fro
 import type { Mengen, MengenBezug } from './mengen';
 import type { IfcWand } from './waende';
 import { MENGEN_INFO, mengen, mengenWerte } from './mengen';
+import { useBauteile } from './bauteile';
 import { heuteIso } from './datum';
 
 /**
@@ -274,6 +275,10 @@ export function berechne(project: Project, result: ProjectResult = computeProjec
     hinweise.push(
       `${unplausibel.length} Position${unplausibel.length > 1 ? 'en' : ''} mit unplausiblen Eingaben – bitte prüfen: ${unplausibel.map((e) => `${kgText(e.pos.kg)} (${notizen.get(e.pos.id)!.pruefen.join(', ')})`).join(', ')}.`,
     );
+  if (aktiv.some((e) => e.pos.bezug === 'iwf') && !m.iwf.festgelegt) {
+    const h = innenwandHinweis(project, waende);
+    if (h) hinweise.push(h);
+  }
   hinweise.push(...fp.hinweise);
   if (mp.hinweis) hinweise.push(mp.hinweis);
   if (faktor !== 1) hinweise.push(`Kennwerte mit Faktor ${faktor.toLocaleString('de-DE', { maximumFractionDigits: 4 })} angepasst (Baupreisindex/Regionalfaktor); Pauschalen und Prozentsätze unverändert.`);
@@ -288,6 +293,31 @@ export function berechne(project: Project, result: ProjectResult = computeProjec
     .map((b) => ({ kurz: MENGEN_INFO[b].kurz, einheit: MENGEN_INFO[b].einheit, wert: mal(bauwerk, 1 / m[b].wert) }));
 
   return { mengen: m, faktor, mwst, positionen: liste, summen, kgNetto, risiko, gesamtNetto, gesamtBrutto, kennwerte, hinweise };
+}
+
+/** Innenwandfläche ohne Wände aus einem IFC-Modell: Näherung mit Grund, sonst undefined */
+function innenwandHinweis(project: Project, waende: IfcWand[] | null | undefined): string | undefined {
+  const st = useBauteile.getState();
+  if ((waende === undefined ? st.waende : waende)?.length) return undefined;
+  const grund = !project.dateien?.some((d) => d.art === 'ifc')
+    ? 'das Projekt enthält kein IFC-Modell'
+    : st.status === 'fehler'
+      ? 'das IFC-Modell des Projekts ließ sich nicht lesen'
+      : st.status === 'laedt'
+        ? 'die Wände des IFC-Modells werden noch gelesen'
+        : 'im IFC-Modell des Projekts wurden keine Wände gefunden';
+  return `Die Innenwandfläche (IWF) ist nur grob aus den Raumumfängen genähert – ${grund}. Menge prüfen oder von Hand festlegen.`;
+}
+
+/**
+ * Herkunft aller Kennwerte in einer Zeile: der Katalog der Grundlagen, dahinter weitere Quellen gerechneter Positionen
+ * (Kennwerte aus mehreren Katalogen).
+ */
+export function kennwertHerkunft(k: Kosten | undefined): string {
+  const haupt = k?.katalog;
+  const hauptQuelle = haupt ? [haupt.name, haupt.stand].filter(Boolean).join(', ') : '';
+  const weitere = [...new Set((k?.positionen ?? []).filter((p) => !p.aus).map((p) => p.quelle?.trim() ?? ''))].filter((q) => q && q !== hauptQuelle);
+  return [katalogText(haupt), ...weitere].filter(Boolean).join('; ');
 }
 
 /** Herkunft der Kennwerte in einer Zeile: „Name (Quelle), Stand …“ */

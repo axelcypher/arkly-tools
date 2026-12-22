@@ -1,10 +1,11 @@
 // Tests für scripts/versionen-setzen.mjs – Aufruf: node --test scripts/versionen-setzen.test.mjs
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { automatisch, erhoehen, hoehere, lockSetzen, NAMEN, neueVersionen, notizenLesen, tagsAus, veroeffentlicht, versionSetzen } from './versionen-setzen.mjs';
+import { automatisch, erhoehen, hoehere, lockSetzen, NAMEN, neueVersionen, notizenLesen, saetzeAusHistorie, tagsAus, veroeffentlicht, versionSetzen } from './versionen-setzen.mjs';
 import { APPS } from './versionen-pruefen.mjs';
 
 const stand = { flaechenrechner: '0.40.2', grz: '0.28.3', kosten: '0.24.3', ordner: '0.23.3', entzerrung: '0.18.3', formulare: '0.49.4', ava: '0.10.4', suite: '0.30.1' };
@@ -194,4 +195,38 @@ test('automatisch: setzt Versionen, löscht gültige Notizen, ungültige bleiben
   assert.equal(JSON.parse(readFileSync(join(w, 'apps/ava/package.json'), 'utf8')).version, versionen.ava);
   // zweiter Lauf: nichts mehr zu tun (die kaputte Notiz zählt nicht)
   assert.equal(automatisch({ wurzel: w, tags: tagsJetzt }).zusammenfassung, '');
+});
+
+test('Release-Sätze aus der Historie: auch nach gescheitertem Bau, ab der letzten kleineren veröffentlichten Version', () => {
+  const w = tempOrdner('saetze-');
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: w, stdio: 'pipe' });
+  const commit = (text) => {
+    git('add', '-A');
+    git('commit', '-q', '--allow-empty', '-m', text);
+  };
+  git('init', '-q');
+  mkdirSync(join(w, '.versionen'));
+  const pr = (name, inhalt) => {
+    writeFileSync(join(w, '.versionen', `${name}.json`), JSON.stringify(inhalt));
+    commit(`PR ${name}`);
+  };
+  const lauf = (...namen) => {
+    for (const n of namen) rmSync(join(w, '.versionen', `${n}.json`));
+    commit('Versionen: … (automatisch im Release-Lauf)');
+  };
+  pr('alt', { grz: { stufe: 'patch', notiz: 'Schon veröffentlicht.' } });
+  lauf('alt');
+  git('tag', 'grz-v0.2.0');
+  git('tag', 'suite-v0.5.0');
+  pr('eins', { grz: { stufe: 'minor', notiz: 'Bau gescheitert.' }, kosten: { stufe: 'patch', notiz: 'Andere App.' } });
+  lauf('eins');
+  // dieser Lauf hat nicht gebaut; der nächste setzt eine weitere Version
+  pr('zwei-ä', { grz: { stufe: 'patch', notiz: 'Zweiter Satz.' } });
+  lauf('zwei-ä');
+  pr('offen', { grz: { stufe: 'patch', notiz: 'Noch nicht verarbeitet.' } });
+  const t = ['grz-v0.2.0', 'suite-v0.5.0', 'grz-v0.3.1'];
+  assert.equal(saetzeAusHistorie({ app: 'grz', version: '0.3.1', tags: t, wurzel: w }), '- Bau gescheitert.\n- Zweiter Satz.');
+  assert.equal(saetzeAusHistorie({ app: 'suite', version: '0.6.0', tags: t, wurzel: w }), '- TERRIO: Bau gescheitert.\n- TERRIO: Zweiter Satz.\n- NUMIO: Andere App.');
+  // nie veröffentlicht: alles
+  assert.equal(saetzeAusHistorie({ app: 'kosten', version: '0.1.0', tags: t, wurzel: w }), '- Andere App.');
 });

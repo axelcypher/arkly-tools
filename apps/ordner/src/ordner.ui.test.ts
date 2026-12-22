@@ -1046,7 +1046,7 @@ describe('Startseite mit der gemeinsamen Projektübersicht', () => {
     // das gemeinsame Kontextmenü (in der App steckt es in der Titelleiste) – nach resetModules aus derselben Modulinstanz
     const { MenueHost } = await import('@core/ui/Menue');
     const { useOrdner: store } = await import('./store');
-    const { zuletztMerken } = await import('@core/platform/konfig');
+    const { allgemeinAendern, zuletztMerken } = await import('@core/platform/konfig');
     const fs = new SpeicherDateisystem();
     // ein Projekt mit Projektdatei, eines ohne
     await ausfuehren(
@@ -1056,6 +1056,8 @@ describe('Startseite mit der gemeinsamen Projektübersicht', () => {
     );
     await fs.ordnerAnlegen('P:/Projekte', '2019-003 Altbau/Pläne');
     await zuletztMerken('P:/Projekte/2019-003 Altbau', 'PERMIO', 1000);
+    // auch gespeichert: der Store liest den Bereich nach jeder gemeldeten Änderung neu
+    await allgemeinAendern({ projekte: ['P:/Projekte'] });
     store.setState({ allgemein: { ...VORGABE_ALLGEMEIN, projekte: ['P:/Projekte'] }, struktur: STANDARD });
     const geoeffnet: string[] = [];
     let neu = 0;

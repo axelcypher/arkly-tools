@@ -57,7 +57,7 @@ geleertes Feld schaltet zurück.
 | BGF, BRI, NUF, NRF, TF, VF | Grundflächen und Rauminhalt | DIN 277, wie in QUADRIO |
 | WoFl | Wohnfläche | WoFlV |
 | GRF | Gründungsfläche | Fläche der BGF-Umrisse, unter denen kein tieferes Geschoss liegt: das unterste Geschoss, dazu bei Teilunterkellerung das EG neben dem Keller und Anbauten ohne Keller – siehe unten |
-| BGI | Baugrubenrauminhalt | grob: Fläche des untersten Geschosses × Tiefe seines Fußbodens unter ±0,00. Kennwertsammlungen beziehen den Baugrubenrauminhalt bis zur Baugrubensohle einschließlich Arbeitsraum und Böschung; für KG 310 Menge ggf. von Hand festlegen |
+| BGI | Baugrubenrauminhalt | grob: je Geschoss der Gründungsfläche mit Fußboden unter ±0,00 (ab 20 cm) Fläche × Tiefe, auch bei mehreren Kellern nebeneinander. Kennwertsammlungen beziehen den Baugrubenrauminhalt bis zur Baugrubensohle einschließlich Arbeitsraum und Böschung; für KG 310 Menge ggf. von Hand festlegen |
 | AWF | Außenwandfläche | grob: senkrechte Außenflächen der BGF-Körper (R), einschließlich Öffnungen und erdberührter Wände – bis zur Geschosshöhe, im obersten Geschoss bis zur Dachhaut; Wände zwischen aneinanderliegenden Umrissen zählen nicht (nur der Teil über dem niedrigeren Körper) |
 | IWF | Innenwandfläche | Wände aus dem IFC-Modell: je Innenwand die Ansichtsfläche einer Seite vom Wandfuß bis zur Oberkante (Länge × Höhe, Öffnungen übermessen, Schrägen in wahrer Größe). Ohne IFC-Modell nur grob aus den Raumumfängen – siehe unten |
 | DEF | Deckenfläche | Flächen über einem tieferen Geschoss; Geschosse mehr als 1,00 m über dem untersten Geschoss bzw. ±0,00 zählen ganz (auch auskragende Teile) |
@@ -86,7 +86,8 @@ zweimal: in GRF mit dem freien, in DEF mit dem überbauten Teil (Rechenansatz �
 darunter“). Beide Teile lassen sich getrennt an- und abwählen. Streifen schmaler als 25 cm (etwas größer
 gezeichnete Geschosse, unterschiedliche Wandstärken) zählen als überbaut. Geschosse, deren Fußboden mehr als
 1,00 m über dem untersten Geschoss bzw. über ±0,00 liegt, stehen nicht auf dem Gelände und zählen ganz als
-Decke – auch auskragende Teile. Die Baugrube (BGI) bleibt auf das unterste Geschoss beschränkt. Die Regel ist eine
+Decke – auch auskragende Teile. Die Baugrube (BGI) folgt der
+Gründungsfläche: jeder Teil unter ±0,00 mit seiner eigenen Tiefe. Die Regel ist eine
 Näherung: Bei Split-Level oder Hanglage (Halbgeschosse auf dem Gelände) und bei überdeckten Terrassen (S-Umrisse,
 oft KG 500) GRF und DEF prüfen und ggf. von Hand festlegen.
 
@@ -107,6 +108,9 @@ Welche Wand innen liegt, entscheidet:
 Außenwände, Wände außerhalb der BGF und Wände unter 0,50 m Höhe (Aufkantungen, Sockel) stehen in der Liste,
 zählen aber zunächst nicht. Ohne IFC-Modell bleibt die grobe Näherung (Σ Raumumfänge − Außenumfang) / 2 ×
 Geschosshöhe mit einem Hinweis auf ihre Schwäche.
+
+Solange die Wände noch gelesen werden, ist „Drucken / PDF …“ gesperrt, und der Excel-Export wartet darauf. Rechnet eine
+Position mit der Näherung, nennen Übersicht, Druck und Excel das mit Grund (kein IFC-Modell, nicht lesbar, keine Wände).
 
 ### Teile an- und abwählen
 
@@ -169,7 +173,7 @@ Jede Position gehört zu einer Kostengruppe (dreistellig, 1. bis 3. Ebene) und h
 - **% von KG** – Prozentsatz auf die Summe anderer Kostengruppen (z. B. Baunebenkosten auf KG 300 + 400)
 
 **Position** (hinzufügen) legt eine leere Zeile an und setzt den Cursor in die Kostengruppe; Bezeichnung und Bezugsgröße
-folgen aus der eingetragenen Kostengruppe. Eine ungültige Kostengruppe und eine Doppelerfassung stehen direkt an
+folgen aus der eingetragenen Kostengruppe, nach der die Liste geordnet bleibt. Eine ungültige Kostengruppe und eine Doppelerfassung stehen direkt an
 der Zeile. „Gliederung 1./2. Ebene“ legt nur die Kostengruppen an, die noch fehlen, und ist gesperrt, wenn alle
 vorhanden sind. Unter der Stufe nennt NUMIO die geforderte Gliederungstiefe.
 
@@ -237,6 +241,14 @@ mit Quelle im Projekt.
 - **Katalog laden …** – JSON oder CSV
 - **Aus Projektpositionen erstellen** – die Kennwerte eines fertigen Projekts als Katalog für das nächste
 - **Als CSV / JSON speichern …**
+- **Anderer Preisstand:** Der Index gilt im Projekt für alle Positionen. Steht ein Katalog auf einem anderen
+  Baupreisindex, rechnet NUMIO die übernommenen Kennwerte nach Rückfrage auf den Index des Projekts um (× Index Projekt /
+  Index Katalog, Vermerk in der Bemerkung). Vorhandene Positionen bleiben unverändert, Pauschalen und Prozentsätze
+  auch. Nennt der Katalog keinen Index, weist die Rückfrage darauf hin.
+- **Umsatzsteuer:** Der Katalog merkt sich, ob seine Kennwerte die Umsatzsteuer enthalten, und den Satz. Ein Projekt ohne
+  Kennwerte übernimmt die Angabe, sonst wird umgerechnet (auch Pauschalen). Ältere Kataloge ohne Angabe
+  gelten wie die Kennwerte des Projekts; ist es ein Brutto-Projekt, fragt NUMIO nach.
+- Stammen die Positionen aus mehreren Katalogen, nennen Grundlagen, Druck und Excel alle.
 - **Suchen** nach Kostengruppe oder Bezeichnung; Einträge ankreuzen und **Als Positionen übernehmen**
   (Doppelklick übernimmt einen Eintrag sofort, Enter im Suchfeld bei genau einem Treffer)
 - Ersetzen („Aus Projektpositionen erstellen“) und Entfernen eines hinterlegten Katalogs fragen nach.
@@ -249,6 +261,7 @@ CSV aus Excel (Semikolon, Dezimalkomma):
 # Quelle: eigene Projekte
 # Stand: 1. Quartal 2026
 # Index: 131,4
+# Umsatzsteuer: netto
 KG;Bezeichnung;Bezug;Grundlage;von;Mittel;bis;Bemerkung
 300;Bauwerk – Baukonstruktionen;BGF;;1.500;1.800;2.100;
 330;Außenwände;AWF;;;420;;WDVS, verputzt
@@ -260,7 +273,8 @@ KG;Bezeichnung;Bezug;Grundlage;von;Mittel;bis;Bemerkung
 Spalte **Bezug**: Kürzel einer Menge (`BGF`, `BRI`, `AWF`, `DAF` …), `psch` für pauschal, `%` für Prozent
 (mit den Kostengruppen in **Grundlage**); alles andere gilt als Einheit einer eigenen Menge (`Stk`, `m`).
 Ohne Angabe gilt die übliche Bezugsgröße der Kostengruppe. Die Zahlen im Beispiel sind Platzhalter, keine
-Kennwerte. Zahlen werden je Zelle erkannt: Stehen Punkt und Komma darin, ist das letzte das Dezimalzeichen (`1.800,50`,
+Kennwerte. `# Umsatzsteuer:` ist `netto` oder z. B. `brutto 19 %`. Die Datei darf in UTF-8, UTF-16 oder der Windows-Codierung
+von Excel gespeichert sein. Zahlen werden je Zelle erkannt: Stehen Punkt und Komma darin, ist das letzte das Dezimalzeichen (`1.800,50`,
 `1,800.50`); steht nur eines darin, ist es das Dezimalzeichen, außer es trennt genau Dreiergruppen (`1.800`; in einer
 CSV mit Komma als Trennzeichen auch `1,800`) – dann ist es der Tausendertrenner. Eine
 JSON-Datei, die sich nicht lesen lässt, meldet „Die Datei ist kein gültiger Kennwertkatalog (JSON)“.
@@ -288,7 +302,7 @@ Mengen. So wird sichtbar, was eine Planänderung kostet.
 Maßgeblich ist die im Vertrag vereinbarte Fassung. Kostenvoranschlag, -anschlag und -feststellung beruhen nach
 DIN 276 auf bepreisten Leistungsverzeichnissen, Aufträgen bzw. abgerechneten Kosten. NUMIO rechnet auch dort mit
 Kennwerten und Pauschalen; Druck und Excel vermerken deshalb, dass die Grundlage von der Verfasserin bzw. dem
-Verfasser zu belegen ist. Die Kostenfeststellung erscheint im Druck ohne Bandbreite (in Excel von = bis = Wert).
+Verfasser zu belegen ist. Die Kostenfeststellung erscheint im Druck ohne Bandbreite, auch bei den Bauwerkskennwerten (in Excel von = bis = Wert).
 
 Festgehaltene Stände liest FABRIO aus derselben Projektdatei: Die Ansicht „Kosten nach DIN 276“ stellt einen Stand
 (vorgeschlagen die jüngste Kostenberechnung, sonst die jüngste Kostenschätzung; Mittelwert der Bandbreite, 1. und
@@ -303,7 +317,8 @@ Leistungsverzeichnissen gegenüber; Gruppen ohne LV schreibt sie aus dem Stand f
   mit Ermittlung, festgehaltene Stände, Hinweise und Unterschriftszeile. Über den Druckdialog auch als PDF.
 - **Dateinamen:** Druck/PDF und Excel schlagen `<Projektdatei> Kosten <Stufe>` vor, z. B.
   „Musterhaus Kosten Kostenberechnung“, im Ordner der Projektdatei.
-- **Excel …**: Standardlayout (Blatt „Kosten“ mit Summenformeln) oder eigene Vorlage mit Platzhaltern wie
+- **Excel …**: Standardlayout (Blatt „Kosten“ mit Summenformeln, Beträge centgenau und in ganzen Euro angezeigt, damit die
+  Summen denen im Druck gleichen) oder eigene Vorlage mit Platzhaltern wie
   `{{gesamt.brutto}}`, `{{kg300}}` und den Sammlungen `kg`, `kg2`, `position`, `menge`, `stand`, `hinweis` –
   siehe [Excel-Vorlagen](excel-vorlagen.md#numio-kostenermittlung). Die Vorlage wird im Projekt mitgespeichert,
   getrennt von denen der anderen Apps.

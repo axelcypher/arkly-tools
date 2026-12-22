@@ -91,7 +91,7 @@ struct NetzAntwort {
 /// Agent für eine Station: TLS wie das Betriebssystem, Proxy je Host (Umgebung bzw. Windows-Internetoptionen)
 fn netz_agent(zeit_ms: u64, adresse: &str) -> Result<(ureq::Agent, NetzProxyWahl), String> {
     let proxy = netz_proxy(&netz_host_anzeige(adresse));
-    Ok((netz_agent_mit(zeit_ms, netz_tls()?, &proxy)?, proxy))
+    Ok((netz_agent_gemerkt(zeit_ms, &proxy)?, proxy))
 }
 
 /// Ziel einer Umleitung: absolut (nur https) oder ab der Wurzel desselben Hosts; geprüft wird es wie jede Adresse

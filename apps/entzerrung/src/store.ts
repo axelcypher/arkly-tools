@@ -4,6 +4,7 @@ import type { Pt } from './geo/mat';
 import { neueEbene, neuesFoto } from './model';
 import type { Dokument, Ebene, Foto } from './model';
 import type { Format } from './export/export';
+import { entzerrung } from './geo/ebene';
 
 export type Ansicht = 'foto' | 'entzerrt';
 
@@ -23,7 +24,9 @@ export type Werkzeug =
   | 'ausschnitt';
 
 export const FOTO_WERKZEUGE: Werkzeug[] = ['auswahl', 'hilfslinie', 'ecken', 'passpunkt', 'waagerecht', 'senkrecht', 'mass'];
-export const ENTZERRT_WERKZEUGE: Werkzeug[] = ['auswahl', 'strecke', 'linienzug', 'flaeche', 'ausschnitt'];
+/** Werkzeuge, die nur in der entzerrten Ebene etwas setzen */
+export const MESSWERKZEUGE: Werkzeug[] = ['strecke', 'linienzug', 'flaeche', 'ausschnitt'];
+export const ENTZERRT_WERKZEUGE: Werkzeug[] = ['auswahl', ...MESSWERKZEUGE];
 
 /** Ausgewähltes Element; `index` = Punkt innerhalb des Elements */
 export interface Auswahl {
@@ -121,7 +124,13 @@ export const useEntz = create<Zustand>((set, get) => ({
     const f = get().doc.fotos.find((x) => x.id === id);
     set({ fotoId: f?.id ?? null, ebeneId: f?.ebenen[0]?.id ?? null, auswahl: null, entwurf: [], ansicht: 'foto', werkzeug: 'auswahl' });
   },
-  waehleEbene: (id) => set({ ebeneId: id, auswahl: null, entwurf: [] }),
+  waehleEbene: (id) =>
+    set((s) => {
+      const { foto, ebene } = aktuell({ ...s, ebeneId: id });
+      // ohne gültige Referenz erscheint das Foto statt der entzerrten Ebene: ein Messwerkzeug setzte dort unsichtbare Messungen
+      const messbar = !!foto && !!ebene && entzerrung(foto, ebene).ok;
+      return { ebeneId: id, auswahl: null, entwurf: [], ...(!messbar && MESSWERKZEUGE.includes(s.werkzeug) ? { werkzeug: 'auswahl' as const } : {}) };
+    }),
   fotoHinzufuegen: (id, name, mime, breite, hoehe, daten) => {
     const foto = neuesFoto(id, name, mime, breite, hoehe);
     set((s) => ({ bilder: { ...s.bilder, [id]: daten } }));

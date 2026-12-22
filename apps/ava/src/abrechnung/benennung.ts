@@ -42,6 +42,43 @@ export function artTyp(a: Rechnungsart | undefined): ArtTyp {
   return 'einzel';
 }
 
+export const ART_TYPEN: { id: ArtTyp; name: string }[] = [
+  { id: 'abschlag', name: 'Abschlagsrechnung (Reihe, Einbehalt)' },
+  { id: 'schluss', name: 'Schlussrechnung (zieht vorige Zahlungen ab)' },
+  { id: 'teilschluss', name: 'Teilschlussrechnung' },
+  { id: 'einzel', name: 'Einzelrechnung' },
+];
+
+/** Rechnungsart mit einem anderen Typ */
+export function mitArtTyp(a: Rechnungsart, typ: ArtTyp): Rechnungsart {
+  const { abschlag: _a, schluss: _s, teilschluss: _t, ...rest } = a;
+  return { ...rest, ...(typ === 'einzel' ? {} : { [typ]: true }) };
+}
+
+/** Typ einer neuen Art nach ihrem Namen („Abschlagsrechnung“, „2. Teilschluss“) – Vorschlag, in den Einstellungen änderbar */
+const typAusName = (name: string): ArtTyp => (/teilschlu(ss|ß)/i.test(name) ? 'teilschluss' : /schlu(ss|ß)/i.test(name) ? 'schluss' : /abschlag|akonto|à conto|a conto/i.test(name) ? 'abschlag' : 'einzel');
+
+/**
+ * Rechnungsarten aus der Eingabe „Kürzel = Name“ (je Zeile): Eine Art mit bekanntem Kürzel behält ihre Angaben, eine
+ * umbenannte (gleicher Name, neues Kürzel) auch; eine neue bekommt den Typ nach ihrem Namen.
+ */
+export function artenAusText(text: string, bisher: Rechnungsart[]): Rechnungsart[] {
+  const zeilen = text
+    .split('\n')
+    .map((z) => {
+      const i = z.indexOf('=');
+      const kuerzel = (i < 0 ? z : z.slice(0, i)).trim();
+      return { kuerzel, name: (i < 0 ? '' : z.slice(i + 1)).trim() || kuerzel };
+    })
+    .filter((z) => z.kuerzel);
+  const kuerzel = new Set(zeilen.map((z) => z.kuerzel));
+  return zeilen.map((z) => {
+    const vorher = bisher.find((a) => a.kuerzel === z.kuerzel) ?? bisher.find((a) => a.name === z.name && !kuerzel.has(a.kuerzel)) ?? VORGABE_ARTEN.find((a) => a.kuerzel === z.kuerzel);
+    if (vorher) return { ...mitArtTyp(vorher, artTyp(vorher)), ...z };
+    return mitArtTyp(z, typAusName(z.name));
+  });
+}
+
 export const VORGABE_ARTEN: Rechnungsart[] = [
   { kuerzel: 'AB', name: 'Abschlagsrechnung', abschlag: true },
   { kuerzel: 'SR', name: 'Schlussrechnung', schluss: true },

@@ -7,6 +7,13 @@ describe('Projektordner in den Stammordnern finden – auch in Gruppen-, Akquise
   it('Sammelordner am Namen oder am Inhalt, Projekte an Projektdatei bzw. nummerierten Unterordnern', () => {
     for (const n of ['Archiv', '_Archiv', '99 Abgeschlossen', 'Archiv 2024', '00_Akquise', 'Akquise']) expect(istSammelordner(n, leer), n).toBe(true);
     for (const n of ['2026-014 Stadtarchiv', '2026-020 Archiv Stadt', 'BSP Sanierung']) expect(istSammelordner(n, leer), n).toBe(false);
+    for (const n of ['Archive', 'Archivprojekte', 'Archivierte Projekte', 'Abgeschlossene Projekte', '99_Erledigt', 'Ruhend']) expect(istSammelordner(n, leer), n).toBe(true);
+    // ein Bauvorhaben, das mit dem Stichwort beginnt, ist kein Sammelordner
+    for (const n of ['Archivneubau Musterstadt', 'Archivgebäude']) expect(istSammelordner(n, leer), n).toBe(false);
+    expect(istSammelordner('Archiv Musterstadt', { ordner: ['Pläne'], dateien: ['Archiv.oap'] })).toBe(false);
+    // eine lose Projektdatei macht aus dem Archiv kein Projekt; die Besitzerdatei von Office zählt nie
+    expect(istSammelordner('Archiv', { ordner: ['2024-003 Altbau'], dateien: ['alt.oap'] })).toBe(true);
+    expect(istSammelordner('Archiv', { ordner: [], dateien: ['~$alt.oap'] })).toBe(true);
     // Gruppenordner: darin Ordner mit Projektnamen
     expect(istSammelordner('Wohnungsbau', { ordner: ['2026-014 EFH Musterweg', '2026-015 MFH Bahnhof'], dateien: [] })).toBe(true);
     expect(istSammelordner('Gewerbe', { ordner: ['BSP Sanierung Musterschule'], dateien: [] })).toBe(true);

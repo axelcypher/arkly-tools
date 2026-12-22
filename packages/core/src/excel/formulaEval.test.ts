@@ -17,6 +17,16 @@ describe('Formelrechner', () => {
     expect(() => evaluateFormula('Tabelle2!A1', get)).toThrow();
   });
 
+  it('IF rechnet nur den zutreffenden Zweig (Division durch 0, unbekannte Funktion im anderen Zweig)', () => {
+    expect(evaluateFormula('IF(0=0,0,D4/0)', get)).toBe(0);
+    expect(evaluateFormula('IF(1=0,VLOOKUP(1,(2),3),ROUND(D4/2,0))+1', get)).toBe(12);
+    expect(evaluateFormula('IF(1>0,IF(2>3,1/0,7),MAX(1,2))', get)).toBe(7);
+    expect(evaluateFormula('IF(1=0,5)', get)).toBe(false);
+    expect(evaluateFormula('IF(1=1,ZZ99)', () => null)).toBe(0);
+    expect(() => evaluateFormula('IF(1=1,1/0,2)', get)).toThrow();
+    expect(() => evaluateFormula('IF(1=1,2,(3', get)).toThrow();
+  });
+
   it('wertet ein Blatt mit Abhängigkeiten aus und lässt Unbekanntes offen', () => {
     const cells = new Map<string, number | string | null | { formula: string }>([
       ['A1', 10],

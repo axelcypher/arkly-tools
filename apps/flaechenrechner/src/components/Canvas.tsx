@@ -21,7 +21,7 @@ import type { MenuePunkt } from '@core/ui/Menue';
 import { zeigeMenue } from '@core/ui/Menue';
 import type { Hilfslinie } from '@core/fang';
 import { achsBeschraenkt, achsRechteck, achsRichtungen, eckpunktHilfslinien, gebaeudeAchse, hilfslinienFang, zeichenHilfslinien } from '@core/fang';
-import type { OutlineShape, Shape, Storey } from '@core/model';
+import type { OutlineShape, Project, Shape, Storey } from '@core/model';
 import { createOutline, createRoom, shapeArea } from '@core/model';
 import { nutzungInfo, raumNutzung } from '@core/norms';
 import { planFuellungDunkel } from '@core/planFarbe';
@@ -141,6 +141,24 @@ export function Canvas() {
   /** Rückmeldung während des Ziehens (Statuszeile): Versatz bzw. Punktverschiebung */
   const [ziehInfo, setZiehInfo] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
+  /** Projekt nach dem letzten Schritt des Ziehens: weicht es ab (Rückgängig, geöffnetes Projekt), endet das Ziehen */
+  const ziehStand = useRef<Project | null>(null);
+  const ziehenAbbrechen = () => {
+    drag.current = null;
+    setBox(null);
+    setZiehInfo(null);
+  };
+  /** Ziehen beginnen: an der Zeichenfläche festhalten, auch wenn die Maus sie verlässt */
+  const ziehenBeginnen = (d: Drag, e: React.PointerEvent) => {
+    drag.current = d;
+    ziehStand.current = useEditor.getState().project;
+    svgRef.current!.setPointerCapture(e.pointerId);
+  };
+  /** Zwischenschritt des Ziehens (ohne Verlauf) */
+  const ziehSchritt = (fn: (p: Project) => Project) => {
+    updateSilent(fn);
+    ziehStand.current = useEditor.getState().project;
+  };
   const lastClick = useRef<{ t: number; x: number; y: number }>({ t: 0, x: 0, y: 0 });
 
   const gridStep = project.settings.gridStep;
@@ -559,11 +577,18 @@ export function Canvas() {
     function deleteSelected() {
       flaechenLoeschen();
     }
+    // nach Alt+Tab o. Ä. kommt weder keyup noch pointerup – nichts hängen lassen
+    const onBlur = () => {
+      setSpaceDown(false);
+      ziehenAbbrechen();
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, [draft, tool, numBuf, calib, mess, applyNumeric, finishShape, storey.id, storey.shapes, storey.background, setTool]);
 
@@ -605,8 +630,7 @@ export function Canvas() {
 
   const startPan = (e: React.PointerEvent) => {
     const { sx, sy } = localPos(e);
-    drag.current = { kind: 'pan', sx, sy, tx: vp.tx, ty: vp.ty };
-    svgRef.current!.setPointerCapture(e.pointerId);
+    ziehenBeginnen({ kind: 'pan', sx, sy, tx: vp.tx, ty: vp.ty }, e);
   };
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -633,9 +657,8 @@ export function Canvas() {
       case 'select':
         if (e.shiftKey) {
           // Umschalt + Ziehen im Leeren: Rahmenauswahl (ergänzt die bisherige Auswahl)
-          drag.current = { kind: 'box', start: raw, cur: raw, add: true };
+          ziehenBeginnen({ kind: 'box', start: raw, cur: raw, add: true }, e);
           setBox([raw, raw]);
-          svgRef.current!.setPointerCapture(e.pointerId);
           break;
         }
         select(null);
@@ -769,16 +792,14 @@ export function Canvas() {
     const orig = new Map(storey.shapes.filter((s) => ids.includes(s.id)).map((s) => [s.id, s.points] as const));
     const { sx, sy } = localPos(e);
     const stempel = new Map(storey.shapes.filter((s) => ids.includes(s.id) && s.stempel).map((s) => [s.id, s.stempel!] as const));
-    drag.current = { kind: 'move', start: toWorld(sx, sy), orig, stempel, started: false, sx, sy, shapeId: shape.id };
-    svgRef.current!.setPointerCapture(e.pointerId);
+    ziehenBeginnen({ kind: 'move', start: toWorld(sx, sy), orig, stempel, started: false, sx, sy, shapeId: shape.id }, e);
   };
 
   const onVertexPointerDown = (e: React.PointerEvent, shape: Shape, index: number) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     const { sx, sy } = localPos(e);
-    drag.current = { kind: 'vertex', shapeId: shape.id, index, orig: shape.points, started: false, sx, sy };
-    svgRef.current!.setPointerCapture(e.pointerId);
+    ziehenBeginnen({ kind: 'vertex', shapeId: shape.id, index, orig: shape.points, started: false, sx, sy }, e);
   };
 
   const onMidpointPointerDown = (e: React.PointerEvent, shape: Shape, index: number) => {
@@ -792,8 +813,7 @@ export function Canvas() {
     update((p) => setShapePoints(p, storey.id, shape.id, pts));
     const { sx, sy } = localPos(e);
     // Einfügen ist bereits ein Undo-Schritt, das anschließende Ziehen gehört dazu
-    drag.current = { kind: 'vertex', shapeId: shape.id, index: index + 1, orig: pts, started: true, sx, sy };
-    svgRef.current!.setPointerCapture(e.pointerId);
+    ziehenBeginnen({ kind: 'vertex', shapeId: shape.id, index: index + 1, orig: pts, started: true, sx, sy }, e);
   };
 
   // Kontextmenü am Eckpunkt (gemeinsames Menü: Tastatur, Esc-Stapel, gesperrte Punkte mit Grund).
@@ -863,8 +883,10 @@ export function Canvas() {
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const { sx, sy } = localPos(e);
     const raw = toWorld(sx, sy);
-    const d = drag.current;
     const mods = { alt: e.altKey, shift: e.shiftKey };
+    // während des Ziehens rückgängig gemacht: nicht weiterziehen – das änderte den Stand ohne neuen Verlaufsschritt
+    if (drag.current && drag.current.kind !== 'pan' && drag.current.kind !== 'box' && useEditor.getState().project !== ziehStand.current) ziehenAbbrechen();
+    const d = drag.current;
 
     if (d?.kind === 'pan') {
       setVp((v) => ({ ...v, tx: d.tx + (sx - d.sx), ty: d.ty + (sy - d.sy) }));
@@ -886,7 +908,7 @@ export function Canvas() {
       const o = d.orig[d.index];
       if (o) setZiehInfo(`Punkt: Δx ${fmt2(s.p.x - o.x)} · Δy ${fmt2(o.y - s.p.y)} m`);
       // bearbeiteter Umriss gilt als geprüft (Kennzeichen „prüfen“ nach der Erkennung entfällt)
-      updateSilent((p) => mapShape(setShapePoints(p, storey.id, d.shapeId, pts), storey.id, d.shapeId, (x) => (x.kind === 'outline' && x.pruefen ? { ...x, pruefen: undefined } : x)));
+      ziehSchritt((p) => mapShape(setShapePoints(p, storey.id, d.shapeId, pts), storey.id, d.shapeId, (x) => (x.kind === 'outline' && x.pruefen ? { ...x, pruefen: undefined } : x)));
       return;
     }
     if (d?.kind === 'move') {
@@ -907,7 +929,7 @@ export function Canvas() {
         dy = roundTo(dy, gridStep);
       }
       setZiehInfo(`Verschieben: dx ${fmt2(dx)} · dy ${fmt2(-dy)} m`);
-      updateSilent((p) => {
+      ziehSchritt((p) => {
         let next = p;
         for (const [id, pts] of d.orig) {
           const st0 = d.stempel?.get(id);
@@ -930,7 +952,7 @@ export function Canvas() {
       }
       // der Griff sitzt unter dem Stempel: Stempel folgt dem Mauszeiger mit diesem Versatz
       const p = toWorld(sx, sy - 17);
-      updateSilent((q) => mapShape(q, storey.id, d.shapeId, (s) => ({ ...s, stempel: { x: roundTo(p.x, 1e-3), y: roundTo(p.y, 1e-3) } })));
+      ziehSchritt((q) => mapShape(q, storey.id, d.shapeId, (s) => ({ ...s, stempel: { x: roundTo(p.x, 1e-3), y: roundTo(p.y, 1e-3) } })));
       return;
     }
     const origin = draft.length ? draft[draft.length - 1] : null;
@@ -1207,6 +1229,8 @@ export function Canvas() {
         onPointerDownCapture={() => svgRef.current?.focus({ preventScroll: true })}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={ziehenAbbrechen}
+        onLostPointerCapture={ziehenAbbrechen}
         onPointerLeave={() => !drag.current && setCursor(null)}
         onContextMenu={onCanvasContextMenu}
       >
@@ -1274,8 +1298,7 @@ export function Canvas() {
                     if (e.button !== 0) return;
                     e.stopPropagation();
                     const { sx, sy } = localPos(e);
-                    drag.current = { kind: 'stempel', shapeId: selected.id, started: false, sx, sy };
-                    svgRef.current!.setPointerCapture(e.pointerId);
+                    ziehenBeginnen({ kind: 'stempel', shapeId: selected.id, started: false, sx, sy }, e);
                   }}
                 >
                   <rect className="griff-treffer" x={q.x - 10} y={q.y + 7} width={20} height={20} />

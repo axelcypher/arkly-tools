@@ -54,6 +54,8 @@ entzerrte Ebene als Zeichenfläche mit Bedienhinweis und Koordinaten in der Fuß
    Stellen als Rechenwert). „Fläche“ ist die geometrische Fläche in der entzerrten Ebene (z. B. Fassaden- oder
    Wandfläche), keine Fläche nach DIN 277 oder WoFlV. Liegt ein Messpunkt nach einer geänderten Referenz nicht
    mehr in der Ebene (hinter dem Horizont), steht „nicht messbar“ statt einer Zahl; im Export fehlt die Messung.
+   Kreuzen sich die Seiten einer Fläche, steht „Umriss überschneidet sich“ statt einer Zahl. Gemessen wird nur in einer
+   Ebene mit gültiger Referenz; beim Wechsel zu einer anderen springt ein Messwerkzeug auf „Auswahl“ zurück.
 5. **Exportieren**: als PNG (Maßstab 1:1 in den Bilddaten) oder JPEG, die Auflösung immer im Dateinamen, z. B.
    „2,5mm-px“. Im JPEG steht der Maßstab nur, wenn er sich genau als ganze Pixel je cm oder je Zoll eintragen
    lässt (z. B. 1, 2, 2,5 oder 5 mm je Pixel); sonst nur im Dateinamen, damit kein CAD-Programm einen gerundeten,
@@ -62,7 +64,7 @@ entzerrte Ebene als Zeichenfläche mit Bedienhinweis und Koordinaten in der Fuß
    der Projektwahl), Foto und Ebene, „M 1:N – nur bei Druck in tatsächlicher Größe (100 %)“, „Maße in m“, Datum,
    Verfahren, Bildauflösung, Größe eines Fotopixels in der Bezugsfläche, größte Abweichung der Bezugsmaße und
    der Hinweis, maßgebliche Maße am Bau zu prüfen; rechts die Maßstabsleiste. Mit „Ausschnitt ziehen“ wird nur
-   ein Teil exportiert. Mehrere Ebenen ergeben keine zusammenhängende Ansicht oder Abwicklung; jede Ebene wird
+   ein Teil exportiert; Messungen enden dann am Bildrand, Beschriftungen außerhalb entfallen. Mehrere Ebenen ergeben keine zusammenhängende Ansicht oder Abwicklung; jede Ebene wird
    einzeln exportiert.
    Den Dialog öffnet „Exportieren …“ in der Karte „Bild“ oder „Datei › Exportieren“ mit PNG …, JPEG … bzw. PDF … –
    das wechselt in die entzerrte Ansicht, das Format ist vorgewählt; solange die Referenz unvollständig ist, ist
@@ -85,6 +87,10 @@ Die Entzerrung eines Fotos liegt **immer neben dem Foto**: gleicher Name, Endung
 (`Fassade/Nord/IMG_0012.jpg` → `Fassade/Nord/IMG_0012.entz`). Fotos mit vorhandener Entzerrung sind markiert; ein
 Klick öffnet sie, sonst beginnt eine neue mit diesem Foto. „Speichern“ schreibt die `.entz` ohne Rückfrage neben
 das Foto. Öffnen und Speichern über den Dateidialog bleiben wie bisher.
+
+Gibt es im Ordner `IMG_0012.jpg` und `IMG_0012.png`, gehört `IMG_0012.entz` nur zu einem davon. Enthält sie das
+angeklickte Foto nicht (auch wenn es seither geändert wurde), fragt RECTIO: vorhandene öffnen oder „Neue Entzerrung“,
+die dann die Endung im Namen behält (`IMG_0012.png.entz`) und künftig zuerst geöffnet wird.
 
 ## Genauigkeit
 
@@ -114,7 +120,7 @@ das Foto. Öffnen und Speichern über den Dateidialog bleiben wie bisher.
 | `F2` | gewählte Ebene umbenennen (in der Ebenenliste; auch ✎ oder Doppelklick) |
 | `Pos1` | alles zeigen |
 | `Strg+Z` / `Strg+Y` | Rückgängig / Wiederholen |
-| `Strg+S` / `Strg+O` | Speichern / Öffnen |
+| `Strg+S` / `Strg+O` | Speichern (ein gerade bearbeitetes Feld wird übernommen) / Öffnen |
 
 Die Kürzel ohne Strg wirken nur, wenn kein Dialog offen ist und der Fokus nicht auf einem Knopf oder Feld liegt;
 `Tab`, Leertaste und Enter bleiben so der Bedienung mit der Tastatur erhalten. Fotos und Ebenen in den Karten
@@ -138,7 +144,9 @@ mehr ein, das spart bei großen Projekten Zeit.
 Gespeichert wird als `.entz`: ein ZIP mit `entzerrung.json` (Fotos, Ebenen, Referenzen, Messungen) und den
 unveränderten Originalfotos unter `fotos/`. Entzerrt wird bei jedem Öffnen neu. Zusätzlich speichert die
 Anwendung laufend im Browser-Speicher zwischen (IndexedDB) und stellt den Stand nach einem Neustart wieder her;
-beim Schließen wird der letzte Stand sofort geschrieben. In Arkly warten Schließen, Andocken, Herauslösen und
+beim Schließen wird der letzte Stand sofort geschrieben. Hat man beim Start schon etwas begonnen, bevor der Stand gelesen
+ist, bleibt das Begonnene offen; ungespeicherte Änderungen der letzten Sitzung bietet RECTIO dann zum Laden an. Ein
+Zwischenspeichern, das länger als 10 s hängt, gilt als gescheitert. In Arkly warten Schließen, Andocken, Herauslösen und
 Update-Neustart außerdem höchstens 5 s, bis laufendes Schreiben (`.entz`, Zwischenstand, Fotos) fertig ist.
 Scheitert dabei ein Schreiben, meldet RECTIO das an Arkly (der Grund steht im Protokoll); Arkly fragt dann nach,
 statt das Fenster zu schließen, und „Erneut versuchen“ schreibt den Zwischenstand noch einmal. Ein gescheitertes

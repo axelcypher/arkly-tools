@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { neueEbene, neuesFoto } from '../model';
 import type { Ebene, Foto } from '../model';
-import { entzerrung, zuEbene, zuFoto } from './ebene';
+import { bezugspunkte, entzerrung, zuEbene, zuFoto } from './ebene';
 import type { Entzerrung } from './ebene';
 import { homographie } from './homographie';
 import { abbilden } from './mat';
 import type { Pt } from './mat';
-import { ausgabe, autoAufloesung, autoBereich, messwert, naechsteStufe, rundeAufloesung } from './messen';
+import { ausgabe, autoAufloesung, autoBereich, flaecheText, messwert, naechsteStufe, rundeAufloesung, VERDREHT } from './messen';
 import { entzeichnen, geradheit, grenzRadius, kamera, linseGueltig, schaetzeLinse, verzeichnen } from './verzeichnung';
 
 /**
@@ -244,6 +244,22 @@ describe('Messen und Ausgabe', () => {
     const fl = messwert(e, { id: 'c', art: 'flaeche', name: '', punkte: [bild(1, 1), bild(4, 1), bild(4, 3), bild(1, 3)] });
     expect(fl.flaeche).toBeCloseTo(6, 6);
     expect(fl.laenge).toBeCloseTo(10, 6);
+  });
+
+  it('überschneidet sich der Umriss, gibt es keine Fläche (statt eines zu kleinen Werts)', () => {
+    const w = messwert(e, { id: 'x', art: 'flaeche', name: '', punkte: [bild(1, 1), bild(4, 3), bild(4, 1), bild(1, 3)] });
+    expect(w).toMatchObject({ gueltig: true, verdreht: true });
+    expect(w.flaeche).toBeNaN();
+    expect(flaecheText([{ x: 1, y: 1 }, { x: 4, y: 3 }, { x: 4, y: 1 }, { x: 1, y: 3 }])).toBe(VERDREHT);
+    expect(flaecheText([{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 3 }, { x: 1, y: 3 }])).toBe('6,00 m²');
+  });
+
+  it('Bezugspunkte: nur, was in die Referenz eingeht', () => {
+    const p = (x: number) => ({ x, y: 0 });
+    const punkte = [{ id: '1', bild: p(1), x: 0, y: 0 }, { id: '2', bild: p(2) }, { id: '3', bild: p(3), x: 1 }];
+    expect(bezugspunkte({ ...ebene, methode: 'passpunkte', passpunkte: punkte as Ebene['passpunkte'] })).toEqual([p(1)]);
+    const fluchtlinien = { waagerecht: [{ id: 'w', a: p(1), b: p(2) }], senkrecht: [], masse: [{ id: 'm', a: p(3), b: p(4) }, { id: 'n', a: p(5), b: p(6), laenge: 2 }] };
+    expect(bezugspunkte({ ...ebene, methode: 'fluchtlinien', fluchtlinien })).toEqual([p(1), p(2), p(5), p(6)]);
   });
 
   it('wählt eine runde Auflösung und begrenzt die Bildgröße', () => {

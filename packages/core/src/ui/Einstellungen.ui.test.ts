@@ -71,7 +71,7 @@ describe('Einstellungen', () => {
     // Farbschema steht nicht hier (Menü der Titelleiste), Speicherort und Büro schon
     expect(panel.textContent).not.toContain('Farbschema');
     expect(panel.textContent).toContain('Speicherort der Einstellungen');
-    expect(panel.querySelectorAll('h4').length).toBe(2);
+    expect([...panel.querySelectorAll('h4')].map((h) => h.textContent)).toEqual(['Speicherort der Einstellungen', 'Büro', 'Dieser Arbeitsplatz', 'Vorgaben für Neues']);
     await taste(tabs()[0], 'ArrowDown');
     await warten();
     expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
@@ -376,6 +376,155 @@ describe('Einstellungen', () => {
     expect(roh('allgemein')!.buero).toBe('Alt');
     await klick(knopf('Übernehmen', dialog()!));
     expect(roh('allgemein')).toEqual({ buero: 'Architekturbüro Beispiel', fotoordner: 'F', mitarbeiter: ['TP', 'AK'] });
+  });
+
+  /** Feld der Seite „Allgemein“ nach seiner Beschriftung */
+  const feldMit = (label: string) => {
+    const l = [...dialog()!.querySelectorAll('label.field')].find((x) => x.querySelector('.field-label')?.textContent === label)!;
+    return l.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')!;
+  };
+
+  it('Allgemein: Büroprofil, Arbeitsplatz und Umsatzsteuer – nur Geändertes wird geschrieben, Kürzel und Name lokal', async () => {
+    setze('allgemein', { buero: 'Beispiel', bueroProfil: { logo: 'Z:\\logo.png', kuenftig: 'x' } });
+    const e = await zeigen();
+    await act(async () => e.einstellungenOeffnen());
+    await warten();
+    expect(feldMit('Logo').value).toBe('Z:\\logo.png');
+    await tippen(feldMit('Anschrift und Kontakt'), 'Musterplatz 2\n12345 Musterstadt');
+    await tippen(feldMit('Fußzeile'), 'Beispiel || Bank');
+    await tippen(feldMit('Umsatzsteuer in %'), '7,5');
+    await tippen(feldMit('Ihr Kürzel'), 'TP');
+    await klick(knopf('Übernehmen', dialog()!));
+    expect(roh('allgemein')).toEqual({
+      buero: 'Beispiel',
+      umsatzsteuer: 7.5,
+      bueroProfil: { logo: 'Z:\\logo.png', kuenftig: 'x', anschrift: 'Musterplatz 2\n12345 Musterstadt', fusszeile: 'Beispiel\tBank' },
+    });
+    expect(JSON.parse(localStorage.getItem('arch-tools:lokal:benutzer')!)).toMatchObject({ kuerzel: 'TP' });
+    // leer = wieder die Vorgabe
+    await act(async () => e.einstellungenOeffnen('allgemein'));
+    await warten();
+    expect(feldMit('Umsatzsteuer in %').value).toBe('7,5');
+    await tippen(feldMit('Umsatzsteuer in %'), '');
+    await klick(knopf('Übernehmen', dialog()!));
+    expect(roh('allgemein')).not.toHaveProperty('umsatzsteuer');
+  });
+
+  it('„Zum Feld“ springt auf die Seite, deren Entwurf den Fehler hat', async () => {
+    const e = await zeigen();
+    await act(async () => e.einstellungenOeffnen());
+    await warten();
+    await tippen(feldMit('Umsatzsteuer in %'), '190');
+    expect(knopf('Übernehmen', dialog()!)!.disabled).toBe(true);
+    await act(async () => e.einstellungenOeffnen('pfade'));
+    await warten();
+    await klick(knopf('Zum Feld', dialog()!));
+    await warten();
+    expect(document.activeElement).toBe(feldMit('Umsatzsteuer in %'));
+  });
+
+  it('alte Büroangaben von FABRIO: weichen sie ab, entscheidet der Nutzer – gültig erst mit „Übernehmen“', async () => {
+    setze('allgemein', { buero: 'Beispiel Architekten' });
+    setze('ava', { deckblatt: { buero: 'Musterbüro\nMusterplatz 2' } });
+    const e = await zeigen();
+    await act(async () => e.einstellungenOeffnen());
+    await warten();
+    // was gemeinsam fehlt, ist übernommen
+    expect(roh('allgemein')).toMatchObject({ buero: 'Beispiel Architekten', bueroProfil: { anschrift: 'Musterplatz 2' } });
+    expect(dialog()!.querySelector('[role="tab"]')!.textContent).toContain('Eine Angabe zu klären');
+    const frage = document.querySelector<HTMLElement>('.einst-abweichung')!;
+    await klick(knopf('Bisherige Angabe', frage));
+    expect(knopf('Bisherige Angabe', frage)!.getAttribute('aria-pressed')).toBe('true');
+    expect(roh('allgemein')!.buero).toBe('Beispiel Architekten');
+    await klick(knopf('Übernehmen', dialog()!));
+    expect(roh('allgemein')!.buero).toBe('Musterbüro');
+    await act(async () => e.einstellungenOeffnen('allgemein'));
+    await warten();
+    expect(document.querySelector('.einst-abweichung')).toBeNull();
+  });
+
+  it('Kürzel und Plannummern: Entwurf auf „Pfade und Benennung“, gilt mit „Übernehmen“; eine zwischenzeitliche Änderung wird nicht still ersetzt', async () => {
+    const { VORGABE_NAMENSSCHEMA } = await import('../namensschema');
+    setze('allgemein', { buero: 'B', namensschema: VORGABE_NAMENSSCHEMA });
+    const e = await zeigen();
+    await act(async () => e.einstellungenOeffnen('pfade'));
+    await warten();
+    const karte = eintrag('plaene.namensschema');
+    const gp = karte.querySelector<HTMLInputElement>('input[aria-label="Planphasen: Bedeutung von GP"]')!;
+    const blur = (el: HTMLElement) =>
+      act(async () => {
+        el.focus();
+        el.blur();
+      });
+    await tippen(gp, 'Genehmigung');
+    await blur(gp);
+    expect(karte.classList.contains('geaendert')).toBe(true);
+    expect(roh('allgemein')!.namensschema).toEqual(VORGABE_NAMENSSCHEMA);
+    // anderswo geändert, ohne Meldung
+    setze('allgemein', { buero: 'B', namensschema: { ...VORGABE_NAMENSSCHEMA, indexAbLph: 3 } });
+    await klick(knopf('Übernehmen', dialog()!));
+    expect(dialog()!.querySelector('.einst-fehler')!.textContent).toContain('an anderer Stelle geändert');
+    expect(roh('allgemein')!.namensschema).toMatchObject({ indexAbLph: 3 });
+    await klick(knopf('Übernehmen', dialog()!));
+    expect(dialog()).toBeNull();
+    const neu = roh('allgemein')! as { buero: string; namensschema: { phasen: { kuerzel: string; name: string }[]; indexAbLph: number } };
+    expect(neu.buero).toBe('B');
+    expect(neu.namensschema.phasen.find((p) => p.kuerzel === 'GP')!.name).toBe('Genehmigung');
+    expect(neu.namensschema.indexAbLph).toBe(5);
+  });
+
+  it('Kürzel und Plannummern: ungültige Leistungsphase und unfertiges Kürzel sperren „Übernehmen“', async () => {
+    const e = await zeigen();
+    await act(async () => e.einstellungenOeffnen('pfade'));
+    await warten();
+    const karte = eintrag('plaene.namensschema');
+    const lph = karte.querySelector<HTMLInputElement>('.einst-index input')!;
+    await tippen(lph, '12');
+    await act(async () => {
+      lph.focus();
+      lph.blur();
+    });
+    expect(knopf('Übernehmen', dialog()!)!.disabled).toBe(true);
+    await taste(lph, 'Escape');
+    expect(knopf('Übernehmen', dialog()!)!.disabled).toBe(false);
+    await klick([...karte.querySelectorAll('button')].find((b) => b.textContent?.includes('Kürzel hinzufügen')));
+    await tippen(karte.querySelector<HTMLInputElement>('.einst-kuerzel-neu input')!, 'G-P');
+    expect(dialog()!.querySelector('.einst-sperrgrund')!.textContent).toContain('noch nicht fertig eingetragen');
+  });
+
+  it('unlesbarer Bereich: die Seiten sagen es und bieten „Erneut lesen“, statt Vorgaben als eingestellt zu zeigen', async () => {
+    const { attrappe, BASIS, installieren, legeAn } = await import('../__fixtures__/konfigAttrappe');
+    installieren();
+    try {
+      attrappe.dateien.set(`${BASIS}/allgemein.json`, btoa('{kaputt'));
+      const e = await zeigen();
+      await act(async () => e.einstellungenOeffnen('pfade'));
+      await warten();
+      expect(dialog()!.querySelector('.einst-lesefehler')!.textContent).toContain('nicht lesbar');
+      expect(document.getElementById('einst-ablage.fotoordner')).toBeNull();
+      await act(async () => e.einstellungenOeffnen('allgemein'));
+      await warten();
+      expect(dialog()!.querySelector('.einst-lesefehler')).not.toBeNull();
+      legeAn(`${BASIS}/allgemein.json`, { buero: 'Musterbüro' });
+      await klick(knopf('Erneut lesen', dialog()!));
+      expect(dialog()!.querySelector('.einst-lesefehler')).toBeNull();
+      expect(feldMit('Name des Büros').value).toBe('Musterbüro');
+    } finally {
+      delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    }
+  });
+
+  it('Stammordner: ein getippter, nicht hinzugefügter Ordner geht mit „Übernehmen“ mit; ein ungültiger sperrt es', async () => {
+    setze('allgemein', { projekte: ['Z:\\Projekte'] });
+    const e = await zeigen();
+    await act(async () => e.einstellungenOeffnen('pfade', 'projekt.stammordner'));
+    await warten();
+    const feld = eintrag('projekt.stammordner').querySelector<HTMLInputElement>('input.einst-feld')!;
+    await tippen(feld, 'Projekte');
+    expect(knopf('Übernehmen', dialog()!)!.disabled).toBe(true);
+    await tippen(feld, 'W:\\Neu');
+    await klick(knopf('Übernehmen', dialog()!));
+    expect(roh('allgemein')!.projekte).toEqual(['Z:\\Projekte', 'W:\\Neu']);
   });
 
   it('Listen je Zeile; Liste der Rechnungsmuster bleibt im Schlüssel von FABRIO, übrige Einstellungen dort unverändert', async () => {

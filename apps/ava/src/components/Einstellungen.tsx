@@ -2,17 +2,18 @@ import { useId, useState } from 'react';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { ordnerWaehlen } from '@core/platform/projektordner';
 import { openFileWithPath } from '@core/platform/files';
-import { bueroName, KonfigNichtErreichbar, konfigNeuLesen } from '@core/platform/konfig';
+import { KonfigNichtErreichbar, konfigNeuLesen } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
 import { modernisieren } from '@core/platzhalter';
 import { PlatzhalterChips, PlatzhalterHinweise, platzhalterEinfuegen } from '@core/ui/Platzhalter';
 import { Symbol } from '@core/ui/Symbol';
 import { PfadeVerweis, einstellungenEntwurfMelden, einstellungenStartseite, einstellungsSeiteAnmelden, useEinstellungenGesperrt, type SeitenEntwurf } from '@core/ui/Einstellungen';
 import { create } from 'zustand';
-import { nameErkennen } from '../abrechnung/benennung';
+import type { ArtTyp } from '../abrechnung/benennung';
+import { ART_TYPEN, artenAusText, artTyp, mitArtTyp, nameErkennen } from '../abrechnung/benennung';
 import { mailVariablen } from '../platzhalter';
 import type { AvaEinstellungen, MailVorlage } from '../einstellungen';
-import { EinstellungenKonflikt, VORGABE } from '../einstellungen';
+import { bueroAngabe, EinstellungenKonflikt, VORGABE } from '../einstellungen';
 import type { LvDruckStil } from '../lv/druckStile';
 import { DRUCK_STILE } from '../lv/druckStile';
 import { neueId } from '../lv/modell';
@@ -153,21 +154,24 @@ export function FabrioSeite() {
                 startfokus
                 label="Rechnungsarten"
                 wert={e.rechnungen.arten.map((a) => `${a.kuerzel} = ${a.name}`).join('\n')}
-                onChange={(s) =>
-                  setze('rechnungen', {
-                    arten: s
-                      .split('\n')
-                      .map((z) => z.split('='))
-                      .filter((t) => t[0]?.trim())
-                      .map(([k, n]) => {
-                        const kuerzel = k.trim();
-                        const vorher = e.rechnungen.arten.find((a) => a.kuerzel === kuerzel) ?? VORGABE.rechnungen.arten.find((a) => a.kuerzel === kuerzel);
-                        return { ...vorher, kuerzel, name: (n ?? kuerzel).trim() };
-                      }),
-                  })
-                }
+                onChange={(s) => setze('rechnungen', { arten: artenAusText(s, e.rechnungen.arten) })}
               />
             </Feld>
+            {e.rechnungen.arten.map((a) => (
+              <Feld key={a.kuerzel} label={`Typ von „${a.kuerzel}“`} hinweis={a.kuerzel.trim().toUpperCase() === 'TSR' ? 'immer Teilschlussrechnung' : undefined}>
+                <select
+                  value={artTyp(a)}
+                  disabled={a.kuerzel.trim().toUpperCase() === 'TSR'}
+                  onChange={(x) => setze('rechnungen', { arten: e.rechnungen.arten.map((b) => (b === a ? mitArtTyp(b, x.target.value as ArtTyp) : b)) })}
+                >
+                  {ART_TYPEN.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </Feld>
+            ))}
             <Feld label="Erkennen ausprobieren" breit>
               <input value={probe} onChange={(x) => setProbe(x.target.value)} />
               <span className="field-hint">
@@ -226,7 +230,7 @@ export function FabrioSeite() {
               </div>
             </Feld>
             <Feld label="Büro (mehrzeilig)" hinweis="erste Zeile = Name; steht auch auf dem Deckblatt und in der Fußzeile der LV-PDF" breit>
-              <TextEingabe mehrzeilig zeilen={2} wert={e.deckblatt.buero || bueroName()} onChange={(buero) => setze('deckblatt', { buero })} />
+              <TextEingabe mehrzeilig zeilen={2} wert={bueroAngabe(e)} onChange={(buero) => setze('deckblatt', { buero })} />
             </Feld>
             <Feld label="Unterschrift „i.A. …“" hinweis="leer = Bearbeiter des Projekts">
               <TextEingabe wert={e.deckblatt.bearbeiter} onChange={(bearbeiter) => setze('deckblatt', { bearbeiter })} />

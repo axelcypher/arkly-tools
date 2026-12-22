@@ -29,11 +29,14 @@ import {
   profilSchluessel,
   REGELN,
   untergruppen,
+  zaehltMit,
 } from '../profil';
 import type { Eintrag } from '../vorgabe';
 import { herkunft, vorgabeFuer } from '../vorgabe';
 import type { OffenesFormular } from '../store';
-import { useFormulare, useProfil, wertVon } from '../store';
+import { profilFuer, useFormulare, useProfil, wertVon } from '../store';
+import { useAusnahmen } from '../ausnahmenAntrag';
+import { useMerkmalWerte } from '../merkmalWerte';
 import type { FeldWahl } from './BedingungEditor';
 import { BedingungEditor } from './BedingungEditor';
 import { Karte } from '@core/ui/Karte';
@@ -61,9 +64,10 @@ export function useAufbau(offen: OffenesFormular) {
   const gespeichert = useFormulare((s) => s.profile[schluessel]);
   const wirksames = useProfil(schluessel);
   const profil = useMemo(() => ({ ...leeresProfil(), ...wirksames }), [wirksames]);
-  const merkmalWerte = useAntrag((s) => s.projektdatei?.merkmale);
+  const merkmalWerte = useMerkmalWerte(offen);
+  const ausnahmen = useAusnahmen(offen);
   const merkmale = useAntrag((s) => s.merkmalDefinitionen);
-  const k = useMemo(() => formularKontext(merkmalWerte ?? {}, offen.felder.flat(), (f) => wertVon(offen, f)), [merkmalWerte, offen]);
+  const k = useMemo(() => formularKontext(merkmalWerte, offen.felder.flat(), (f) => wertVon(offen, f), ausnahmen), [merkmalWerte, offen, ausnahmen]);
   const seiten = useMemo(() => offen.felder.map((felder, i) => ({ i, abschnitte: abschnitte(felder) })), [offen.felder]);
   const felderWahl: FeldWahl[] = useMemo(
     () =>
@@ -79,7 +83,9 @@ export function useAufbau(offen: OffenesFormular) {
     [seiten, profil],
   );
   const aendern = (f: (p: FormularProfil) => FormularProfil | void) => {
-    const kopie = profilKopie(profil);
+    // der Stand jetzt, nicht der beim Zeichnen: „Feld im Formular wählen“ endet erst später – was inzwischen eingestellt
+    // wurde, bliebe sonst nicht stehen
+    const kopie = profilKopie({ ...leeresProfil(), ...profilFuer(useFormulare.getState().profile, schluessel) });
     useFormulare.getState().profilSetzen(schluessel, f(kopie) ?? kopie);
   };
   return {
@@ -262,7 +268,7 @@ export function EinrichtenBaum({ offen }: { offen: OffenesFormular }) {
 /** Füllstand eines Abschnitts wie in der Gliederung: „3/5“, ✓ oder „entfällt“ */
 function Fuellstand({ a, ab, offen }: { a: Aufbau; ab: Abschnitt; offen: OffenesFormular }) {
   if (!abschnittErforderlich(ab, a.profil, a.k)) return <span className="fo-ein-zahl">entfällt</span>;
-  const zaehlen = einheiten(ab, a.profil, a.k).filter((e) => !e.entfaellt);
+  const zaehlen = einheiten(ab, a.profil, a.k).filter(zaehltMit);
   const voll = zaehlen.filter((e) => ausgefuellt(e, (f) => wertVon(offen, f))).length;
   if (!zaehlen.length) return <span className="fo-ein-zahl">–</span>;
   return (
@@ -307,7 +313,18 @@ export function EinrichtenPanel({ offen }: { offen: OffenesFormular }) {
   const gruppe = auswahl.length === 1 ? gewaehlteGruppen[0] : undefined;
   const mehrfach = auswahl.length > 1 && !auswahl.some((x) => x.startsWith('a:'));
   const editor = (wert: Bedingung | undefined, onChange: (b: Bedingung | undefined) => void, ohne: string[]) => (
-    <BedingungEditor wert={wert} onChange={onChange} merkmale={a.merkmale} felder={a.felderWahl} ohne={ohne} kontext={a.k} imFormularWaehlen={feldWaehlen} />
+    <BedingungEditor
+      wert={wert}
+      onChange={onChange}
+      merkmale={a.merkmale}
+      felder={a.felderWahl}
+      ohne={ohne}
+      kontext={a.k}
+      // von sich selbst kann nichts abhängen (in der Liste stehen diese Felder auch nicht)
+      imFormularWaehlen={(fertig) =>
+        feldWaehlen((s) => (ohne.includes(s) ? useFormulare.getState().setMeldung({ art: 'info', text: 'Eine Angabe kann nicht von sich selbst abhängen – bitte ein anderes Feld wählen.' }) : fertig(s)))
+      }
+    />
   );
 
   return (

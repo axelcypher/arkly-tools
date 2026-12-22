@@ -61,6 +61,7 @@ export async function planLaden(storeyId: string) {
       const res = importDxf(decodeDxfText(bytes.buffer), f.name);
       setBgMitQuelle(storeyId, res.background, f.name, 'dxf', bytes);
       afterLoad(false);
+      if (res.hinweise.length) void meldung('DXF-Plan unvollständig', res.hinweise.join('\n'));
       if (!res.unitDetected) {
         void meldung(
           'Einheit der DXF-Datei prüfen',
@@ -85,7 +86,8 @@ export async function planLaden(storeyId: string) {
 
 async function importPdfPage(page: number, massstab: number | null) {
   const pdf = usePlanLaden.getState().pdf;
-  if (!pdf) return;
+  // läuft das Rendern schon (Doppelklick, Enter), nicht noch einmal starten
+  if (!pdf || usePlanLaden.getState().busy) return;
   setBusy(`Seite ${page} wird gerendert …`);
   try {
     const r = await pdf.doc.render(page);
@@ -123,11 +125,13 @@ async function importPdfPage(page: number, massstab: number | null) {
 /** Seitenwahl beim PDF-Import – einmal in der App eingebunden (Zeichenfläche) */
 export function PlanLadenHost() {
   const pdf = usePlanLaden((s) => s.pdf);
+  const busy = usePlanLaden((s) => s.busy);
   if (!pdf) return null;
   return (
     <PdfImportDialog
       doc={pdf.doc}
       name={pdf.name}
+      busy={busy}
       onImport={(page, m) => void importPdfPage(page, m)}
       onCancel={() => {
         pdf.doc.destroy();
@@ -283,11 +287,14 @@ export function BackgroundPanel({ storey }: { storey: Storey }) {
 function PdfImportDialog({
   doc,
   name,
+  busy,
   onImport,
   onCancel,
 }: {
   doc: PdfDocumentHandle;
   name: string;
+  /** die Seite wird gerade aufbereitet: weder erneut importieren noch das Dokument schließen */
+  busy: string | null;
   onImport: (page: number, massstab: number | null) => void;
   onCancel: () => void;
 }) {
@@ -295,7 +302,7 @@ function PdfImportDialog({
   const [known, setKnown] = useState(true);
   const [massstab, setMassstab] = useState<number | undefined>(100);
   return (
-    <Modal titel="PDF importieren" kopf onClose={onCancel}>
+    <Modal titel="PDF importieren" kopf onClose={busy ? undefined : onCancel}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -321,10 +328,15 @@ function PdfImportDialog({
             : 'Nach dem Import zwei Punkte mit bekanntem Abstand anklicken, um den Plan zu kalibrieren.'}
         </p>
         <div className="dialog-buttons">
-          <button type="button" onClick={onCancel}>
+          {busy && (
+            <span className="busy" role="status">
+              {busy}
+            </span>
+          )}
+          <button type="button" onClick={onCancel} disabled={!!busy}>
             Abbrechen
           </button>
-          <button type="submit" className="primary">
+          <button type="submit" className="primary" disabled={!!busy}>
             Importieren
           </button>
         </div>

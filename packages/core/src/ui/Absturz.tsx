@@ -27,7 +27,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
       return (
         <>
           {this.props.children}
-          <ZwischenstandHinweis />
+          <StartschutzHinweis />
         </>
       );
     const mitZwischenstand = startschutzApp() !== null;
@@ -64,7 +64,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
 }
 
 /** Hinweis, wenn der Zwischenstand beim Start ausgesetzt wurde */
-function ZwischenstandHinweis() {
+function StartschutzHinweis() {
   const ausgesetzt = useSyncExternalStore(startschutzAbonnieren, zwischenstandAusgesetzt);
   const [weg, setWeg] = useState(false);
   if (!ausgesetzt || weg) return null;

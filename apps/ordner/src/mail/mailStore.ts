@@ -44,6 +44,9 @@ export function adressbuchKontakte(roh: unknown): Person[] {
   });
 }
 
+/** Anfang der Meldung, wenn das Lesen scheiterte – nur sie entfällt mit dem nächsten gelungenen Lesen */
+const NICHT_LESBAR = 'Einstellungen nicht lesbar';
+
 const aus = (roh: unknown): MailEinstellungen => {
   const o = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>;
   const eigene = Array.isArray(o.eigene)
@@ -81,9 +84,11 @@ export const useMails = create<MailState>()((set, get) => ({
   laden: async () => {
     try {
       const roh = await konfigLesen(BEREICH_MAILS);
-      set({ ...aus(roh), korrekturen: korrekturenAus((roh as Record<string, unknown> | null)?.korrekturen), geladen: true, fehler: null });
+      set({ ...aus(roh), korrekturen: korrekturenAus((roh as Record<string, unknown> | null)?.korrekturen), geladen: true });
+      // „nicht gespeichert“ bleibt stehen: ein Wegfall des Netzlaufwerks stößt sofort dieses Neuladen an
+      if (get().fehler?.startsWith(NICHT_LESBAR)) set({ fehler: null });
     } catch (e) {
-      set({ geladen: true, fehler: `Einstellungen nicht lesbar: ${e instanceof Error ? e.message : String(e)}` });
+      set({ geladen: true, fehler: `${NICHT_LESBAR}: ${e instanceof Error ? e.message : String(e)}` });
     }
     try {
       set({ adressbuch: adressbuchKontakte(((await konfigLesen('formulare')) as Record<string, unknown> | null)?.adressen) });
@@ -107,7 +112,11 @@ export const useMails = create<MailState>()((set, get) => ({
       });
       set({ korrekturen: korrekturenAus(ergebnis.korrekturen) });
     } catch (e) {
-      set({ korrekturen: vorher, fehler: `Korrektur nicht gespeichert: ${e instanceof Error ? e.message : String(e)}` });
+      // nur diese Korrektur zurücknehmen – inzwischen gespeicherte andere bleiben
+      const zurueck = { ...get().korrekturen };
+      if (schluessel in vorher) zurueck[schluessel] = vorher[schluessel];
+      else delete zurueck[schluessel];
+      set({ korrekturen: zurueck, fehler: `Korrektur nicht gespeichert: ${e instanceof Error ? e.message : String(e)}` });
     }
   },
   setEigene: async (eigene) => {
@@ -117,7 +126,7 @@ export const useMails = create<MailState>()((set, get) => ({
     const neu = aus({ eigene });
     const dazu = neu.eigene.filter((x) => !vorher.includes(x));
     const weg = vorher.filter((x) => !neu.eigene.includes(x));
-    set(neu);
+    set({ ...neu, fehler: null });
     try {
       const ergebnis = await konfigAendern(BEREICH_MAILS, (roh) => {
         const o = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>;

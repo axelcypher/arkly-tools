@@ -7,7 +7,7 @@
 
 import type { OrdnerEintrag } from '@core/projektdatei';
 import type { RechnungsName } from './abrechnung/benennung';
-import { datumAusJJMMTT, nameErkennen } from './abrechnung/benennung';
+import { dateinameSicher, datumAusJJMMTT, nameErkennen } from './abrechnung/benennung';
 import { gewerkKennung, gewerkNummer, gewerkZweistellig } from './abrechnung/gewerk';
 import type { AvaDateien } from './dateien';
 import type { AvaEinstellungen } from './einstellungen';
@@ -65,6 +65,16 @@ export interface Projektstruktur {
   hinweise: string[];
 }
 
+/** Teile eines eingestellten Ordners („Auftrag/Rechnungen“, auch mit „\\“ oder Schrägstrichen am Rand); leer = keiner */
+export const ordnerTeile = (s: string | undefined): string[] =>
+  (s ?? '')
+    .split(/[\\/]+/)
+    .map((t) => t.trim())
+    .filter((t) => t && t !== '.');
+
+/** eingestellte Ordner zu einem Pfad zusammensetzen („/“-getrennt, leere entfallen) */
+export const ordnerPfad = (...teile: (string | undefined)[]): string => teile.flatMap(ordnerTeile).join('/');
+
 const LV_ENDUNG = /\.(aslv|oalv)$/i;
 const MAIL_ENDUNG = /\.(eml|msg)$/i;
 
@@ -107,25 +117,34 @@ export function aktuellsteKostenkontrolle(kandidaten: Datei[]): Datei | null {
   })[0];
 }
 
+/** Unterordner im Ordner des Gewerks (relativ zum Projektordner); `g` ist das gefundene Gewerk, sonst entsteht sein Ordner neu */
+export const unterGewerk = (g: Pick<Gewerk, 'pfad'> | null, gewerkeOrdner: string, gewerk: string, unterordner: string): string =>
+  [g ? g.pfad : ordnerPfad(gewerkeOrdner, gewerkZweistellig(gewerk)), ordnerPfad(unterordner)].filter(Boolean).join('/');
+
 /**
  * Ort einer neuen LV-Datei relativ zum Projektordner: im Ordner des Gewerks im Ordner der Gewerke, darin im
  * LV-Unterordner (leer = direkt im Ordner des Gewerks); `g` ist das gefundene Gewerk, sonst entsteht sein Ordner neu.
  */
 export function neuesLvPfad(ablage: AvaEinstellungen['ablage'], g: Pick<Gewerk, 'pfad'> | null, gewerk: string, name: string, bezeichnung: string, format: LvFormat): string {
-  const ordner = g ? g.pfad : `${ablage.gewerke}/${gewerkZweistellig(gewerk)}`;
-  const unter = ablage.lv ? `${ordner}/${ablage.lv}` : ordner;
-  return `${unter}/${name} ${bezeichnung.replace(/^G\d+\s*/i, '')}`.replace(/\s+$/, '').replace(/[\\:*?"<>|]/g, ' ') + `.${format}`;
+  // „Sanitär/Heizung“ ist ein Name, kein Unterordner
+  const datei = dateinameSicher(`${name} ${bezeichnung.replace(/^G\d+\s*/i, '')}`) || 'LV';
+  return `${unterGewerk(g, ablage.gewerke, gewerk, ablage.lv)}/${datei}.${format}`;
 }
 
 export async function projektLesen(fs: AvaDateien, ordner: string, e: AvaEinstellungen, o: { kostenkontrolle?: string | null } = {}): Promise<Projektstruktur> {
   const hinweise: string[] = [];
   const archive = e.ablage.archive;
-  const oben = await fs.liste(ordner, 4);
-  const gewerkeName = e.ablage.gewerke.replace(/^[\\/]+|[\\/]+$/g, '');
+  const gewerkeName = ordnerPfad(e.ablage.gewerke);
+  const oben = await fs.liste(ordner, Math.max(4, ordnerTeile(gewerkeName).length + 1));
   const gewerkeOrdner = oben.find((x) => x.ordner && x.pfad.toLowerCase() === gewerkeName.toLowerCase())?.pfad ?? (oben.some((x) => x.pfad.toLowerCase().startsWith(`${gewerkeName.toLowerCase()}/`)) ? gewerkeName : null);
   const gewerke: Gewerk[] = [];
   if (gewerkeOrdner) {
-    const eintraege = await fs.liste(`${ordner.replace(/[\\/]+$/, '')}/${gewerkeOrdner}`, 5);
+    const klein = (s: string) => ordnerTeile(s).map((t) => t.toLowerCase());
+    const auftragOrdner = klein(e.ablage.auftrag);
+    const korrOrdner = klein(e.ablage.korrespondenz);
+    const lvOrdner = klein(e.ablage.lv);
+    // unter jedem eingestellten Unterordner (auch „Auftrag/Rechnungen“) noch zwei Ebenen und die Datei
+    const eintraege = await fs.liste(`${ordner.replace(/[\\/]+$/, '')}/${gewerkeOrdner}`, 4 + Math.max(1, auftragOrdner.length, korrOrdner.length, lvOrdner.length));
     const ordnerNamen = new Set<string>();
     for (const x of eintraege) ordnerNamen.add(x.pfad.split('/')[0]);
     for (const name of ordnerNamen) {
@@ -136,21 +155,22 @@ export async function projektLesen(fs: AvaDateien, ordner: string, e: AvaEinstel
       const praefix = `${gewerkeOrdner}/${name}`;
       const inhalt = eintraege.filter((x) => x.pfad.startsWith(`${name}/`) && !x.ordner).map((x) => ({ ...x, pfad: x.pfad.slice(name.length + 1) }));
       const gw: Gewerk = { kennung: g.kennung, ordner: name, pfad: praefix, name: g.name, lvs: [], auftrag: [], rechnungen: [], korrespondenz: [], sonstige: [] };
-      const auftragOrdner = e.ablage.auftrag.toLowerCase();
-      const korrOrdner = e.ablage.korrespondenz.toLowerCase();
-      const lvOrdner = e.ablage.lv.replace(/^[\\/]+|[\\/]+$/g, '').toLowerCase();
       for (const x of inhalt) {
         if (x.pfad.split('/').pop()!.startsWith('~$')) continue;
         const d = datei(x, praefix, archive);
-        const erster = x.pfad.split('/')[0].toLowerCase();
-        const tiefe = x.pfad.split('/').length;
-        if (LV_ENDUNG.test(x.pfad) && (lvOrdner ? erster === lvOrdner || tiefe === 1 : tiefe === 1 || d.archiv)) {
+        const ordnerDatei = x.pfad.toLowerCase().split('/').slice(0, -1);
+        const liegtIn = (o: string[]) => o.length > 0 && o.every((t, i) => ordnerDatei[i] === t);
+        const direkt = !ordnerDatei.length;
+        // liegen die Ordner ineinander („Auftrag“ und „Auftrag/Post“), zählt der innere
+        const inKorr = liegtIn(korrOrdner);
+        const inAuftrag = liegtIn(auftragOrdner) && !(inKorr && korrOrdner.length > auftragOrdner.length);
+        if (LV_ENDUNG.test(x.pfad) && (direkt || (lvOrdner.length ? liegtIn(lvOrdner) : d.archiv))) {
           gw.lvs.push({ ...d, format: x.pfad.toLowerCase().endsWith('.oalv') ? 'oalv' : 'aslv' });
-        } else if (erster === auftragOrdner && tiefe > 1) {
+        } else if (inAuftrag || (direkt && !auftragOrdner.length && /\.pdf$/i.test(d.name))) {
           const erkannt = /\.pdf$/i.test(d.name) ? nameErkennen(d.name, e.rechnungen.muster, e.rechnungen.arten) : null;
           if (erkannt) gw.rechnungen.push({ ...d, erkannt });
-          else gw.auftrag.push(d);
-        } else if (erster === korrOrdner && tiefe > 1) gw.korrespondenz.push(d);
+          else (inAuftrag ? gw.auftrag : gw.sonstige).push(d);
+        } else if (inKorr) gw.korrespondenz.push(d);
         else gw.sonstige.push(d);
       }
       gw.lvs.sort((a, b) => Number(a.archiv) - Number(b.archiv) || b.geaendert - a.geaendert);
@@ -164,9 +184,14 @@ export async function projektLesen(fs: AvaDateien, ordner: string, e: AvaEinstel
   const alle = oben.filter((x) => !x.ordner);
   const kk = alle.filter((x) => /\.xls[xm]$/i.test(x.pfad) && x.pfad.toLowerCase().includes(e.ablage.kostenkontrolle.toLowerCase())).map((x) => datei(x, '', archive));
   const gewaehlt = o.kostenkontrolle ? kk.find((d) => d.pfad === o.kostenkontrolle) ?? null : null;
-  const mailNamen = e.ablage.mailOrdner.map((m) => m.toLowerCase());
+  const mailOrdner = e.ablage.mailOrdner.map((m) => ordnerTeile(m).map((t) => t.toLowerCase())).filter((m) => m.length);
+  /** liegt eine Mail in einem der Mailordner – auf jeder Ebene des Projekts, auch „Schriftverkehr/Mails“ */
+  const inMailordner = (pfad: string) => {
+    const teile = pfad.toLowerCase().split('/').slice(0, -1);
+    return mailOrdner.some((m) => teile.some((_, i) => m.every((t, k) => teile[i + k] === t)));
+  };
   const mails = alle
-    .filter((x) => MAIL_ENDUNG.test(x.pfad) && !x.pfad.toLowerCase().startsWith(`${(gewerkeOrdner ?? '\u0000').toLowerCase()}/`) && x.pfad.split('/').slice(0, -1).some((t) => mailNamen.includes(t.toLowerCase())))
+    .filter((x) => MAIL_ENDUNG.test(x.pfad) && !x.pfad.toLowerCase().startsWith(`${(gewerkeOrdner ?? '\u0000').toLowerCase()}/`) && inMailordner(x.pfad))
     .map((x) => datei(x, '', archive));
   return {
     ordner,

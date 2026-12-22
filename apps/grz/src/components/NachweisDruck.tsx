@@ -15,6 +15,7 @@ import {
   BILANZ_UEBER,
   flaechenVergleich,
   garagenFreiText,
+  gfOffenWas,
   GELAENDE_QUELLE,
   GF_ART,
   HAFTUNG,
@@ -201,7 +202,7 @@ export function NachweisDruck({ onClose }: { onClose: () => void }) {
         {n.garagenFrei !== undefined && n.garagenFrei > 0 && <p className="report-note">{garagenFreiText(n.recht.baunvo, n.garagenFrei)}</p>}
         {n.gfz.mitOffenen !== undefined && (
           <p className="report-note">
-            Räume, die nach Nutzung Aufenthaltsräume sind, aber die lichte Höhe nicht erreichen: GFZ mit ihnen {kennzahlWert(n.gfz, n.gfz.mitOffenen)} (GF {fmt2(n.gfz.flaecheMitOffenen!)} m²).
+            GFZ mit zu prüfenden {gfOffenWas(n)}: {kennzahlWert(n.gfz, n.gfz.mitOffenen)} (GF {fmt2(n.gfz.flaecheMitOffenen!)} m²).
           </p>
         )}
         {(n.grz.mitOffenen !== undefined || n.grz2?.mitOffenen !== undefined) && (
@@ -538,7 +539,10 @@ function AbsolutZeile({ titel, a }: { titel: string; a: NonNullable<Nachweis['gr
   return (
     <tr>
       <td>{titel}</td>
-      <td className="num">{fmt2(a.flaeche)}</td>
+      <td className="num">
+        {fmt2(a.flaeche)}
+        {a.flaecheMitOffenen !== undefined && <div className="report-note">bis {fmt2(a.flaecheMitOffenen)}</div>}
+      </td>
       <td className="num" />
       <td className="num">{fmt2(a.zulaessig)} m²</td>
       <td className="num">{fmt2(a.zulaessig - a.flaeche)}</td>
@@ -621,12 +625,13 @@ export function LageplanSkizze({ n, project, nr, rechenweg }: { n: Nachweis; pro
             strokeDasharray={f.nachbar ? `${k * 4} ${k * 3}` : undefined}
           />
         ))}
-        {n.hauptanlagePolygone.map((p, i) => (
-          <path key={`h${i}`} d={d(p)} fill="url(#grz-druck-hatch)" stroke="#1d3f96" strokeWidth={k * 2} fillRule="evenodd" />
-        ))}
-        {n.anlagenPolygone.map((p, i) => (
-          <path key={`a${i}`} d={d(p)} fill="#8a8f99" fillOpacity={0.45} stroke="#1d3f96" strokeWidth={k * 1.5} fillRule="evenodd" />
-        ))}
+        {/* alle Ringe in einem Pfad (evenodd): Löcher wie ein Innenhof bleiben frei */}
+        {n.hauptanlagePolygone.length > 0 && (
+          <path className="plan-hauptanlage" d={n.hauptanlagePolygone.map(d).join('')} fill="url(#grz-druck-hatch)" stroke="#1d3f96" strokeWidth={k * 2} fillRule="evenodd" />
+        )}
+        {n.anlagenPolygone.length > 0 && (
+          <path d={n.anlagenPolygone.map(d).join('')} fill="#8a8f99" fillOpacity={0.45} stroke="#1d3f96" strokeWidth={k * 1.5} fillRule="evenodd" />
+        )}
         {n.grundstueckPolygone.map((p, i) => (
           <path key={`g${i}`} d={d(p)} fill="none" stroke="#1f2328" strokeWidth={k * 2.5} strokeDasharray={`${k * 10} ${k * 3} ${k * 2} ${k * 3}`} />
         ))}

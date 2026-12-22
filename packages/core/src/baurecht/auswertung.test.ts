@@ -1026,3 +1026,19 @@ describe('Runde 19: Kriterium „gestellt“ und Paketregeln für Fragen', () =>
     expect(f).toMatch(/Fragen-Zyklus: x\.a → x\.b → x\.a/);
   });
 });
+
+describe('Quelle ohne Fassungsdatum', () => {
+  const id = 'bund/bnatschg/14';
+  const innen = { Vorhaben: 'Errichtung', Gebäudeart: 'Einfamilienhaus', Planungsrecht: 'Innenbereich' };
+  const texte = (abgerufen: string) =>
+    new Map([['bund/bnatschg', { fassung: { ...fassung({ '14/1': 'aaaaaaaa', '14': 'x' }), gueltigAb: abgerufen, datumUnbekannt: true as const, fassung: 'Fassungsdatum unbekannt' }, geprueft: '2026-11-12T08:00:00Z', stichtag: '2026-12-01' }]]);
+
+  it('vor dem Stichtag abgerufen: belegt; erst danach abgerufen: gelb mit Grund, auch von Hand kein wirksames „entfällt“', () => {
+    expect(p(auswerten(eingabe({ merkmale: innen, texte: texte('2026-11-12') })), id).ampel).toBe('gruen');
+    const spaeter = auswerten(eingabe({ merkmale: innen, texte: texte('2026-12-05') }));
+    expect(p(spaeter, id).ampel).toBe('gelb');
+    expect(p(spaeter, id).gruende[0]).toMatch(/Fassungsdatum unbekannt, Text erst am 05\.12\.2026 abgerufen/);
+    expect(p(spaeter, id).entfaelltVorbehalt).toMatch(/Fassungsdatum unbekannt/);
+    expect(spaeter.normen.find((n) => n.id === 'bund/bnatschg')!.fassung).toMatchObject({ datumUnbekannt: true });
+  });
+});

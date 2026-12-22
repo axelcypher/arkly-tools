@@ -10,6 +10,8 @@ export const ORDNERSTRUKTUR: Gegenstand = { text: 'die Ordnerstruktur' };
 export const ASSISTENT_ANGABEN: Gegenstand = { text: 'die Angaben im Assistenten', mehrzahl: true };
 /** alles, was im Abgleich eines bestehenden Projekts noch nicht übernommen ist (geänderte Angaben, abgewählte Einträge) */
 export const ABGLEICH_ANGABEN: Gegenstand = { text: 'die Angaben im Abgleich', mehrzahl: true };
+/** in „Mails“ bereitgestellte, noch nicht abgelegte Mails und von Hand geänderte Namen */
+export const MAIL_ANGABEN: Gegenstand = { text: 'die Mails', mehrzahl: true };
 
 /**
  * Satz für ungespeicherte Änderungen (design.md „Ungespeicherte Änderungen“) an der Titelleiste bzw. für die Rückfragen
