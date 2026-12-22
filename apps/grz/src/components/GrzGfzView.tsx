@@ -770,7 +770,16 @@ export function GrzGfzView() {
               {n.geschosse.map((g) => (
                 <Fragment key={g.storeyId}>
                   <tr>
-                    <td>{g.name}</td>
+                    <td>
+                      {g.name}
+                      {(g.hauptanlageOffen || g.baumasseHoeheOffen) && (
+                        <div>
+                          <span className="marke warnung" title={g.begruendung}>
+                            {g.hauptanlageOffen ? 'Lage prüfen' : 'Höhe prüfen'}
+                          </span>
+                        </div>
+                      )}
+                    </td>
                     <td className="num" title={`Quelle: ${GELAENDE_QUELLE[g.gelaende.quelle]}`}>
                       {fmt2(g.gelaende.mittel)}
                       {g.gelaende.max - g.gelaende.min > 0.05 && (

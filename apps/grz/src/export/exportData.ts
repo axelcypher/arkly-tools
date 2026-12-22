@@ -24,6 +24,7 @@ import {
   kennzahlStellenVon,
   roemisch,
   STATUS,
+  unterirdischAnrechnung,
 } from '../texte';
 import { bebauungsplanText, GEBIETSARTEN } from '@core/model';
 import { datumText } from '@core/datum';
@@ -143,7 +144,7 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
     'grz.offen.flaeche': opt((n.grz2 ?? n.grz).flaecheMitOffenen, r4),
     'lageplan.angerechnet_auf': n.grz2 ? 'GR II' : 'GR',
     'unterirdisch.bezeichnung': n.unterirdisch && n.unterirdisch.flaeche > 0.005 ? 'Kellergeschoss außerhalb der Hauptanlage' : '',
-    'unterirdisch.anrechnung': n.unterirdisch && n.unterirdisch.flaeche > 0.005 ? ANRECHNUNG[n.unterirdisch.anrechnung] : '',
+    'unterirdisch.anrechnung': n.unterirdisch && n.unterirdisch.flaeche > 0.005 ? unterirdischAnrechnung(n) : '',
     'unterirdisch.flaeche': n.unterirdisch ? r2(n.unterirdisch.flaeche) : '',
     'unterirdisch.angerechnet': n.unterirdisch ? r2(n.unterirdisch.angerechnet) : '',
     'garagen.frei': opt(n.garagenFrei, r2),

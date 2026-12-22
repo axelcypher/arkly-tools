@@ -122,11 +122,12 @@ export function flaechenVergleich(kurz: string, k: Kennzahl, { einheit = 'm²', 
 
 /**
  * Was in der GF-Spanne offen ist: Räume mit Aufenthaltsnutzung ohne geforderte lichte Höhe und/oder Geschosse mit
- * offener Einstufung (unklare Höhe bzw. Bezugsfläche) – „Aufenthaltsräumen“, „Geschossen“ bzw. beides (für „mit zu prüfenden …“)
+ * offener Einstufung (unklare Höhe bzw. Bezugsfläche) – „Aufenthaltsräumen“, „Geschossen“ bzw. beides (für „mit zu prüfenden …“).
+ * Ohne beides bleibt nur der anrechnungsfreie Garagenanteil, der mit einer offenen Hauptanlage schwankt (vor 1990): „Garagen“
  */
 export function gfOffenWas(n: Pick<Nachweis, 'raeume' | 'geschosse'>): string {
   const t = [n.raeume.some((r) => r.zuPruefen) && 'Aufenthaltsräumen', n.geschosse.some(einstufungOffen) && 'Geschossen'].filter(Boolean);
-  return t.join(' und ') || 'Aufenthaltsräumen';
+  return t.join(' und ') || 'Garagen';
 }
 
 /** Was in der Spanne der GRZ I (BauNVO 1990) offen ist: Terrassen und Wege und/oder Geschosse, deren Decke nur vielleicht über Gelände liegt */
@@ -135,6 +136,10 @@ export function grz1OffenWas(n: Pick<Nachweis, 'lageplan' | 'geschosse'>): strin
   const geschosse = n.geschosse.filter((g) => g.hauptanlageOffen).map((g) => g.name);
   return [flaechen && 'Terrassen, Wege', ...geschosse].filter(Boolean).join(', ') || 'Terrassen, Wege';
 }
+
+/** Anrechnung des Kellergeschosses außerhalb der Hauptanlage; ist die Lage seiner Decke offen (BauNVO 1990), steht es auch in der Spanne der GRZ I */
+export const unterirdischAnrechnung = (n: Pick<Nachweis, 'unterirdisch' | 'geschosse' | 'grz2'>): string =>
+  n.unterirdisch ? `${ANRECHNUNG[n.unterirdisch.anrechnung]}${n.grz2 && n.geschosse.some((g) => g.hauptanlageOffen) ? ', GRZ I prüfen' : ''}` : '';
 
 /** Ergebnis der Vollgeschossprüfung in Worten – eine offene Einstufung heißt überall „prüfen“ */
 export const einstufungText = (g: VollgeschossPruefung): string => (einstufungOffen(g) ? 'Vollgeschoss prüfen' : g.vollgeschoss ? 'Vollgeschoss' : 'kein Vollgeschoss');

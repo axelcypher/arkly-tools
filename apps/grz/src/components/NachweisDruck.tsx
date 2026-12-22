@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { fmt2, fmtPercent, zahlText } from '@core/format';
 import type { Point } from '@core/geometry';
 import { bounds, polygonArea } from '@core/geometry';
@@ -30,6 +30,7 @@ import {
   kennzahlWert,
   roemisch,
   STATUS,
+  unterirdischAnrechnung,
   vollgeschosseZulaessig,
   zahl,
 } from '../texte';
@@ -280,7 +281,7 @@ export function NachweisDruck({ onClose }: { onClose: () => void }) {
               <td className="num" />
               <td className="num">{fmt2(n.unterirdisch.flaeche)}</td>
               <AngerechnetZelle a={n.unterirdisch} />
-              <td>{ANRECHNUNG[n.unterirdisch.anrechnung]}</td>
+              <td>{unterirdischAnrechnung(n)}</td>
             </tr>
           )}
           <tr className="subtotal">
@@ -583,9 +584,10 @@ const SCHRIFT_PT = 10;
 
 /**
  * Lageplan fürs Blatt: Grundstück, Gebäude schraffiert, Flächen farbig nach Versiegelung mit Nummern im eindeutigen
- * Anteil (nicht unter dem Gebäude), Maßstabsleiste und Nordpfeil (Planoberkante = Projektnorden des Modells)
+ * Anteil (nicht unter dem Gebäude), Maßstabsleiste und Nordpfeil (Planoberkante = Projektnorden des Modells). memo: Die Maßtexte
+ * freizustellen kostet bei vielen Flächen spürbar Zeit – beim Umschalten im Druckdialog nicht neu rechnen
  */
-export function LageplanSkizze({ n, project, nr, rechenweg }: { n: Nachweis; project: Project; nr: Map<string, number>; rechenweg?: Rechenweg }) {
+export const LageplanSkizze = memo(function LageplanSkizze({ n, project, nr, rechenweg }: { n: Nachweis; project: Project; nr: Map<string, number>; rechenweg?: Rechenweg }) {
   const flaechen = flaechenDerVariante(project);
   const pts: Point[] = [...n.hauptanlagePolygone.flat(), ...n.anlagenPolygone.flat(), ...n.grundstueckPolygone.flat(), ...flaechen.filter((f) => !f.nachbar).flatMap((f) => f.points)];
   if (!pts.length) return null;
@@ -720,7 +722,7 @@ export function LageplanSkizze({ n, project, nr, rechenweg }: { n: Nachweis; pro
       </figcaption>
     </figure>
   );
-}
+});
 
 /**
  * Füllung je Versiegelung: Farbe wie im Plan der App (Deckkraft 0,55), dazu ein Muster, damit die Klassen auch

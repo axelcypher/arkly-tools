@@ -305,6 +305,35 @@ describe('GRZ-Excel', () => {
     // viele Arbeitsmappen: mehr Zeit auf ausgelasteten Rechnern
   }, 30_000);
 
+  it('T2: Spanne der absoluten Festsetzungen und der BMZ steht in eigener Zeile – Standardlayout und Muster-Vorlage', async () => {
+    const p = projekt();
+    kriechkeller(p, 1.2);
+    p.massNutzung = { planDatum: '1995-05-01', gelaende: 0, grz: 0.2, gfz: 0.4, grAbsolut: 100, gfAbsolut: 200, bmz: 1.3 };
+    const n = massNachweis(p);
+    const soll = {
+      'GR mit ungeklärten Flächen („prüfen“)': n.grAbsolut!.flaecheMitOffenen!,
+      'GF mit ungeklärten Flächen („prüfen“)': n.gfAbsolut!.flaecheMitOffenen!,
+      'BMZ mit zu prüfenden Geschossen': n.bmz!.flaecheMitOffenen!,
+    };
+    const wert = (v: ExcelJS.CellValue) => (v && typeof v === 'object' && 'result' in v ? v.result : v);
+    /** Zeile mit diesem (auch berechneten) Text in Spalte A */
+    const suche = (ws: ExcelJS.Worksheet, text: string) => {
+      let z = -1;
+      ws.eachRow((r, i) => (wert(r.getCell(1).value) === text ? (z = i) : undefined));
+      return z;
+    };
+    for (const datei of [await exportDefault(p), await excel.exportWithTemplate(await buildSampleTemplate(), p)]) {
+      const ws = (await lesen(datei)).getWorksheet('GRZ GFZ')!;
+      for (const [text, flaeche] of Object.entries(soll)) {
+        expect(suche(ws, text), text).toBeGreaterThan(0);
+        expect(wert(ws.getCell(suche(ws, text), 3).value), text).toBeCloseTo(flaeche, 2);
+      }
+      expect(wert(ws.getCell(suche(ws, 'BMZ mit zu prüfenden Geschossen'), 4).value)).toBeCloseTo(n.bmz!.mitOffenen!, 3);
+      // GR II ist eindeutig: keine Zeile
+      expect(suche(ws, 'GR II mit ungeklärten Flächen („prüfen“)')).toBe(-1);
+    }
+  });
+
   it('Variante steht im Kopf, sobald es mehr als eine gibt (Gegenprobe: ohne Varianten leer)', async () => {
     const p = projekt();
     expect(buildGrzContext(p).scalars.variante).toBe('');

@@ -84,7 +84,7 @@ Festsetzungen) und das Datum des Bebauungsplans. Druck und Excel geben sie im ge
 „Grundlagen“ aus.
 
 **Festsetzungen:** GRZ, GFZ, GR und GF als absolute Festsetzung [m²], Baumassenzahl (§ 21; Baumasse vereinfacht aus
-Grundfläche × Geschosshöhe der Vollgeschosse), Vollgeschosse höchstens bzw. mindestens oder zwingend, GRZ II
+Grundfläche × Geschosshöhe der Vollgeschosse, bei offener Lage der Decke als Spanne), Vollgeschosse höchstens bzw. mindestens oder zwingend, GRZ II
 höchstens (1990), Trauf- und Firsthöhe (nur als Prüfhinweis im Nachweis, nicht gerechnet) und – nur bei
 entsprechender Festsetzung nach BauNVO 1990 – „Aufenthaltsräume in Nicht-Vollgeschossen mitrechnen“ (§ 20 Abs. 3
 Satz 2). Absolute GR/GF erscheinen in der App als Tabelle unter den Kacheln, die BMZ als Kachel, beide als Zeilen in
@@ -136,21 +136,36 @@ kein „eingehalten“ erzeugen:
 - **Lage der Decke:** Das Modell kennt nur Fußböden, Grundrisse und eingetragene Höhen. Der Nachweis bestimmt daraus alle
   vertretbaren Lagen der Geschossdecke:
   - der Fußboden **dicht darüber** (weniger als 1,50 m, mehrere Teile zusammen gemessen): Überdeckt er mindestens 95 % des
-    Grundrisses, ist er die Decke. Überdeckt er 50 bis 95 %, ist er eine Lesart; unter 50 % nur, wenn die
+    Grundrisses, ist er die Decke; die eingetragene Höhe kommt nur dazu, wenn sie mehr als 0,30 m darüber hinausreicht (auch dann, wenn
+    sie bis zum nächsten Geschoss reicht: Durch einen deckungsgleichen Fußboden geht kein Raum). Überdeckt er 50 bis 95 %, ist er eine Lesart; unter 50 % nur, wenn die
     eingetragene Höhe höchstens 0,30 m (übliche Deckenstärke) darüber hinausreicht;
   - der Fußboden des **nächsten geschosshohen Geschosses** – allein, wenn die eingetragene Höhe bis dorthin reicht (Podest,
-    Galerie dazwischen), auch bei einem Fußboden dicht darüber;
+    Galerie dazwischen), auch bei einem Fußboden dicht darüber, der weniger als 95 % überdeckt. Ab 95 % Überdeckung ist auch dieser Fußboden die Decke;
+    widersprechen kann ihm nur eine um mehr als 0,30 m größere Höhe;
   - der eigene Fußboden plus **eingetragene Höhe**, wenn kein Fußboden überwiegend darüberliegt oder sie zu ihm nicht passt. Eine bis zu 0,30 m
-    kleinere Höhe gilt als lichte Höhe und passt;
+    kleinere Höhe gilt als lichte Höhe und passt. Trägt das Projekt erkennbar lichte Höhen ein (bei einem Geschoss ist die Höhe um bis zu 0,30 m
+    kleiner als der Abstand zum geschosshohen Fußboden darüber), kann auch die Höhe eines Geschosses ohne Fußboden darüber eine lichte
+    sein; die Decke liegt dann um den Decken-/Dachaufbau höher. Ohne solchen Anhalt gilt sie als Geschosshöhe;
   - der höchste Punkt von **Dach** bzw. eigener Höhe der Umrisse, wenn kein Geschoss darüberliegt.
 
+  **Raumhöhe:** Weicht die eingetragene Höhe um mehr als 2 cm vom Abstand zum Fußboden ab, der als Decke gilt, wird die geforderte Höhe mit
+  allen vertretbaren Höhen geprüft: mit dem Abstand der Fußböden, mit der eingetragenen Höhe als Geschosshöhe und – ist sie um bis zu
+  0,30 m kleiner – mit ihr als lichter Höhe. Beispiel: EG 2,50 m hoch, Fußboden des OG auf +2,80 m, BauO NRW 2018 – als
+  Geschosshöhe bleiben 2,20 m im Lichten (kein Vollgeschoss), als lichte Höhe 2,50 m (Vollgeschoss): „prüfen“. Entspricht die Höhe dem Abstand,
+  ist das Ergebnis eindeutig. Das gilt auch für Aufenthaltsräume in Nicht-Vollgeschossen, nicht für Umrisse mit Dach oder eigener Höhe.
+
   Vollgeschoss, GF und GFZ, Baumasse, Hauptanlage und Unterbauung (GRZ I und II) werden für jede Lesart ausgewertet.
-  Stimmen sie überein, ist das Ergebnis eindeutig, sonst steht die Spanne da und das Ergebnis ist „prüfen“; Begründung und Hinweis nennen die Lagen. Beispiel:
+  Stimmen sie überein, ist das Ergebnis eindeutig, sonst steht die Spanne da und das Ergebnis ist „prüfen“, wenn sie den zulässigen Wert einschließt; Begründung und Hinweis nennen die
+  Lagen, die Tabelle „Vollgeschosse“ markiert das Geschoss mit „Lage prüfen“ (Hauptanlage) bzw. „Höhe prüfen“ (Baumasse). Beispiel:
   Kriechkeller 120 m² auf −1,20 m unter EG und OG mit je 100 m², Gelände ±0,00: Die Decke liegt am EG (0,00 m über Gelände, unterirdisch)
-  oder am OG (3,00 m) – GR I 100 bis 120 m². **Von Hand** entscheidet die Auswahl in der Spalte „Vollgeschoss“, auch wenn
-  „nein (auto)“ dasteht: „nein“ = das Geschoss endet am Fußboden dicht darüber (ohne einen solchen nach der eingetragenen Höhe),
-  „ja“ = es reicht bis zur höchsten Lesart. Ist die Höhe unklar und liegt kein Fußboden dicht darüber, bleibt die Hauptanlage bei „nein“
-  offen; dann die Geschosshöhe in QUADRIO berichtigen.
+  oder am OG (3,00 m) – GR I 100 bis 120 m². **Von Hand** entscheidet die Auswahl in der Spalte „Vollgeschoss“ alle diese Größen, auch wenn
+  „nein (auto)“ dasteht: „ja“ = das Geschoss reicht bis zur höchsten Lesart, „nein“ = es endet am Fußboden dicht darüber, ohne einen
+  solchen nach der niedrigsten Lesart. Vor 1990 bleiben Unterbauungen und Aufenthaltsräume davon unberührt („prüfen“ nach BauNVO bzw. je Raum). Ist die Geschosshöhe
+  selbst unklar (siehe unten), bleibt der Hinweis „Geschosshöhe prüfen“ stehen; „ja“ rechnet dann mindestens mit der üblichen Höhe.
+
+  Grenze: Bis 0,30 m unter dem Abstand der Fußböden gilt die Höhe als passend, die Decke also am Fußboden. Liegt die Decke einer größeren
+  Tiefgarage in diesem Band tatsächlich tiefer (überdeckte Tiefgarage neben dem Haus), rechnet das Tool sie zur sicheren Seite
+  bis zum EG-Fußboden – gegebenenfalls als Hauptanlage; dann den Teil außerhalb des Hauses als Lageplan-Fläche „unterirdische Anlage“ statt als Geschoss erfassen.
 
 - **Zahl der Vollgeschosse nebeneinander:** Liegen Geschosse nebeneinander, zeigt der Nachweis die Zahl aller
   Vollgeschosse. Kommt die Prüfung mit den höchstens übereinanderliegenden zu einem anderen Ergebnis, steht „prüfen“ mit Hinweis.
@@ -342,7 +357,7 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
 - **Anteile nahe an einer Schwelle** (⅔, ¾, ½) stehen in den Begründungen mit Nachkommastellen; innerhalb von ±1 %
   mit dem Zusatz „knapp am Grenzwert – Rasterprüfung, im Schnitt nachweisen“.
 - **Höhen:** Das Tool rechnet auf einem Raster über dem Grundriss mit der Höhe bis zur Dachhaut (Dachform mit Gauben
-  bzw. IFC-Modell) oder bis zum Fußboden darüber. Lichte Höhe = diese Höhe minus Decken-/Dachaufbau (Standard
+  bzw. IFC-Modell) oder bis zum Fußboden darüber; weicht die eingetragene Geschosshöhe davon ab, mit beiden (siehe „Raumhöhe“). Lichte Höhe = diese Höhe minus Decken-/Dachaufbau (Standard
   0,30 m, einstellbar; gilt für Dach und Decken).
 - **Terrassen und offene Fälle:** Unter „Einstufung offener Fälle“ lässt sich nach BauNVO 1990 außer „zählt zur
   GRZ II“ (Vorgabe, wenn die Fläche zählt) und „zählt nicht“ auch „zählt zur Hauptanlage (GRZ I)“ wählen – z. B. für
@@ -429,7 +444,7 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   - Im Standardlayout sind die Kennzahlen Formeln aus den Zellen (GRZ = Grundfläche / Grundstücksfläche), dazu die
     zulässige Fläche (zulässig × Grundstücksfläche) und das Ergebnis als Vergleich – Prüfer können nachrechnen.
     Die offene Spanne steht als eigene Zeile „… mit ungeklärten Flächen („prüfen“)“ bzw. „GFZ mit zu prüfenden
-    Aufenthaltsräumen“; das Ergebnis bezieht sie ein und ist damit dasselbe wie in App und Druck.
+    Aufenthaltsräumen“ (bzw. Geschossen, Garagen), ebenso bei absoluter GR, GR II, GF und bei der BMZ; das Ergebnis bezieht sie ein und ist damit dasselbe wie in App und Druck.
     Absolute Festsetzungen, BMZ und ein Kellergeschoss außerhalb der Hauptanlage haben eigene Zeilen; gibt es mehrere
     Varianten, nennt der Kopf die gewählte. Eigene Vorlagen, die aus einer älteren Muster-Vorlage entstanden sind,
     behalten deren Formeln – die Muster-Vorlage neu erzeugen oder das Ergebnis über `{{grz.status}}` usw. ausgeben.

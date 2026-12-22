@@ -647,6 +647,13 @@ describe('IFC-Import: Geschosshöhe – Tabelle aller Lagen', () => {
     ['Gaube auf Traufe, Spitzboden über 60 %', [EG, DG, TRAUFE, ['Spitzboden', 5.6, 2, 8, 7]], 'DG', 2.6, 'Traufe über 6 %'],
     ['Gaube auf Traufe, Spitzboden über dem ganzen DG', [EG, DG, TRAUFE, ['Spitzboden', 5.6, 0, 10, 7]], 'DG', 2.6, 'Traufe über 6 %'],
     ['Kriechkeller neben einem tieferen Keller, EG viel kleiner', [['Keller', -2.8, 25, 35, -0.2], kk(25), EG, OG], 'KK', 1.2, 'EG über 40 %'],
+    [
+      'Gaube auf Traufe, EG in drei Teilen gezeichnet',
+      [['EG 1', 0, 0, 3.4, 2.7], ['EG 2', 0, 3.4, 6.7, 2.7], ['EG 3', 0, 6.7, 10, 2.7], DG, TRAUFE, ['Spitzboden', 5.6, 3, 7, 7]], // prettier-ignore
+      'DG',
+      2.6,
+      'Traufe über 6 %',
+    ],
     ['Kriechkeller mit gemeinsamer Trennwand zu einem Teilkeller', [['Keller', -2.8, 24.6, 35, -0.2], kk(25), EG, OG], 'KK', 1.2, 'EG über 40 %'],
     ['Kriechkeller über einem Geschoss „Fundament“', [['Fundament', -1.8, 0, 25, -1.2], kk(25), EG, OG], 'KK', 1.2, 'EG über 40 %'],
     // Splitlevel: halbgeschossig versetzt nebeneinander

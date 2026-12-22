@@ -49,15 +49,28 @@ export interface Lage {
   mp: MultiPolygon;
 }
 
+/**
+ * eine Lesart der Raumhöhe unter einer Decke, für Umrisse ohne Dach und eigene Höhe. h: bis OK Fußboden darüber, licht: bis UK Decke ·
+ * art: Abstand der Fußböden · eingetragene Höhe als Geschosshöhe · eingetragene Höhe als lichte Höhe
+ */
+export interface Raumhoehe {
+  h: number;
+  licht: number;
+  art: 'abstand' | 'hoehe' | 'licht';
+}
+
 /** eine Lesart der Decke: z = Oberkante über ±0,00 */
 export interface Decke {
   z: number;
+  /** vertretbare Raumhöhen unter dieser Decke, die maßgebende zuerst (genau eine, wenn die eingetragene Höhe dem Abstand entspricht) */
+  raum: Raumhoehe[];
   /**
    * geschoss: Fußboden eines geschosshoch darüberliegenden Geschosses · dicht: Fußboden weniger als 1,50 m darüber ·
    * hoehe: eigener Fußboden + eingetragene Höhe · dach: höchster Punkt von Dach bzw. eigener Höhe der Umrisse ·
-   * ueblich: übliche Geschosshöhe, weil die eingetragene nur ein Versatz ist (Lage zum Gelände)
+   * licht: dasselbe, die Höhe als lichte Höhe gelesen (zuzüglich Decke) ·
+   * ueblich: übliche Geschosshöhe, weil die eingetragene nur ein Versatz ist
    */
-  art: 'geschoss' | 'dicht' | 'hoehe' | 'dach' | 'ueblich';
+  art: 'geschoss' | 'dicht' | 'hoehe' | 'licht' | 'dach' | 'ueblich';
   /** Geschoss, an dessen Fußboden die Decke liegt */
   an?: Storey;
   /** Es liegt ein Geschoss darüber (sonst ist dieses das oberste – Staffelgeschoss) */
@@ -66,17 +79,36 @@ export interface Decke {
   nurTeil?: boolean;
 }
 
+/** eingetragene Höhe h ist nach dem Abstand a der Fußböden als lichte Höhe erklärbar: bis zu einer Deckenstärke kleiner */
+const alsLichte = (h: number, a: number) => h < a - GLEICH && h >= a - DECKENSTAERKE - GLEICH;
+
+/**
+ * Trägt das Projekt erkennbar lichte Höhen ein? Bei mindestens einem Geschoss ist die Höhe um höchstens eine Deckenstärke kleiner als
+ * der Abstand zu einem Fußboden darüber und entspricht keinem anderen. Dann kann auch die Höhe eines Geschosses ohne Fußboden darüber
+ * (oberstes Geschoss, Teil-OG) eine lichte sein; ohne solchen Anhalt gilt sie als Geschosshöhe. Ein niedriger Keller (Fußboden dicht darüber)
+ * ist kein Anhalt.
+ */
+export const lichteHoehenEingetragen = (geschosse: readonly Lage[]): boolean =>
+  geschosse.some((s) => {
+    const abstaende = geschosse.filter((x) => x.e - s.e >= GESCHOSSHOCH && uebereinander(s.mp, x.mp)).map((x) => x.e - s.e);
+    return abstaende.some((a) => alsLichte(s.st.hoehe, a)) && !abstaende.some((a) => Math.abs(a - s.st.hoehe) <= GLEICH);
+  });
+
 /**
  * Alle vertretbaren Lesarten der Decke eines Geschosses, die maßgebende zuerst (genau eine: Lage eindeutig).
  *
  *  - Fußböden weniger als 1,50 m darüber (gemeinsam gemessen, das EG kann in Teilen gezeichnet sein) sind die Decke, wenn sie den
  *    Grundriss ganz überdecken; überdecken sie ihn überwiegend, sind sie eine Lesart; überdecken sie weniger, nur, wenn die Höhe nicht klar darüber hinausreicht.
  *  - Reicht die eingetragene Höhe bis zum geschosshohen Geschoss darüber, liegt die Decke dort (Podest, Galerie dazwischen).
- *  - Die eingetragene Höhe selbst ist eine Lesart, wenn kein Fußboden überwiegend darüberliegt oder sie zu ihm nicht passt.
+ *  - Die eingetragene Höhe selbst ist eine Lesart, wenn kein Fußboden überwiegend darüberliegt oder sie zu ihm nicht passt. Einem
+ *    Fußboden, der den Grundriss ganz überdeckt, widerspricht sie nur, wenn sie klar darüber hinausreicht.
  *
- * hoechste: größte Höhe ab Fußboden (Geschosshöhe, eigene Höhen, Dach); dach: höchster Punkt von Dach/eigener Höhe, falls es sie gibt
+ * Weicht die eingetragene Höhe vom Abstand zum Fußboden ab, stehen je Decke auch mehrere Raumhöhen da (`raum`).
+ *
+ * hoechste: größte Höhe ab Fußboden (Geschosshöhe, eigene Höhen, Dach); dach: höchster Punkt von Dach/eigener Höhe, falls es sie gibt;
+ * aufbau: Decken-/Dachaufbau; licht: Die eingetragene Höhe kann auch ohne Fußboden darüber eine lichte sein (lichteHoehenEingetragen)
  */
-export function deckenLesarten(s: Lage, oben: readonly Lage[], o: { hoechste: number; dach?: number }): Decke[] {
+export function deckenLesarten(s: Lage, oben: readonly Lage[], o: { hoechste: number; dach?: number; aufbau: number; licht?: boolean }): Decke[] {
   const abstand = (x: Lage) => x.e - s.e;
   const h = s.st.hoehe;
   const ueber = oben.filter((x) => abstand(x) > 1e-6 && uebereinander(s.mp, x.mp)).sort((a, b) => a.e - b.e);
@@ -92,51 +124,76 @@ export function deckenLesarten(s: Lage, oben: readonly Lage[], o: { hoechste: nu
   const dichtDeckung = gemeinsam(dichte);
   const dichtAbstand = Math.max(0, ...dichte.map(abstand));
   const bisHoch = !!naechstes && o.hoechste >= abstand(naechstes) - DECKENSTAERKE - GLEICH && (!dichte.length || Math.abs(abstand(naechstes) - o.hoechste) < Math.abs(o.hoechste - dichtAbstand));
-  const dichtMoeglich = dichte.length > 0 && !bisHoch && (o.hoechste <= dichtAbstand + DECKENSTAERKE + GLEICH || dichtDeckung >= UEBERWIEGEND);
+  // durch einen Fußboden, der den Grundriss ganz überdeckt, reicht kein Raum: Dann bleibt er eine Lesart, auch wenn die Höhe bis oben reicht
+  const dichtMoeglich = dichte.length > 0 && (!bisHoch || dichtDeckung >= GANZ_UEBERDECKT) && (o.hoechste <= dichtAbstand + DECKENSTAERKE + GLEICH || dichtDeckung >= UEBERWIEGEND);
   const dichtGanz = dichtMoeglich && dichtDeckung >= GANZ_UEBERDECKT;
 
-  const an = (x: Lage, art: 'geschoss' | 'dicht'): Decke => ({ z: x.e, art, an: x.st, darueber: true });
+  const nachHoehe: Raumhoehe = { h, licht: h - o.aufbau, art: 'hoehe' };
+  // Raumhöhen unter dem Fußboden x; frei: Der Raum reicht bis dorthin (nicht überwiegend von einem Fußboden dicht darüber verstellt)
+  const raumBis = (x: Lage, frei: boolean): Raumhoehe[] => {
+    const a = abstand(x);
+    if (Math.abs(h - a) <= GLEICH || !frei) return [nachHoehe];
+    return [{ h: a, licht: a - o.aufbau, art: 'abstand' }, nachHoehe, ...(alsLichte(h, a) ? [{ h: a, licht: h, art: 'licht' as const }] : [])];
+  };
+  const an = (x: Lage, art: 'geschoss' | 'dicht', frei = true): Decke => ({ z: x.e, art, an: x.st, darueber: true, raum: raumBis(x, frei) });
   // das größte zuerst: es ist die maßgebende Lesart
   const dichtLesarten = dichtMoeglich ? [...dichte].sort((a, b) => deckungVon(s.mp, b.mp) - deckungVon(s.mp, a.mp)).map((x) => an(x, 'dicht')) : [];
   // Teile darunter (Galerie) sind keine Decke, wenn die Höhe bis zum ganzen Geschoss reicht
   const klarDarueber = (x: Lage) => o.hoechste > abstand(x) + DECKENSTAERKE + GLEICH;
   const allein = !!ganzesGeschoss && deckungVon(s.mp, ganzesGeschoss.mp) >= UEBERWIEGEND;
   const kandidaten = !naechstes ? [] : [naechstes, ...hoch.filter((x) => x !== naechstes && x.e <= naechstes.e && !(allein && bisHoch && klarDarueber(x)))];
-  const hochLesarten = dichtGanz ? [] : kandidaten.map((x): Decke => ({ ...an(x, 'geschoss'), nurTeil: (x !== ganzesGeschoss && klarDarueber(x)) || undefined }));
+  const verstellt = (x: Lage) => dichte.length > 0 && !bisHoch && deckungVon(intersectMP(s.mp, x.mp), unionMP(...dichte.map((y) => y.mp))) > UEBERWIEGEND;
+  const hochLesarten =
+    dichtGanz && !bisHoch
+      ? []
+      : kandidaten.map((x): Decke => {
+          const nurTeil = x !== ganzesGeschoss && klarDarueber(x);
+          return { ...an(x, 'geschoss', !nurTeil && !verstellt(x)), nurTeil: nurTeil || undefined };
+        });
 
   // passt die eingetragene Höhe zu einem Fußboden, der überwiegend darüberliegt (auch als lichte Höhe ohne Deckenstärke)?
   const passt = (a: number) => h <= a + GLEICH && h >= a - DECKENSTAERKE - GLEICH;
+  // Ein Fußboden über dem ganzen Grundriss ist die Decke; erst eine klar größere Höhe widerspricht ihm
+  const reichtNichtDurch = (a: number) => h <= a + DECKENSTAERKE + GLEICH;
   const erklaert =
-    (dichtMoeglich && dichtDeckung >= UEBERWIEGEND && (passt(dichtAbstand) || (dichtGanz && h <= dichtAbstand + GLEICH))) ||
-    (!!ganzesGeschoss && !dichtMoeglich && (hochDeckung >= GANZ_UEBERDECKT || passt(abstand(ganzesGeschoss))));
+    (dichtMoeglich && dichtDeckung >= UEBERWIEGEND && (dichtGanz ? reichtNichtDurch(dichtAbstand) : passt(dichtAbstand))) ||
+    (!!ganzesGeschoss && !dichtMoeglich && (passt(abstand(ganzesGeschoss)) || (hochDeckung >= GANZ_UEBERDECKT && reichtNichtDurch(abstand(ganzesGeschoss)))));
   const eigene: Decke[] = [];
   if (!erklaert) {
-    eigene.push({ z: s.e + h, art: 'hoehe', darueber: !!naechstes });
+    const lesen = (darueber: boolean) => {
+      eigene.push({ z: s.e + h, art: 'hoehe', darueber, raum: [nachHoehe] });
+      if (o.licht) eigene.push({ z: s.e + h + o.aufbau, art: 'licht', darueber, raum: [{ h: h + o.aufbau, licht: h, art: 'licht' }] });
+    };
+    lesen(!!naechstes);
     // das Geschoss darüber überdeckt nur einen Teil: Es kann auch das oberste sein (Staffelgeschoss)
-    if (naechstes && !ganzesGeschoss) eigene.push({ z: s.e + h, art: 'hoehe', darueber: false });
+    if (naechstes && !ganzesGeschoss) lesen(false);
   }
-  if (!ganzesGeschoss && !dichtGanz && o.dach !== undefined && Math.abs(o.dach - h) > GLEICH) eigene.push({ z: s.e + o.dach, art: 'dach', darueber: !!naechstes });
+  if (!ganzesGeschoss && !dichtGanz && o.dach !== undefined && Math.abs(o.dach - h) > GLEICH) eigene.push({ z: s.e + o.dach, art: 'dach', darueber: !!naechstes, raum: [nachHoehe] });
 
   if (dichtMoeglich && dichtDeckung >= UEBERWIEGEND) return [...dichtLesarten, ...hochLesarten, ...eigene];
   if (ganzesGeschoss) return [...hochLesarten, ...dichtLesarten, ...eigene];
   return [...eigene, ...hochLesarten, ...dichtLesarten];
 }
 
-/** „0,00 m an „EG“ oder 3,00 m an „OG““ – Lesarten in Worten, jede Höhe über Gelände einmal, von unten nach oben */
+/** „0,00 m (an „EG“) oder 3,00 m (an „OG“)“ – Lesarten in Worten, jede Höhe über Gelände einmal, von unten nach oben (nach „Decke über Gelände:“) */
 export function deckenText(decken: readonly Decke[], gelaende: number, fmtM: (v: number) => string): string {
   const je = [...decken].sort((a, b) => a.z - b.z || Number(!a.an) - Number(!b.an)).filter((d, i, alle) => alle.findIndex((x) => Math.abs(x.z - d.z) < 0.005) === i);
-  const wo = (d: Decke) =>
-    d.an ? ` an „${d.an.name}“` : d.art === 'hoehe' ? ' nach der eingetragenen Höhe' : d.art === 'dach' ? ' am höchsten Punkt des Dachs bzw. der eigenen Höhe' : ' bei üblicher Geschosshöhe';
-  return je.map((d) => `${fmtM(d.z - gelaende)}${wo(d)}`).join(' oder ');
+  const WO: Record<Exclude<Decke['art'], 'geschoss' | 'dicht'>, string> = {
+    hoehe: 'nach der eingetragenen Höhe',
+    licht: 'eingetragene Höhe als lichte Höhe',
+    dach: 'höchster Punkt des Dachs bzw. der eigenen Höhe',
+    ueblich: 'bei üblicher Geschosshöhe',
+  };
+  return je.map((d) => `${fmtM(d.z - gelaende)} (${d.an ? `an „${d.an.name}“` : WO[d.art as keyof typeof WO]})`).join(' oder ');
 }
 
 /**
- * Lesart, die zur Festlegung von Hand passt. „Vollgeschoss“: die höchste, mit der es eines sein kann. „Kein Vollgeschoss“: unter
- * denen, mit denen es keines wäre, der Fußboden dicht darüber, sonst die eingetragene Höhe. kann: Mit dieser Decke hoch genug?
+ * Lesart, die zur Festlegung von Hand gehört. „Vollgeschoss“: die höchste. „Kein Vollgeschoss“: Das Geschoss endet am Fußboden dicht
+ * darüber (dem tiefsten), sonst nach der niedrigsten Lesart; eine Galerie über dem kleineren Teil ist nicht seine Decke.
  */
-export function deckeVonHand(vollgeschoss: boolean, decken: readonly Decke[], kann: (z: number) => boolean): Decke {
-  const passend = decken.filter((d) => kann(d.z) === vollgeschoss);
-  const wahl = passend.length ? passend : decken;
-  if (vollgeschoss) return wahl.reduce((a, b) => (b.z > a.z ? b : a));
-  return wahl.find((d) => d.art === 'dicht') ?? wahl.find((d) => d.art === 'hoehe') ?? wahl[0];
+export function deckeVonHand(vollgeschoss: boolean, decken: readonly Decke[]): Decke {
+  if (vollgeschoss) return decken.reduce((a, b) => (b.z > a.z ? b : a));
+  const dichte = decken.filter((d) => d.art === 'dicht');
+  const ganze = decken.filter((d) => !d.nurTeil);
+  return (dichte.length ? dichte : ganze.length ? ganze : decken).reduce((a, b) => (b.z < a.z ? b : a));
 }

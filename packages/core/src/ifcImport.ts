@@ -202,7 +202,7 @@ function geschossHoehe(
   type Kandidat = (typeof kandidaten)[number];
   const deckt = (k: Kandidat) => k.anteil !== undefined && (k.anteil >= GANZ_UEBERDECKT || (k.anteil >= 0.5 && !(k.niedrig && k.reichtWeiter)));
   // niedriges Geschoss, von dem nur ein kleiner Teil überbaut ist (Kriechkeller unter einem viel kleineren EG)
-  const unterstes = !darunter.some((u) => areaMP(intersectMP(grundriss, unionAll(u))) >= 0.5 * flaeche);
+  const unterstes = areaMP(intersectMP(grundriss, unionAll(darunter.flat()))) < 0.5 * flaeche;
   const kleiner = unterstes ? kandidaten.filter((k) => k.niedrig && !k.reichtWeiter && k.stehtHier && k.anteil !== undefined && k.anteil >= 0.01) : [];
   const deckend = kandidaten.find(deckt);
   const voll = deckend?.niedrig || !kleiner.length ? deckend : kleiner.reduce((a, b) => (b.anteil! > a.anteil! ? b : a));

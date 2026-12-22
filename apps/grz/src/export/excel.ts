@@ -14,6 +14,7 @@ import { TERRIO_SCHEMA } from './platzhalterSchema';
  */
 
 const M2 = '#,##0.00 "m²"';
+const M3 = '#,##0.00 "m³"';
 const M = '0.00 "m"';
 /** zulässige Kennzahl wie eingetragen: zwei bis vier Stellen */
 const RATIO_FEST = '0.00##';
@@ -34,9 +35,12 @@ function ergebnisFormel(r: number, o?: number): string {
 
 interface BlattOptionen {
   /** Nachkommastellen der Kennzahlen wie in der App (Standardexport), sonst drei */
-  stellen?: { grz?: number; grz2?: number; gfz?: number };
+  stellen?: { grz?: number; grz2?: number; gfz?: number; bmz?: number };
   /** welche Zeilen es im Projekt gibt (Standardexport); ohne Angabe alle (Muster-Vorlage) */
-  zeilen?: Record<'grz1Offen' | 'grz2' | 'grzOffen' | 'gfzOffen' | 'grAbsolut' | 'gr2Absolut' | 'gfAbsolut' | 'bmz' | 'unterirdisch', boolean>;
+  zeilen?: Record<
+    'grz1Offen' | 'grz2' | 'grzOffen' | 'gfzOffen' | 'grAbsolut' | 'gr2Absolut' | 'gfAbsolut' | 'bmz' | 'grAbsolutOffen' | 'gr2AbsolutOffen' | 'gfAbsolutOffen' | 'bmzOffen' | 'unterirdisch',
+    boolean
+  >;
 }
 
 /**
@@ -128,9 +132,13 @@ function nachweisBlatt(wb: Workbook, { stellen = {}, zeilen }: BlattOptionen = {
     gfzOffen: nummer(zeilen?.gfzOffen),
     vg: ++r,
     gr: nummer(zeilen?.grAbsolut),
+    grOffen: nummer(zeilen?.grAbsolutOffen),
     gr2: nummer(zeilen?.gr2Absolut),
+    gr2Offen: nummer(zeilen?.gr2AbsolutOffen),
     gf: nummer(zeilen?.gfAbsolut),
+    gfOffen: nummer(zeilen?.gfAbsolutOffen),
     bmz: nummer(zeilen?.bmz),
+    bmzOffen: nummer(zeilen?.bmzOffen),
   };
   const zulM2 = (z: number) => ({ formula: `IF(E${z}>0,E${z}*C$12,"")` });
   const verhaeltnis = (z: number) => ({ formula: `IF(C$12>0,C${z}/C$12,"–")` });
@@ -170,13 +178,20 @@ function nachweisBlatt(wb: Workbook, { stellen = {}, zeilen }: BlattOptionen = {
 
   const absolutZeile = (z: number | undefined, p: string) =>
     z && zeile(z, [`{{${p}.bezeichnung}}`, '', `{{${p}}}`, null, null, `{{${p}.zulaessig}}`, `{{${p}.status}}`], { fmts: [undefined, undefined, M2, undefined, undefined, M2] });
+  // offene Spanne wie bei GRZ und GFZ in eigener Zeile (in der Muster-Vorlage leer, wenn es keine gibt)
+  const absolutOffen = (z: number | undefined, p: string, text: string) => z && zeile(z, [fallsDa(z, `"${text}"`), '', `{{${p}.mit_offenen}}`], { fmts: [undefined, undefined, M2] });
   absolutZeile(Z.gr, 'gr_absolut');
+  absolutOffen(Z.grOffen, 'gr_absolut', 'GR mit ungeklärten Flächen („prüfen“)');
   absolutZeile(Z.gr2, 'gr2_absolut');
+  absolutOffen(Z.gr2Offen, 'gr2_absolut', 'GR II mit ungeklärten Flächen („prüfen“)');
   absolutZeile(Z.gf, 'gf_absolut');
+  absolutOffen(Z.gfOffen, 'gf_absolut', 'GF mit ungeklärten Flächen („prüfen“)');
   if (Z.bmz)
     zeile(Z.bmz, ['{{bmz.bezeichnung}}', '{{bmz.text}}', '{{bmz.baumasse}}', '{{bmz}}', '{{bmz.zulaessig}}', null, '{{bmz.status}}'], {
-      fmts: [undefined, undefined, '#,##0.00 "m³"', '0.000', RATIO_FEST],
+      fmts: [undefined, undefined, M3, ratio(stellen.bmz), RATIO_FEST],
     });
+  if (Z.bmzOffen)
+    zeile(Z.bmzOffen, [fallsDa(Z.bmzOffen, '"BMZ mit zu prüfenden Geschossen"'), '', '{{bmz.flaeche_mit_offenen}}', '{{bmz.mit_offenen}}'], { fmts: [undefined, undefined, M3, ratio(stellen.bmz)] });
 
   // ab hier dynamisch (Wiederholungszeilen); o: letzte Zeile der Kennzahlen und eine Leerzeile
   let o = r + 1;
@@ -249,7 +264,7 @@ function nachweisBlatt(wb: Workbook, { stellen = {}, zeilen }: BlattOptionen = {
 function optionenVon(project: Project): BlattOptionen {
   const n = massNachweis(project);
   return {
-    stellen: { grz: kennzahlStellenVon(n.grz), grz2: n.grz2 ? kennzahlStellenVon(n.grz2) : undefined, gfz: kennzahlStellenVon(n.gfz) },
+    stellen: { grz: kennzahlStellenVon(n.grz), grz2: n.grz2 ? kennzahlStellenVon(n.grz2) : undefined, gfz: kennzahlStellenVon(n.gfz), bmz: n.bmz ? kennzahlStellenVon(n.bmz) : undefined },
     zeilen: {
       grz1Offen: !!n.grz2 && n.grz.flaecheMitOffenen !== undefined,
       grz2: !!n.grz2,
@@ -259,6 +274,10 @@ function optionenVon(project: Project): BlattOptionen {
       gr2Absolut: !!n.gr2Absolut,
       gfAbsolut: !!n.gfAbsolut,
       bmz: !!n.bmz,
+      grAbsolutOffen: n.grAbsolut?.flaecheMitOffenen !== undefined,
+      gr2AbsolutOffen: n.gr2Absolut?.flaecheMitOffenen !== undefined,
+      gfAbsolutOffen: n.gfAbsolut?.flaecheMitOffenen !== undefined,
+      bmzOffen: n.bmz?.flaecheMitOffenen !== undefined,
       unterirdisch: !!n.unterirdisch && n.unterirdisch.flaeche > 0.005,
     },
   };

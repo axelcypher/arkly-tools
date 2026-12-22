@@ -10,8 +10,8 @@ import type { BauNVOFassung, BauOFassung, Einstufung, Gebietsart, LageplanNutzun
 import { storeyElevations } from '@core/model';
 import { roofFrame, roofHeightFn } from '@core/roof';
 import { meshRoofHeightAt } from '@core/roofMesh';
-import type { Decke } from './decke';
-import { deckenLesarten, deckenText, deckeVonHand, deckungVon, GANZ_UEBERDECKT, GESCHOSSHOCH, ueberdeckung, uebereinander, UEBERWIEGEND } from './decke';
+import type { Decke, Raumhoehe } from './decke';
+import { deckenLesarten, deckenText, deckeVonHand, deckungVon, GANZ_UEBERDECKT, GESCHOSSHOCH, lichteHoehenEingetragen, ueberdeckung, uebereinander, UEBERWIEGEND } from './decke';
 
 /**
  * Maß der baulichen Nutzung: GRZ, GFZ und Vollgeschosse nach dem Recht, das für den Bebauungsplan gilt
@@ -189,9 +189,9 @@ function geschossFlaeche(st: Storey, nurR: boolean, ohneAnlagen = false): MultiP
  * Höhe bis zur Dachhaut bzw. bis OK Fußboden darüber, gemessen vom Fußboden an dieser Stelle, je Punkt eines
  * Geschosses. Split-Level: Ein Höhenversatz verschiebt den ganzen Körper eines Umrisses (Höhe bleibt); liegt der
  * Fußboden eines Raums tiefer als der Körper, ist die Höhe dort entsprechend größer. Die Höhenfunktionen werden
- * einmal je Umriss aufgebaut.
+ * einmal je Umriss aufgebaut. flach: Die Höhe ist die eingetragene Geschosshöhe (weder Dach noch eigene Höhe des Umrisses).
  */
-function hoehenFunktion(project: Project, st: Storey, floorZ: number): (p: Point) => { h: number; schraeg: boolean } | null {
+function hoehenFunktion(project: Project, st: Storey, floorZ: number): (p: Point) => Probe | null {
   const raeume = st.shapes.filter((r): r is RoomShape => r.kind === 'room' && !r.subtract && r.versatz !== undefined && r.points.length >= 3);
   // nur Umrisse mit Raumumschließung R: Balkone, Loggien und Terrassen haben keine Geschosshöhe im Sinne der Bauordnung
   const teile = outlinesOf(st)
@@ -216,7 +216,7 @@ function hoehenFunktion(project: Project, st: Storey, floorZ: number): (p: Point
         const fr = d.gauben?.length ? roofFrame(d, s.points) : null;
         f = (p) => ({ h: fr ? Math.max(roof(p), gaubenHoeheAt(d, fr, p)) : roof(p), schraeg: d.typ !== 'flach' });
       }
-      return { pts: s.points, f, versatz };
+      return { pts: s.points, f, versatz, flach: s.hoehe === undefined && (!d || (d.typ === 'modell' && !project.dachModell)) };
     });
   return (p) => {
     for (const t of teile) {
@@ -224,7 +224,7 @@ function hoehenFunktion(project: Project, st: Storey, floorZ: number): (p: Point
       const r = t.f(p);
       const raum = raeume.find((x) => pointInPolygon(p, x.points));
       const boden = raum ? raum.versatz! : t.versatz;
-      return { h: r.h + t.versatz - boden, schraeg: r.schraeg };
+      return { h: r.h + t.versatz - boden, schraeg: r.schraeg, flach: t.flach };
     }
     return null;
   };
@@ -271,6 +271,8 @@ export interface VollgeschossPruefung {
   autoOffen?: boolean;
   /** ob die Decke über dem Gelände liegt, ist offen: Das Geschoss steht in der Hauptanlage als Spanne (nicht von Hand entschieden) */
   hauptanlageOffen?: boolean;
+  /** Höhe für die Baumasse offen (mehrere Lagen der Decke, BMZ festgesetzt): Die Baumasse steht als Spanne */
+  baumasseHoeheOffen?: boolean;
 }
 
 /** Einstufung offen (Höhe oder Bezugsfläche nicht eindeutig, nicht von Hand festgelegt): „prüfen“, zählt nur im oberen Wert der GF-Spanne */
@@ -295,8 +297,8 @@ type LageplanSatz = {
 };
 type LageplanEintrag = Pick<LageplanPosten, 'anrechnung' | 'nachbar' | 'flaecheAussen' | 'flaecheEindeutig' | 'eindeutig' | 'ueberlagert'> & { nutzung?: LageplanNutzung };
 
-/** Ergebnis der Prüfung für eine Lesart: vg = Vollgeschoss, decke = Deckenoberkante über ±0,00 */
-type Einstufungsergebnis = Omit<VollgeschossPruefung, 'storeyId' | 'name' | 'automatisch' | 'vollgeschoss' | 'vollgeschossAuto' | 'autoOffen'> & { vg: boolean; decke: number };
+/** Ergebnis der Prüfung für eine Lesart: vg = Vollgeschoss, decke = Deckenoberkante über ±0,00, raum = Raumhöhe darunter */
+type Einstufungsergebnis = Omit<VollgeschossPruefung, 'storeyId' | 'name' | 'automatisch' | 'vollgeschoss' | 'vollgeschossAuto' | 'autoOffen'> & { vg: boolean; decke: number; raum: Raumhoehe };
 
 /* ---------- Aufenthaltsräume ---------- */
 
@@ -367,20 +369,23 @@ export interface RaumPruefung {
   begruendung: string;
 }
 
-/** Räume eines Geschosses nach Nutzung und lichter Höhe prüfen */
+/**
+ * Räume eines Geschosses nach Nutzung und lichter Höhe prüfen. licht: kleinste vertretbare lichte Höhe nach Geschosshöhe und Lage der
+ * Decke – wird die Anforderung nur in einer anderen Lesart erfüllt, ist der Raum zu prüfen (GF ohne und mit ihm)
+ */
 /** Zwischenspeicher je Geschoss: hängt von Geschossen, Dachmodell und den Prüfparametern ab */
 const raeumeCache = new WeakMap<Storey, { storeys: Storey[]; dach: Project['dachModell']; schluessel: string; out: RaumPruefung[] }>();
 
-function raeumePruefen(project: Project, st: Storey, floorZ: number, bauo: BauOFassung, aufbau: number, keller: boolean, kleinesWohngebaeude: boolean): RaumPruefung[] {
-  const schluessel = [floorZ, bauo, aufbau, keller, kleinesWohngebaeude].join('|');
+function raeumePruefen(project: Project, st: Storey, floorZ: number, bauo: BauOFassung, aufbau: number, keller: boolean, kleinesWohngebaeude: boolean, licht: number): RaumPruefung[] {
+  const schluessel = [floorZ, bauo, aufbau, keller, kleinesWohngebaeude, licht].join('|');
   const c = raeumeCache.get(st);
   if (c && c.storeys === project.storeys && c.dach === project.dachModell && c.schluessel === schluessel) return c.out;
-  const out = raeumePruefenRechnen(project, st, floorZ, bauo, aufbau, keller, kleinesWohngebaeude);
+  const out = raeumePruefenRechnen(project, st, floorZ, bauo, aufbau, keller, kleinesWohngebaeude, licht);
   raeumeCache.set(st, { storeys: project.storeys, dach: project.dachModell, schluessel, out });
   return out;
 }
 
-function raeumePruefenRechnen(project: Project, st: Storey, floorZ: number, bauo: BauOFassung, aufbau: number, keller: boolean, kleinesWohngebaeude: boolean): RaumPruefung[] {
+function raeumePruefenRechnen(project: Project, st: Storey, floorZ: number, bauo: BauOFassung, aufbau: number, keller: boolean, kleinesWohngebaeude: boolean, licht: number): RaumPruefung[] {
   const hoehe = hoehenFunktion(project, st, floorZ);
   return st.shapes
     .filter((r): r is RoomShape => r.kind === 'room' && !r.subtract && r.points.length >= 3)
@@ -394,7 +399,7 @@ function raeumePruefenRechnen(project: Project, st: Storey, floorZ: number, bauo
           if (!pointInPolygon(p, r.points)) continue;
           const v = hoehe(p);
           // lichte Höhe: bis UK Decke bzw. Dachhaut abzüglich Aufbau
-          if (v) hs.push({ h: v.h - aufbau, schraeg: v.schraeg });
+          if (v) hs.push({ h: v.flach ? v.h - st.hoehe + licht : v.h - aufbau, schraeg: v.schraeg });
         }
       }
       const dach = hs.some((x) => x.schraeg);
@@ -716,6 +721,8 @@ export function massNachweis(project: Project): Nachweis {
   const nurKeller = new Set<string>();
   /** ob es ein Vollgeschoss ist, hängt an der Lage der eigenen Decke */
   const deckeEntscheidet = new Set<string>();
+  /** … oder nur daran, ob die eingetragene Höhe oder der Abstand der Fußböden gilt */
+  const hoeheEntscheidet = new Set<string>();
   /** Lage der Decke offen, von Hand entschieden: Die eingetragene Höhe passt zum Fußboden darüber, kein Hinweis zur Höhe */
   const hoeheGeklaert = new Set<string>();
   /** Decke in jeder Lesart über Gelände bzw. nur in einzelnen (Lesarten) */
@@ -724,22 +731,24 @@ export function massNachweis(project: Project): Nachweis {
   /** Geschosse, die je nach Lage der Decke oberirdisch sind oder nicht (Bezugsfläche und Staffelgeschoss darüber) */
   const oberirdischOffen = new Set<string>();
   const oberirdischNachPruefung = (id: string) => !!pruefungen.find((q) => q.storeyId === id)?.oberirdisch;
-  /** reichte ein Geschoss mit dieser Decke hoch genug über Gelände, um Vollgeschoss zu sein? (ueber: über Gelände, hoehe: ab Fußboden) */
-  const einstufbar = (ueber: number, hoehe: number, ganzUeber: boolean): boolean =>
-    re.bauo === 'nw1962' ? (ganzUeber ? hoehe - aufbau >= 2.3 : ueber - (kellerImLichten ? aufbau : 0) > 1.4) : ueber > 1.6 && hoehe - (re.bauo === 'nrw2019' ? aufbau : 0) >= 2.3;
+  /** kleinste vertretbare lichte Höhe je Geschoss (Aufenthaltsräume in Nicht-Vollgeschossen) */
+  const kleinsteLichte = new Map<string, number>();
+  const lage = (x: (typeof geschosse)[number]) => ({ ...x, mp: grundriss.get(x.st.id)! });
+  /** irgendwo im Projekt ist die eingetragene Höhe nach den Fußböden eine lichte */
+  const lichtMoeglich = lichteHoehenEingetragen(geschosse.map(lage));
   geschosse.forEach(({ st, e }, idx) => {
     const gr = grundrissR.get(st.id)!;
     const A = areaMP(gr);
     // Höhenraster über dem Grundriss
     const samples = rasterHoehen(project, st, e, gr);
     const schraeg = samples.some((s) => s.schraeg);
-    const lage = (x: (typeof geschosse)[number]) => ({ ...x, mp: grundriss.get(x.st.id)! });
     const hoechste = samples.reduce((h, s) => Math.max(h, s.h), st.hoehe);
     // höchster Punkt nach Dach bzw. eigenen Höhen der Umrisse – nur, wenn sie von der Geschosshöhe abweichen können
     const mitEigenerHoehe = outlinesOf(st).some((o) => !o.subtract && o.umschliessung !== 'S' && (!!o.dach || o.hoehe !== undefined));
     const dach = mitEigenerHoehe && samples.length ? samples.reduce((h, s) => Math.max(h, s.h), 0) : undefined;
     // alle vertretbaren Lagen der Decke, die maßgebende zuerst – jede abhängige Größe wird je Lesart ausgewertet
-    const decken = deckenLesarten(lage({ st, e }), geschosse.slice(idx + 1).map(lage), { hoechste, dach });
+    const decken = deckenLesarten(lage({ st, e }), geschosse.slice(idx + 1).map(lage), { hoechste, dach, aufbau, licht: lichtMoeglich && samples.some((s) => s.flach) });
+    kleinsteLichte.set(st.id, Math.min(...decken.flatMap((d) => d.raum.map((x) => x.licht))));
     const gel = gelaendeVon(gr);
     // Geschoss darunter: alle Geschosse unmittelbar unter diesem Grundriss (nebeneinanderliegende zählen zusammen, auch mit
     // Höhenversatz); was selbst schon unter einem davon liegt, ist nicht mehr das Geschoss darunter
@@ -750,13 +759,25 @@ export function massNachweis(project: Project): Nachweis {
       return dazwischen.length > 0 && deckungVon(intersectMP(gr, grundrissR.get(x.st.id)!), unionMP(...dazwischen.map((y) => grundrissR.get(y.st.id)!))) >= GANZ_UEBERDECKT;
     };
     const unten = tiefer.filter((x) => !verdeckt(x) && !tiefer.some((y) => y.e - x.e >= GESCHOSSHOCH && uebereinander(grundrissR.get(x.st.id)!, grundrissR.get(y.st.id)!)));
-    const anteilVon = (soll: number, licht: boolean, bezug: number) => {
-      // Anteil der Rasterpunkte × Außenmaß-Fläche: Die Rasterfläche selbst weicht am Rand ab (sonst z. B. 100,4 %)
-      const hoch = samples.length ? (samples.filter((s) => (licht ? s.h - aufbau : s.h) >= soll - 1e-9).length / samples.length) * A : 0;
-      return { hoch, anteil: bezug > 0 ? hoch / bezug : 0 };
+    // Anteil der Rasterpunkte mit der geforderten Höhe, je Raumhöhe einmal gezählt
+    const gezaehlt = new Map<string, number>();
+    const rasterAnteil = (soll: number, licht: boolean, raum: Raumhoehe) => {
+      const schluessel = [soll, licht, raum.h, raum.licht].join('|');
+      const da = gezaehlt.get(schluessel);
+      if (da !== undefined) return da;
+      const hoehe = (s: Probe) => (s.flach ? s.h - st.hoehe + (licht ? raum.licht : raum.h) : licht ? s.h - aufbau : s.h);
+      const v = samples.length ? samples.filter((s) => hoehe(s) >= soll - 1e-9).length / samples.length : 0;
+      gezaehlt.set(schluessel, v);
+      return v;
     };
-    // Einstufung für eine Lesart: welche Geschosse unter diesem liegen, wo die Decke liegt und ob das Geschoss darunter oberirdisch ist
-    const einstufen = (unten: typeof geschosse, { z: decke, darueber }: Decke, istOberirdisch: (id: string) => boolean = oberirdischNachPruefung): Einstufungsergebnis => {
+    // Einstufung für eine Lesart: welche Geschosse unter diesem liegen, wo die Decke liegt, wie hoch der Raum darunter ist
+    // und ob das Geschoss darunter oberirdisch ist
+    const einstufen = (unten: typeof geschosse, { z: decke, darueber }: Decke, raum: Raumhoehe, istOberirdisch: (id: string) => boolean = oberirdischNachPruefung): Einstufungsergebnis => {
+      const anteilVon = (soll: number, licht: boolean, bezug: number) => {
+        // Anteil der Rasterpunkte × Außenmaß-Fläche: Die Rasterfläche selbst weicht am Rand ab (sonst z. B. 100,4 %)
+        const hoch = rasterAnteil(soll, licht, raum) * A;
+        return { hoch, anteil: bezug > 0 ? hoch / bezug : 0 };
+      };
       const ueber = decke - gel.mittel;
       const darunter = !unten.length ? A : areaMP(unionMP(...unten.map((x) => grundrissR.get(x.st.id)!)));
       // Staffelgeschoss (BauO NW 1984/1995, BauO NRW 2000): nur das oberste Geschoss, zurückgesetzt gegenüber einem
@@ -779,6 +800,7 @@ export function massNachweis(project: Project): Nachweis {
           flaeche: A,
           bezugsflaeche: darunter,
           decke,
+          raum,
           vg: ob && anteil > 0.75,
           begruendung: !ob
             ? `Decke im Mittel ${fmtM(ueber)} über Gelände (≤ 1,60 m): kein oberirdisches Geschoss`
@@ -789,7 +811,7 @@ export function massNachweis(project: Project): Nachweis {
         const bezug = staffel ? darunter : A;
         const soll = staffel ? 2 / 3 : schraeg ? 0.75 : 0;
         const { hoch, anteil } = anteilVon(2.3, false, bezug);
-        const vgHoehe = soll === 0 ? samples.length > 0 && samples.every((s) => s.h >= 2.3 - 1e-9) : anteil > soll;
+        const vgHoehe = soll === 0 ? rasterAnteil(2.3, false, raum) === 1 : anteil > soll;
         return {
           gelaende: gel,
           ueberGelaende: ueber,
@@ -803,6 +825,7 @@ export function massNachweis(project: Project): Nachweis {
           flaeche: A,
           bezugsflaeche: bezug,
           decke,
+          raum,
           vg: ob && vgHoehe,
           begruendung: !ob
             ? `Decke im Mittel ${fmtM(ueber)} über Gelände (≤ 1,60 m)`
@@ -833,6 +856,7 @@ export function massNachweis(project: Project): Nachweis {
           flaeche: A,
           bezugsflaeche: A,
           decke,
+          raum,
           vg: vollUeber ? anteil >= 2 / 3 - 1e-9 : keller,
           begruendung: vollUeber
             ? `lichte Höhe ≥ ${fmtM(soll)} auf ${pctNah(anteil, 2 / 3)} der eigenen Grundfläche (mindestens zwei Drittel gefordert)`
@@ -842,7 +866,7 @@ export function massNachweis(project: Project): Nachweis {
         };
       }
     };
-    let p = einstufen(unten, decken[0]);
+    let p = einstufen(unten, decken[0], decken[0].raum[0]);
     const vgAuto = p.vg;
     // andere Lesarten bei nur teilweiser Überdeckung: Sie dürfen das Ergebnis nicht ändern, sonst ist es offen
     const teilweise = geschosse
@@ -865,20 +889,24 @@ export function massNachweis(project: Project): Nachweis {
       re.bauo === 'nrw2019' && !p.vg
         ? faelle.flatMap((fall) => {
             const ohne = unten.filter((x) => fall(x.st.id));
-            return ohne.length < unten.length ? decken.map((d) => einstufen(ohne, d, fall)) : [];
+            return ohne.length < unten.length ? decken.flatMap((d) => d.raum.map((raum) => einstufen(ohne, d, raum, fall))) : [];
           })
         : [];
-    const uebrige = decken.flatMap((d) => faelle.flatMap((fall) => untenLesarten.map((u) => einstufen(u, d, fall))));
-    const lesarten = [...uebrige, ...ohneKeller];
+    const uebrige = decken.flatMap((d) => d.raum.flatMap((raum) => faelle.flatMap((fall) => untenLesarten.map((u) => einstufen(u, d, raum, fall)))));
+    // zuerst, was sich nur in der Raumhöhe unterscheidet: Kippt schon sie das Ergebnis, ist die eingetragene Höhe der Grund
+    const nurHoehe = decken[0].raum.slice(1).map((raum) => einstufen(unten, decken[0], raum));
+    const lesarten = [...nurHoehe, ...uebrige, ...ohneKeller];
     const andere = lesarten.find((x) => x.vg !== p.vg);
     const bezugUnklar = st.vollgeschoss === undefined && !!andere;
     const nurWegenKeller = bezugUnklar && ohneKeller.includes(andere!);
     if (bezugUnklar) {
       const [ja, nein] = p.vg ? [p, andere!] : [andere!, p];
+      const raumOffen = ja.raum !== nein.raum && (Math.abs(ja.decke - nein.decke) <= 0.005 ? Math.abs(ja.bezugsflaeche - nein.bezugsflaeche) <= 0.005 : ja.oberirdisch && nein.oberirdisch);
       const lesart = (x: Einstufungsergebnis) =>
         [
           Math.abs(ja.bezugsflaeche - nein.bezugsflaeche) > 0.005 && `Bezugsfläche ${fmtA(x.bezugsflaeche)}: ${pctNah(x.anteil, x.anteilSoll)}`,
           Math.abs(ja.decke - nein.decke) > 0.005 && `Decke ${fmtM(x.ueberGelaende)} über Gelände`,
+          raumOffen && `${x.licht ? 'lichte Höhe' : 'Höhe'} ${fmtM(x.licht ? x.raum.licht : x.raum.h)}`,
         ]
           .filter(Boolean)
           .join(', ') || x.begruendung;
@@ -892,19 +920,22 @@ export function massNachweis(project: Project): Nachweis {
         : dicht && hoch
           ? `„${dicht.an!.name}“ dicht darüber nur einen Teil überdeckt und die Decke dort oder an „${hoch.an!.name}“ liegen kann`
           : deckeOffen
-            ? `die Lage der Decke nicht eindeutig ist (${deckenText(decken, gel.mittel, fmtM)})`
-            : 'Geschosse nur teilweise übereinanderliegen';
+            ? `die Lage der Decke nicht eindeutig ist (über Gelände: ${deckenText(decken, gel.mittel, fmtM)})`
+            : raumOffen
+              ? `die eingetragene Höhe (${fmtM(st.hoehe)}) nicht dem Abstand zum Fußboden von „${bei(ja)?.an?.name}“ (${fmtM(ja.decke - e)}) entspricht`
+              : 'Geschosse nur teilweise übereinanderliegen';
       p.begruendung = `Einstufung offen, weil ${grund}: Vollgeschoss (${lesart(ja)}) oder kein Vollgeschoss (${lesart(nein)})`;
       p.vg = false;
     }
-    if (st.vollgeschoss !== true && (nurWegenKeller || !bezugUnklar) && re.bauo === 'nrw2019' && p.oberirdisch && !p.vg && A > 0 && p.flaecheHoch / A > 0.75)
+    if (st.vollgeschoss !== true && (nurWegenKeller || !bezugUnklar) && re.bauo === 'nrw2019' && p.oberirdisch && !p.vg && A > 0 && (nurWegenKeller ? andere! : p).flaecheHoch / A > 0.75)
       // kein Vollgeschoss nur, weil das Geschoss darunter größer ist (z. B. EG über Tiefgarage)?
       hinweise.push({
-        text: `${st.name}: kein Vollgeschoss nur wegen der größeren Grundfläche des Geschosses darunter (${fmtA(p.bezugsflaeche)} gegenüber ${fmtA(A)}); auf die eigene Grundfläche bezogen ${pct(p.flaecheHoch / A)}. Ob der Bezug auf ein größeres Geschoss darunter (z. B. Keller, Tiefgarage) so gemeint ist, mit der Bauaufsicht klären (§ 2 Abs. 6 BauO NRW 2018).${nurWegenKeller ? ' GF und Zahl der Vollgeschosse gelten ohne das Geschoss, die Spanne mit ihm.' : ''}`,
+        text: `${st.name}: kein Vollgeschoss nur wegen der größeren Grundfläche des Geschosses darunter (${fmtA(p.bezugsflaeche)} gegenüber ${fmtA(A)}); auf die eigene Grundfläche bezogen ${pct((nurWegenKeller ? andere! : p).flaecheHoch / A)}. Ob der Bezug auf ein größeres Geschoss darunter (z. B. Keller, Tiefgarage) so gemeint ist, mit der Bauaufsicht klären (§ 2 Abs. 6 BauO NRW 2018).${nurWegenKeller ? ' GF und Zahl der Vollgeschosse gelten ohne das Geschoss, die Spanne mit ihm.' : ''}`,
         art: 'sachlich',
       });
     if (nurWegenKeller) nurKeller.add(st.id);
     if (bezugUnklar && !nurWegenKeller && Math.abs(andere!.decke - p.decke) > 0.005) deckeEntscheidet.add(st.id);
+    if (bezugUnklar && nurHoehe.includes(andere!)) hoeheEntscheidet.add(st.id);
     // gespeicherte Höhe = Versatz zu einem Geschoss, das nicht (überwiegend) über diesem liegt – gemessen an DIESEM Grundriss:
     // Eine Galerie oder ein Podest über einem Teil sagt nichts über die Höhe des übrigen Geschosses
     const imVersatz = geschosse.filter((x) => x.e > e + 1e-6 && Math.abs(x.e - e - st.hoehe) < 0.02);
@@ -923,28 +954,32 @@ export function massNachweis(project: Project): Nachweis {
     if (st.hoehe < ueblicheHoehe - 1e-6 && imVersatz.length && !versatzPasst && (kannZaehlen || !traegt) && (!eigeneHoehen || (!gedeckt && !p.vg && !p.oberirdisch))) hoeheFraglich.add(st.id);
     // Hauptanlage (§ 19 BauNVO): Liegt die Decke in jeder Lesart über Gelände, in keiner oder nur in einzelnen? Ist die Höhe nur ein
     // Versatz, kommt die übliche Geschosshöhe dazu
-    const zumGelaende: Decke[] = hoeheFraglich.has(st.id) ? [...decken, { z: e + ueblicheHoehe, art: 'ueblich', darueber: false }] : decken;
+    const zumGelaende: Decke[] = hoeheFraglich.has(st.id) ? [...decken, { z: e + ueblicheHoehe, art: 'ueblich', darueber: false, raum: decken[0].raum }] : decken;
     const ueberGel = (d: Decke) => d.z - gel.mittel > 1e-6;
     const wechselt = (pred: (d: Decke) => boolean, ds = decken) => ds.some(pred) && !ds.every(pred);
     const oberirdischWechselt = re.bauo !== 'nw1962' && wechselt((d) => d.z - gel.mittel > 1.6);
+    // Baumasse: Höhe je Lesart. Ein Dach zählt vereinfacht mit der Geschosshöhe, eigene Höhen flacher Umrisse im Mittel
+    const nurFlach = !outlinesOf(st).some((o) => !o.subtract && o.umschliessung !== 'S' && !!o.dach);
+    const fuerBaumasse = zumGelaende.filter((d) => !d.nurTeil && (d.art !== 'dach' || nurFlach));
+    const hoehen = fuerBaumasse.map((d) => (d.art === 'dach' ? samples.reduce((a, s) => a + s.h, 0) / samples.length : d.z - e));
+    const hoeheVonBis = [Math.min(...hoehen), Math.max(...hoehen)];
+    const baumasseWechselt = m.bmz !== undefined && hoeheVonBis[1] - hoeheVonBis[0] > 0.005;
+    // Festlegung von Hand entscheidet alle Größen: „ja“ nach der höchsten Lesart, „nein“ nach der niedrigen
     let massgebend = zumGelaende;
-    if (st.vollgeschoss !== undefined && (wechselt(ueberGel, zumGelaende) || oberirdischWechselt || !!andere)) {
-      const d = deckeVonHand(st.vollgeschoss, decken, (z) => einstufbar(z - gel.mittel, z - e, e >= gel.max - 0.005));
-      if (decken.length > 1) {
-        p = einstufen(unten, d);
-        p.begruendung += `; Decke nach der Festlegung von Hand ${deckenText([d], gel.mittel, fmtM)} über Gelände`;
-      }
-      // ohne Fußboden darüber sagt „kein Vollgeschoss“ nichts über die Höhe – dort klärt nur die berichtigte Geschosshöhe
-      const hoeheBleibtOffen = hoeheFraglich.has(st.id) && !st.vollgeschoss && !decken.some((x) => x.art === 'dicht');
-      massgebend = st.vollgeschoss ? [{ ...d, z: Math.max(...zumGelaende.map((x) => x.z)) }] : hoeheBleibtOffen ? zumGelaende : [d];
+    if (st.vollgeschoss !== undefined) {
+      const d = deckeVonHand(st.vollgeschoss, decken);
+      const raum = d.raum.reduce((a, b) => (b.licht > a.licht === st.vollgeschoss ? b : a));
+      const offen = wechselt(ueberGel, zumGelaende) || oberirdischWechselt || !!andere || (st.vollgeschoss && baumasseWechselt);
+      massgebend = [st.vollgeschoss ? deckeVonHand(true, zumGelaende) : d];
+      if (decken.length > 1 || d.raum.length > 1) p = einstufen(unten, d, raum);
+      if (offen && zumGelaende.length > 1) p.begruendung += `; Decke über Gelände nach der Festlegung von Hand: ${deckenText(massgebend, gel.mittel, fmtM)}`;
     }
     if (st.vollgeschoss === false && decken.some((x) => x.art === 'dicht')) hoeheGeklaert.add(st.id);
     const hauptOffen = wechselt(ueberGel, massgebend);
     if (massgebend.every(ueberGel)) hauptSicher.add(st.id);
     else if (hauptOffen) hauptMoeglich.set(st.id, massgebend);
     if (oberirdischWechselt && st.vollgeschoss === undefined) oberirdischOffen.add(st.id);
-    if (hauptOffen && massgebend.length > 1) p.begruendung += `; Lage zum Gelände offen: Decke ${deckenText(massgebend, gel.mittel, fmtM)} über Gelände`;
-    const { vg, decke, ...rest } = p;
+    const { vg, decke: _d, raum: _r, ...rest } = p;
     pruefungen.push({
       ...rest,
       storeyId: st.id,
@@ -955,20 +990,32 @@ export function massNachweis(project: Project): Nachweis {
       hoeheUnklar: (st.vollgeschoss === undefined && hoeheFraglich.has(st.id)) || undefined,
       bezugUnklar: bezugUnklar || undefined,
       autoOffen: !!andere || (!vgAuto && hoeheFraglich.has(st.id)) || undefined,
-      hauptanlageOffen: hauptOffen || undefined,
+      hauptanlageOffen: undefined, // unten, sobald die sichere Hauptanlage feststeht
     });
     // Baumasse je Lesart: der kleinste Wert gilt, der Rest steht in der Spanne
-    const hoehen = (xs: { z: number }[]) => xs.map((x) => x.z - e);
-    const ohneDach = decken.filter((d) => d.art !== 'dach' && !d.nurTeil);
-    if (st.vollgeschoss) baumasse += A * (decke - e);
+    if (st.vollgeschoss) baumasse += A * hoeheVonBis[1];
     else if (st.vollgeschoss === undefined && vg) {
-      const h = hoehen(ohneDach);
-      baumasse += A * Math.min(...h);
-      baumasseOffen += A * (Math.max(...h) - Math.min(...h));
-      if (Math.max(...h) - Math.min(...h) > 0.005 && m.bmz !== undefined && !hauptOffen)
-        pruefungen[pruefungen.length - 1].begruendung += `; Höhe für die Baumasse offen: Decke ${deckenText(ohneDach, gel.mittel, fmtM)} über Gelände`;
-    } else if (bezugUnklar) baumasseOffen += A * Math.max(...hoehen(ohneDach));
+      baumasse += A * hoeheVonBis[0];
+      baumasseOffen += A * (hoeheVonBis[1] - hoeheVonBis[0]);
+      if (baumasseWechselt) {
+        const pr = pruefungen[pruefungen.length - 1];
+        pr.baumasseHoeheOffen = true;
+        pr.begruendung += `; Höhe für die Baumasse offen, Decke über Gelände: ${deckenText(fuerBaumasse, gel.mittel, fmtM)}`;
+      }
+    } else if (einstufungOffen(pruefungen[pruefungen.length - 1])) baumasseOffen += A * hoeheVonBis[1];
   });
+  // Lage zum Gelände offen: nur, wo das Geschoss über die sichere Hauptanlage hinausragt – sonst ändert sie nichts
+  const sicherMP = unionMP(...geschosse.filter(({ st }) => hauptSicher.has(st.id)).map(({ st }) => geschossFlaeche(st, false, true)));
+  for (const pr of pruefungen) {
+    const decken = hauptMoeglich.get(pr.storeyId);
+    if (!decken) continue;
+    if (areaMP(diffMP(grundriss.get(pr.storeyId)!, sicherMP)) <= 0.005) {
+      hauptMoeglich.delete(pr.storeyId);
+      continue;
+    }
+    pr.hauptanlageOffen = true;
+    pr.begruendung += `; Lage zum Gelände offen, Decke über Gelände: ${deckenText(decken, pr.gelaende.mittel, fmtM)}`;
+  }
   const unklar = pruefungen.filter(einstufungOffen);
   const hoeheVon = (x: VollgeschossPruefung) => `${x.name} (${fmtM(project.storeys.find((s) => s.id === x.storeyId)!.hoehe)})`;
   const ohneHoehe = unklar.filter((x) => x.hoeheUnklar);
@@ -987,22 +1034,34 @@ export function massNachweis(project: Project): Nachweis {
       tipp: 'IFC-Modell erneut einlesen („IFC aktualisieren …“) oder die Geschosshöhe in QUADRIO eintragen.',
     });
   const ohneBezug = unklar.filter((x) => x.bezugUnklar && !nurKeller.has(x.storeyId));
-  const nichtEindeutig = (xs: VollgeschossPruefung[], grund: string) => {
+  const nichtEindeutig = (xs: VollgeschossPruefung[], grund: string, tipp = 'Danach das Geschoss von Hand einstufen.') => {
     if (!xs.length) return;
     hinweise.push({
       text: `Vollgeschoss nicht eindeutig: ${xs.map((x) => x.name).join(', ')} – ${grund}. GF und Zahl der Vollgeschosse gelten ohne sie, die Spanne mit ihnen; mit der Bauaufsicht klären.`,
       art: 'sachlich',
-      tipp: 'Danach das Geschoss von Hand einstufen.',
+      tipp,
     });
   };
   nichtEindeutig(
-    ohneBezug.filter((x) => !deckeEntscheidet.has(x.storeyId)),
+    ohneBezug.filter((x) => !deckeEntscheidet.has(x.storeyId) && !hoeheEntscheidet.has(x.storeyId)),
     'Geschosse liegen nur teilweise übereinander, und je nachdem, welche als darunter- bzw. darüberliegend gelten, ist es ein Vollgeschoss oder nicht',
   );
   nichtEindeutig(
     ohneBezug.filter((x) => deckeEntscheidet.has(x.storeyId)),
     'die Lage der Decke ergibt sich nicht eindeutig aus Fußböden und Geschosshöhe (Begründung am Geschoss), und je nach Lage ist es ein Vollgeschoss oder nicht',
   );
+  nichtEindeutig(
+    ohneBezug.filter((x) => hoeheEntscheidet.has(x.storeyId)),
+    'die eingetragene Geschosshöhe weicht vom Abstand der Fußböden ab (etwa als lichte Höhe eingetragen), und je nachdem, welche Höhe gilt, ist es ein Vollgeschoss oder nicht',
+    'Die Geschosshöhe (Fußboden bis Fußboden) in QUADRIO berichtigen oder das Geschoss von Hand einstufen.',
+  );
+  const baumasseOffene = pruefungen.filter((x) => x.baumasseHoeheOffen && !hoeheOffen.includes(x));
+  if (baumasseOffene.length)
+    hinweise.push({
+      text: `Baumasse nicht eindeutig: ${baumasseOffene.map((x) => x.name).join(', ')} – die Lage der Decke ergibt sich nicht eindeutig aus Fußböden und Geschosshöhe (Begründung am Geschoss). Gerechnet ist mit der niedrigsten Lage, die Spanne reicht bis zur höchsten.`,
+      art: 'sachlich',
+      tipp: 'Geschosshöhe in QUADRIO berichtigen oder das Vollgeschoss von Hand festlegen: „ja (von Hand)“ rechnet mit der höchsten Lage.',
+    });
   const unterGelaende = pruefungen.filter((x) => !x.automatisch && x.vollgeschoss && !hauptSicher.has(x.storeyId) && !hauptMoeglich.has(x.storeyId));
   if (unterGelaende.length)
     hinweise.push({
@@ -1206,7 +1265,7 @@ export function massNachweis(project: Project): Nachweis {
     const offene = pruefungen.filter((x) => hauptMoeglich.has(x.storeyId));
     const ausserhalb = Math.max(...faelle.map((x) => x.k.hauptanlage)) - hauptanlage;
     hinweise.push({
-      text: `Hauptanlage nicht eindeutig: ${offene.map((x) => `${x.name} (Decke ${deckenText(hauptMoeglich.get(x.storeyId)!, x.gelaende.mittel, fmtM)} über Gelände)`).join('; ')}. Ein Geschoss, dessen Decke nicht über dem Gelände liegt, ist eine unterirdische Anlage und gehört nicht zur Hauptanlage${re.baunvo === '1990' ? ' (§ 19 Abs. 4 BauNVO)' : ''}. Die ${re.baunvo === '1990' ? 'GRZ I' : 'GRZ'} ist ohne und mit den ${fmtA(ausserhalb)} außerhalb der übrigen Hauptanlage angegeben.`,
+      text: `Hauptanlage nicht eindeutig: ${offene.map((x) => `${x.name} – Decke über Gelände: ${deckenText(hauptMoeglich.get(x.storeyId)!, x.gelaende.mittel, fmtM)}`).join('; ')}. Ein Geschoss, dessen Decke nicht über dem Gelände liegt, ist eine unterirdische Anlage und gehört nicht zur Hauptanlage${re.baunvo === '1990' ? ' (§ 19 Abs. 4 BauNVO)' : ''}. Die ${re.baunvo === '1990' ? 'GRZ I' : 'GRZ'} ist ohne und mit den ${fmtA(ausserhalb)} außerhalb der übrigen Hauptanlage angegeben.`,
       art: 'sachlich',
       tipp: 'Geschosshöhe in QUADRIO berichtigen oder das Geschoss unter „Vollgeschosse“ von Hand festlegen – auch wenn „nein (auto)“ dasteht: Mit „nein (von Hand)“ endet es am Fußboden dicht darüber.',
     });
@@ -1243,7 +1302,7 @@ export function massNachweis(project: Project): Nachweis {
   const raeume: RaumPruefung[] = vorher1990
     ? geschosse.flatMap(({ st, e }) => {
         const pr = pruefungen.find((x) => x.storeyId === st.id)!;
-        return pr.vollgeschoss ? [] : raeumePruefen(project, st, e, re.bauo, aufbau, !pr.oberirdisch && !oberirdischOffen.has(st.id), !!m.einfamilienhaus);
+        return pr.vollgeschoss ? [] : raeumePruefen(project, st, e, re.bauo, aufbau, !pr.oberirdisch && !oberirdischOffen.has(st.id), !!m.einfamilienhaus, kleinsteLichte.get(st.id)!);
       })
     : [];
   // Gebäudeteile in Vollgeschossen, die nicht zur Geschossfläche zählen: Nebenanlagen nach § 14 (§ 20 Abs. 4 BauNVO
@@ -1389,7 +1448,7 @@ export function massNachweis(project: Project): Nachweis {
   if (gr2Absolut?.status === 'ok' && G === undefined && gr2Absolut.flaeche > m.grAbsolut! + 1e-9) gr2Absolut.status = 'pruefen';
   const gfAbsolut = absolut(gf, m.gfAbsolut, gfMitPruefen);
   const bmz = m.bmz !== undefined ? kennzahl(baumasse, G, m.bmz, baumasse + baumasseOffen) : undefined;
-  if (bmz?.status === 'ok' && (ohneHoehe.length || hoeheOffen.some((x) => x.vollgeschoss))) bmz.status = 'pruefen';
+  if (bmz?.status === 'ok' && (ohneHoehe.length || hoeheOffen.some((x) => x.vollgeschoss && x.automatisch))) bmz.status = 'pruefen';
   if (m.bmz !== undefined) hinweise.push({ text: `Baumasse vereinfacht aus Grundfläche × Geschosshöhe der Vollgeschosse (${fmtA(baumasse).replace('m²', 'm³')}).`, art: 'sachlich' });
   if (m.traufhoeheMax !== undefined || m.firsthoeheMax !== undefined) {
     const t = [m.traufhoeheMax !== undefined && `Traufhöhe höchstens ${fmtM(m.traufhoeheMax)}`, m.firsthoeheMax !== undefined && `Firsthöhe höchstens ${fmtM(m.firsthoeheMax)}`]
@@ -1448,7 +1507,7 @@ export function massNachweis(project: Project): Nachweis {
 }
 
 /** Höhen über dem Grundriss eines Geschosses in einem Raster (Zellgröße je nach Fläche, mind. 10 cm) */
-type Probe = { h: number; schraeg: boolean };
+type Probe = { h: number; schraeg: boolean; flach: boolean };
 /**
  * Raster je Geschoss zwischenspeichern: Es hängt nur von den Geschossen (Liste unverändert = Inhalt unverändert),
  * dem Dachmodell und der Fußbodenhöhe ab – Änderungen an Lageplan oder Festsetzungen rechnen es nicht neu.

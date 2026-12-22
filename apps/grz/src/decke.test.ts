@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rectPoints } from '@core/geometry';
 import type { Project, Storey } from '@core/model';
-import { createOutline, createProject, createStorey } from '@core/model';
+import { createOutline, createProject, createRoom, createStorey } from '@core/model';
 import type { Nachweis } from './massNutzung';
 import { einstufungOffen, massNachweis } from './massNutzung';
 
@@ -109,12 +109,13 @@ describe('Decke: Kriechkeller auf −1,20 m unter dem EG (100 m²)', () => {
     const storeys = [g('KK', E, 1, [0, 12]), g('EG', 0, 3, [0, 10]), g('OG', 3, 3, [0, 10])];
     const n = massNachweis(projekt(storeys, '2020-05-01', 0));
     expect(pruefe(n, 'KK')).toMatchObject({ hauptanlageOffen: true, vollgeschoss: false });
-    expect(pruefe(n, 'KK').begruendung).toContain('Decke 0,00 m an „EG“ oder 3,00 m an „OG“ über Gelände');
+    expect(pruefe(n, 'KK').begruendung).toContain('Decke über Gelände: 0,00 m (an „EG“) oder 3,00 m (an „OG“)');
     expect(n.hinweise.find((x) => x.text.startsWith('Hauptanlage nicht eindeutig'))).toMatchObject({ art: 'sachlich', text: expect.stringContaining('ohne und mit den 20,00 m²') });
+    expect(n.hinweise.find((x) => x.text.startsWith('Hauptanlage nicht eindeutig'))!.text).toContain('KK – Decke über Gelände: 0,00 m (an „EG“) oder 3,00 m (an „OG“)');
     const m = massNachweis(projekt(festgelegt(storeys, 'KK', false), '2020-05-01', 0));
     expect(m.grz).toMatchObject({ status: 'ok', flaecheMitOffenen: undefined });
     expect(m.unterirdisch!.flaeche).toBeCloseTo(20, 6);
-    expect(pruefe(m, 'KK').begruendung).toContain('nach der Festlegung von Hand 0,00 m an „EG“');
+    expect(pruefe(m, 'KK').begruendung).toContain('Decke über Gelände nach der Festlegung von Hand: 0,00 m (an „EG“)');
   });
 
   it('J3: Höhe 4,20 m reicht bis zum OG – eindeutig dort (BauO NW 1962/1970: angerechnet)', () => {
@@ -185,6 +186,29 @@ describe('Decke: EG in Teilen, Garage, Podest, Galerie, Split-Level', () => {
     expect(p(1).status).toBe('ueberschritten');
     expect(p(1.3).status).toBe('ok');
   });
+
+  it('T1: „ja (von Hand)“ rechnet auch die Baumasse nach der höchsten Lage, mit Begründung – nicht still nach der niedrigsten', () => {
+    const rechne = (storeys: Storey[]) => massNachweis(projekt(storeys, '1995-05-01', -0.2, { bmz: 1.1 }));
+    const haus = [g('EG', 0, 4, [0, 10]), g('OG', 3, 3, [0, 7])];
+    const auto = rechne(haus);
+    expect(pruefe(auto, 'EG')).toMatchObject({ vollgeschoss: true, automatisch: true, baumasseHoeheOffen: true });
+    expect(auto.hinweise.some((x) => x.art === 'sachlich' && x.text.startsWith('Baumasse nicht eindeutig: EG'))).toBe(true);
+    const ja = rechne(festgelegt(haus, 'EG', true));
+    expect(spanne(ja.bmz!)).toEqual([610, 610]);
+    expect(ja.bmz!.status).toBe('ueberschritten');
+    expect(pruefe(ja, 'EG').begruendung).toContain('nach der Festlegung von Hand: 4,20 m (nach der eingetragenen Höhe)');
+    expect(ja.hinweise.some((x) => x.text.startsWith('Baumasse nicht eindeutig'))).toBe(false);
+    const galerie = [g('EG', 0, 5, [0, 10]), g('Galerie', 2.5, 2.5, [0, 6])];
+    expect(spanne(rechne(festgelegt(festgelegt(galerie, 'Galerie', false), 'EG', true)).bmz!)).toEqual([500, 500]);
+  });
+
+  it('eigene Höhe eines flachen Umrisses zählt auch in der Baumasse (Spanne statt nur der Geschosshöhe)', () => {
+    const halle = g('Halle', 0, 3, [0, 5], [5, 10]);
+    halle.shapes = halle.shapes.map((x, i) => (x.kind === 'outline' && i === 0 ? { ...x, hoehe: 6 } : x));
+    const n = massNachweis(projekt([halle], '1995-05-01', -0.2, { bmz: 0.7 }));
+    expect(spanne(n.bmz!)).toEqual([300, 450]);
+    expect(n.bmz!.status).toBe('pruefen');
+  });
 });
 
 describe('Decke: Geschosse über einem niedrigen Keller', () => {
@@ -205,10 +229,163 @@ describe('Decke: Geschosse über einem niedrigen Keller', () => {
   });
 });
 
+describe('Raumhöhe: eingetragene Höhe weicht vom Abstand der Fußböden ab', () => {
+  /** Grenze der Bauordnung: Höhe bis OK Fußboden darüber (1985) bzw. lichte Höhe */
+  const reicht = (d: Plan, h: { ok: number; licht: number }) => (d < '1985' ? h.licht >= 2.5 - 1e-9 : d < '2019' ? h.ok >= 2.3 - 1e-9 : h.licht >= 2.3 - 1e-9);
+
+  it('K1: EG mit lichter Höhe unter dem OG – nie „eingehalten“ mit fehlendem Geschoss, die Spanne enthält es', () => {
+    for (const datum of PLAENE)
+      for (const [h, abstand] of [
+        [2.5, 2.8],
+        [2.5, 2.7],
+        [2.7, 3],
+        [2.2, 2.5],
+      ]) {
+        const haus = (hoehe: number) => [g('EG', 0, hoehe, [0, 10]), g('OG', abstand, hoehe === abstand ? 3 : hoehe, [0, 10])];
+        const rechne = (s: Storey[]) => massNachweis(projekt(s, datum, -0.2, { gfz: 0.2, vollgeschosseMax: 1 }));
+        const wo = `${datum} ${h}/${abstand}`;
+        const n = rechne(haus(h));
+        // drei Lesarten: Geschosshöhe, lichte Höhe, Abstand der Fußböden
+        const eg = [
+          { ok: h, licht: h - 0.3 },
+          { ok: abstand, licht: h },
+          { ok: abstand, licht: abstand - 0.3 },
+        ].map((x) => reicht(datum, x));
+        const og = [
+          { ok: h, licht: h - 0.3 },
+          { ok: h + 0.3, licht: h },
+        ].map((x) => reicht(datum, x));
+        const von = (eg.every(Boolean) ? 100 : 0) + (og.every(Boolean) ? 100 : 0);
+        const bis = (eg.some(Boolean) ? 100 : 0) + (og.some(Boolean) ? 100 : 0);
+        expect(spanne(n.gfz), wo).toEqual([von, bis]);
+        expect(n.gfz.status, wo).toBe(status([von, bis], 100));
+        if (bis > 100) expect(n.vollgeschosse.status, wo).not.toBe('ok');
+        expect(
+          n.hinweise.some((x) => x.text.includes('weicht vom Abstand der Fußböden ab')),
+          wo,
+        ).toBe(eg.some(Boolean) && !eg.every(Boolean));
+        // Gegenprobe: Höhe = Abstand bleibt eindeutig
+        expect(rechne(haus(abstand)).gfz.flaecheMitOffenen, wo).toBeUndefined();
+      }
+  });
+
+  it('K1: Begründung nennt Höhe und Abstand; Festlegung von Hand entscheidet', () => {
+    const haus = [g('EG', 0, 2.5, [0, 10]), g('OG', 2.8, 2.8, [0, 10])];
+    const rechne = (s: Storey[]) => massNachweis(projekt(s, '2020-05-01', -0.2, { gfz: 0.2 }));
+    expect(pruefe(rechne(haus), 'EG').begruendung).toContain('die eingetragene Höhe (2,50 m) nicht dem Abstand zum Fußboden von „OG“ (2,80 m) entspricht');
+    expect(pruefe(rechne(haus), 'EG').begruendung).toContain('Vollgeschoss (lichte Höhe 2,50 m) oder kein Vollgeschoss (lichte Höhe 2,20 m)');
+    expect(spanne(rechne(festgelegt(haus, 'EG', true)).gfz)).toEqual([200, 200]);
+    expect(spanne(rechne(festgelegt(haus, 'EG', false)).gfz)).toEqual([100, 100]);
+  });
+
+  it('lichte Höhen im ganzen Haus: auch das oberste Geschoss kann höher sein; ohne solchen Anhalt gilt die Geschosshöhe', () => {
+    const haus = [g('KG', -2.6, 2.3, [0, 10]), g('EG', 0, 2.5, [0, 10]), g('OG', 2.8, 2.5, [0, 10])];
+    const gfz: Record<Plan, number[]> = { '1965-05-01': [0, 200], '1975-05-01': [0, 200], '1995-05-01': [200, 200], '2020-05-01': [0, 200] };
+    for (const datum of PLAENE) {
+      const n = massNachweis(projekt(haus, datum, -0.2, { bmz: 3 }));
+      expect(spanne(n.gfz), datum).toEqual(gfz[datum]);
+      expect(spanne(n.grz), datum).toEqual([100, 100]);
+      expect(spanne(n.bmz!)[1], datum).toBe(560);
+    }
+    const bungalow = massNachweis(projekt([g('EG', 0, 2.5, [0, 10])], '2020-05-01', -0.2, { gfz: 0.2 }));
+    expect(spanne(bungalow.gfz)).toEqual([0, 0]);
+  });
+
+  it('Aufenthaltsraum im Keller (1975): erfüllt er die lichte Höhe nur nach einer der Höhen, steht die GF ohne und mit ihm', () => {
+    const haus = (h: number) => {
+      const kg = g('KG', -2.4, h, [0, 10]);
+      kg.shapes.push({ ...createRoom(rectPoints({ x: 1, y: 1 }, { x: 5, y: 5 }), '1', 'Hobbyraum') });
+      return [kg, g('EG', 0, 3, [0, 10])];
+    };
+    const n = massNachweis(projekt(haus(2.7), '1975-05-01', 0));
+    expect(n.raeume[0]).toMatchObject({ zuPruefen: true, ergebnis: 'nein' });
+    expect(n.gfz.flaeche).toBeCloseTo(100, 6);
+    expect(n.gfz.flaecheMitOffenen).toBeGreaterThan(110);
+  });
+
+  it('K2: Kriechkeller, den das EG ganz überdeckt, mit einer Höhe bis zum OG: beide Lagen, nie eindeutig Vollgeschoss', () => {
+    for (const datum of PLAENE)
+      for (const h of [3.5, 3.8, 3.9, 4.2, 4.5])
+        for (const A of [9.6, 10]) {
+          const s = [g('KK', -1.2, h, [0, A]), g('EG', 0, 3, [0, 9.6]), g('OG', 3, 3, [0, 9.6])];
+          const n = massNachweis(projekt(s, datum, -0.2, { gfz: 0.4 }));
+          expect(spanne(n.gfz), `${datum} ${h}`).toEqual([192, 192 + A * 10]);
+          expect(n.gfz.status).toBe('pruefen');
+          expect(massNachweis(projekt(festgelegt(s, 'KK', false), datum, -0.2, { gfz: 0.4 })).gfz.status).toBe('ok');
+        }
+  });
+
+  it('K3: ab 95 % Überdeckung ist das EG die Decke, solange die Höhe nicht mehr als 0,30 m darüber hinausreicht', () => {
+    for (const datum of PLAENE.filter(ab1990))
+      for (const h of [0.8, 1.2, 1.25, 1.4, 1.5]) {
+        const n = massNachweis(projekt([g('KK', -1.2, h, [0, 10.4]), g('EG', 0, 3, [0, 10])], datum, 0));
+        expect(spanne(n.grz), `${datum} ${h}`).toEqual([100, 100]);
+        expect(pruefe(n, 'KK')).toMatchObject({ hauptanlageOffen: undefined, bezugUnklar: undefined });
+        expect(pruefe(n, 'KK').begruendung).not.toContain('Lage zum Gelände offen');
+      }
+    expect(massNachweis(projekt([g('KK', -1.2, 1.6, [0, 10.4]), g('EG', 0, 3, [0, 10])], '2020-05-01', 0)).grz.status).toBe('pruefen');
+  });
+});
+
+describe('Lesarten: Grundregeln über viele Bauten', () => {
+  const HOEHEN = [0.8, 1.2, 1.5, 2.3, 2.5, 2.7, 2.8, 3.3, 4.2];
+  const bauten: { name: string; bau: (h: number) => Storey[] }[] = [
+    { name: 'EG unter OG', bau: (h) => [g('EG', 0, h, [0, 10]), g('OG', 2.8, 2.8, [0, 10])] },
+    { name: 'EG unter Teil-OG', bau: (h) => [g('EG', 0, h, [0, 10]), g('OG', 2.8, 2.8, [0, 6])] },
+    { name: 'Kriechkeller', bau: (h) => [g('KK', -1.2, h, [0, 12]), g('EG', 0, 3, [0, 10]), g('OG', 3, 3, [0, 10])] },
+    { name: 'Podest', bau: (h) => [g('EG', 0, h, [0, 10]), g('Podest', 1.2, 1.6, [0, 2]), g('OG', 2.8, 2.8, [0, 10])] },
+    { name: 'Galerie', bau: (h) => [g('EG', 0, h, [0, 10]), g('Galerie', 2.4, 2.5, [0, 6])] },
+    { name: 'Tiefgarage', bau: (h) => [g('TG', -3, h, [0, 20]), g('EG', 0, 3, [0, 10])] },
+    { name: 'Split-Level', bau: (h) => [g('A', 0, h, [0, 5]), g('B', 1.4, h, [5, 10]), g('A2', 2.8, 2.8, [0, 5]), g('B2', 4.2, 2.8, [5, 10])] },
+  ];
+  const max = { gfz: 0.3, bmz: 1, vollgeschosseMax: 1 };
+
+  it.each(bauten)(
+    '$name: „ja“ und „nein“ von Hand lösen alles auf und schließen die Spanne ein',
+    ({ bau }) => {
+      for (const h of HOEHEN) {
+        // dieselben Geschosslisten für alle Pläne: Das Höhenraster wird nur einmal gerechnet
+        const listen = [undefined, true, false].map((vollgeschoss) => bau(h).map((s) => ({ ...s, vollgeschoss })));
+        for (const datum of PLAENE)
+          for (const gel of [-1.5, -0.2, 0.2]) {
+            const wo = `${datum}, Gelände ${gel}, Höhe ${h}`;
+            const [n, ja, nein] = listen.map((storeys) => massNachweis(projekt(storeys, datum, gel, max)));
+            for (const m of [ja, nein]) {
+              expect(m.geschosse.filter((x) => einstufungOffen(x) || x.hauptanlageOffen || x.baumasseHoeheOffen).length, wo).toBe(0);
+              for (const k of [m.gfz, m.bmz!, ...(ab1990(datum) ? [m.grz, m.grz2!] : [])]) expect([k.flaecheMitOffenen, k.status === 'pruefen'], wo).toEqual([undefined, false]);
+            }
+            for (const k of ['gfz', 'bmz'] as const) {
+              const [von, bis] = spanne(n[k]!);
+              expect(ja[k]!.flaeche, `${wo} ${k}`).toBeGreaterThanOrEqual(bis - 0.01);
+              expect(nein[k]!.flaeche, `${wo} ${k}`).toBeLessThanOrEqual(von + 0.01);
+            }
+            expect(ja.hauptanlage, wo).toBeGreaterThanOrEqual(n.hauptanlage - 0.01);
+            expect(nein.hauptanlage, wo).toBeLessThanOrEqual(spanne(n.grz)[1] + 0.01);
+          }
+      }
+    },
+    20_000,
+  );
+
+  it('EG ganz unter dem OG: eindeutig nur, wenn eingetragene Höhe, lichte Höhe und Abstand dasselbe ergeben', () => {
+    for (const abstand of [2.3, 2.5, 2.6, 2.8, 3])
+      for (const h of HOEHEN) {
+        const storeys = [g('EG', 0, h, [0, 10]), g('OG', abstand, 3, [0, 10])];
+        for (const datum of PLAENE) {
+          const n = massNachweis(projekt(storeys, datum, -0.2));
+          const licht = h < abstand - 0.02 && h >= abstand - 0.32;
+          const hoehen = Math.abs(h - abstand) <= 0.02 ? [[h, h - 0.3]] : [[h, h - 0.3], [abstand, abstand - 0.3], ...(licht ? [[abstand, h]] : [])];
+          const vg = hoehen.map(([ok, l]) => (datum < '1985' ? l >= 2.5 - 1e-9 : datum < '2019' ? ok >= 2.3 - 1e-9 : l >= 2.3 - 1e-9));
+          const eg = pruefe(n, 'EG');
+          expect([einstufungOffen(eg), eg.vollgeschoss], `${datum} Abstand ${abstand}, Höhe ${h}`).toEqual([vg.some(Boolean) && !vg.every(Boolean), vg.every(Boolean)]);
+        }
+      }
+  });
+});
+
 describe('Decke: gewöhnliche Gebäude bleiben eindeutig', () => {
   const haeuser: { name: string; storeys: Storey[]; gr: number; gelaende: number }[] = [
     { name: 'KG/EG/OG/DG deckungsgleich', storeys: [g('KG', -2.6, 2.6, [0, 10]), g('EG', 0, 2.8, [0, 10]), g('OG', 2.8, 2.8, [0, 10]), g('DG', 5.6, 2.6, [0, 10])], gr: 100, gelaende: -0.2 },
-    { name: 'lichte statt Geschosshöhen', storeys: [g('KG', -2.6, 2.3, [0, 10]), g('EG', 0, 2.5, [0, 10]), g('OG', 2.8, 2.5, [0, 10])], gr: 100, gelaende: -0.2 },
     { name: 'Staffelgeschoss', storeys: [g('EG', 0, 3, [0, 10]), g('OG', 3, 3, [0, 10]), g('SG', 6, 3, [1, 7.5])], gr: 100, gelaende: -0.2 },
     { name: 'Teil-OG', storeys: [g('EG', 0, 3, [0, 10]), g('OG', 3, 3, [0, 6])], gr: 100, gelaende: -0.2 },
     { name: 'Keller unter Gelände, kleiner als das EG', storeys: [g('KG', -2.8, 2.8, [0, 6]), g('EG', 0, 3, [0, 10])], gr: 100, gelaende: 0 },

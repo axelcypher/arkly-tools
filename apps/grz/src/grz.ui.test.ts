@@ -7,7 +7,7 @@ import { fmt2 } from '@core/format';
 import { pointInPolygon, rectPoints } from '@core/geometry';
 import { App } from './App';
 import { innenflaeche, weltpunkt } from './components/LageplanEditor';
-import { massNachweis } from './massNutzung';
+import { einstufungOffen, massNachweis } from './massNutzung';
 import { GrzGfzView, kanteSetzen } from './components/GrzGfzView';
 import { Nutzungswahl, Werkzeugknoepfe } from './components/Werkzeuge';
 import { NachweisDruck } from './components/NachweisDruck';
@@ -1604,6 +1604,9 @@ describe('Werkzeuge, Auswahl und offene Einstufung', () => {
     const formel = 'GRZ I mit ungeklärten Flächen (KK) = 120,00 m² / 500,00 m²';
     useGrz.getState().load(p);
     const host = render(Ansicht);
+    // auch ohne Begründungen ist das offene Geschoss in seiner Zeile markiert, das geklärte nicht
+    const zeilen = [...host.querySelectorAll('.grz-vg-tabelle tbody tr')];
+    expect(zeilen.map((z) => z.querySelector('.marke')?.textContent)).toEqual(['Lage prüfen', undefined, undefined]);
     act(() =>
       [...host.querySelectorAll('label')]
         .find((l) => l.textContent?.includes('Begründungen zeigen'))!
@@ -1615,11 +1618,32 @@ describe('Werkzeuge, Auswahl und offene Einstufung', () => {
     act(() => root!.unmount());
     render(() => createElement(NachweisDruck, { onClose: () => {} }));
     const blatt = document.querySelector<HTMLElement>('.druckansicht')!.textContent!;
+    // die 20 m² stehen auch in der Spanne der GRZ I – im Druck wie im Excel
+    const keller = [...document.querySelectorAll('.report-table tr')].find((r) => r.textContent!.startsWith('Kellergeschoss außerhalb der Hauptanlage'))!;
+    expect(keller.lastElementChild!.textContent).toBe('GRZ II, GRZ I prüfen');
+    expect(ctx.scalars['unterirdisch.anrechnung']).toBe('GRZ II, GRZ I prüfen');
     const excel = [...ctx.collections.geschoss.map((g) => g.begruendung), ...ctx.collections.formel.map((f) => f.text), ctx.scalars.hinweise].join('\n');
     for (const text of [schirm, blatt, excel]) for (const teil of [grund, hinweis.text, formel]) expect(text).toContain(teil);
     expect(ctx.scalars).toMatchObject({ 'grz.status': 'prüfen', 'grz.flaeche_mit_offenen': 120 });
     // von Hand „nein“: überall aufgelöst
     p.storeys[0] = { ...p.storeys[0], vollgeschoss: false };
-    expect(massNachweis({ ...p, storeys: [...p.storeys] }).grz).toMatchObject({ status: 'ok', flaecheMitOffenen: undefined });
+    const entschieden = { ...p, storeys: [...p.storeys] };
+    expect(massNachweis(entschieden).grz).toMatchObject({ status: 'ok', flaecheMitOffenen: undefined });
+    expect(buildGrzContext(entschieden).scalars['unterirdisch.anrechnung']).toBe('GRZ II');
+  });
+
+  it('T3: schwankt nur der anrechnungsfreie Garagenanteil, nennt die GFZ-Spanne Garagen statt Aufenthaltsräume', () => {
+    const p = createProject('Garage im Haus');
+    const st = (name: string, e: number, h: number, x1: number) => ({ ...createStorey(name, h), elevation: e, shapes: [createOutline(rectPoints({ x: 0, y: 0 }, { x: x1, y: 10 }))] });
+    const eg = st('EG', 0, 3, 9);
+    eg.shapes.push({ ...createOutline(rectPoints({ x: 9, y: 0 }, { x: 15, y: 10 }), 'Garage'), anlage: 'garage' as const });
+    p.storeys = [st('KK', -1.2, 0.8, 13), eg];
+    p.storeys[0].shapes = [createOutline(rectPoints({ x: 0, y: 0 }, { x: 11, y: 10 })), createOutline(rectPoints({ x: 15, y: 0 }, { x: 30, y: 10 }))];
+    p.meta.grundstueck.flaeche = 500;
+    p.massNutzung = { planDatum: '1975-05-01', gelaende: -0.2, grz: 0.4, gfz: 0.4 };
+    const n = massNachweis(p);
+    expect(n.gfz.flaecheMitOffenen).toBeGreaterThan(n.gfz.flaeche + 1);
+    expect([n.raeume.length, n.geschosse.some(einstufungOffen)]).toEqual([0, false]);
+    expect(buildGrzContext(p).scalars['gfz.offen.bezeichnung']).toBe('GFZ mit zu prüfenden Garagen');
   });
 });
