@@ -89,15 +89,18 @@ entsprechender Festsetzung nach BauNVO 1990 – „Aufenthaltsräume in Nicht-Vo
 Satz 2). Absolute GR/GF erscheinen in der App als Tabelle unter den Kacheln, die BMZ als Kachel, beide als Zeilen in
 Druck und Excel; unterschrittene Mindest- bzw. zwingende Vollgeschosse stehen als „unterschritten“.
 
-**Baumasse** (§ 21 Abs. 2 BauNVO): vereinfacht aus Grundfläche × Geschosshöhe der Vollgeschosse. Dazu kommen in jeder Fassung
-der BauNVO die Aufenthaltsräume in anderen Geschossen (Staffelgeschoss, Dachraum, Souterrain) samt Treppenräumen, Umfassungswänden
-und Decken (Satz 2): ihre Fläche mit Wandzuschlag × Geschosshöhe. Welche Räume zählen, steht in der Tabelle „Räume in
+**Baumasse** (§ 21 Abs. 2 BauNVO): vereinfacht aus Grundfläche × Geschosshöhe der Vollgeschosse. Dazu kommen in jeder Fassung der
+BauNVO die Aufenthaltsräume in anderen Geschossen (Staffelgeschoss, Dachraum, Souterrain) samt Treppenräumen, Umfassungswänden und
+Decken (Satz 2): ihre Fläche mit Wandzuschlag × Geschosshöhe. Welche Räume zählen, steht in der Tabelle „Räume in
 Nicht-Vollgeschossen“ und lässt sich dort je Raum festlegen; bei BauNVO 1990 ff. gilt das nur für die Baumasse, nicht für die
-Geschossfläche. Offene Lagen der Decke, Geschosse und Räume auf „prüfen“ stehen als Spanne da. Ohne Fußboden darüber kann die eingetragene
-Höhe nur bis Unterkante Decke reichen: Wäre die Baumassenzahl erst mit dem Decken-/Dachaufbau überschritten, ist das Ergebnis „prüfen“;
-mit der Einstufung des Geschosses von Hand gilt die eingetragene Höhe (ist es erst mit dem Aufbau ein Vollgeschoss, bei „ja“ die Höhe mit Aufbau).
-Was sich zwei Geschosse oder ein Raum und ein Geschoss in Grundriss und Höhe teilen (Galerie in der Halle), zählt einmal. „Nein (von Hand)“ legt nur die Einstufung fest: Ist die Höhe eines solchen Geschosses offen, stehen seine Aufenthaltsräume weiter als Spanne da. Nebenanlagen und freigestellte Garagen in Vollgeschossen bleiben wie bei der GF außer Betracht (§ 21 Abs. 3, § 21a Abs. 4). Unter geneigtem Dach rechnet die
-Baumasse mit der Geschosshöhe, nicht mit der mittleren Höhe des Dachraums; das ist im Grenzfall von Hand nachzuweisen.
+Geschossfläche. Offene Lagen der Decke, Geschosse und Räume auf „prüfen“ stehen als Spanne da. Ohne Fußboden darüber kann die
+eingetragene Höhe nur bis Unterkante Decke reichen: Wäre die Baumassenzahl erst mit dem Decken-/Dachaufbau überschritten, ist das
+Ergebnis „prüfen“; mit der Einstufung des Geschosses von Hand gilt die eingetragene Höhe (bei „nein“ bleibt eine offene Höhe der
+Aufenthaltsräume als Spanne stehen; ist es erst mit dem Aufbau ein Vollgeschoss, bei „ja“ die Höhe mit Aufbau). Was sich zwei
+Geschosse oder ein Raum und ein Geschoss in Grundriss und Höhe teilen (Galerie in der Halle), zählt einmal. „Nein (von Hand)“ legt
+nur die Einstufung fest. Nebenanlagen und freigestellte Garagen in Vollgeschossen bleiben wie bei der GF außer Betracht (§ 21 Abs.
+3, § 21a Abs. 4). Unter geneigtem Dach rechnet die Baumasse mit der Geschosshöhe, nicht mit der mittleren Höhe des Dachraums; das
+ist im Grenzfall von Hand nachzuweisen.
 
 **Geschosse ohne erfasste Räume:** Zählen Aufenthaltsräume in Nicht-Vollgeschossen zur GF oder Baumasse und hat ein solches Geschoss (hoch genug,
 nicht ganz unter Gelände) keine Räume, nennt ein Hinweis es. Wäre das Höchstmaß mit seinem ganzen Grundriss überschritten, steht GFZ, GF
@@ -177,7 +180,7 @@ kein „eingehalten“ erzeugen:
   Kriechkeller 120 m² auf −1,20 m unter EG und OG mit je 100 m², Gelände ±0,00: Die Decke liegt am EG (0,00 m über Gelände, unterirdisch)
   oder am OG (3,00 m) – GR I 100 bis 120 m². **Von Hand** entscheidet die Auswahl in der Spalte „Vollgeschoss“ alle diese Größen, auch wenn
   „nein (auto)“ dasteht: „ja“ = das Geschoss reicht bis zur höchsten Lesart, „nein“ = es endet am Fußboden dicht darüber, ohne einen
-  solchen nach der niedrigsten Lesart. Vor 1990 bleiben Unterbauungen und Aufenthaltsräume davon unberührt („prüfen“ nach BauNVO bzw. je Raum). Ist die Geschosshöhe
+  solchen nach der niedrigsten Lesart. Ausgenommen ist die Baumasse der Aufenthaltsräume bei „nein“: Sie bleibt als Spanne stehen. Vor 1990 bleiben Unterbauungen und Aufenthaltsräume davon unberührt („prüfen“ nach BauNVO bzw. je Raum). Ist die Geschosshöhe
   selbst unklar (siehe unten), bleibt der Hinweis „Geschosshöhe prüfen“ stehen; „ja“ rechnet dann mindestens mit der üblichen Höhe.
 
   Grenze: Bis 0,30 m unter dem Abstand der Fußböden gilt die Höhe als passend, die Decke also am Fußboden. Liegt die Decke einer größeren
@@ -386,7 +389,8 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   § 19 Abs. 5 1962) und erscheinen in der Tabelle „Grundfläche“; die Vollgeschossprüfung bleibt unverändert.
   **Geschossfläche und Baumasse:** Nebenanlagen zählen nicht (§ 20 Abs. 4 BauNVO 1990, § 20 Abs. 3 der früheren Fassungen; § 21 Abs. 3).
   Garagen zählen nach BauNVO 1962 und 1968/1977 nicht, soweit sie nicht auf die Grundfläche angerechnet werden
-  (§ 20 Abs. 3 i. V. m. § 19 Abs. 5 BauNVO 1962, § 21a Abs. 4 Nr. 2 BauNVO 1968/1977); eine Garage unter der Hauptanlage (OG darüber) ist angerechnet und zählt mit. Nach 1968/1977 und 1990 ganz nicht, wenn der Bebauungsplan das nach § 21a
+  (§ 20 Abs. 3 i. V. m. § 19 Abs. 5 BauNVO 1962, § 21a Abs. 4 Nr. 2 BauNVO 1968/1977); unter der Hauptanlage (OG darüber) sind Garagen und Räume Teil des Hauptgebäudes und
+  zählen mit, auch wenn sie als „Nebenanlage“ gekennzeichnet sind (BVerwG, 14.12.2017, 4 C 9.16). Nach BauNVO 1968/1977 und 1990 zählen Garagen gar nicht, wenn der Bebauungsplan das nach § 21a
   Abs. 4 Nr. 3 festsetzt (Kästchen „Garagen in Vollgeschossen zählen nicht zur Geschossfläche und Baumasse (festgesetzt bzw. als Ausnahme zugelassen)“ unter „Maß der baulichen Nutzung“ in den
   Festsetzungen, ab BauNVO 1968).
 - **BauNVO 1962, § 19 Abs. 5:** Außerhalb von Kern-, Gewerbe- und Industriegebieten werden eingeschossige Garagen und

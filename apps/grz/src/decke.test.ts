@@ -560,6 +560,7 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
       const darunter = rechne([eg, sg(['Büro', 0, 5]), galerie(5)], datum, 1200);
       expect(Math.abs(darunter.bmz!.flaeche - 1100), datum).toBeLessThan(3);
       expect(darunter.bmz!.flaecheMitOffenen ?? Infinity, datum).toBeGreaterThanOrEqual(darunter.bmz!.flaeche);
+      if (darunter.bmz!.flaecheMitOffenen === undefined) expect(darunter.hinweise.some((h) => h.text.startsWith('Baumasse der Aufenthaltsräume'))).toBe(false);
     });
   });
 
@@ -577,19 +578,40 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
     }
   });
 
-  it.each(['1965-05-01', '1975-05-01'])('Garage im EG, %s: unter dem OG angerechnet und in GF und Baumasse, daneben bis 0,1 frei', (datum) => {
-    // EG 200 m², davon 100 m² Garage; OG über dem ganzen EG, über der halben Garage oder nur über dem Haus
-    for (const [ogBis, gfSoll] of [
-      [20, 400],
-      [15, 150 + 150 + 0],
-      [10, 100 + 100 + 50],
-    ]) {
+  describe('Garage oder Nebenanlage im EG: unter dem OG Teil des Hauptgebäudes, daneben frei (Garage vor 1990 bis 0,1)', () => {
+    // EG 200 m², davon 100 m² Anlage; OG über dem ganzen EG, über der halben Anlage oder nur über dem Haus
+    const bau = (anlage: 'garage' | 'nebenanlage', ogBis: number) => {
       const erd = g('EG', 0, 3, [0, 10], [10, 20]);
+      erd.shapes = erd.shapes.map((o, i) => (o.kind === 'outline' && i === 1 ? { ...o, anlage } : o));
+      // von Hand: ab 1985 wäre das kleinere OG ein Staffelgeschoss
+      return [erd, { ...g('OG', 3, 3, [0, ogBis]), vollgeschoss: true }];
+    };
+    const gf = { garage: { 20: 400, 15: 300, 10: 250 }, nebenanlage: { 20: 400, 15: 300, 10: 200 } };
+    const faelle = [20, 15, 10].flatMap((ogBis) => [
+      ...(['1965-05-01', '1975-05-01'] as const).map((datum) => ({ anlage: 'garage' as const, datum, ogBis })),
+      ...PLAENE.map((datum) => ({ anlage: 'nebenanlage' as const, datum, ogBis })),
+    ]);
+    it.each(faelle)('$anlage, $datum, OG bis $ogBis m', ({ anlage, datum, ogBis }) => {
+      const soll = gf[anlage][ogBis as 20 | 15 | 10];
+      for (const garagenGfFrei of anlage === 'nebenanlage' ? [undefined, true] : [undefined]) {
+        const n = massNachweis(projekt(bau(anlage, ogBis), datum, -0.2, { gfz: 0.68, bmz: 1040 / 500, garagenGfFrei }));
+        expect(n.gf).toBeCloseTo(soll, 6);
+        expect(n.bmz!.flaeche).toBeCloseTo(soll * 3, 6);
+        expect([n.gfz.status, n.bmz!.status]).toEqual(soll > 340 ? ['ueberschritten', 'ueberschritten'] : ['ok', 'ok']);
+      }
+    });
+  });
+
+  it('Ergebnis hängt nicht von der Reihenfolge der Eingaben ab (Zwischenspeicher der Raumflächen)', () => {
+    const bau = () => {
+      const erd = g('EG', 0, 6, [0, 10], [10, 15]);
       erd.shapes = erd.shapes.map((o, i) => (o.kind === 'outline' && i === 1 ? { ...o, anlage: 'garage' as const } : o));
-      const n = massNachweis(projekt([erd, g('OG', 3, 3, [0, ogBis])], datum, -0.2, { gfz: 0.68, bmz: 1040 / 500 }));
-      expect([ogBis, n.gf]).toEqual([ogBis, expect.closeTo(gfSoll, 6)]);
-      expect(n.bmz!.flaeche).toBeCloseTo(gfSoll * 3, 6);
-      expect(n.gfz.status).toBe(gfSoll > 340 ? 'ueberschritten' : 'ok');
+      return [erd, mitRaum({ ...g('Galerie', 3, 3, [10, 15]), vollgeschoss: false }, 'Büro', 10, 15, 'ja'), g('OG', 6, 3, [0, 15])];
+    };
+    const p = projekt(bau(), '1975-05-01', -0.2, { bmz: 2.2 });
+    for (const garagenGfFrei of [undefined, true, undefined]) {
+      const frisch = massNachweis(projekt(bau(), '1975-05-01', -0.2, { bmz: 2.2, garagenGfFrei }));
+      expect(massNachweis({ ...p, massNutzung: { ...p.massNutzung, garagenGfFrei } }).baumasse).toBeCloseTo(frisch.baumasse, 6);
     }
   });
 

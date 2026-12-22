@@ -9,10 +9,8 @@ export interface Koerper {
   mp: MultiPolygon;
   /** sicher angerechneter Teil von mp – nur ihn dürfen spätere Körper als schon gezählt abziehen */
   belegt: MultiPolygon;
-  /** kennzeichnet `belegt` für den Zwischenspeicher der Schnitte (Geschoss und gezählte Räume) */
-  schluessel: string;
-  /** angerechnete Fläche innerhalb von mp (Schnitt mit den Körpern `schnitt`, leer: der ganze Grundriss) */
-  flaeche: (mp: MultiPolygon, schnitt: string) => number;
+  /** angerechnete Fläche innerhalb des ganzen Grundrisses oder eines Teils davon */
+  flaeche: (teil: MultiPolygon) => number;
 }
 
 /** Höhen gelten bis zu diesem Unterschied als gleich [m] (Rundung auf cm) */
@@ -25,7 +23,7 @@ const GLEICH = 0.02;
 export function baumassen(koerper: readonly Koerper[]): Map<string, number> {
   const out = new Map<string, number>();
   koerper.forEach((k, i) => {
-    let v = k.h * k.flaeche(k.mp, '');
+    let v = k.h * k.flaeche(k.mp);
     const vorige = koerper.slice(0, i).filter((x) => x.belegt.length && Math.min(x.e + x.h, k.e + k.h) - Math.max(x.e, k.e) > GLEICH);
     // waagerechte Schichten, in denen sich die Menge der gleich hoch liegenden Körper nicht ändert
     const grenzen = [k.e, k.e + k.h, ...vorige.flatMap((x) => [x.e, x.e + x.h])].filter((z) => z >= k.e && z <= k.e + k.h).sort((a, b) => a - b);
@@ -34,7 +32,7 @@ export function baumassen(koerper: readonly Koerper[]): Map<string, number> {
       const mitte = (von + bis) / 2;
       const hier = vorige.filter((x) => x.e < mitte && x.e + x.h > mitte);
       if (bis - von < 1e-9 || !hier.length) continue;
-      v -= k.flaeche(intersectMP(k.mp, unionMP(...hier.map((x) => x.belegt))), hier.map((x) => x.schluessel).join(';')) * (bis - von);
+      v -= k.flaeche(intersectMP(k.mp, unionMP(...hier.map((x) => x.belegt)))) * (bis - von);
     }
     out.set(k.id, Math.max(0, v));
   });
