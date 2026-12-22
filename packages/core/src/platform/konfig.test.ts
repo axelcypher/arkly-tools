@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { schliessenVorbereiten } from './rahmen';
-import { allgemeinAendern, allgemeinLaden, konfigLesen, konfigSchreiben, konfigSchreibenWennUnveraendert, konfigStand, zuletztLesen, zuletztMerken, zuletztVergessen } from './konfig';
+import { allgemeinAendern, allgemeinLaden, konfigBeobachten, konfigLesen, konfigSchreiben, konfigSchreibenWennUnveraendert, konfigStand, zuletztLesen, zuletztMerken, zuletztVergessen } from './konfig';
 
 beforeEach(() => localStorage.clear());
 
@@ -13,6 +13,28 @@ describe('Gemeinsame Einstellungen im Browser', () => {
     expect(await konfigLesen('formulare', { lokal: true })).toEqual({ lokal: true });
     await Promise.all([allgemeinAendern({ oapPfad: 'A/{nummer}.oap' }), allgemeinAendern({ fotoordner: '10 Fotos' }), allgemeinAendern({ projekte: ['P:\\Projekte'] })]);
     expect(await allgemeinLaden()).toEqual({ projekte: ['P:\\Projekte'], oapPfad: 'A/{nummer}.oap', fotoordner: '10 Fotos' });
+  });
+
+  it('voller Browser-Speicher: das Speichern scheitert sichtbar und meldet keine Änderung', async () => {
+    await konfigSchreiben('formulare', { a: 1 });
+    const gemeldet = vi.fn();
+    const aus = konfigBeobachten('formulare', gemeldet);
+    const echt = localStorage;
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => echt.getItem(k),
+      setItem: () => {
+        throw new DOMException('voll', 'QuotaExceededError');
+      },
+    });
+    try {
+      await expect(konfigSchreiben('formulare', { a: 2 })).rejects.toThrow('ließen sich nicht speichern');
+      await expect(allgemeinAendern({ fotoordner: 'X' })).rejects.toThrow('ließen sich nicht speichern');
+    } finally {
+      vi.unstubAllGlobals();
+      aus();
+    }
+    expect(gemeldet).not.toHaveBeenCalled();
+    expect(await konfigLesen('formulare')).toEqual({ a: 1 });
   });
 
   it('Zuletzt geöffnet: je Benutzer, für alle Apps, neueste zuerst, jeder Ordner einmal', async () => {

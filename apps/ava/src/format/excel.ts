@@ -11,7 +11,7 @@ import { alsText } from './rtf';
 import type { XBlatt, XZelle } from './xlsxSchreiben';
 import { xlsxSchreiben } from './xlsxSchreiben';
 import { zellName } from '@core/dokumente/xlsx';
-import { prozent } from '../abrechnung/pruefung';
+import { prozentText } from '@core/format';
 
 /** Excel nimmt höchstens 32 767 Zeichen je Zelle */
 const zellText = (t: string) => (t.length > 32767 ? `${t.slice(0, 32766)}…` : t);
@@ -86,10 +86,10 @@ export function lvBlatt(lv: Lv, bieterId: number, o: ExcelKopf & { langtext?: bo
   if (bs) {
     if (bs.ohneNachlass !== bs.netto) {
       zeilen.push([...leer, { wert: 'Summe', stil: 'fett' }, { wert: bs.ohneNachlass, stil: 'betrag' }]);
-      zeilen.push([...leer, `Nachlass ${b?.nachlass ? prozent(-b.nachlass) : ''}`.trim(), { wert: Math.round((bs.netto - bs.ohneNachlass) * 100) / 100, stil: 'betrag' }]);
+      zeilen.push([...leer, `Nachlass ${b?.nachlass ? prozentText(-b.nachlass, { stellen: 2 }) : ''}`.trim(), { wert: Math.round((bs.netto - bs.ohneNachlass) * 100) / 100, stil: 'betrag' }]);
     }
     zeilen.push([...leer, { wert: 'Summe netto', stil: 'fett' }, { wert: bs.netto, stil: 'betragFett' }]);
-    zeilen.push([...leer, `zzgl. USt ${prozent(lv.kopf.mwst)}`, { wert: bs.mwst, stil: 'betrag' }]);
+    zeilen.push([...leer, `zzgl. USt ${prozentText(lv.kopf.mwst, { stellen: 2 })}`, { wert: bs.mwst, stil: 'betrag' }]);
     zeilen.push([...leer, { wert: 'Summe brutto', stil: 'fett' }, { wert: bs.brutto, stil: 'betragFett' }]);
   }
   return {
@@ -167,7 +167,7 @@ export function preisspiegelBlatt(lv: Lv, o: ExcelKopf = {}): XBlatt {
     ]);
   summe('Summe ohne Nachlass', (id) => s.bieter.get(id)?.ohneNachlass ?? null);
   summe('Summe netto nach Nachlass', (id) => s.bieter.get(id)?.netto ?? null, true);
-  summe(`Summe brutto (USt ${prozent(lv.kopf.mwst)})`, (id) => s.bieter.get(id)?.brutto ?? null, true);
+  summe(`Summe brutto (USt ${prozentText(lv.kopf.mwst, { stellen: 2 })})`, (id) => s.bieter.get(id)?.brutto ?? null, true);
   summe('Positionen ohne Preis', (id) => (id === 0 ? null : (s.bieter.get(id)?.ohnePreis ?? null)), false, true);
   return { name: 'Preisspiegel', zeilen, zusammen, kopfZeilen: kopf.length + 2, breiten: [12, 45, 10, 9, ...ids.flatMap(() => [11, 13])], quer: true };
 }

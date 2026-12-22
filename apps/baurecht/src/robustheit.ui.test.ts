@@ -14,7 +14,7 @@ let gewaehlt: File | null = null;
 vi.mock('@core/platform/files', async (original) => ({
   ...(await original<typeof import('@core/platform/files')>()),
   saveBinaryFile: vi.fn(async () => true),
-  pickFile: vi.fn(async () => gewaehlt),
+  openFileWithPath: vi.fn(async () => gewaehlt && { name: gewaehlt.name, pfad: null, bytes: new Uint8Array(await gewaehlt.arrayBuffer()) }),
 }));
 /** Antwort des Netzes je Adresse */
 let antwort: (url: string) => string = () => '';
@@ -26,6 +26,7 @@ const meldungen: string[] = [];
 vi.mock('@core/ui/Rueckfrage', async (original) => ({
   ...(await original<typeof import('@core/ui/Rueckfrage')>()),
   meldung: vi.fn(async (titel: string, text: string) => void meldungen.push(`${titel}: ${text}`)),
+  oeffnenFehlgeschlagen: vi.fn(async (_e: unknown, datei?: string) => void meldungen.push(`nicht geöffnet: ${datei}`)),
 }));
 
 const { App, speichern } = await import('./App');
@@ -129,7 +130,7 @@ describe('Öffnen und Wechseln', () => {
     gewaehlt = new File([new Uint8Array([1, 2, 3])], 'kaputt.oap');
     await expect(dateiOeffnen()).resolves.toBe(false);
     expect(meldungen).toHaveLength(1);
-    expect(meldungen[0]).toMatch(/^Projekt nicht geöffnet: ./);
+    expect(meldungen[0]).toBe('nicht geöffnet: kaputt.oap');
     expect(useBaurecht.getState().project).toBe(vorher);
   });
 

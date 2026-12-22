@@ -7,7 +7,8 @@ import { rectPoints } from '@core/geometry';
 import { massNachweis } from '../massNutzung';
 import { projekt } from '../testdaten';
 import { STATUS } from '../texte';
-import { buildSampleTemplate, exportDefault, exportWithTemplate } from './excel';
+import { excel } from './anbindung';
+import { buildSampleTemplate, exportDefault } from './excel';
 import { buildGrzContext } from './exportData';
 
 async function lesen(data: Uint8Array) {
@@ -137,7 +138,7 @@ describe('GRZ-Excel', () => {
     ws.getCell('B3').value = '{{raum[aufenthalt].name}}';
     ws.getCell('A4').value = '{{/geschoss}}';
     ws.getCell('A5').value = '{{lageplan[teil].name}}';
-    const out = await lesen(await exportWithTemplate(new Uint8Array(await wb.xlsx.writeBuffer()), projekt()));
+    const out = await lesen(await excel.exportWithTemplate(new Uint8Array(await wb.xlsx.writeBuffer()), projekt()));
     const e = out.getWorksheet('Eigen')!;
     expect(String(e.getCell('A1').value)).toMatch(/^GFZ 0,\d+ bei II Vollgeschossen, EG 135 m²$/);
     expect(e.getCell('A2').value).toBe('DG');
@@ -235,7 +236,7 @@ describe('GRZ-Excel', () => {
         'GR II absolut (§ 19 Abs. 4 S. 2)': n.gr2Absolut && STATUS[n.gr2Absolut.status].label,
         'GF (absolut)': n.gfAbsolut && STATUS[n.gfAbsolut.status].label,
       };
-      for (const datei of [await exportDefault(p), await exportWithTemplate(muster, p)]) {
+      for (const datei of [await exportDefault(p), await excel.exportWithTemplate(muster, p)]) {
         const ws = (await lesen(datei)).getWorksheet('GRZ GFZ')!;
         for (const [zeile, soll] of Object.entries(f.erwartet)) {
           expect(app[zeile], `${f.name}: ${zeile} (App)`).toBe(soll);

@@ -223,6 +223,26 @@ describe('Ablage im Ordner des aktiven Antrags', () => {
     expect(antragsordner('C:\\Anträge')).toBe('Anträge');
   });
 
+  it('beachtet den abweichenden Antragsordner des Projekts (Abschnitt „ablage“ der Projektdatei, gepflegt in PERMIO)', async () => {
+    const p = readProjectFile(fs.eintraege.get(OAP)!);
+    p.meta.antrag = { name: 'BAUA 2' };
+    await useKataster.getState().aendern({ ziel: 'antrag' });
+    const ziel = async (ablage: unknown) => {
+      fs.setze(OAP, writeArchive({ ...p, erweiterungen: { ...p.erweiterungen, ablage } } as typeof p));
+      await useKataster.getState().projektWaehlen(ORDNER, 'BS9');
+      return useKataster.getState().zielOrdner();
+    };
+    await pfadSpeichern('ablage.permio.antragsordner', 'Anträge');
+    try {
+      expect(await ziel({ antragsordner: 'Behörden\\Bauamt' })).toBe('Behörden/Bauamt/BAUA 2');
+      // ohne bzw. mit unbrauchbarer Abweichung gilt die Einstellung des Büros
+      expect(await ziel({ namensvorlage: '{Name}' })).toBe('Anträge/BAUA 2');
+      expect(await ziel({ antragsordner: '..' })).toBe('Anträge/BAUA 2');
+    } finally {
+      await pfadSpeichern('ablage.permio.antragsordner', undefined);
+    }
+  });
+
   it('säubert den Antragsnamen aus der Projektdatei: kein „/“ oder „..“ führt aus dem Antragsordner', async () => {
     const p = readProjectFile(fs.eintraege.get(OAP)!);
     await useKataster.getState().aendern({ ziel: 'antrag' });

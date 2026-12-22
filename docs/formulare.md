@@ -26,15 +26,16 @@ Unveränderte bleibt Byte für Byte erhalten. Was sich nicht verlustfrei zurück
   **Antragsdaten** (nur für den aktiven Antrag: Status, Antragsmerkmale, Antragsumfang – siehe unten); darunter
   rollt der Rest ab „Formulare“. Aufbau: Dokument › Antrag › Projekt.
 - **Werkzeugleiste** (gemeinsamer Baustein `Werkzeugleiste`, design.md „Kopf- und Werkzeugleisten“): sichtbar bleibt,
-  was man ständig braucht – links „Datei ▾“ (Daten aktualisieren …, Speichern unter …, Exportieren › PDF … – derselbe
-  Export wie der Hauptknopf –, Drucken …; in der Web-Version Formular öffnen …), „Speichern“ (mit Punkt bei
-  ungespeicherten Änderungen) mit ↶ ↷, der Umschalter **Formular | Felder**, Zoom und „Ansicht ▾“ (Gliederung, Verlauf
-  der Eingaben als Schalter); rechts der Status (zuerst „n Felder geändert“, dann Kennung und Stand; gekürzt, der volle
-  Text samt „lokal gesichert“ im Tooltip), „Suchen …“ (<kbd>Strg</kbd>+<kbd>K</kbd>) und der Hauptknopf **„Als PDF
+  was man ständig braucht – links „Datei ▾“ (Reihenfolge wie in allen Apps: Öffnen … – <kbd>Strg</kbd>+<kbd>O</kbd>, führt
+  zur Projektübersicht –, Speichern unter …, Daten aktualisieren …, Neues Dokument aus Vorlage …, Exportieren › PDF … –
+  derselbe Export wie der Hauptknopf –, Drucken …), „Speichern“ (mit Punkt bei ungespeicherten Änderungen) mit ↶ ↷, der Umschalter **Formular | Felder**, Zoom und „Ansicht ▾“ (Gliederung, Verlauf
+  der Eingaben als Schalter); rechts der Status (zuerst „n Felder geändert“, dann Kennung, Stand und
+  „lokal gesichert“; gekürzt, der volle Text im Tooltip), „Suchen …“ (<kbd>Strg</kbd>+<kbd>K</kbd>) und der Hauptknopf **„Als PDF
   exportieren …“** (<kbd>Strg</kbd>+<kbd>E</kbd>), zuletzt „Mehr“ (⋯) mit „Formular einrichten“, „Manuelle
   Überschreibungen ignorieren“ und „Adressbuch …“; „Einstellungen …“ (Strg+,) steht als letzter Punkt in „Datei“. In
   schmalen Fenstern kürzt sich zuerst der Status (bis auf eine Mindestbreite), dann wandern „Suchen …“, Zoom und
-  „Ansicht“ ins Menü „Mehr“. In den Projektdaten: „Projektdaten speichern“ mit ↶ ↷; „Änderungen verwerfen“ steht in
+  „Ansicht“ ins Menü „Mehr“. In den Projektdaten speichert
+  „Speichern“ die Projektkarte; „Änderungen verwerfen“ steht in
   „Mehr“.
 - **Zuletzt bearbeitet:** Rechts an jedem Formular der Navigation und an jeder Datei im Projektordner (Ordner und
   Ansicht „Antrag“) steht kurz, wann zuletzt geändert wurde („heute 14:30“, „gestern 09:05“, „03.03.“) – beim Formular
@@ -97,7 +98,7 @@ Unveränderte bleibt Byte für Byte erhalten. Was sich nicht verlustfrei zurück
   passenden Quellen auf, Enter öffnet den ersten Treffer. Rechtsklick: Ordner zeigen, Pfad kopieren, aus
   „Zuletzt geöffnet“ entfernen. Von überall sucht <kbd>Strg</kbd>+<kbd>K</kbd> (Schnellwahl) direkt.
 - **Formulare:** die Formulare des Projekts, ohne die alten Fassungen in `_archiv`. 🔒 heißt: anderswo geöffnet.
-  ● heißt: nicht gespeicherte Eingaben.
+  Ein Punkt neben dem Namen heißt: nicht gespeicherte Eingaben.
 - **Formular hinzufügen** (＋ über den Formularen): Auswahl aus dem Vorlagenordner (Einstellungen › Antrag &
   Export) und den Formularen der anderen FORMA-Projekte – je Formular (Name ohne Nummer und Jahr) eins: aus dem
   Vorlagenordner, sonst der neueste Stand. Angelegt wird eine Kopie mit geleerten Eingaben (schreibgeschützte
@@ -152,9 +153,9 @@ Unveränderte bleibt Byte für Byte erhalten. Was sich nicht verlustfrei zurück
   „destroy is not a function“ (Chromium/WebView2 liefert bei `scrollIntoView` ein Promise) abgesichert
   (`gesetz.ui.test.ts`).
 - **Gliederung:** eigene Seitenkarte direkt am Formular („Inhalt des Formulars“ – getrennt von der Navigation
-  links): Seiten und Abschnitte mit Füllstand (z. B. 3/5, ✓ wenn vollständig) und Balken für
+  links): Seiten und Abschnitte mit Füllstand (z. B. 3/5, Haken, wenn vollständig) und Balken für
   das ganze Formular; ein Klick springt hin. Zeigt man auf einen Eintrag, werden seine Felder im Formular wie mit
-  dem Textmarker hervorgehoben. Über den Pfeil rechts klappt ein Abschnitt seine einzelnen Angaben auf (mit ✓ für
+  dem Textmarker hervorgehoben. Über den Pfeil rechts klappt ein Abschnitt seine einzelnen Angaben auf (mit Haken für
   ausgefüllte), auch sie springen und heben hervor. Ein- und ausblenden über „Ansicht › Gliederung“ in der Werkzeugleiste.
   Gezählt wird in Einheiten: jedes Textfeld für sich, Kästchen einer Zeile gemeinsam als eine Auswahl, eigene
   Gruppen als eine Angabe. Abschnitte, die nur aus einer Nummer bestehen („2.“), bekommen den Text daneben dazu
@@ -187,7 +188,7 @@ Unveränderte bleibt Byte für Byte erhalten. Was sich nicht verlustfrei zurück
   oder **ungeklärt** sein, weil sie an einem Antragsmerkmal hängt, das noch nicht festgelegt ist. Ein fehlendes Merkmal
   lässt nichts entfallen (Fail-safe, `bedingung.ts`: dreiwertige Auswertung; ein sicheres „nein“ der übrigen Teile
   entscheidet trotzdem). Ungeklärte Angaben zählen im Füllstand wie erforderliche; Gliederung und Kopf zeigen sie
-  zusätzlich gelb („2 ungeklärt“, die Erklärung im Tooltip), ✓ und voller Balken erscheinen erst, wenn nichts mehr fehlt.
+  zusätzlich gelb („2 ungeklärt“, die Erklärung im Tooltip), der Haken und der volle Balken erscheinen erst, wenn nichts mehr fehlt.
   Am Feld sind sie gelb hinterlegt, das Info-Symbol sagt „Ungeklärt – hängt ab von: Gebäudeart (nicht festgelegt)“ /
   „Erforderlich, bis Gebäudeart festgelegt ist.“ Im Antragsumfang bekommen Dokumente mit fehlendem Merkmal den normalen
   Status, nie „nicht erforderlich“. Ein Abschnitt heißt „entfällt“, wenn seine Bedingung sicher nicht zutrifft oder
@@ -333,7 +334,7 @@ Anschrift, wie sie in Formularen steht.
   Aufbau), sonst für diese Gruppe – jeweils in allen Projekten. „n Einträge ausgeblendet – zeigen“ unter der Gruppe
   zeigt sie gedämpft wieder und lässt sie einblenden. Einträge mit ungespeicherten Änderungen bleiben sichtbar.
   Ausgeblendete Einträge befüllen die Formulare weiter.
-- **Werkzeugleiste:** „Projektdaten speichern“ (<kbd>Strg</kbd>+<kbd>S</kbd>) mit ↶ ↷ (<kbd>Strg</kbd>+<kbd>Z</kbd> /
+- **Werkzeugleiste:** „Speichern“ (<kbd>Strg</kbd>+<kbd>S</kbd>) mit ↶ ↷ (<kbd>Strg</kbd>+<kbd>Z</kbd> /
   <kbd>Strg</kbd>+<kbd>Y</kbd>); „Änderungen verwerfen“ steht in „Mehr“ (lässt sich rückgängig machen). Ungespeicherte Änderungen bleiben
   lokal gesichert, auch über Neustarts. Geänderte Einträge sind orange markiert, der Pfeil am Eintrag setzt einen zurück.
 - **Auswahllisten und Optionen** wie in FORMA (Anrede, Land, Bodenklasse, Neigung …), Kästchen gesammelt unter einem
@@ -402,7 +403,8 @@ Anschrift, wie sie in Formularen steht.
   zwischen den angezeigten Pfaden und nur den Dokumenten im Ordner der aktiven Antragsfassung (z. B. `TÖB/BAUA 2`).
   Alle Zeilen sind gleich hoch (wie mit Unterzeile), eingerückt, die Knöpfe mit Abstand.
   Oben steht „n von m bereit“ mit Balken (dazu, wie viele Dokumente des Antragsumfangs dort noch fehlen), darunter je
-  Datei ein Zeichen: ✓ bereit, ○ noch nicht bereit, ! Namensformat passt nicht, ↻ nach dem Markieren geändert.
+  Datei ein Zeichen: Haken = bereit, leerer Kreis = noch nicht bereit, Warndreieck = Namensformat passt nicht,
+  Kreispfeil = nach dem Markieren geändert.
   **Bereit markiert man von Hand** (Klick auf das Zeichen oder Rechtsklick) – das steht je Fassung in der
   Projektdatei (.oap) und gilt für alle im Büro. Wird die Datei danach geändert, gilt sie nicht mehr als bereit.
   Bereit sein können nur Dateien im **Namensformat `<Projektcode> <Antragsart> <JJMMTT> …`**, z. B.
@@ -1055,7 +1057,7 @@ Programm öffnen“). Bearbeitet wird so, dass alles, was nicht geändert wurde,
 - Ist eine Datei in **Excel oder Word geöffnet** (Besitzerdatei `~$…`), wird sie nur angezeigt. Hat jemand sie
   **seit dem Öffnen geändert**, wird nicht gespeichert – „Neu laden“ liest die neue Fassung, die eigenen
   Bearbeitungen in Excel und Word bleiben als Entwurf erhalten (bis zum Schließen der App; die Datei ist in der
-  Seitenleiste mit ● markiert).
+  Seitenleiste mit einem Punkt markiert).
 - **Ungespeicherte Bearbeitungen in Dokumenten** gelten nur für diese Sitzung: Die Titelleiste zeigt dann ●, und beim
   Beenden bzw. vor einem Update fragt die App nach. Eingaben in einer **PDF** hält nur die Ansicht – wer sie verlässt
   (andere Ansicht, anderes Dokument, Formular oder Projekt, „Neu laden“), wird gefragt: „Speichern / Nicht speichern /
@@ -1117,9 +1119,10 @@ genauso:
 
 ### Einstellungen sichern und übertragen
 
-Die Einstellungen liegen im Speicher der App auf diesem Rechner. Unter **Einstellungen › PERMIO › Einstellungen
-exportieren / importieren** lassen sie sich als JSON-Datei exportieren (`PERMIO-Einstellungen JJMMTT.json`; bis 0.42 `Formulare-Einstellungen …`) und wieder einspielen – zum
-Sichern, für einen anderen Rechner oder für Kolleginnen und Kollegen. Entwürfe, Verlauf und Formularinhalte
+Die Einstellungen fürs Büro liegen im gemeinsamen Einstellungsspeicher (siehe „Zentrale Einstellungen“), die Ansicht
+auf diesem Rechner. Unter **Einstellungen › PERMIO › Einstellungen exportieren / importieren** lassen sie sich als
+JSON-Datei exportieren (`PERMIO-Einstellungen JJMMTT.json`; bis 0.42 `Formulare-Einstellungen …`) und wieder einspielen –
+zum Sichern oder für ein anderes Büro. Dateien früherer Versionen bleiben lesbar. Entwürfe, Verlauf und Formularinhalte
 gehören nicht dazu.
 
 | Bereich | Schlüssel | beim Einspielen |
@@ -1130,20 +1133,23 @@ gehören nicht dazu.
 | Anträge und Export (Antragsarten, Ziel) | `formulare:export` | ersetzt |
 | Anträge und Export: Abweichungen je Projekt | `formulare:export-projekte` | ergänzt – gleiche Projekte ersetzt |
 | Eigene Ansicht der Projektdaten | `formulare:ansicht:projektkarte` | ersetzt |
-| Früher gemerkte Adressen | `formulare:stammdaten` | ersetzt |
-| Ordner, angezeigte Pfade, Projektdatei, Ansicht | `formulare:einstellungen` | ersetzt – zunächst nicht angehakt (Pfade dieses Rechners) |
+| Eigene Adressen des Adressbuchs | `formulare:adressen` | ergänzt – gleiche Adressen ersetzt |
+| Früher gemerkte Adressen (nur in alten Dateien) | `formulare:stammdaten` | ergänzt das Adressbuch |
+| Ordner, angezeigte Pfade, Vorgaben je Rolle, gewählte Projektdateien | `formulare:vorgaben` (bis 0.67 in `formulare:einstellungen`) | ersetzt – zunächst nicht angehakt |
+| Ansicht (Zoom, Gliederung, ausgeblendete Karten …) | `formulare:einstellungen` | ersetzt – zunächst nicht angehakt |
 
 Beim Einspielen zeigt die App, was in der Datei steht, und übernimmt nur die angehakten Bereiche. Gliederungen
-werden dabei geprüft; Ungültiges fällt weg. Die Datei hat die Form
+werden dabei geprüft; Ungültiges fällt weg. Lassen sich die gemeinsamen Einstellungen nicht speichern (Notbetrieb,
+Datei gesperrt), wird nichts eingespielt. Die Datei hat die Form
 `{ "art": "formulare-einstellungen", "version": 1, "app": "0.11.0", "erstellt": "…", "daten": { "<Schlüssel>": … } }`
 und eignet sich auch als Vorlage für die Vorgaben der App.
 
 ### Web-Version
 
 Ohne Desktop-App gibt es keinen Zugriff auf Ordner: Die Web-Version öffnet ein einzelnes Formular über den
-Dateidialog, und „Herunterladen“ liefert die geänderte Fassung als Datei („heruntergeladen als … – bitte die neue
+Dateidialog, und „Speichern“ lädt die geänderte Fassung als Datei herunter („heruntergeladen als … – bitte die neue
 Datei weiterverwenden“). Sperrdateien, Projektkarte und Projektordner gibt es dort nicht; deshalb führt auch kein
-Knopf in die Projektkarte (ohne Projekt bliebe sonst nur „Formular öffnen …“). Entwurf und Verlauf hängen an Name **und**
+Knopf in die Projektkarte (ohne Projekt bliebe sonst nur „Öffnen …“). Entwurf und Verlauf hängen an Name **und**
 Inhalt der Datei – zwei verschiedene „Bauantrag.frmsjf“ vermischen sich nicht. Eingaben früherer Versionen (nur unter dem
 Namen gemerkt) kommen nach Rückfrage („Frühere Eingaben übernehmen?“).
 
@@ -1376,9 +1382,7 @@ Dialog („Einstellungen von PERMIO …“ im Menü „Mehr“) ist entfallen; s
 | Projektdatei (.oap)                             | Seite PERMIO (Anzeige; der Pfad steht auf „Pfade und Benennung“)                         |
 | Sichern & Übertragen                            | Seite PERMIO › Einstellungen exportieren / importieren                                   |
 
-Alles auf der Seite gilt erst mit „Übernehmen“ (Entwurf in `einstellungsEntwurf.ts`, geschrieben mit den bisherigen
-Settern – Speicherorte und Schlüssel wie `formulare:export`, `formulare:katalog`, `formulare:vorlagen`,
-`formulare:merkmale`, `formulare:einstellungen`, `formulare:profile` bleiben, nichts muss umziehen). Ausnahmen, die sofort
+Alles auf der Seite gilt erst mit „Übernehmen“ (Entwurf in `einstellungsEntwurf.ts`, in einem Schritt geschrieben – ganz oder gar nicht). Ausnahmen, die sofort
 wirken: „Aus den Projektdaten einlesen“ (liest Daten, keine Einstellung) und „Einstellungen importieren“ (gesperrt,
 solange die Seite ungespeicherte Änderungen hat). Im Notbetrieb ist die ganze Seite gesperrt. Antragsordner, Namensvorlage exportierter PDFs, fester Zielordner,
 Vorlagenordner der leeren Formulare und der Ort neuer Projektdateien stehen auf der Seite „Pfade und Benennung“ – im
@@ -1386,3 +1390,19 @@ gemeinsamen Speicher statt wie bisher je Rechner; alte Werte werden übernommen 
 Rechnern fragt die Seite). Berechnungen als externe Antragsdokumente sucht PERMIO in den Berechnungsordnern von
 QUADRIO, TERRIO und NUMIO und in zusätzlich eingestellten Ordnern. Abweichungen je Projekt bleiben im Projekt. Siehe
 [suite.md](suite.md#einstellungen-aller-apps).
+
+**Wo was liegt** (`formulareKonfig.ts`):
+
+| Angabe | Ort |
+| --- | --- |
+| Gliederungen, Antragsmerkmale, Antragsdokumente, Antragsvorlagen, Antragsarten, Ziel, Formularordner, angezeigte Pfade, Vorgaben je Rolle, gewählte Projektdateien, eigene Adressen, zugeordnete Projektordner | gemeinsam: `formulare.json` im Konfigurationsordner (`profile`, `merkmale`, `katalog`, `antragsvorlagen`, `antrag`, `projektordner`, `vorgabeAuswahl`, `rollenVorgaben`, `oapWahl`, `adressen`, `ordnerWahl`) |
+| „Export für …“ (abweichende Ablage eines Projekts) | Projektdatei (`.oap`), Abschnitt `ablage` (`@core/projektAblage`) – für alle Rechner und lesbar für andere Apps; ohne Projektdatei vorläufig auf diesem Rechner |
+| Ansicht (Zoom, Gliederung, Favoriten …), Entwürfe, Verlauf | auf diesem Rechner, Schlüssel `formulare:…` |
+
+Bis 0.67 lagen die Angaben fürs Büro je Rechner im lokalen Speicher. Sie werden beim Start einmal übernommen
+(`bueroUebernahme.ts`), der alte Eintrag bleibt stehen: Fehlt etwas gemeinsam, kommt es dazu – je Formular, Merkmal,
+Dokument und Vorlage. Steht dort etwas anderes, gilt das Gemeinsame, und **Einstellungen › Allgemein** nennt die
+Unterschiede zur Entscheidung; fachliche Angaben (Bedingungen, Merkmale, Gliederungen) führt PERMIO nie still zusammen.
+Formularordner werden vereinigt, gemerkte Adressen ins Adressbuch aufgenommen. Weicht die frühere Ablage dieses Rechners
+von der in der Projektdatei ab, fragt „Export für …“. Bis die gemeinsamen Einstellungen gelesen sind, schreibt PERMIO
+nichts; im Notbetrieb sind die Seite PERMIO, „Formular einrichten“ und das Adressbuch nur lesbar.

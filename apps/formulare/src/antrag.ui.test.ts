@@ -7,8 +7,8 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { VORGABE_EXPORT, einstellungenAus, jjmmtt, tagVon } from './antrag';
-import { VORGABE_MERKMALE } from './bedingung';
+import { VORGABE_EXPORT, einstellungenAus } from './antrag';
+import { VORGABE_MERKMALE } from '@core/bedingung';
 import { aktiveFassung, exportVorschlag, istArchiv, useAntrag, wechselLaeuft, type SchreibInfo } from './antragStore';
 import { ausstehendAbwarten, laufendeSchreibvorgaenge } from './ausstehend';
 import { SpeicherDateisystem } from './dateisystem';
@@ -16,16 +16,19 @@ import { cp1252Schreiben } from './forma/cp1252';
 import { felderDerSeite } from './forma/felder';
 import { parseFormular } from './forma/formular';
 import { formularPdf } from './forma/pdf';
-import { pdfjs } from './dokumente/pdf';
+import { pdfjs } from '@core/platform/pdfjs';
 import { useAufgeklappt } from './components/ProjektUebersicht';
-import { entwurfVon, formularLokalVerschieben, formularOrdner, hatEntwurf, useFormulare } from './store';
+import { formulareKonfigNeuLaden, mitFeld } from './formulareKonfig';
+import { bueroAendern, entwurfVon, formularLokalVerschieben, formularOrdner, hatEntwurf, useFormulare } from './store';
 import { verknuepfen as dateiVerknuepfen } from './dateiAktionen';
 import { formularePunkte } from './components/Antrag';
 import { dateiMenue } from './components/AblageBaum';
 import { VORGABE_NAMENSSCHEMA } from '@core/namensschema';
 import { readProjectFile, writeArchive } from '@core/archive';
+import { projektAblageVon } from '@core/projektAblage';
 import { createProject, leereMeta } from '@core/model';
 import { zeitKurz } from './zeit';
+import { heuteIso, jjmmtt } from '@core/datum';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,6 +48,8 @@ const antragIn = (name?: string) => {
   const a = abschnitt() as { antraege?: Record<string, Record<string, unknown>> } | undefined;
   return a?.antraege?.[name ?? useAntrag.getState().projektdatei!.ansicht!];
 };
+/** Feld der gemeinsamen Einstellungen, wie es geschrieben ist */
+const zentral = (feld: string) => JSON.parse(localStorage.getItem('arch-tools:konfig:formulare') ?? '{}')[feld];
 const KATALOG = [
   { id: 'muster', titel: 'Musterformular', art: 'intern' as const, formular: 'Muster', vorgewaehlt: true },
   { id: 'bauantrag', titel: 'Bauantrag', art: 'intern' as const, formular: 'Bauantrag', vorgewaehlt: true },
@@ -60,8 +65,10 @@ const VORLAGEN = [
 let ds: SpeicherDateisystem;
 let root: ReturnType<typeof createRoot> | null = null;
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  localStorage.setItem('arch-tools:konfig:allgemein', JSON.stringify({ oapPfad: 'Planung/Berechnungen/{nummer}.oap' }));
+  await formulareKonfigNeuLaden();
   ds = new SpeicherDateisystem({ benutzer: 't.test', computer: 'HELEN', prozess: 4242 });
   ds.dateien.set('C:/FORMA/BS9/001-Muster.frmsjf', MUSTER);
   ds.dateien.set('C:/FORMA/BS9/sj_office.ini', cp1252Schreiben('[Allgemeines]\r\nText=Musterstraße 9\r\n\r\n'));
@@ -121,7 +128,8 @@ const dialogMit = (name: string) =>
 const warte = async () => {
   for (let i = 0; i < 4; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
 };
-const knopf = (host: Element, text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
+/** Knopf oder Zeile eines Baums (Kern-Baum: role="treeitem") */
+const knopf = (host: Element, text: string) => [...host.querySelectorAll('button, [role="treeitem"]')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
 const knopfGenau = (host: Element, text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
 /** Navigation: rechte Hälfte des Knopfs „Projektdaten | Antragsdaten“ */
 const antragsdaten = (host: Element) => host.querySelectorAll<HTMLButtonElement>('.fo-daten .fo-eintrag-karte')[1];
@@ -201,18 +209,22 @@ describe('Antragsfassung und Export', () => {
     ds.ordner.add(`${PROJEKT}/Fachplanung`);
     const host = await projektBS9();
     await klick(knopfGenau(host, 'Ordner'));
-    const oben = () => [...host.querySelectorAll('.fo-baum[role="tree"] > li[data-ordner]')].map((li) => li.getAttribute('data-ordner'));
-    const zeile = (name: string) => host.querySelector<HTMLButtonElement>(`.fo-baum[role="tree"] > li[data-ordner="${name}"] .fo-baum-zeile`)!;
+    const zeilen = () => [...host.querySelectorAll<HTMLElement>('.fo-ablage-baum [role="treeitem"][aria-level="1"]')];
+    const oben = () => zeilen().map((z) => z.dataset.knoten);
+    const zeile = (name: string) => zeilen().find((z) => z.dataset.knoten === name)!;
     expect(oben()).toEqual(['Fachplanung', 'Planung', 'TÖB']);
     // Tastatur
     act(() => void zeile('TÖB').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })));
     await warte();
     expect(oben()).toEqual(['Fachplanung', 'TÖB', 'Planung']);
     expect(useFormulare.getState().ordnerReihenfolge['']).toEqual(['fachplanung', 'töb', 'planung']);
-    // Ziehen: „Fachplanung“ nach unten ans Ende
+    // Ziehen: „Fachplanung“ nach unten ans Ende (auf die untere Hälfte von „Planung“)
+    document.elementFromPoint = () => zeile('Planung');
+    zeile('Planung').getBoundingClientRect = () => new DOMRect(0, 20, 200, 24);
     act(() => void zeile('Fachplanung').dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 0, clientY: 0, bubbles: true })));
     act(() => void window.dispatchEvent(new PointerEvent('pointermove', { clientX: 0, clientY: 40 })));
-    expect(host.querySelector('li[data-ordner="Fachplanung"]')!.getAttribute('data-ziehen')).toBe('quelle');
+    expect(zeile('Fachplanung').getAttribute('data-ziehen')).toBe('quelle');
+    expect(zeile('Planung').getAttribute('data-ziehen')).toBe('danach');
     act(() => void window.dispatchEvent(new PointerEvent('pointerup', { clientX: 0, clientY: 40 })));
     await warte();
     expect(oben()).toEqual(['TÖB', 'Planung', 'Fachplanung']);
@@ -221,12 +233,12 @@ describe('Antragsfassung und Export', () => {
     act(() => void zeile('TÖB').dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 0, clientY: 0, bubbles: true })));
     act(() => void window.dispatchEvent(new PointerEvent('pointerup', { clientX: 0, clientY: 0 })));
     await klick(zeile('TÖB'));
-    expect(host.querySelector('li[data-ordner="TÖB"]')!.getAttribute('aria-expanded')).toBe('true');
+    expect(zeile('TÖB').getAttribute('aria-expanded')).toBe('true');
   });
 
   it('die Seitenleiste zeigt neue Dateien: nach dem Export sofort, von außen beim Zurückkommen ins Fenster', async () => {
     const host = await projektBS9();
-    const baum = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('.fo-baum-zeile')].find((b) => b.querySelector('.fo-baum-name')?.textContent === name);
+    const baum = (name: string) => [...host.querySelectorAll<HTMLElement>('.fo-ablage-baum [role="treeitem"]')].find((z) => z.getAttribute('aria-label') === name);
     // der Ordner der aktiven Fassung ist im Projektordner-Baum aufgeklappt
     await klick(baum('TÖB')!);
     await klick(baum('BAUA 2')!);
@@ -279,12 +291,12 @@ describe('Antragsfassung und Export', () => {
     expect(host.querySelector('.an-fassung')?.textContent).toContain('BAUA 3');
   });
 
-  it('alte Abweichungen je Projekt nur mit „Phase“ entfallen beim Lesen – auch im Speicher', async () => {
-    localStorage.setItem('formulare:export-projekte', JSON.stringify({ BS9: { phase: 'EP' }, HVO: { phase: 'EP', zielpfad: 'TÖB/Formulare' } }));
-    act(() => useAntrag.getState().einstellungenNeuLesen());
-    await warte();
-    expect(useAntrag.getState().ueberschreibungen).toEqual({ HVO: { zielpfad: 'TÖB/Formulare' } });
-    expect(JSON.parse(localStorage.getItem('formulare:export-projekte')!)).toEqual({ HVO: { zielpfad: 'TÖB/Formulare' } });
+  it('alte Abweichungen je Projekt nur mit „Phase“ entfallen beim Lesen', async () => {
+    localStorage.setItem('formulare:export-projekte', JSON.stringify({ BS9: { phase: 'EP' } }));
+    await projektBS9();
+    expect(useAntrag.getState().ueberschreibungen).toEqual({});
+    expect(useAntrag.getState().ablageKonflikt).toBeNull();
+    expect(projektAblageVon(readProjectFile(ds.dateien.get(OAP)!))).toBeNull();
   });
 });
 
@@ -304,8 +316,8 @@ describe('Antragsumfang und Vollständigkeit', () => {
       ['Bauantrag', 'fehlt'],
       ['Lageplan', 'offen'],
     ]);
-    const punkt = host.querySelector('.nav-eintrag:not(.fehlt) .nav-symbol .st-punkt')!;
-    expect(punkt.className).toContain('unvollstaendig');
+    const punkt = host.querySelector('.nav-eintrag:not(.fehlt) .nav-symbol .statuspunkt')!;
+    expect(punkt.getAttribute('data-status')).toBe('unvollstaendig');
     const fehlt = host.querySelector<HTMLButtonElement>('.nav-eintrag.fehlt')!;
     expect(fehlt.textContent).toContain('Bauantrag');
 
@@ -457,7 +469,7 @@ describe('Antragsumfang und Vollständigkeit', () => {
     const d = useAntrag.getState().dokumente[0];
     expect(d.status).toBe('aktuell');
     expect(d.datei?.pfad).toMatch(/^BS9 BAUA \d{6} Musterformular\.pdf$/);
-    expect(host.querySelector('.nav-symbol .st-punkt')!.className).toContain('aktuell');
+    expect(host.querySelector('.nav-symbol .statuspunkt')!.getAttribute('data-status')).toBe('aktuell');
   });
 });
 
@@ -707,10 +719,10 @@ describe('Bedingungen: Antragsmerkmale und Felder', () => {
     await warte();
     expect(memo2().classList.contains('entfaellt')).toBe(false);
     expect(gl(host).querySelector('.fo-gl-zahl')!.textContent).toBe('4/5');
-    // alles ausgefüllt: ✓ als Zähler in der Variante .ok
+    // alles ausgefüllt: Haken als Zähler in der Variante .ok
     act(() => s.wertSetzen(s.offen!.felder[0].find((f) => f.name === 'Memo2')!, 'Musterstraße 1'));
     await warte();
-    expect(gl(host).querySelector('.fo-gl-zahl')!.textContent).toBe('✓');
+    expect(gl(host).querySelector('.fo-gl-zahl')!.getAttribute('aria-label')).toBe('vollständig ausgefüllt');
     expect(gl(host).querySelector('.fo-gl-zahl')!.className).toBe('marke pille fo-gl-zahl ok');
   });
 
@@ -775,9 +787,9 @@ describe('Formular hinzufügen', () => {
     await klick(host.querySelector<HTMLButtonElement>('button[aria-label="Formular hinzufügen …"]')!);
     await warte();
     const dialog = dialogMit('Formular hinzufügen')!;
-    const zeilen = [...dialog.querySelectorAll('.fh-zeile')];
+    const zeilen = [...dialog.querySelectorAll('.fh-liste .list-btn')];
     // je Formular nur eins: der neueste Stand (2026), Musterformulare aus H24 nicht doppelt
-    expect(zeilen.map((z) => z.querySelector('strong')!.textContent)).toEqual(['Bauantrag']);
+    expect(zeilen.map((z) => z.querySelector('.kuerzen')!.textContent)).toEqual(['Bauantrag']);
     expect(zeilen[0].textContent).toContain('003-Bauantrag (2026).frmsjf');
     await klick(zeilen[0] as HTMLElement);
     await klick(knopf(dialog, 'Hinzufügen'));
@@ -988,15 +1000,15 @@ describe('Antragsvorlagen und Reihenfolge', () => {
     expect(useAntrag.getState().katalog.map((k) => k.id)).toEqual(['muster', 'bauantrag', 'lageplan']);
     expect(host.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toContain('geändert');
 
-    // „Übernehmen“ schreibt alles unter die bisherigen Schlüssel (und damit auch in die Einstellungsdatei)
+    // „Übernehmen“ schreibt alles in die gemeinsamen Einstellungen (formulare.json)
     await klick(knopfGenau(host, 'Übernehmen'));
     await warte();
     expect(document.querySelector('.einst')).toBeNull();
     expect(useAntrag.getState().katalog.map((k) => k.id)).toEqual(['bauantrag', 'muster', 'lageplan']);
     expect(useAntrag.getState().vorlagen.map((v) => v.name)).toEqual(['Bauantrag', 'Neue Vorlage', 'Bauvoranfrage']);
     expect(useAntrag.getState().vorlagen.find((v) => v.id === 'bauva')!.dokumente).toEqual(['lageplan', 'bauantrag']);
-    expect(JSON.parse(localStorage.getItem('formulare:vorlagen')!)[1]).toMatchObject({ name: 'Neue Vorlage', art: 'DENK' });
-    expect(JSON.parse(localStorage.getItem('formulare:katalog')!).map((k: { id: string }) => k.id)).toEqual(['bauantrag', 'muster', 'lageplan']);
+    expect(zentral('antragsvorlagen')[1]).toMatchObject({ name: 'Neue Vorlage', art: 'DENK' });
+    expect(zentral('katalog').map((k: { id: string }) => k.id)).toEqual(['bauantrag', 'muster', 'lageplan']);
   });
 });
 
@@ -1029,7 +1041,7 @@ describe('Plansatz', () => {
     const fehlt = [...host.querySelectorAll('.fo-bereit-fehlt li')].map((l) => l.textContent);
     expect(fehlt).toEqual(['GP-03Lücke', 'GP-05 Ansichtennicht verschoben']);
     // der Statuspunkt sagt, was mit dem Plan ist (nicht „nicht vollständig ausgefüllt“)
-    expect([...host.querySelectorAll('.fo-bereit-fehlt li .st-punkt')].map((p) => p.getAttribute('aria-label'))).toEqual([
+    expect([...host.querySelectorAll('.fo-bereit-fehlt li .statuspunkt')].map((p) => p.getAttribute('aria-label'))).toEqual([
       'Lücke – diese Nummer fehlt in der fortlaufenden Nummerierung',
       'nicht verschoben – liegt erst in der Quelle',
     ]);
@@ -1063,7 +1075,7 @@ describe('Plansatz', () => {
     // im Antragsordner steht statt der Phase die Antragsart – so kann der Plan nicht bereit sein
     expect(zeile().classList.contains('name')).toBe(true);
     expect(zeile().textContent).toContain('Namensformat passt nicht');
-    await rechtsklick(zeile().querySelector('.fo-baum-zeile')!);
+    await rechtsklick(zeile().querySelector('.list-btn')!);
     await klick(menuePunkt('Umbenennen nach Namensformat'));
     const feld = host.querySelector<HTMLInputElement>('.modal.rf input')!;
     expect(feld.value).toBe('BS9 BAUA 261111 GP-01 Grundriss EG.pdf');
@@ -1168,7 +1180,7 @@ describe('Projektordner, Ansicht „Antrag“: Dokumente im Antragsordner mit Vo
     const zeile = (name: string) => [...ansicht().querySelectorAll('.fo-bereit-zeile')].find((z) => z.textContent?.includes(name))!;
     expect(ansicht().querySelector('.nav-ablage-name')!.textContent).toBe('TÖB/BAUA 2');
     // nur die Dokumente des Antragsordners, nicht BAUA oder Planung
-    expect([...ansicht().querySelectorAll('.fo-bereit-zeile .fo-baum-name')].map((n) => n.firstChild!.textContent)).toEqual(['BS9 BAUA 261110 01 Bauantrag.pdf', 'Lageplan vom Vermesser.pdf']);
+    expect([...ansicht().querySelectorAll('.fo-bereit-zeile .fo-bereit-name')].map((n) => n.firstChild!.textContent)).toEqual(['BS9 BAUA 261110 01 Bauantrag.pdf', 'Lageplan vom Vermesser.pdf']);
     expect(kopf()).toContain('0 von 2 bereit');
 
     // falscher Name: kann nicht bereit sein
@@ -1184,7 +1196,7 @@ describe('Projektordner, Ansicht „Antrag“: Dokumente im Antragsordner mit Vo
     expect((antragIn('BAUA 2')!.bereit as { datei: string }[]).map((b) => b.datei)).toEqual(['BS9 BAUA 261110 01 Bauantrag.pdf']);
 
     // Umbenennen nach Namensformat: Vorschlag mit Kürzel, Antragsart und Datum
-    await rechtsklick(falsch.querySelector('.fo-baum-zeile')!);
+    await rechtsklick(falsch.querySelector('.list-btn')!);
     await klick(menuePunkt('Umbenennen nach Namensformat'));
     const feld = host.querySelector<HTMLInputElement>('.modal.rf input')!;
     expect(feld.value).toMatch(/^BS9 BAUA \d{6} Lageplan vom Vermesser\.pdf$/);
@@ -1231,7 +1243,7 @@ describe('Projektordner, Ansicht „Antrag“: Quick-Add für Dateien ohne Dokum
     const host = await mitUmfang();
     const zeile = () => zeileIn(host, 'Brandschutzkonzept');
     expect(zeile().querySelector('.fo-bereit-unter')!.textContent).toBe('nicht im Antragsumfang');
-    expect(zeile().querySelector<HTMLElement>('.fo-baum-zeile')!.title).toContain(`${BSK} – nicht im Antragsumfang`);
+    expect(zeile().querySelector<HTMLElement>('.list-btn')!.title).toContain(`${BSK} – nicht im Antragsumfang`);
     const plus = zeile().querySelector<HTMLButtonElement>('.fo-aufnehmen')!;
     expect(plus.getAttribute('aria-label')).toBe(`${BSK} in den Antragsumfang aufnehmen`);
     expect(plus.getAttribute('aria-haspopup')).toBe('menu');
@@ -1260,7 +1272,7 @@ describe('Projektordner, Ansicht „Antrag“: Quick-Add für Dateien ohne Dokum
     const ohneDatei = useAntrag.getState().dokumente.filter((d) => d.status !== 'entfaellt' && !d.plansatz && !d.datei);
     expect(ohneDatei.length).toBeGreaterThan(0);
     const ziel = ohneDatei[0].eintrag;
-    await rechtsklick(zeileIn(host, 'Statik Teil 1.pdf').querySelector('.fo-baum-zeile')!);
+    await rechtsklick(zeileIn(host, 'Statik Teil 1.pdf').querySelector('.list-btn')!);
     expect(punktGenau('Als neues Dokument aufnehmen: „Statik Teil 1“')).toBeTruthy();
     await klick(punktGenau('Mit fehlendem Dokument verknüpfen'));
     const angeboten = [...document.querySelectorAll('.menue-punkt .menue-text')].map((t) => t.textContent);
@@ -1272,7 +1284,7 @@ describe('Projektordner, Ansicht „Antrag“: Quick-Add für Dateien ohne Dokum
     expect(useFormulare.getState().meldung).toEqual({ art: 'info', text: `„Statik Teil 1.pdf“ mit „${ziel.titel}“ verknüpft.` });
     expect(zeileIn(host, 'Statik Teil 1.pdf').querySelector('.fo-aufnehmen')).toBeNull();
     // der Name passt nicht zum Format (das steht unter dem Namen) – die Zuordnung nennt der Tooltip
-    expect(zeileIn(host, 'Statik Teil 1.pdf').querySelector<HTMLElement>('.fo-baum-zeile')!.title).toContain(`Statik Teil 1.pdf – ${ziel.titel}`);
+    expect(zeileIn(host, 'Statik Teil 1.pdf').querySelector<HTMLElement>('.list-btn')!.title).toContain(`Statik Teil 1.pdf – ${ziel.titel}`);
   });
 
   it('Tastatur: Enter öffnet das Untermenü mit Fokus darin, ↓ bleibt dort, ← führt zurück – kein falsches Aufnehmen', async () => {
@@ -1329,7 +1341,7 @@ describe('Projektordner, Ansicht „Antrag“: Quick-Add für Dateien ohne Dokum
     await warte();
     expect(plus().disabled).toBe(true);
     expect(plus().title).toBe('Der Antrag ist eingereicht und gesperrt – der Antragsumfang bleibt, wie er ist');
-    await rechtsklick(zeileIn(host, 'Brandschutzkonzept').querySelector('.fo-baum-zeile')!);
+    await rechtsklick(zeileIn(host, 'Brandschutzkonzept').querySelector('.list-btn')!);
     const punkt = punktGenau(AUFNEHMEN);
     expect(gesperrt(punkt)).toBe(true);
     expect(punkt.textContent).toContain('Antrag eingereicht');
@@ -1382,7 +1394,7 @@ describe('Sammelprojekt: Formulare aus dem Unterordner des aktiven Antrags und d
   // Formulare einer Liste – die Gruppe über ihre Überschrift (aria-labelledby), ohne Gruppen über das aria-label
   const namenIn = (host: HTMLElement, gruppe: string) => {
     const kopf = [...host.querySelectorAll('.nav-gruppe')].find((g) => g.textContent === gruppe);
-    const liste = kopf ? host.querySelector(`.nav-liste[aria-labelledby="${kopf.id}"]`) : host.querySelector(`.nav-liste[aria-label="${gruppe}"]`);
+    const liste = kopf ? host.querySelector(`.list[aria-labelledby="${kopf.id}"]`) : host.querySelector(`.list[aria-label="${gruppe}"]`);
     return liste ? [...liste.querySelectorAll('.nav-eintrag:not(.fehlt) .nav-text')].map((t) => t.textContent) : null;
   };
   const sammelprojekt = () => {
@@ -1443,10 +1455,10 @@ describe('Sammelprojekt: Formulare aus dem Unterordner des aktiven Antrags und d
     await klick(antragsdaten(host));
     await klick(knopf(host, 'Antragsumfang festlegen'));
     for (let i = 0; i < 3; i++) await warte();
-    const punkt = (name: string) => knopf(host, name).querySelector<HTMLElement>('.nav-symbol .st-punkt');
+    const punkt = (name: string) => knopf(host, name).querySelector<HTMLElement>('.nav-symbol .statuspunkt');
     // die Baubeschreibung ist keinem Dokument zugeordnet: Ampel aus dem Füllstand (3 von 5 – unvollständig)
     expect(useAntrag.getState().dokumente.some((d) => d.formular?.pfad === 'BS9/004-Baubeschreibung (2026).frmsjf')).toBe(false);
-    expect(punkt('004-Baubeschreibung')!.className).toBe('st-punkt unvollstaendig neben');
+    expect(punkt('004-Baubeschreibung')!.className).toBe('statuspunkt fehler neben');
     expect(punkt('004-Baubeschreibung')!.title).toBe('nicht im Antragsumfang von BAUA 2 · nicht vollständig ausgefüllt');
     expect(knopf(host, '004-Baubeschreibung').title).toContain('nicht im Antragsumfang von BAUA 2');
     // zugeordnete behalten ihre Ampel ohne Hinweis (oberste Ebene und Unterordner)
@@ -1470,7 +1482,7 @@ describe('Sammelprojekt: Formulare aus dem Unterordner des aktiven Antrags und d
     );
     await act(() => useAntrag.getState().laden());
     for (let i = 0; i < 3; i++) await warte();
-    const punkt = () => knopf(host, '004-Baubeschreibung').querySelector<HTMLElement>('.nav-symbol .st-punkt')!;
+    const punkt = () => knopf(host, '004-Baubeschreibung').querySelector<HTMLElement>('.nav-symbol .statuspunkt')!;
     expect(punkt().className).toContain('neben');
     await klick(host.querySelector<HTMLButtonElement>('.an-fassung-knopf')!);
     await klick(menuePunkt('BAUA'));
@@ -1486,8 +1498,8 @@ describe('Sammelprojekt: Formulare aus dem Unterordner des aktiven Antrags und d
     await klick(antragsdaten(host));
     await klick(knopf(host, 'Antragsumfang festlegen'));
     for (let i = 0; i < 3; i++) await warte();
-    expect(knopf(host, '001-Muster').querySelector('.st-punkt')).not.toBeNull();
-    expect(knopf(host, '004-Baubeschreibung').querySelector('.st-punkt')).toBeNull();
+    expect(knopf(host, '001-Muster').querySelector('.statuspunkt')).not.toBeNull();
+    expect(knopf(host, '004-Baubeschreibung').querySelector('.statuspunkt')).toBeNull();
     expect(useAntrag.getState().stammStatus).toEqual({});
   });
 
@@ -1639,7 +1651,7 @@ describe('Antragsunterlagen ansehen und alle Formulare exportieren', () => {
     const zaehler = () => ebene()!.querySelector('.vs-zaehler')!.textContent;
     expect(zaehler()).toBe('1 / 3');
     expect(ebene()!.querySelector('.vs-name')!.textContent).toBe('A Notiz.txt');
-    expect(ebene()!.textContent).toContain('keine Vorschau');
+    expect(ebene()!.textContent).toContain('Keine Vorschau');
     const taste = (key: string) => act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
     taste('ArrowRight');
     await warte();
@@ -1652,13 +1664,16 @@ describe('Antragsunterlagen ansehen und alle Formulare exportieren', () => {
     await klick([...ebene()!.querySelectorAll<HTMLButtonElement>('.vs-liste button')][0]);
     expect(zaehler()).toBe('1 / 3');
     // Zoom
-    const zoom = () => ebene()!.querySelector<HTMLSelectElement>('select[aria-label="Zoom"]')!.value;
-    expect(zoom()).toBe('0');
+    const zoom = () => ebene()!.querySelector('.zoomwahl [aria-label^="Zoom:"]')!.getAttribute('aria-label');
+    expect(zoom()).toBe('Zoom: Seitenbreite');
+    // von der Seitenbreite (hier 100 %) zur nächsten festen Stufe, mit − zurück
     taste('+');
     taste('+');
-    expect(zoom()).toBe('0.75');
+    expect(zoom()).toBe('Zoom: 150 %');
+    taste('-');
+    expect(zoom()).toBe('Zoom: 125 %');
     taste('0');
-    expect(zoom()).toBe('0');
+    expect(zoom()).toBe('Zoom: Seitenbreite');
     taste('Escape');
     expect(ebene()).toBeNull();
   });
@@ -1736,8 +1751,13 @@ describe('Antragsunterlagen ansehen und alle Formulare exportieren', () => {
 });
 
 describe('Anträge: eigene Werte je Antrag, Preset, eingereicht', () => {
+  const preset = (gk: string) =>
+    act(async () => {
+      await bueroAendern(mitFeld('merkmale', VORGABE_MERKMALE.map((m) => (m.name === 'Gebäudeklasse' ? { ...m, vorgabe: gk } : m))), 'Antragsmerkmale');
+    });
+
   it('ein neuer Antrag übernimmt das Preset – danach unabhängig von Preset und anderen Anträgen', async () => {
-    useAntrag.getState().setMerkmalDefinitionen(VORGABE_MERKMALE.map((m) => (m.name === 'Gebäudeklasse' ? { ...m, vorgabe: '3' } : m)));
+    await preset('3');
     const host = await projektBS9();
     // die vorhandenen Anträge entstehen beim ersten Öffnen (aus dem Preset, es gab nichts Projektweites)
     expect(antragIn('BAUA')?.merkmale).toEqual({ Gebäudeklasse: '3' });
@@ -1746,7 +1766,7 @@ describe('Anträge: eigene Werte je Antrag, Preset, eingereicht', () => {
     expect(antragIn('BAUA')?.merkmale).toEqual({ Gebäudeklasse: '3' });
 
     // Preset ändern, dann neuen Antrag anlegen: der neue bekommt das neue Preset, die alten bleiben
-    useAntrag.getState().setMerkmalDefinitionen(VORGABE_MERKMALE.map((m) => (m.name === 'Gebäudeklasse' ? { ...m, vorgabe: '2' } : m)));
+    await preset('2');
     await warte();
     await klick(host.querySelector<HTMLButtonElement>('.an-fassung-knopf')!);
     await klick(menuePunkt('Neue Fassung „BAUA 3“'));
@@ -1859,12 +1879,12 @@ describe('Anträge: eigene Werte je Antrag, Preset, eingereicht', () => {
     for (const n of plaene.slice(0, 4)) expect(host.querySelector('.fo-stand')!.getAttribute('title')).toContain(n);
     const zeilen = () => [...host.querySelectorAll('.fo-stand-entfernt li')].map((l) => l.textContent);
     expect(zeilen()).toHaveLength(3);
-    const mehr = host.querySelector<HTMLButtonElement>('.fo-stand-entfernt button.pk-nav-mehr')!;
+    const mehr = host.querySelector<HTMLButtonElement>('.fo-stand-entfernt button.link')!;
     expect(mehr.textContent).toBe('2 weitere – zeigen');
     expect(mehr.getAttribute('aria-expanded')).toBe('false');
     await klick(mehr);
     expect(zeilen()).toHaveLength(5);
-    expect(host.querySelector('.fo-stand-entfernt button.pk-nav-mehr')!.getAttribute('aria-expanded')).toBe('true');
+    expect(host.querySelector('.fo-stand-entfernt button.link')!.getAttribute('aria-expanded')).toBe('true');
     expect(zeilen()[4]).toBe('2 weitere – verbergen');
   });
 
@@ -2238,7 +2258,7 @@ describe('Anträge: eigene Werte je Antrag, Preset, eingereicht', () => {
     await warte();
     expect(useFormulare.getState().meldung?.text).toBe('Stand von BAUA 2 neu festgehalten – 3 Dateien.');
     // Status und Ablage nennen den (heutigen) Tag des Neu-Festhaltens, nicht nur den der Einreichung
-    const heute = tagVon(new Date()).split('-').reverse().join('.');
+    const heute = heuteIso().split('-').reverse().join('.');
     expect(host.querySelector('.pu-status-text')!.textContent).toContain(`Stand neu festgehalten am ${heute} (3 Dateien)`);
     await klick(knopfGenau(host, 'Antrag'));
     expect(host.querySelector('.fo-stand')!.textContent).toContain(`Eingereicht am 03.11.2026 – Stand neu festgehalten am ${heute} · seitdem unverändert`);
@@ -2251,8 +2271,8 @@ describe('Anträge: eigene Werte je Antrag, Preset, eingereicht', () => {
     await warte();
     expect(host.querySelector('.fo-stand')!.textContent).toContain('1 geändert, 1 entfernt seit dem Festhalten');
     expect(host.querySelector('.fo-stand-entfernt')!.getAttribute('aria-label')).toBe('Entfernt seit dem Festhalten');
-    expect(host.querySelector<HTMLElement>('.fo-stand-entfernt .fo-seit')!.title).toBe('entfernt seit dem Festhalten');
-    expect([...host.querySelectorAll<HTMLElement>('.fo-seit.geaendert')].map((e) => e.title)).toEqual(['geändert seit dem Festhalten']);
+    expect(host.querySelector<HTMLElement>('.fo-stand-entfernt .marke')!.title).toBe('entfernt seit dem Festhalten');
+    expect([...host.querySelectorAll<HTMLElement>('.fo-bereit-zeile.seit-geaendert .fo-seit')].map((e) => e.title)).toEqual(['geändert seit dem Festhalten']);
   });
 
   it('Stand neu festhalten: ändert sich während des Lesens der Status, wird abgebrochen statt Veraltetes zu schreiben', async () => {
@@ -4235,7 +4255,7 @@ describe('Anträge: eigene Werte je Antrag, Preset, eingereicht', () => {
     const host = await mitUmfangInBeiden();
     await klick(knopfGenau(host, 'Antrag'));
     const zeile = () => [...host.querySelectorAll('.fo-antrag-ablage .fo-bereit-zeile')].find((z) => z.textContent?.includes('Bauantrag.pdf'))!;
-    await rechtsklick(zeile().querySelector('.fo-baum-zeile')!);
+    await rechtsklick(zeile().querySelector('.list-btn')!);
     await aktivVonAussen('BAUA');
     await klick(menuePunkt('Als bereit markieren'));
     await warte();
@@ -4244,7 +4264,7 @@ describe('Anträge: eigene Werte je Antrag, Preset, eingereicht', () => {
     expect(useFormulare.getState().meldung).toEqual({ art: 'info', text: 'Nicht als bereit markiert – inzwischen ist Antrag BAUA angezeigt.' });
     // ohne Wechsel markiert derselbe Menüpunkt in der Fassung der Liste
     await aktivVonAussen('BAUA 2');
-    await rechtsklick(zeile().querySelector('.fo-baum-zeile')!);
+    await rechtsklick(zeile().querySelector('.list-btn')!);
     await klick(menuePunkt('Als bereit markieren'));
     await warte();
     expect(antragIn('BAUA 2')?.bereit).toEqual([expect.objectContaining({ datei: 'BS9 BAUA 261110 01 Bauantrag.pdf' })]);
@@ -4268,7 +4288,7 @@ describe('Anträge: eigene Werte je Antrag, Preset, eingereicht', () => {
     await klick(knopfGenau(host, 'Antrag'));
     const zeile = [...host.querySelectorAll('.fo-antrag-ablage .fo-bereit-zeile')].find((z) => z.textContent?.includes('Bauantrag.pdf'))!;
     expect(zeile.querySelector<HTMLButtonElement>('.fo-bereit-knopf')!.disabled).toBe(true);
-    await rechtsklick(zeile.querySelector('.fo-baum-zeile')!);
+    await rechtsklick(zeile.querySelector('.list-btn')!);
     expect(punkt('Als bereit markieren')).toEqual({ aus: true, hinweis: 'Antrag eingereicht' });
   });
 
@@ -4636,7 +4656,7 @@ describe('Anträge: eigene Werte je Antrag, Preset, eingereicht', () => {
     const zeile = [...host.querySelectorAll('.fo-antrag-ablage .fo-bereit-zeile')].find((z) => z.textContent?.includes('Bauantrag.pdf'))!;
     expect(zeile.querySelector<HTMLButtonElement>('.fo-bereit-knopf')).toMatchObject({ disabled: true, title: 'Der Antrag wird gerade geöffnet – gleich wieder möglich' });
     const punkt = (text: string) => ({ aus: gesperrt(menuePunkt(text)), hinweis: menuePunkt(text).querySelector('.menue-hinweis')?.textContent });
-    await rechtsklick(zeile.querySelector('.fo-baum-zeile')!);
+    await rechtsklick(zeile.querySelector('.list-btn')!);
     expect(punkt('Als bereit markieren')).toEqual({ aus: true, hinweis: 'Antrag wird geöffnet' });
     act(() => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     await rechtsklick(navFehlt(host, 'Bauantrag'));
@@ -5514,8 +5534,8 @@ describe('Anträge: eigene Werte je Antrag, Preset, eingereicht', () => {
     expect(nav.title).toContain('zuletzt geändert am 03.03.2026, 09:05');
     await klick(knopfGenau(host, 'Antrag'));
     const zeile = [...host.querySelectorAll<HTMLElement>('.fo-bereit-zeile')].find((z) => z.textContent?.includes('Bauantrag'))!;
-    expect(zeile.querySelector('.fo-baum-zeit')!.textContent).toBe(zeitKurz(zeit));
-    expect(zeile.querySelector('.fo-baum-zeile')!.getAttribute('title')).toContain('zuletzt geändert am 03.03.2026, 09:05');
+    expect(zeile.querySelector('.nav-zeit')!.textContent).toBe(zeitKurz(zeit));
+    expect(zeile.querySelector('.list-btn')!.getAttribute('title')).toContain('zuletzt geändert am 03.03.2026, 09:05');
   });
 
   it('Status von Hand: eingereicht sperrt Formulare und Antragsdaten, ein Nachtrag entsperrt; die Startseite zeigt den aktiven Antrag', async () => {
@@ -5639,14 +5659,15 @@ describe('Formulare umbenennen', () => {
     expect(useFormulare.getState().meldung?.text).toContain('„001-Muster“ in „010-Muster neu“ umbenannt');
   });
 
-  it('eigene Einstellungen eines Formulars ohne Kennung: kopiert, nicht verschoben – und nie über vorhandene', () => {
+  it('eigene Einstellungen eines Formulars ohne Kennung: kopiert, nicht verschoben – und nie über vorhandene', async () => {
     const a = { abschnitte: {}, zaehlt: { '0:A': false } } as unknown as ReturnType<typeof useFormulare.getState>['profile'][string];
     const b = { abschnitte: {}, zaehlt: { '0:B': false } } as unknown as ReturnType<typeof useFormulare.getState>['profile'][string];
-    useFormulare.setState({ profile: { 'name|Alt': a, 'name|Belegt': b } });
+    await bueroAendern(mitFeld('profile', { 'name|Alt': a, 'name|Belegt': b }), 'Gliederung');
     useFormulare.getState().profilKopieren('name|Alt', 'name|Neu');
     useFormulare.getState().profilKopieren('name|Alt', 'name|Belegt');
     expect(useFormulare.getState().profile).toEqual({ 'name|Alt': a, 'name|Neu': a, 'name|Belegt': b });
-    expect(JSON.parse(localStorage.getItem('formulare:profile')!)).toEqual({ 'name|Alt': a, 'name|Neu': a, 'name|Belegt': b });
+    await vi.waitFor(() => expect(zentral('profile')['name|Neu']).toEqual(a));
+    expect(zentral('profile')).toEqual({ 'name|Alt': a, 'name|Neu': a, 'name|Belegt': b });
   });
 
   it('eine Zuordnung nur über den Namen wird festgeschrieben – sonst fände der Antragsumfang das Formular nicht mehr', async () => {
@@ -5701,7 +5722,7 @@ describe('Formulare umbenennen', () => {
     const feld = useFormulare.getState().offen!.felder.flat().find((f) => f.art === 'text' && !f.berechnet)!;
     act(() => useFormulare.getState().wertSetzen(feld, 'Entwurf'));
     const eigene = { abschnitte: {}, zaehlt: { [feld.schluessel]: false } } as unknown as ReturnType<typeof useFormulare.getState>['profile'][string];
-    useFormulare.setState({ profile: { 'name|001-Muster': eigene } });
+    await act(async () => void (await bueroAendern(mitFeld('profile', { 'name|001-Muster': eigene }), 'Gliederung')));
     await act(() => useFormulare.getState().schliessen());
     const projekt = useFormulare.getState().projekt!;
     expect(hatEntwurf(projekt, 'BS9/001-Muster.frmsjf')).toBe(true);
@@ -6204,5 +6225,95 @@ describe('Reihenfolge der Formulare in der Navigation', () => {
     // alphabetisch stünde „000-Erstes“ vorn – gemerkt ist es hinter „002-Anderes“
     expect(namen(host)).toEqual(['002-Anderes', '000-Erstes']);
     expect(gemerkt()).toEqual(['002-Anderes.frmsjf', '000-Erstes.frmsjf']);
+  });
+});
+
+describe('Abweichende Ablage je Projekt: Abschnitt „ablage“ der Projektdatei', () => {
+  const LOKAL = 'formulare:export-projekte';
+  const ablage = () => projektAblageVon(readProjectFile(ds.dateien.get(OAP)!));
+  const mitAblage = (wert: unknown) => {
+    ds.dateien.set(OAP, writeArchive({ ...readProjectFile(neueOap()), erweiterungen: { ablage: wert } }));
+  };
+  const exportKarte = async (host: HTMLElement) => {
+    await klick(antragsdaten(host));
+    return host.querySelector<HTMLElement>('.pu-export')!;
+  };
+
+  it('frühere Werte dieses Rechners wandern beim Öffnen in die Projektdatei – der alte Eintrag bleibt, eine Rücknahme kommt nicht wieder', async () => {
+    localStorage.setItem(LOKAL, JSON.stringify({ BS9: { antragsordner: 'Bauamt' }, HVO: { ziel: 'pfad' } }));
+    await projektBS9();
+    for (let i = 0; i < 3; i++) await warte();
+    expect(ablage()).toEqual({ antragsordner: 'Bauamt' });
+    expect(useAntrag.getState().ueberschreibungen).toEqual({ BS9: { antragsordner: 'Bauamt' } });
+    expect(JSON.parse(localStorage.getItem(LOKAL)!)).toEqual({ BS9: { antragsordner: 'Bauamt' }, HVO: { ziel: 'pfad' } });
+    act(() => useAntrag.getState().setUeberschreibung(null));
+    await zeitVergeht(900);
+    await warte();
+    expect(ablage()).toBeNull();
+    await act(() => useAntrag.getState().laden());
+    await warte();
+    expect(useAntrag.getState().ueberschreibungen).toEqual({});
+    expect(ablage()).toBeNull();
+  });
+
+  it('steht in der Projektdatei etwas anderes, gilt sie – der Nutzer entscheidet im Bereich „Export für …“', async () => {
+    mitAblage({ antragsordner: 'Genehmigung' });
+    localStorage.setItem(LOKAL, JSON.stringify({ BS9: { antragsordner: 'Bauamt' } }));
+    const host = await projektBS9();
+    const karte = await exportKarte(host);
+    expect(useAntrag.getState().ueberschreibungen).toEqual({ BS9: { antragsordner: 'Genehmigung' } });
+    expect(ablage()).toEqual({ antragsordner: 'Genehmigung' });
+    const hinweis = karte.querySelector('.meldung')!;
+    expect(hinweis.textContent).toContain('„Bauamt“');
+    expect(hinweis.textContent).toContain('„Genehmigung“');
+    await klick(knopf(hinweis, 'Werte dieses Rechners übernehmen'));
+    await zeitVergeht(900);
+    await warte();
+    expect(ablage()).toEqual({ antragsordner: 'Bauamt' });
+    expect(karte.querySelector('.meldung')).toBeNull();
+  });
+
+  it('„Projektdatei beibehalten“ schreibt nichts und fragt nicht wieder', async () => {
+    mitAblage({ antragsordner: 'Genehmigung' });
+    localStorage.setItem(LOKAL, JSON.stringify({ BS9: { antragsordner: 'Bauamt' } }));
+    const host = await projektBS9();
+    const karte = await exportKarte(host);
+    await klick(knopf(karte, 'Projektdatei beibehalten'));
+    expect(karte.querySelector('.meldung')).toBeNull();
+    await act(() => useAntrag.getState().laden());
+    expect(useAntrag.getState().ablageKonflikt).toBeNull();
+    expect(ablage()).toEqual({ antragsordner: 'Genehmigung' });
+  });
+
+  it('Eingaben werden gesammelt geschrieben; ohne Projektdatei bleiben sie auf diesem Rechner – mit Hinweis', async () => {
+    let host = await projektBS9();
+    // jede geschriebene Fassung der Projektdatei mit ihrer Ablage
+    const geschrieben: unknown[] = [];
+    const ersetzen = ds.projektordner.projektdateiErsetzen.bind(ds.projektordner);
+    ds.projektordner.projektdateiErsetzen = async (r, p, daten, stand) => {
+      geschrieben.push(projektAblageVon(readProjectFile(daten)));
+      return ersetzen(r, p, daten, stand);
+    };
+    act(() => useAntrag.getState().setUeberschreibung({ antragsordner: 'Bau' }));
+    act(() => useAntrag.getState().setUeberschreibung({ antragsordner: 'Bauamt' }));
+    // gilt sofort, geschrieben wird einmal
+    expect(useAntrag.getState().ueberschreibungen).toEqual({ BS9: { antragsordner: 'Bauamt' } });
+    expect(laufendeSchreibvorgaenge()).toBeGreaterThan(0);
+    await zeitVergeht(900);
+    await warte();
+    expect(ablage()).toEqual({ antragsordner: 'Bauamt' });
+    expect(geschrieben.filter(Boolean)).toEqual([{ antragsordner: 'Bauamt' }]);
+    expect(laufendeSchreibvorgaenge()).toBe(0);
+
+    act(() => root?.unmount());
+    document.body.innerHTML = '';
+    ds.dateien.delete(OAP);
+    useFormulare.setState({ projekt: null, oap: null, haupt: 'formular' });
+    host = await projektBS9();
+    act(() => useAntrag.getState().setUeberschreibung({ antragsordner: 'Bauamt' }));
+    const karte = await exportKarte(host);
+    if (!karte.querySelector('.pu-bearbeiten')) await klick(karte.querySelector<HTMLButtonElement>('.pu-export-kopf')!);
+    expect(karte.textContent).toContain('bleiben bis dahin auf diesem Rechner');
+    expect(JSON.parse(localStorage.getItem(LOKAL)!)).toEqual({ BS9: { antragsordner: 'Bauamt' } });
   });
 });

@@ -16,8 +16,8 @@
  */
 
 import type { Ausnahme } from './ausnahmen';
-import type { Bedingung, BedingungKontext, Wahrheit } from './bedingung';
-import { auswerten, bedingungAus, erfuellt, fehlendeMerkmale, zusammenfassen } from './bedingung';
+import type { Bedingung, BedingungKontext, Wahrheit } from '@core/bedingung';
+import { auswerten, bedingungAus, erfuellt, fehlendeMerkmale, zusammenfassen } from '@core/bedingung';
 import type { Abschnitt, Feld } from './forma/felder';
 import { zeilen } from './forma/felder';
 import type { Formular } from './forma/formular';

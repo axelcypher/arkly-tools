@@ -22,7 +22,7 @@
  * - Nr. 8 Sonstiges ist frei; den Genehmigungsvermerk füllt die Bauaufsichtsbehörde aus.
  */
 
-import type { Bedingung } from '../bedingung';
+import type { Bedingung } from '@core/bedingung';
 import type { FormularProfil } from '../profil';
 import { zusammen } from './antrag';
 import { angekreuzt, fuer, gruppeV, oder, s, wenn, zaehltNicht } from './hilfen';

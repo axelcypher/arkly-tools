@@ -14,7 +14,7 @@ import { parseFormular } from './forma/formular';
 import type { Projektkarte } from './forma/projektkarte';
 import type { FormularEintrag, Projekt } from './projekte';
 import { autofillAnbindung, autoWerteVon, bearbeitungGesperrt, entwurfVon, formularDatei, karteMitAenderungen, nurAnsehen, sperrAnbindung, useFormulare, wertVon } from './store';
-import { anzahl } from './text';
+import { anzahl } from '@core/format';
 
 /** Plan für ein Formular des Projekts */
 export interface UnterlagenPlan {

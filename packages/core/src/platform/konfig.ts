@@ -563,12 +563,15 @@ export function konfigSchreiben(bereich: string, wert: unknown, optionen: Konfig
 }
 
 function browserSchreiben(bereich: string, optionen: KonfigOptionen, wert: unknown) {
+  // ganz ohne Browser-Speicher (Skripte, Tests in Node) gibt es nichts zu speichern
+  if (typeof localStorage === 'undefined') return;
   const text = JSON.stringify(wert);
   try {
     localStorage.setItem(schluessel(bereich, optionen), text);
-  } catch {
-    // ohne Speicher gilt die Einstellung nur bis zum Schließen
-    return;
+  } catch (e) {
+    // voll oder gesperrt: melden wie auf dem Desktop – sonst hielte der Aufrufer die Änderung für gespeichert
+    log.warn(`Einstellungen „${bereich}“ nicht gespeichert`, e);
+    throw new Error('Die Einstellungen ließen sich nicht speichern: Der Speicher des Browsers ist voll oder gesperrt.', { cause: e });
   }
   standMerken(bereich, optionen, text, wert);
 }

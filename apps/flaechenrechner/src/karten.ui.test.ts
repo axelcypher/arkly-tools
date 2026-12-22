@@ -144,9 +144,8 @@ describe('QUADRIO: Kartenlayout (Richtung C, docs/design.md „Fläche und Karte
     const scalebar = css.match(/\.scalebar(-bar)?\s*\{[^}]*\}/g) ?? [];
     expect(scalebar.length).toBeGreaterThan(1);
     for (const regel of scalebar) expect(regel).not.toMatch(/#[0-9a-f]{3,6}\b|rgba?\(/i);
-    // Hinweis in der Fußzeile: Knöpfe schrumpfen nicht (nur der Text kürzt), Fokusrahmen nach innen
+    // Hinweis in der Fußzeile: Knöpfe schrumpfen nicht (nur der Text kürzt)
     expect(css).toMatch(/\.hud-hint \.hud-hint-knopf\s*\{[^}]*flex:\s*none/);
-    expect(css).toMatch(/\.karte-fuss button:focus-visible\s*\{[^}]*outline-offset:\s*-2px/);
     // Radien aus der Skala (design.md „Skalen“): keine festen px-Radien, nur Token, auch an einzelnen Ecken
     // (dazu 50 % für runde Kleinstteile und 999px für Pillen)
     const radien = [...css.matchAll(/border(?:-[a-z]+)*-radius:\s*([^;]+);/g)].map((m) => m[1].trim());

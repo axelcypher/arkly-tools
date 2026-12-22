@@ -5,11 +5,12 @@ import { projektdateiPfad } from '@core/projektdatei';
 import { Symbol } from '@core/ui/Symbol';
 import { inRolle, adressName, adressOrt } from '../adressbuch';
 import { waehleOrdner } from '../dateisystem';
+import { formulareKonfigBereit, konfigSperrgrund, useFormulareKonfig } from '../formulareKonfig';
 import { PERMIO_ENTWURF, entwurfSetzen, useEntwurfWert } from '../einstellungsEntwurf';
 import { OAP_ANGABEN } from '../oap';
 import { IN_PROJEKTKARTE } from '../projektdaten';
 import { useFormulare } from '../store';
-import { anzahl } from '../text';
+import { anzahl } from '@core/format';
 import { hatVorgabe } from '../vorgabe';
 import { VORGABEN } from '../vorgaben';
 import { AdressKarte, adressbuchOeffnen } from './AdressbuchDialog';
@@ -44,7 +45,11 @@ export function permioSeiteAnmelden(): () => void {
 }
 
 export function PermioSeite({ fokus }: { fokus?: string }) {
-  const gesperrt = useEinstellungenGesperrt();
+  const notbetrieb = useEinstellungenGesperrt();
+  // noch nicht gelesen: Die Seite zeigte Vorgaben – ein Entwurf daraus ersetzte Listen des Büros
+  const nichtGelesen = useFormulareKonfig((k) => (k.geladen ? null : konfigSperrgrund(k)));
+  const gesperrt = notbetrieb ?? nichtGelesen;
+  useEffect(() => void formulareKonfigBereit(), []);
   useEffect(() => {
     if (!fokus) return;
     const ziel = document.getElementById(`permio-${fokus}`);
@@ -57,6 +62,11 @@ export function PermioSeite({ fokus }: { fokus?: string }) {
       <p className="einst-einleitung">
         Formularprojekte, Vorgaben für neue Projekte, Antrag und Export. Ordner im Projekt und Dateinamen stehen auf „Pfade und Benennung“, die Adressen im Adressbuch.
       </p>
+      {!notbetrieb && nichtGelesen && (
+        <p className="meldung warnung" role="status">
+          {nichtGelesen}.
+        </p>
+      )}
       {/* im Notbetrieb sperrt das fieldset alle Felder und Knöpfe der Seite auf einmal */}
       <fieldset className="es-seite" disabled={!!gesperrt} title={gesperrt ?? undefined}>
         <legend className="unsichtbar">Einstellungen von PERMIO</legend>

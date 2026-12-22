@@ -2,7 +2,6 @@
 import { act, createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { VORGABE_NAMENSSCHEMA } from '@core/namensschema';
 
 /** Seite „ATLAS“: Scheitern beim Speichern lässt den Entwurf stehen; im Notbetrieb gesperrt */
 
@@ -11,7 +10,7 @@ vi.mock('@core/platform/konfig', async (original) => {
   const echt = await original<typeof import('@core/platform/konfig')>();
   return {
     ...echt,
-    allgemeinAendern: (patch: Parameters<typeof echt.allgemeinAendern>[0]) => (zustand.aendernFehler ? Promise.reject(zustand.aendernFehler) : echt.allgemeinAendern(patch)),
+    konfigAendern: ((...a: Parameters<typeof echt.konfigAendern>) => (zustand.aendernFehler ? Promise.reject(zustand.aendernFehler) : echt.konfigAendern(...a))) as typeof echt.konfigAendern,
   };
 });
 vi.mock('@core/ui/Einstellungen', async (original) => ({
@@ -21,7 +20,6 @@ vi.mock('@core/ui/Einstellungen', async (original) => ({
 
 const { EinstellungenHost, einstellungenEntwurfMelden, einstellungenOeffnen, useEinstellungen } = await import('@core/ui/Einstellungen');
 const { atlasSeiteAnmelden, useAtlasEntwurf } = await import('./components/AtlasEinstellungen');
-const { useOrdner } = await import('./store');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot> | null = null;
@@ -50,20 +48,27 @@ afterEach(() => {
 });
 
 describe('Seite ATLAS', () => {
-  it('Namensschema nicht gespeichert (Netzlaufwerk weg): Dialog bleibt offen mit Fehler, der Entwurf bleibt', async () => {
+  it('Domains nicht gespeichert (Netzlaufwerk weg): Dialog bleibt offen mit Fehler, der Entwurf bleibt', async () => {
     zustand.aendernFehler = new Error('Das Netzlaufwerk ist nicht erreichbar.');
-    const neu = { ...structuredClone(VORGABE_NAMENSSCHEMA), indexAbLph: 3 };
     act(() => {
-      useAtlasEntwurf.setState({ entwurf: { namensschema: neu } });
+      useAtlasEntwurf.setState({ entwurf: { domains: 'buero.example' } });
       einstellungenEntwurfMelden();
     });
-    const vorher = useOrdner.getState().allgemein.namensschema;
     await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.einst button')].find((b) => b.textContent?.trim() === 'Übernehmen')!.click());
     await warten();
     expect(document.querySelector('.einst')).not.toBeNull();
     expect(document.querySelector('.einst-fehler')!.textContent).toContain('Netzlaufwerk ist nicht erreichbar');
-    expect(useAtlasEntwurf.getState().entwurf.namensschema).toEqual(neu);
-    expect(useOrdner.getState().allgemein.namensschema).toEqual(vorher);
+    expect(useAtlasEntwurf.getState().entwurf.domains).toBe('buero.example');
+  });
+
+  it('Pfade, Dateinamen und Kürzel stehen nur an einer Stelle: die Seite verweist auf „Pfade und Benennung“', async () => {
+    const seite = () => document.querySelector<HTMLElement>('.po-einst-seite');
+    // eigene Felder hat die Seite nur für die Domains
+    expect(seite()!.querySelectorAll('input, select, textarea')).toHaveLength(1);
+    act(() => [...seite()!.querySelectorAll('button')].find((b) => b.textContent?.includes('Kürzel und Plannummern'))!.click());
+    await warten();
+    expect(seite()).toBeNull();
+    expect(document.getElementById('einst-plaene.namensschema')).not.toBeNull();
   });
 
   it('im Notbetrieb sperrt ein fieldset alle Abschnitte, mit dem Grund im title', async () => {

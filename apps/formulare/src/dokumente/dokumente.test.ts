@@ -2,8 +2,8 @@ import ExcelJS from 'exceljs';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { docxAendern, docxLesen } from './docx';
-import { adresse, alsZahl, formatieren, spaltenName, xlsxAendern, xlsxLesen } from './xlsx';
-import { ersetzen, xmlLesen } from './xml';
+import { adresse, alsZahl, formatieren, spaltenName, xlsxAendern, xlsxLesen } from '@core/dokumente/xlsx';
+import { ersetzen, xmlLesen } from '@core/dokumente/xml';
 
 async function mappe(): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();

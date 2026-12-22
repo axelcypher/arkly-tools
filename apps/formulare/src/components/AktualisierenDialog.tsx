@@ -6,7 +6,7 @@ import { useAntrag } from '../antragStore';
 import type { OffenesFormular } from '../store';
 import { useFormulare } from '../store';
 import { Modal } from '@core/ui/Dialog';
-import { anzahl } from '../text';
+import { anzahl } from '@core/format';
 
 const REIHENFOLGE: SchrittArt[] = ['auto', 'leer', 'manuell', 'unbekannt'];
 

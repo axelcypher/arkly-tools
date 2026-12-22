@@ -10,7 +10,7 @@ import { alleKinder, ersetzen, kind, nachfahren, verschluesseln, wurzelVon, xmlL
 import type { Archiv } from './zip';
 import { archivLesen, archivSchreiben, beziehungen, teilText, textTeil } from './zip';
 import type { RechenMappe, Wert } from './xlsxRechnen';
-import { formelVerschieben, mappeBerechnen } from './xlsxRechnen';
+import { formelVerschieben, mappeBerechnen, spalteText } from './xlsxRechnen';
 
 export interface Stil {
   fett: boolean;
@@ -61,11 +61,8 @@ export interface Mappe {
 
 /* ---------- Adressen ---------- */
 
-export function spaltenName(n: number): string {
-  let s = '';
-  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
-  return s;
-}
+/** Spaltenbuchstaben zu einer Spaltennummer (1 → A) */
+export const spaltenName = spalteText;
 
 export function adresse(r: string): { zeile: number; spalte: number } {
   const m = /^([A-Z]+)(\d+)$/.exec(r.toUpperCase());

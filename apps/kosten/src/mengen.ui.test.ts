@@ -34,7 +34,7 @@ const titel = (host: Element) => host.querySelector('.mv-bild h2')?.textContent;
 const zeileDerMenge = (host: Element, kurz: string) => [...host.querySelectorAll('.mv-liste tbody tr')].find((z) => z.querySelector('strong')?.textContent === kurz) as HTMLElement;
 const listenKnopf = (host: Element, kurz: string) => zeileDerMenge(host, kurz).querySelector('button') as HTMLButtonElement;
 const rechenweg = (host: Element) => [...host.querySelectorAll<HTMLElement>('.mv-rechenweg tbody tr[data-teil]')];
-const legende = (host: Element) => [...host.querySelectorAll('.mv-legende span')].map((s) => s.textContent?.trim());
+const legende = (host: Element) => [...host.querySelectorAll('.mv-legende li')].map((s) => s.textContent?.trim());
 const taste = (el: Element, key: string) => act(() => el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
 
 describe('NUMIO – Mengen prüfen', () => {

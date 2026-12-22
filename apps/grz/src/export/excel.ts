@@ -1,6 +1,6 @@
 import type { Workbook, Worksheet } from 'exceljs';
 import { APP_NAMEN } from '@core/appNamen';
-import { excel, fuelleVorlage, platzhalterBlattAusSchema, pruefeVorlage } from '@core/excel/fill';
+import { excel, fuelleVorlage, platzhalterBlattAusSchema } from '@core/excel/fill';
 import type { Project } from '@core/model';
 import { massNachweis } from '../massNutzung';
 import { kennzahlStellenVon } from '../texte';
@@ -139,9 +139,7 @@ function nachweisBlatt(wb: Workbook, { stellen = {}, zeilen }: BlattOptionen = {
   const offenZeile = (z: number | undefined, schluessel: string, stellenZahl: number | undefined) =>
     z && zeile(z, [`{{${schluessel}.bezeichnung}}`, '', `{{${schluessel}.flaeche}}`, fallsDa(z, `IF(C$12>0,C${z}/C$12,"–")`)], { fmts: [undefined, undefined, M2, ratio(stellenZahl)] });
   // GRZ I (1990) gegen ihre eigene Spanne, GRZ (vor 1990) gegen „GRZ mit ungeklärten Flächen“
-  const grzErgebnis = zeilen
-    ? ergebnisFormel(Z.grz, Z.grz2 ? Z.grzOffen1 : Z.grzOffen)
-    : `IF(C${Z.grz2}>0,${ergebnisFormel(Z.grz, Z.grzOffen1)},${ergebnisFormel(Z.grz, Z.grzOffen)})`;
+  const grzErgebnis = zeilen ? ergebnisFormel(Z.grz, Z.grz2 ? Z.grzOffen1 : Z.grzOffen) : `IF(C${Z.grz2}>0,${ergebnisFormel(Z.grz, Z.grzOffen1)},${ergebnisFormel(Z.grz, Z.grzOffen)})`;
   zeile(Z.grz, ['{{grz.bezeichnung}}', 'Grundfläche', '{{grz.flaeche}}', verhaeltnis(Z.grz), '{{grz.zulaessig}}', zulM2(Z.grz), { formula: grzErgebnis }], {
     fmts: [undefined, undefined, M2, ratio(stellen.grz), RATIO_FEST, M2],
   });
@@ -171,8 +169,7 @@ function nachweisBlatt(wb: Workbook, { stellen = {}, zeilen }: BlattOptionen = {
   for (const z of [Z.grz, Z.gfz, Z.vg]) ws.getCell(`D${z}`).font = { bold: true };
 
   const absolutZeile = (z: number | undefined, p: string) =>
-    z &&
-    zeile(z, [`{{${p}.bezeichnung}}`, '', `{{${p}}}`, null, null, `{{${p}.zulaessig}}`, `{{${p}.status}}`], { fmts: [undefined, undefined, M2, undefined, undefined, M2] });
+    z && zeile(z, [`{{${p}.bezeichnung}}`, '', `{{${p}}}`, null, null, `{{${p}.zulaessig}}`, `{{${p}.status}}`], { fmts: [undefined, undefined, M2, undefined, undefined, M2] });
   absolutZeile(Z.gr, 'gr_absolut');
   absolutZeile(Z.gr2, 'gr2_absolut');
   absolutZeile(Z.gf, 'gf_absolut');
@@ -280,15 +277,6 @@ async function vorlage(mitHilfe: boolean, optionen?: BlattOptionen): Promise<Uin
 /** Erzeugt die Muster-Vorlage (Blatt „GRZ GFZ“ und Platzhalter-Hilfe) – Ausgangspunkt für eigene Vorlagen. */
 export const buildSampleTemplate = () => vorlage(true);
 
-/** Vorlagenprüfung: mögliche Tippfehler der Vorlage (Blatt, Zelle) */
-export async function pruefeMitVorlage(template: Uint8Array, p: Project) {
-  return pruefeVorlage(template, buildGrzContext(p), TERRIO_SCHEMA);
-}
-
-export async function exportWithTemplate(template: Uint8Array, project: Project, date = new Date()): Promise<Uint8Array> {
-  return fuelleVorlage(template, buildGrzContext(project, date));
-}
-
 export async function exportDefault(project: Project, date = new Date()): Promise<Uint8Array> {
-  return exportWithTemplate(await vorlage(false, optionenVon(project)), project, date);
+  return fuelleVorlage(await vorlage(false, optionenVon(project)), buildGrzContext(project, date));
 }

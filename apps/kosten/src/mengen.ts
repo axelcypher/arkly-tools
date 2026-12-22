@@ -1,3 +1,4 @@
+import { runden } from '@core/format';
 import type { ProjectResult } from '@core/calc';
 import type { KostenBezug, Project } from '@core/model';
 import { useBauteile } from './bauteile';
@@ -60,8 +61,6 @@ export type Mengen = Record<MengenBezug, Menge>;
 const IWF_MODELL = 'Innenwände aus dem IFC-Modell, Länge × Höhe je Wand (Öffnungen übermessen)';
 const IWF_NAEHERUNG = 'grobe Näherung aus den Raumumfängen (ohne Wände aus einem IFC-Modell)';
 
-const r2 = (v: number) => Math.round(v * 100) / 100;
-
 /** Wände aus dem IFC-Modell des geöffneten Projekts (siehe bauteile.ts) */
 const aktuelleWaende = () => useBauteile.getState().waende;
 
@@ -69,7 +68,7 @@ const aktuelleWaende = () => useBauteile.getState().waende;
 export function mengenAbgeleitet(project: Project, result?: ProjectResult, waende: IfcWand[] | null = aktuelleWaende()): Record<MengenBezug, number> {
   const n = mengenNachweis(project, result, waende).mengen;
   const out = {} as Record<MengenBezug, number>;
-  for (const b of MENGEN_BEZUEGE) out[b] = b === 'we' ? n[b].summe : r2(n[b].summe);
+  for (const b of MENGEN_BEZUEGE) out[b] = b === 'we' ? n[b].summe : runden(n[b].summe);
   return out;
 }
 

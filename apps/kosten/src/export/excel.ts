@@ -1,6 +1,6 @@
 import type { Workbook, Worksheet } from 'exceljs';
 import { APP_NAMEN } from '@core/appNamen';
-import { excel, fuelleVorlage, platzhalterBlattAusSchema, pruefeVorlage } from '@core/excel/fill';
+import { excel, fuelleVorlage, platzhalterBlattAusSchema } from '@core/excel/fill';
 import type { Project } from '@core/model';
 import { bauteileLaden } from '../bauteile';
 import { buildKostenContext } from './exportData';
@@ -171,18 +171,8 @@ async function vorlage(mitHilfe: boolean): Promise<Uint8Array> {
 /** Erzeugt die Muster-Vorlage (Blatt „Kosten“ und Platzhalter-Hilfe) – Ausgangspunkt für eigene Vorlagen. */
 export const buildSampleTemplate = () => vorlage(true);
 
-/** Vorlagenprüfung: mögliche Tippfehler der Vorlage (Blatt, Zelle) */
-export async function pruefeMitVorlage(template: Uint8Array, p: Project) {
-  await bauteileLaden(p);
-  return pruefeVorlage(template, buildKostenContext(p), NUMIO_SCHEMA);
-}
-
-export async function exportWithTemplate(template: Uint8Array, project: Project, date = new Date()): Promise<Uint8Array> {
+export async function exportDefault(project: Project, date = new Date()): Promise<Uint8Array> {
   // die Innenwandfläche braucht die Wände des IFC-Modells: ein laufendes Lesen abwarten
   await bauteileLaden(project);
-  return fuelleVorlage(template, buildKostenContext(project, date));
-}
-
-export async function exportDefault(project: Project, date = new Date()): Promise<Uint8Array> {
-  return exportWithTemplate(await vorlage(false), project, date);
+  return fuelleVorlage(await vorlage(false), buildKostenContext(project, date));
 }

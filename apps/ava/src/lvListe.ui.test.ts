@@ -10,6 +10,8 @@ import { useLvAblage } from './lv/ablage';
 import { finde, STANDARD_OZ_MASKE } from './lv/modell';
 import type { Abschnitt, Position } from './lv/modell';
 import { GewerkAnsicht } from './components/GewerkAnsicht';
+import { lvDialog } from './lvBefehle';
+import { LvDialoge } from './components/lv/LvDialoge';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -55,13 +57,14 @@ beforeEach(async () => {
   await demoLaden();
   await act(() => {
     root = createRoot(host);
-    root.render(createElement('div', null, createElement(GewerkAnsicht, { gewerk: 'G8', tab: 'lv' }), createElement(MenueHost), createElement(RueckfrageHost)));
+    root.render(createElement('div', null, createElement(GewerkAnsicht, { gewerk: 'G8', tab: 'lv' }), createElement(LvDialoge), createElement(MenueHost), createElement(RueckfrageHost)));
   });
   await warte(() => useAva.getState().lv && host.querySelector('.ava-lv-zeilen'));
 });
 
 afterEach(() => {
   act(() => root?.unmount());
+  lvDialog(null);
   root = null;
   useLvAblage.setState({ elemente: [] });
   document.body.innerHTML = '';
@@ -183,7 +186,9 @@ describe('Kontextmenü der LV-Liste', () => {
     await act(async () => punkt('LV')!.click());
     await warte(() => punkt('Neu nummerieren …'));
     expect(punkt('Neu nummerieren …')).toBeTruthy();
-    expect(punkt('GAEB-Export …')).toBeTruthy();
+    expect(punkt('LV-Eigenschaften …')).toBeTruthy();
+    // Ausgaben stehen nur unter „Datei → Exportieren“
+    expect(punkt('GAEB-Export …')).toBeUndefined();
   });
 
   it('Kopieren und Einfügen: die Kopie kommt hinter die gewählte Position, mit nächster freier OZ und nur dem Kostenansatz als Preis', async () => {
@@ -302,7 +307,7 @@ describe('Kurztext und Einheit direkt in der Liste', () => {
     const a = lv().elemente.find((e) => e.art === 'abschnitt' && e.kinder.some((k) => k.art === 'position')) as Abschnitt;
     const p = a.kinder.find((k) => k.art === 'position') as Position;
     const feld = zeile(p.id).querySelector<HTMLInputElement>(`input[aria-label^="Menge"]`)!;
-    const schritte = useAva.getState().lv!.verlauf.length;
+    const schritte = useAva.getState().lv!.past.length;
     act(() => {
       feld.focus();
       tippe(feld, '77');
@@ -311,7 +316,7 @@ describe('Kurztext und Einheit direkt in der Liste', () => {
     await warte(() => document.activeElement === tabelle());
     expect(document.activeElement).toBe(tabelle());
     expect((finde(lv().elemente, p.id)!.el as Position).menge).toBe(77);
-    expect(useAva.getState().lv!.verlauf.length).toBe(schritte + 1);
+    expect(useAva.getState().lv!.past.length).toBe(schritte + 1);
     act(() => useAva.getState().lvRueckgaengig());
     expect((finde(lv().elemente, p.id)!.el as Position).menge).toBe(p.menge);
   });
@@ -412,7 +417,7 @@ describe('Vorlagen am Hinweis und als Vorbemerkung', () => {
     await vorlagen();
     await hinzufuegen('Aus Vorlage …');
     await warte(() => document.querySelector('#ava-vorlage-t1'));
-    const gruppeEintrag = () => [...document.querySelectorAll<HTMLElement>('.ava-bib-gruppen li')].find((li) => li.querySelector('.ava-bib-gruppe-name')?.textContent === 'Rohbau');
+    const gruppeEintrag = () => [...document.querySelectorAll<HTMLElement>('.ava-bib-gruppen li')].find((li) => li.querySelector('.kuerzen')?.textContent === 'Rohbau');
     expect(gruppeEintrag()!.textContent).toBe('Rohbau2');
     await act(async () => gruppeEintrag()!.click());
     await act(async () => bibKnopf('Umbenennen …')!.click());

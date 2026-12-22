@@ -52,14 +52,14 @@ describe('QUADRIO: Zeichenfläche (Einstieg, Rückgängig im Entwurf)', () => {
     const p = createProject('Leer');
     useEditor.getState().loadProject(p, p, 'Leer.oap');
     const host = render();
-    const karte = host.querySelector('.canvas-leer');
+    const karte = host.querySelector('.canvas-wrap .leerzustand');
     expect(karte?.textContent).toMatch(/Plan laden \(PDF, DXF, Bild\) …/);
     act(() => [...karte!.querySelectorAll('button')].find((b) => /IFC/.test(b.textContent ?? ''))!.click());
     expect(useEditor.getState().ifcOpen).toBe(true);
     act(() => useEditor.getState().setIfcOpen(false));
     // Gegenprobe: mit einer Fläche kein Einstieg
     act(() => useEditor.getState().update((q) => ({ ...q, storeys: q.storeys.map((s) => ({ ...s, shapes: [createOutline(rectPoints({ x: 0, y: 0 }, { x: 5, y: 4 }))] })) })));
-    expect(host.querySelector('.canvas-leer')).toBeNull();
+    expect(host.querySelector('.canvas-wrap .leerzustand')).toBeNull();
   });
 
   it('Strg+Z beim Zeichnen nimmt den letzten Entwurfspunkt zurück, die fertige Fläche bleibt; danach wie gewohnt', () => {
@@ -331,7 +331,7 @@ describe('QUADRIO: Kontextmenü der Zeichenfläche und Werkzeugleiste (gemeinsam
     act(() => useEditor.getState().select(null));
     act(() => void svg.dispatchEvent(new MouseEvent('contextmenu', { clientX: 0, clientY: 0, bubbles: true, cancelable: true })));
     expect(menue()?.getAttribute('aria-label')).toBe('Zeichenfläche');
-    expect(punkt(/Alles zeigen/).getAttribute('aria-keyshortcuts')).toBe('F');
+    expect(punkt(/Einpassen/).getAttribute('aria-keyshortcuts')).toBe('F');
     act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
   });
 

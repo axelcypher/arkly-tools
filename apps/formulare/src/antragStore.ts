@@ -12,6 +12,7 @@ import { create } from 'zustand';
 import { klammer } from './ausstehend';
 import { saveBinaryFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
+import type { DateiStand } from '@core/platform/projektordner';
 import type { Ausnahme } from './ausnahmen';
 import { ausnahmeGesetzt, ausnahmenFuer, tagText } from './ausnahmen';
 import type { Abschnitt, AntragDaten, AntragStatusManuell } from './antrag';
@@ -52,13 +53,10 @@ import {
   naechsteFassung,
   istArchiv,
   neuerAntrag,
-  tagVon,
   projektStatusAus,
   projektStatusLesen,
   quelleVon,
   standardFassung,
-  UEBERSCHREIBBAR,
-  ueberschreibungenAus,
   umfangErforderlich,
   vorlagenAus,
   antragsNameFehler,
@@ -71,10 +69,10 @@ import { alleKuerzel, wirksamesNamensschema } from '@core/namensschema';
 import { phaseQuelle, projektPlanphase } from '@core/planphase';
 import type { PlansatzErgebnis } from './plansatz';
 import { plansatzPruefen } from './plansatz';
-import type { Merkmal } from './bedingung';
-import { merkmaleAus, merkmalVorgaben, mitVorgabeMerkmalen } from './bedingung';
+import type { Merkmal } from '@core/bedingung';
+import { merkmaleAus, merkmalVorgaben } from '@core/bedingung';
 import type { Eintrag } from './dateisystem';
-import { ALTE_PROJEKTDATEI, verbinde } from './dateisystem';
+import { ALTE_PROJEKTDATEI } from './dateisystem';
 import type { Feld } from './forma/felder';
 import { felderDerSeite } from './forma/felder';
 import type { Formular } from './forma/formular';
@@ -88,23 +86,26 @@ import type { FormularEintrag, Projekt } from './projekte';
 import { projektSchluessel } from './projekte';
 import type { FormularZustand, Zustaende } from './autofill';
 import { autoWerte } from './autofill';
-import type { DialogArt } from './store';
+import type { DialogArt, OapDatei } from './store';
 import { ablageVon, autofillAnbindung, entwurfVon, formularOrdner, karteMitAenderungen, mitAenderungen, profilFuer as wirksamesProfil, sperrAnbindung, unterordnerAnbindung, useFormulare, wertVon } from './store';
 import { fragen } from '@core/ui/Rueckfrage';
+import { mitProjektAblage, projektAblageAus, projektAblageVon } from '@core/projektAblage';
+import { gleich } from './vorgabe';
+import { alterWert } from './bueroUebernahme';
+import type { KonfigAenderung, KonfigRoh } from './formulareKonfig';
+import { formulareKonfigAbonnieren, formulareKonfigBereit, formulareKonfigRoh, konfigFeld, useFormulareKonfig } from './formulareKonfig';
+import { lokaleAblage, lokaleAblageErledigt, lokaleAblageSetzen } from './lokaleAblage';
 import { lesen, schreiben } from './speicher';
 import { berechnungenSuchvorlagen, pfadeAbonnieren, pfadWert, relativerPfad } from '@core/einstellungen/pfade';
 import { zielpfadWirksam } from '@core/einstellungen/zielordner';
 import { pfadeUebernehmen } from '@core/einstellungen/uebernahme';
 import type { PfadWert } from '@core/einstellungen/verzeichnis';
-import { anzahl } from './text';
+import { anzahl } from '@core/format';
+import { verbinde } from '@core/platform/pfade';
+import { heuteIso } from '@core/datum';
 
 const log = logger('formulare');
 
-const EINSTELLUNGEN = 'formulare:export';
-const KATALOG = 'formulare:katalog';
-const VORLAGEN = 'formulare:vorlagen';
-const UEBERSCHREIBUNGEN = 'formulare:export-projekte';
-const MERKMALE = 'formulare:merkmale';
 const PROJEKTSTATUS = 'formulare:projektstatus';
 
 /**
@@ -129,12 +130,41 @@ export function mitZentral(e: ExportEinstellungen, w: (id: string) => PfadWert =
   };
 }
 
-/** Abweichungen je Projekt, bereinigt (`ueberschreibungenAus`); Veraltetes (z. B. nur „Phase“) wird dabei auch aus dem Speicher genommen */
-function ueberschreibungenLesen(): Record<string, ExportUeberschreibung> {
-  const roh = lesen<unknown>(UEBERSCHREIBUNGEN, {});
-  const sauber = ueberschreibungenAus(roh);
-  if (JSON.stringify(sauber) !== JSON.stringify(roh ?? {})) schreiben(UEBERSCHREIBUNGEN, sauber);
-  return sauber;
+/** Büroeinstellungen zu Anträgen aus `formulare.json`, je Feld geprüft (fehlt es: Vorgabe der App bzw. der noch nicht übernommene Wert dieses Rechners) */
+interface AntragBuero {
+  arten: string[];
+  ziel: ExportEinstellungen['ziel'];
+  katalog: KatalogEintrag[];
+  vorlagen: AntragsVorlage[];
+  merkmalDefinitionen: Merkmal[];
+}
+export function antragBueroAus(roh: KonfigRoh): AntragBuero {
+  const a = (roh.antrag && typeof roh.antrag === 'object' ? roh.antrag : {}) as KonfigRoh;
+  const { arten, ziel } = einstellungenAus({ arten: a.arten ?? alterWert('antrag.arten'), ziel: a.ziel ?? alterWert('antrag.ziel') });
+  const katalog = katalogAus(konfigFeld('katalog', roh));
+  return { arten, ziel, katalog, vorlagen: vorlagenAus(konfigFeld('antragsvorlagen', roh), katalog), merkmalDefinitionen: merkmaleAus(konfigFeld('merkmale', roh)) };
+}
+
+/** Antragsarten bzw. Ziel im Abschnitt „antrag“ ändern – die übrigen Felder bleiben */
+export const mitAntragsEinstellung =
+  (teil: Partial<Pick<ExportEinstellungen, 'arten' | 'ziel'>>): KonfigAenderung =>
+  (roh) => ({ ...roh, antrag: { ...(roh.antrag && typeof roh.antrag === 'object' ? roh.antrag : {}), ...teil } });
+
+/* ---------- Abweichende Ablage je Projekt: Abschnitt „ablage“ der Projektdatei (projektAblage.ts im Kern) ---------- */
+
+/** Eingabe, die noch in die Projektdatei muss (gesammelt beim Tippen) – mit der Projektdatei, zu der sie gehört */
+let ablageOffen: { projekt: Projekt; ziel: OapDatei; wert: ExportUeberschreibung | null; fertig: () => void } | null = null;
+let ablageTakt: ReturnType<typeof setTimeout> | undefined;
+const ABLAGE_VERZUG_MS = 800;
+
+/** Abweichung, die für das Projekt gilt, und die davon verschiedene dieses Rechners (dann entscheidet der Nutzer) */
+function ablageStand(p: Projekt | null, oap: OapDatei | 'fehlt' | null): { gilt?: ExportUeberschreibung; konflikt: ExportUeberschreibung | null } {
+  if (!p) return { konflikt: null };
+  if (ablageOffen && projektSchluessel(ablageOffen.projekt) === projektSchluessel(p)) return { gilt: ablageOffen.wert ?? undefined, konflikt: null };
+  const lokal = lokaleAblage(p);
+  const datei = oap && oap !== 'fehlt' ? projektAblageVon(oap.projekt) : null;
+  if (!datei) return { gilt: lokal, konflikt: null };
+  return { gilt: datei, konflikt: lokal && !gleich(lokal, datei) ? lokal : null };
 }
 
 /** Angaben zu einem Formular des Projekts (aus der Datei, mit ungespeicherten Eingaben) */
@@ -185,8 +215,10 @@ interface AntragState {
   vorlagen: AntragsVorlage[];
   /** Antragsmerkmale (Gebäudeklasse …) mit ihren möglichen Werten – für Bedingungen */
   merkmalDefinitionen: Merkmal[];
-  /** je Projektkürzel */
+  /** abweichende Ablage des gewählten Projekts, unter seinem Kürzel */
   ueberschreibungen: Record<string, ExportUeberschreibung>;
+  /** frühere abweichende Ablage dieses Rechners, wenn in der Projektdatei eine andere steht – der Nutzer entscheidet */
+  ablageKonflikt: ExportUeberschreibung | null;
   /** Abschnitt „formulare“ der Projektdatei des gewählten Projekts; null = nicht gelesen */
   projektdatei: ProjektDatei | null;
   fassungen: Fassung[];
@@ -211,11 +243,6 @@ interface AntragState {
   /** Antragsstatus je Projekt (Schlüssel `<Quelle>|<Ordner>`), zuletzt berechnet – für die Projektübersicht */
   projektStatus: Record<string, ProjektStatus>;
 
-  setEinstellungen: (e: Partial<ExportEinstellungen>) => void;
-  setKatalog: (k: KatalogEintrag[] | null) => void;
-  /** null = wieder die Vorgabe */
-  setVorlagen: (v: AntragsVorlage[] | null) => void;
-  setMerkmalDefinitionen: (m: Merkmal[] | null) => void;
   /** Wert eines Antragsmerkmals im gewählten Projekt setzen (leer = entfernen) – in der Projektdatei */
   merkmalSetzen: (name: string, wert: string) => Promise<void>;
   /**
@@ -229,8 +256,8 @@ interface AntragState {
   standNeuFesthalten: () => Promise<void>;
   /** Abweichungen des gewählten Projekts; null = wieder die Vorgabe */
   setUeberschreibung: (u: ExportUeberschreibung | null) => void;
-  /** Einstellungen neu aus dem lokalen Speicher lesen (nach dem Einspielen einer Datei) und neu berechnen */
-  einstellungenNeuLesen: () => void;
+  /** über `ablageKonflikt` entscheiden: die Werte dieses Rechners in die Projektdatei oder deren behalten */
+  ablageEntscheiden: (wahl: 'rechner' | 'projektdatei') => void;
   /** alles für das gewählte Projekt neu lesen */
   laden: () => Promise<void>;
   /** Dateien neu auflisten und Status berechnen */
@@ -523,7 +550,7 @@ function mitAbschnitt(roh: Record<string, unknown>, neu: ProjektDatei): Record<s
   const gespeichert = abschnittAus(roh.formulare ?? (roh.erweiterungen as Record<string, unknown> | undefined)?.formulare, (roh.meta as { merkmale?: Record<string, string> } | undefined)?.merkmale);
   if (gespeichert.alt) {
     const antraege = { ...neu.antraege };
-    for (const f of useAntrag.getState().fassungen) if (!antraege[f.name]) antraege[f.name] = { ...structuredClone(gespeichert.alt), angelegt: tagVon(new Date()) };
+    for (const f of useAntrag.getState().fassungen) if (!antraege[f.name]) antraege[f.name] = { ...structuredClone(gespeichert.alt), angelegt: heuteIso() };
     neu = { ...neu, antraege };
   }
   const abschnitt = abschnittVon(neu);
@@ -601,7 +628,7 @@ function abschnittRohAusOap(): Abschnitt | null {
 }
 
 /** Neuer Antrag aus den Vorgaben (globales Preset der Antragsmerkmale) */
-const neuAusVorgaben = (angelegt = tagVon(new Date())) => neuerAntrag(merkmalVorgaben(useAntrag.getState().merkmalDefinitionen), angelegt);
+const neuAusVorgaben = (angelegt = heuteIso()) => neuerAntrag(merkmalVorgaben(useAntrag.getState().merkmalDefinitionen), angelegt);
 
 /** Ansicht der App für den aktiven Antrag aus der geladenen Projektdatei (nach Änderungen von außen) */
 function abschnittAusOap(): ProjektDatei | null {
@@ -942,6 +969,56 @@ export const useAntrag = create<AntragState>((set, get) => {
     meldung('fehler', text);
   };
 
+  /** gesammelte Eingabe zur Ablage in die Projektdatei schreiben; scheitert das, bleibt sie auf diesem Rechner stehen */
+  const ablageSchreiben = async () => {
+    clearTimeout(ablageTakt);
+    const o = ablageOffen;
+    if (!o) return;
+    try {
+      await useFormulare.getState().oapAendern((roh) => mitProjektAblage(roh, o.wert), o.ziel);
+      lokaleAblageErledigt(o.projekt);
+    } catch (e) {
+      lokaleAblageSetzen(o.projekt, o.wert);
+      fehler(`Abweichende Ablage von ${o.projekt.ordner} nicht in der Projektdatei gespeichert`, e);
+    }
+    // inzwischen weiter getippt: Das schreibt der nächste Takt (er gibt auch die Klammer frei)
+    if (ablageOffen !== o) {
+      if (ablageOffen?.fertig !== o.fertig) o.fertig();
+      return;
+    }
+    ablageOffen = null;
+    o.fertig();
+    if (ablageAnzeigen()) void get().laden();
+  };
+
+  /** Projekte, bei denen die Übernahme in dieser Sitzung scheiterte – nicht bei jedem Lesen erneut */
+  const ablageGescheitert = new Set<string>();
+  /** frühere Abweichung dieses Rechners in die Projektdatei übernehmen, wenn dort noch keine steht */
+  const ablageUebernehmen = async (p: Projekt) => {
+    const oap = useFormulare.getState().oap;
+    const lokal = lokaleAblage(p);
+    if (!lokal || !oap || oap === 'fehlt' || ablageOffen || ablageGescheitert.has(projektSchluessel(p))) return;
+    const datei = projektAblageVon(oap.projekt);
+    if (datei) {
+      if (gleich(datei, lokal)) lokaleAblageErledigt(p);
+      return;
+    }
+    try {
+      let uebernommen = false;
+      await useFormulare.getState().oapAendern((roh) => {
+        // frisch gelesen steht inzwischen doch eine da: Sie gilt, die Abweichung wird gezeigt
+        uebernommen = !projektAblageVon(roh);
+        return uebernommen ? mitProjektAblage(roh, lokal) : roh;
+      }, oap);
+      if (!uebernommen) return;
+      lokaleAblageErledigt(p);
+      log.info(`${p.ordner}: abweichende Ablage in die Projektdatei übernommen`);
+    } catch (e) {
+      ablageGescheitert.add(projektSchluessel(p));
+      log.warn(`${p.ordner}: abweichende Ablage nicht in die Projektdatei übernommen: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
   return {
     sammelExport: null,
 
@@ -966,11 +1043,13 @@ export const useAntrag = create<AntragState>((set, get) => {
         else vergeben.set(k, f.name);
       }
       const vorhanden: string[] = [];
-      const schonDa = new Set<string>();
+      /** vorhandene Zieldateien mit ihrem Stand – ersetzt wird nur, was der Nutzer in der Rückfrage gesehen hat */
+      const schonDa = new Map<string, DateiStand>();
       for (const { f, ziel } of ziele) {
-        if (doppelt.has(f.pfad) || !(await ds.lies(basis, pfadVon(ziel)).catch(() => null))) continue;
+        const da = doppelt.has(f.pfad) ? null : await ds.projektordner.liesMitStand(basis, pfadVon(ziel)).catch(() => null);
+        if (!da) continue;
         vorhanden.push(ziel.name);
-        schonDa.add(pfadVon(ziel).toLowerCase());
+        schonDa.set(pfadVon(ziel).toLowerCase(), da.stand);
       }
       let ersetzen = false;
       if (vorhanden.length) {
@@ -998,13 +1077,13 @@ export const useAntrag = create<AntragState>((set, get) => {
         for (const [i, { f, ziel }] of ziele.entries()) {
           const pfad = pfadVon(ziel);
           try {
-            const da = schonDa.has(pfad.toLowerCase());
+            const da = schonDa.get(pfad.toLowerCase());
             if (doppelt.has(f.pfad)) fehlgeschlagen.push(`${f.name}: gleicher Dateiname wie „${doppelt.get(f.pfad)}“ (${ziel.name}) – bitte einzeln exportieren oder den Dateinamen in den Einstellungen unterscheiden`);
             else if (da && !ersetzen) uebersprungen++;
             else {
               const { pdf, fehlend } = await pdfErzeugen(projekt, f.pfad);
               if (fehlend.length) throw new Error(`Zeichen lassen sich nicht drucken (${fehlend.join('; ')}) – bitte einzeln exportieren`);
-              if (da) await ds.dokumentErsetzen(basis, pfad, pdf);
+              if (da) await ds.dokumentErsetzen(basis, pfad, pdf, da);
               else await ds.dokumentAnlegen(basis, pfad, pdf);
               fertig.push({ pfad: f.pfad, name: ziel.name, ordner: ziel.ordner });
               log.info(`Exportiert: ${f.pfad} → ${verbinde(basis, pfad)}`);
@@ -1077,11 +1156,12 @@ export const useAntrag = create<AntragState>((set, get) => {
       if (await projektdateiSchreiben(naechste)) log.info(`${fassung}: ${datei} ${markiert ? 'nicht mehr bereit' : 'bereit'}`);
     },
 
-    einstellungen: mitZentral(einstellungenAus(lesen<unknown>(EINSTELLUNGEN, null))),
-    katalog: katalogAus(lesen<unknown>(KATALOG, null)),
-    vorlagen: vorlagenAus(lesen<unknown>(VORLAGEN, null), katalogAus(lesen<unknown>(KATALOG, null))),
-    merkmalDefinitionen: merkmaleAus(lesen<unknown>(MERKMALE, null)),
-    ueberschreibungen: ueberschreibungenLesen(),
+    einstellungen: mitZentral(einstellungenAus(antragBueroAus(formulareKonfigRoh()))),
+    katalog: antragBueroAus(formulareKonfigRoh()).katalog,
+    vorlagen: antragBueroAus(formulareKonfigRoh()).vorlagen,
+    merkmalDefinitionen: antragBueroAus(formulareKonfigRoh()).merkmalDefinitionen,
+    ueberschreibungen: {},
+    ablageKonflikt: null,
     projektdatei: null,
     fassungen: [],
     dateien: [],
@@ -1095,57 +1175,6 @@ export const useAntrag = create<AntragState>((set, get) => {
     laedt: false,
     projektStatus: projektStatusLesen(lesen<unknown>(PROJEKTSTATUS, null)),
 
-    einstellungenNeuLesen: () => {
-      set({
-        einstellungen: mitZentral(einstellungenAus(lesen<unknown>(EINSTELLUNGEN, null))),
-        katalog: katalogAus(lesen<unknown>(KATALOG, null)),
-        vorlagen: vorlagenAus(lesen<unknown>(VORLAGEN, null), katalogAus(lesen<unknown>(KATALOG, null))),
-        merkmalDefinitionen: merkmaleAus(lesen<unknown>(MERKMALE, null)),
-        ueberschreibungen: ueberschreibungenLesen(),
-      });
-      void get().laden();
-    },
-    setEinstellungen: (teil) => {
-      const einstellungen = mitZentral(einstellungenAus({ ...get().einstellungen, ...teil }));
-      // die zentral eingestellten Angaben bleiben im alten Eintrag, wie sie waren (nichts geht verloren)
-      const alt = einstellungenAus(lesen<unknown>(EINSTELLUNGEN, null));
-      schreiben(EINSTELLUNGEN, { ...einstellungen, zielordner: undefined, antragsordner: alt.antragsordner, namensvorlage: alt.namensvorlage, zielpfad: alt.zielpfad, vorlagenordner: alt.vorlagenordner, berechnungsordner: alt.berechnungsordner });
-      set({ einstellungen });
-      void get().laden();
-    },
-    setVorlagen: (v) => {
-      if (v) schreiben(VORLAGEN, v);
-      else
-        try {
-          localStorage.removeItem(VORLAGEN);
-        } catch {
-          // nichts zu löschen
-        }
-      set({ vorlagen: v ?? vorlagenAus(null, get().katalog) });
-    },
-    setKatalog: (k) => {
-      const katalog = k ?? katalogAus(null);
-      if (k) schreiben(KATALOG, katalog);
-      else
-        try {
-          localStorage.removeItem(KATALOG);
-        } catch {
-          // nichts zu löschen
-        }
-      set({ katalog });
-    },
-    setMerkmalDefinitionen: (m) => {
-      // die Merkmale der App bleiben (die Vorgaben der Formulare brauchen sie)
-      const merkmalDefinitionen = m ? mitVorgabeMerkmalen(m) : merkmaleAus(null);
-      if (m) schreiben(MERKMALE, merkmalDefinitionen);
-      else
-        try {
-          localStorage.removeItem(MERKMALE);
-        } catch {
-          // nichts zu löschen
-        }
-      set({ merkmalDefinitionen });
-    },
     merkmalSetzen: async (name, wert) => {
       if (gesperrt()) return;
       try {
@@ -1237,15 +1266,28 @@ export const useAntrag = create<AntragState>((set, get) => {
       }
     },
     setUeberschreibung: (u) => {
-      const p = useFormulare.getState().projekt;
+      const { projekt: p, oap } = useFormulare.getState();
       if (!p) return;
-      const alle = { ...get().ueberschreibungen };
-      const sauber = u ? Object.fromEntries(UEBERSCHREIBBAR.filter((k) => u[k] !== undefined && u[k] !== '').map((k) => [k, u[k]])) : {};
-      if (Object.keys(sauber).length) alle[p.ordner] = sauber;
-      else delete alle[p.ordner];
-      schreiben(UEBERSCHREIBUNGEN, alle);
-      set({ ueberschreibungen: alle });
+      const sauber = projektAblageAus(u);
+      const wert = Object.keys(sauber).length ? sauber : null;
+      if (oap && oap !== 'fehlt') {
+        const vorher = ablageOffen;
+        // noch Offenes eines anderen Projekts zuerst in dessen Projektdatei
+        if (vorher && (vorher.ziel.root !== oap.root || vorher.ziel.pfad !== oap.pfad)) void ablageSchreiben();
+        ablageOffen = { projekt: p, ziel: oap, wert, fertig: ablageOffen?.fertig ?? klammer() };
+        clearTimeout(ablageTakt);
+        ablageTakt = setTimeout(() => void ablageSchreiben(), ABLAGE_VERZUG_MS);
+      } else if (!lokaleAblageSetzen(p, wert)) fehler('Abweichende Ablage nicht gespeichert', 'lokaler Speicher voll oder gesperrt');
+      ablageAnzeigen();
       void get().laden();
+    },
+    ablageEntscheiden: (wahl) => {
+      const p = useFormulare.getState().projekt;
+      const alt = get().ablageKonflikt;
+      if (!p || !alt) return;
+      if (wahl === 'rechner') return get().setUeberschreibung(alt);
+      lokaleAblageErledigt(p);
+      ablageAnzeigen();
     },
 
     laden: async () => {
@@ -1260,6 +1302,8 @@ export const useAntrag = create<AntragState>((set, get) => {
         // aus welchem Stand der .oap gelesen wird (null: noch keine bzw. keine) – wird sie während des Ladens erst gelesen
         // oder inzwischen geschrieben (etwa der Antragsumfang nach dem Zuordnen des Projektordners), gilt das hier
         // Gebaute nicht (es ersetzte Gespeichertes durch frische Anträge), dann neu laden
+        // die Büroeinstellungen (Merkmale mit Vorgabewerten, Antragsarten) bestimmen, was für neue Anträge entsteht
+        if (!useFormulareKonfig.getState().geladen) await formulareKonfigBereit();
         const von = useFormulare.getState().oap;
         let abschnitt = abschnittRohAusOap();
         let ausJson = false;
@@ -1301,7 +1345,7 @@ export const useAntrag = create<AntragState>((set, get) => {
           void get().laden();
           return;
         }
-        const tag = (fassung: string) => tagVon(new Date(ordnerZeit.get(fassung) ?? Date.now()));
+        const tag = (fassung: string) => heuteIso(new Date(ordnerZeit.get(fassung) ?? Date.now()));
         // Jeder Ordner einer Antragsfassung ist ein Antrag: fehlende entstehen aus den früher projektweiten Angaben
         // (einmalige Übernahme) bzw. aus den Vorgaben – danach unabhängig
         let anlegen = false;
@@ -1314,8 +1358,10 @@ export const useAntrag = create<AntragState>((set, get) => {
         const ansicht = ansichtVon(a, fassung, () => neuAusVorgaben(tag(fassung)));
         set({ projektdatei: ansicht.pd, fassungen });
         quelleMerken(projekt);
-        if ((anlegen || ansicht.neu) && !ausJson) await stillSpeichern(ansicht.pd, gelesen);
+        // sind sie nicht lesbar, wird nichts angelegt – sonst stünden fremde Vorgaben fest in der Projektdatei
+        if ((anlegen || ansicht.neu) && !ausJson && useFormulareKonfig.getState().geladen) await stillSpeichern(ansicht.pd, gelesen);
         await get().aktualisieren();
+        await ablageUebernehmen(projekt);
       } finally {
         set({ laedt: false });
       }
@@ -1732,9 +1778,9 @@ export const useAntrag = create<AntragState>((set, get) => {
         const pdf = await pdfVon(projekt, formularPfad);
         if (!pdf) return null;
         const pfad = `${ziel.ordner ? `${ziel.ordner}/` : ''}${ziel.name}`;
-        const da = await ds.lies(basis, pfad).catch(() => null);
+        const da = await ds.projektordner.liesMitStand(basis, pfad).catch(() => null);
         if (da && !ersetzen) throw new Error(`${ziel.name} gibt es in ${ziel.ordner || 'diesem Ordner'} schon`);
-        if (da) await ds.dokumentErsetzen(basis, pfad, pdf);
+        if (da) await ds.dokumentErsetzen(basis, pfad, pdf, da.stand);
         else await ds.dokumentAnlegen(basis, pfad, pdf);
         log.info(`Exportiert: ${formularPfad} → ${verbinde(basis, pfad)}`);
         // im Ordner der aktiven Fassung: mit dem Dokument des Antragsumfangs verknüpfen
@@ -2148,11 +2194,24 @@ async function angelegtesFormular(pfad: string) {
 
 /* ---------- mit dem Formulare-Store verbinden ---------- */
 
+/** abweichende Ablage des gewählten Projekts zeigen; liefert, ob sich geändert hat, was gilt */
+export function ablageAnzeigen(): boolean {
+  const { projekt, oap } = useFormulare.getState();
+  const st = useAntrag.getState();
+  const { gilt, konflikt } = ablageStand(projekt, oap);
+  const ueberschreibungen = projekt && gilt ? { [projekt.ordner]: gilt } : {};
+  const anders = !gleich(ueberschreibungen, st.ueberschreibungen);
+  if (anders || !gleich(konflikt, st.ablageKonflikt)) useAntrag.setState({ ...(anders ? { ueberschreibungen } : {}), ablageKonflikt: konflikt });
+  return anders;
+}
+
 let verzoegert: ReturnType<typeof setTimeout> | undefined;
 type OapStand = ReturnType<typeof useFormulare.getState>['oap'];
 /** Was die Erkennung von Antragsordnern und Plänen bestimmt: Namensschema der Projektdatei und Zahl der Geschosse */
 const schemaDerProjektdatei = (o: Exclude<OapStand, 'fehlt' | null>) => JSON.stringify([o.projekt.namensschema ?? null, o.projekt.storeys.length]);
 useFormulare.subscribe((s, vorher) => {
+  // abweichende Ablage aus der Projektdatei zuerst: danach richten sich Antragsordner und Fassungen
+  const ablageNeu = (s.projekt !== vorher.projekt || s.oap !== vorher.oap) && ablageAnzeigen();
   // Namensschema des Büros (gemeinsame Einstellungen) oder das bzw. die Geschosse derselben Projektdatei geändert:
   // Antragsordner und Plansätze neu erkennen – nicht erst beim nächsten Takt. Eine neu gewählte oder eben angelegte
   // Projektdatei laden die Zweige unten bzw. der Aufrufer.
@@ -2180,7 +2239,7 @@ useFormulare.subscribe((s, vorher) => {
     // Projektdatei erstmals gelesen bzw. eine andere gewählt: neu laden (und neu binden) – dabei entstehen fehlende
     // Anträge (und werden ergänzt). Eine eben angelegte (vorher „fehlt“) lädt der Aufrufer selbst nach dem Speichern.
     void useAntrag.getState().laden();
-  } else if (schemaNeu) {
+  } else if (schemaNeu || ablageNeu) {
     void useAntrag.getState().laden();
   } else if (s.oap !== vorher.oap) {
     // Projektdatei geändert (auch von einer anderen App): Abschnitt „formulare“ übernehmen
@@ -2206,4 +2265,18 @@ pfadeAbonnieren(() => {
   if (JSON.stringify(neu) === JSON.stringify(st.einstellungen)) return;
   useAntrag.setState({ einstellungen: neu });
   void st.laden();
+});
+
+// Büroeinstellungen zu Anträgen folgen dem gemeinsamen Speicher; verglichen wird mit dem zuletzt Übernommenen, je Feld
+let antragBueroZuletzt = antragBueroAus(formulareKonfigRoh());
+formulareKonfigAbonnieren((roh) => {
+  const neu = antragBueroAus(roh);
+  const anders = (k: keyof AntragBuero) => !gleich(neu[k], antragBueroZuletzt[k]);
+  const teil = Object.fromEntries((['katalog', 'vorlagen', 'merkmalDefinitionen'] as const).filter(anders).map((k) => [k, neu[k]])) as Partial<Pick<AntragBuero, 'katalog' | 'vorlagen' | 'merkmalDefinitionen'>>;
+  const export_ = anders('arten') || anders('ziel');
+  antragBueroZuletzt = neu;
+  if (!Object.keys(teil).length && !export_) return;
+  const st = useAntrag.getState();
+  useAntrag.setState({ ...teil, ...(export_ ? { einstellungen: { ...st.einstellungen, arten: neu.arten, ziel: neu.ziel } } : {}) });
+  if (export_) void st.laden();
 });

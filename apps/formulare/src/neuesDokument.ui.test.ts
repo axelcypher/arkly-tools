@@ -70,7 +70,8 @@ afterEach(() => {
 });
 
 const warte = () => act(async () => new Promise((r) => setTimeout(r, 0)));
-const knopf = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
+/** Knopf oder Zeile eines Baums (Kern-Baum: role="treeitem") */
+const knopf = (text: string) => [...document.querySelectorAll('button, [role="treeitem"]')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
 const klick = async (el: HTMLElement) => {
   act(() => el.click());
   await warte();

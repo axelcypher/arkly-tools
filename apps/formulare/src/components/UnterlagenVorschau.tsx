@@ -1,3 +1,4 @@
+import type { SyntheticEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
@@ -7,13 +8,14 @@ import { dateiArt } from '../ablage';
 import { antragsNameFehler, BEREIT_TEXT, bereitschaft, istHilfsdatei } from '../antrag';
 import { aktiveFassung, antragSperre, antragsOrdner, artVonFassung, dateienVon, dokumentZu, namensschemaVon, projektCodes, reihenfolgeBueroVon, useAntrag, wechselLaeuft, zeilenFassung } from '../antragStore';
 import type { Eintrag } from '../dateisystem';
-import { oeffnePfad, verbinde } from '../dateisystem';
-import { pdfOeffnen, pdfSchliessen } from '../dokumente/pdf';
+import { oeffnePfad } from '../dateisystem';
+import { pdfOeffnen, pdfSchliessen } from '@core/platform/pdfjs';
 import { useFormulare } from '../store';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { ListenEintrag } from '@core/ui/ListenEintrag';
 import { Symbol } from '@core/ui/Symbol';
-
-/** Zoomstufen der Vorschau (0 = Seitenbreite) */
-export const VORSCHAU_ZOOM = [0, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+import { ZOOM_BREITE, ZOOM_STUFEN, ZoomWahl, zoomSchritt } from '@core/ui/ZoomWahl';
+import { verbinde } from '@core/platform/pfade';
 
 /** Reihenfolge der Antragsunterlagen: zuerst die Dokumente des Antragsumfangs in ihrer Reihenfolge, dann der Rest */
 export function unterlagenReihenfolge(dateien: Eintrag[], umfangDateien: string[]): Eintrag[] {
@@ -56,7 +58,9 @@ export function UnterlagenVorschau({ ablage, start, onClose }: { ablage: AblageO
   useEffect(() => {
     if (gefunden >= 0 && gefunden !== gewaehlt.stelle) setGewaehlt({ pfad: gewaehlt.pfad, stelle: gefunden });
   }, [gefunden, gewaehlt]);
-  const [zoom, setZoom] = useState(0);
+  const [zoom, setZoom] = useState(ZOOM_BREITE);
+  // Maßstab, mit dem „Seitenbreite“ gerade zeigt – von dort aus geht es mit − und + weiter
+  const [ist, setIst] = useState(1);
   const [bytes, setBytes] = useState<{ pfad: string; daten: Uint8Array } | null>(null);
   const [fehler, setFehler] = useState('');
   useEscSchliessen(onClose);
@@ -94,7 +98,7 @@ export function UnterlagenVorschau({ ablage, start, onClose }: { ablage: AblageO
   }, [ds, basis, ordner, aktuell?.pfad, aktuell?.geaendert, aktuell?.groesse, art]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const blaettern = (d: number) => setIndex(Math.max(0, Math.min(liste.length - 1, index + d)));
-  const zoomen = (d: number) => setZoom((z) => VORSCHAU_ZOOM[Math.max(0, Math.min(VORSCHAU_ZOOM.length - 1, VORSCHAU_ZOOM.indexOf(z) + d))]);
+  const zoomen = (richtung: 1 | -1) => setZoom((z) => zoomSchritt(z, richtung, ZOOM_STUFEN, ist));
   useEffect(() => {
     const taste = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
@@ -102,7 +106,7 @@ export function UnterlagenVorschau({ ablage, start, onClose }: { ablage: AblageO
       else if (e.key === 'ArrowLeft' || e.key === 'PageUp') blaettern(-1);
       else if (e.key === '+' || e.key === '=') zoomen(1);
       else if (e.key === '-') zoomen(-1);
-      else if (e.key === '0') setZoom(0);
+      else if (e.key === '0') setZoom(ZOOM_BREITE);
       else return;
       e.preventDefault();
     };
@@ -130,21 +134,7 @@ export function UnterlagenVorschau({ ablage, start, onClose }: { ablage: AblageO
             <Symbol name="pfeilRechts" />
           </button>
         </span>
-        <span className="vs-zoom">
-          <button onClick={() => zoomen(-1)} disabled={zoom === VORSCHAU_ZOOM[0]} title="Verkleinern (−)" aria-label="Verkleinern">
-            <Symbol name="strich" />
-          </button>
-          <select value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="Zoom">
-            {VORSCHAU_ZOOM.map((z) => (
-              <option key={z} value={z}>
-                {z ? `${Math.round(z * 100)} %` : 'Seitenbreite'}
-              </option>
-            ))}
-          </select>
-          <button onClick={() => zoomen(1)} disabled={zoom === VORSCHAU_ZOOM.at(-1)} title="Vergrößern (+)" aria-label="Vergrößern">
-            <Symbol name="plus" />
-          </button>
-        </span>
+        <ZoomWahl zoom={zoom} onZoom={setZoom} ist={ist} />
         <span className="tb-spacer" />
         {aktuell && (
           <>
@@ -184,14 +174,16 @@ export function UnterlagenVorschau({ ablage, start, onClose }: { ablage: AblageO
       </header>
       <div className="vs-koerper">
         <nav className="vs-liste" aria-label="Dokumente">
-          {liste.map((d, i) => (
-            <button key={d.pfad} className={i === index ? 'aktiv' : ''} aria-current={i === index ? 'true' : undefined} onClick={() => setIndex(i)} title={d.pfad}>
-              {d.pfad}
-            </button>
-          ))}
+          <ul className="list">
+            {liste.map((d, i) => (
+              <ListenEintrag key={d.pfad} aktiv={i === index} onWahl={() => setIndex(i)} title={d.pfad}>
+                {d.pfad}
+              </ListenEintrag>
+            ))}
+          </ul>
         </nav>
         <main className="vs-flaeche">
-          {!aktuell && <p className="vs-hinweis">Im Ordner {ordner} liegen noch keine Dokumente.</p>}
+          {!aktuell && <Leerzustand titel="Noch keine Dokumente">Im Ordner {ordner} liegt noch nichts.</Leerzustand>}
           {aktuell && (
             <p className="vs-name">
               {aktuell.pfad}
@@ -199,9 +191,9 @@ export function UnterlagenVorschau({ ablage, start, onClose }: { ablage: AblageO
             </p>
           )}
           {fehler && <p className="warning">{fehler}</p>}
-          {aktuell && art === 'pdf' && bytes?.pfad === aktuell.pfad && <PdfSeiten key={aktuell.pfad} daten={bytes.daten} zoom={zoom} />}
-          {aktuell && art === 'bild' && bytes?.pfad === aktuell.pfad && <BildSeite daten={bytes.daten} zoom={zoom} name={aktuell.pfad} />}
-          {aktuell && art !== 'pdf' && art !== 'bild' && <p className="vs-hinweis">Für diese Datei gibt es hier keine Vorschau – „Mit Programm öffnen“ zeigt sie im zugehörigen Programm.</p>}
+          {aktuell && art === 'pdf' && bytes?.pfad === aktuell.pfad && <PdfSeiten key={aktuell.pfad} daten={bytes.daten} zoom={zoom} onMassstab={setIst} />}
+          {aktuell && art === 'bild' && bytes?.pfad === aktuell.pfad && <BildSeite daten={bytes.daten} zoom={zoom} name={aktuell.pfad} onMassstab={setIst} />}
+          {aktuell && art !== 'pdf' && art !== 'bild' && <Leerzustand titel="Keine Vorschau für diese Datei">„Mit Programm öffnen“ zeigt sie im zugehörigen Programm.</Leerzustand>}
         </main>
       </div>
     </div>,
@@ -228,7 +220,7 @@ function useBreite() {
   return { ref, breite };
 }
 
-function PdfSeiten({ daten, zoom }: { daten: Uint8Array; zoom: number }) {
+function PdfSeiten({ daten, zoom, onMassstab }: { daten: Uint8Array; zoom: number; onMassstab: (massstab: number) => void }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [seitenBreite, setSeitenBreite] = useState(595);
   const [fehler, setFehler] = useState('');
@@ -250,6 +242,7 @@ function PdfSeiten({ daten, zoom }: { daten: Uint8Array; zoom: number }) {
     };
   }, [daten]);
   const massstab = zoom > 0 ? zoom : breite > 0 ? Math.max(0.3, (breite - 32) / seitenBreite) : 1;
+  useEffect(() => onMassstab(massstab), [massstab, onMassstab]);
   return (
     <div className="vs-pdf" ref={ref}>
       {fehler && <p className="warning">Die PDF lässt sich nicht anzeigen: {fehler}</p>}
@@ -284,13 +277,18 @@ function PdfSeite({ doc, nr, massstab }: { doc: PDFDocumentProxy; nr: number; ma
   return <canvas ref={canvas} className="vs-seite" aria-label={`Seite ${nr}`} />;
 }
 
-function BildSeite({ daten, zoom, name }: { daten: Uint8Array; zoom: number; name: string }) {
+function BildSeite({ daten, zoom, name, onMassstab }: { daten: Uint8Array; zoom: number; name: string; onMassstab: (massstab: number) => void }) {
   const url = useMemo(() => (typeof URL.createObjectURL === 'function' ? URL.createObjectURL(new Blob([daten as BlobPart])) : ''), [daten]);
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
   const [natur, setNatur] = useState(0);
+  const geladen = (e: SyntheticEvent<HTMLImageElement>) => {
+    const { naturalWidth, clientWidth } = e.currentTarget;
+    setNatur(naturalWidth);
+    onMassstab(zoom || (naturalWidth && clientWidth ? clientWidth / naturalWidth : 1));
+  };
   return (
     <div className="vs-bild">
-      {url && <img src={url} alt={name} onLoad={(e) => setNatur(e.currentTarget.naturalWidth)} style={zoom && natur ? { width: `${natur * zoom}px`, maxWidth: 'none' } : { width: '100%' }} />}
+      {url && <img src={url} alt={name} onLoad={geladen} style={zoom && natur ? { width: `${natur * zoom}px`, maxWidth: 'none' } : { width: '100%' }} />}
     </div>
   );
 }

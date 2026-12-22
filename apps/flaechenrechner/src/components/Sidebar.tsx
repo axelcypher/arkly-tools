@@ -17,6 +17,7 @@ import { geschossDuplizierenAktion } from './KopieDialog';
 import { UmrissUebernehmen } from './Properties';
 import { Karte } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
+import { Leerzustand } from '@core/ui/Leerzustand';
 
 /** „Geschoss …“: Geschoss über oder unter dem aktiven einfügen, Name und Fußbodenhöhe nach der Lage (F-03) */
 async function neuesGeschoss(bezugId: string, bezugName: string) {
@@ -32,7 +33,7 @@ async function neuesGeschoss(bezugId: string, bezugName: string) {
   if (lage !== 'darueber' && lage !== 'darunter') return;
   const st = useEditor.getState();
   const r = addStorey(st.project, undefined, bezugId, lage);
-  st.update(() => r.project);
+  st.update(() => r.project, 'Geschoss anlegen');
   st.setActiveStorey(r.id);
   // neues leeres Geschoss: das darunterliegende einblenden (Bezug zum Nachzeichnen, F-18)
   st.setView({ showGhost: true });
@@ -112,7 +113,7 @@ export function Sidebar() {
                   value={project.settings.gridStep}
                   min={0.001}
                   digits={3}
-                  onChange={(v) => v && st.update((p) => ({ ...p, settings: { ...p.settings, gridStep: v } }))}
+                  onChange={(v) => v && st.update((p) => ({ ...p, settings: { ...p.settings, gridStep: v } }), 'Raster ändern')}
                 />
               </Field>
               <Field label="Balkonfaktor">
@@ -120,14 +121,14 @@ export function Sidebar() {
                   value={project.settings.freisitzFaktor}
                   min={0}
                   max={0.5}
-                  onChange={(v) => v !== undefined && st.update((p) => ({ ...p, settings: { ...p.settings, freisitzFaktor: v } }))}
+                  onChange={(v) => v !== undefined && st.update((p) => ({ ...p, settings: { ...p.settings, freisitzFaktor: v } }), 'Balkonfaktor ändern')}
                 />
               </Field>
             </div>
             <Field label="Messverfahren" hint="Maßgrundlage der Flächen (DIN 277, 5.1) – steht im Kopf von Bericht und Excel">
               <select
                 value={project.settings.massgrundlage ?? ''}
-                onChange={(e) => st.update((p) => ({ ...p, settings: { ...p.settings, massgrundlage: (e.target.value || undefined) as Massgrundlage | undefined } }))}
+                onChange={(e) => st.update((p) => ({ ...p, settings: { ...p.settings, massgrundlage: (e.target.value || undefined) as Massgrundlage | undefined } }), 'Messverfahren ändern')}
               >
                 <option value="">nicht angegeben</option>
                 {MASSGRUNDLAGEN.map((m) => (
@@ -141,11 +142,11 @@ export function Sidebar() {
               <TextField
                 value={project.settings.planunterlagen ?? ''}
                 placeholder="z. B. Grundrisse 1:100, Stand 01.10.2026"
-                onChange={(v) => st.update((p) => ({ ...p, settings: { ...p.settings, planunterlagen: v.trim() || undefined } }))}
+                onChange={(v) => st.update((p) => ({ ...p, settings: { ...p.settings, planunterlagen: v.trim() || undefined } }), 'Planungsunterlagen ändern')}
               />
             </Field>
             <label className="toggle block" title="Nur zum Vergleich mit Bestandsberechnungen nach II. BV a. F. (bis 31.12.2003, § 5 WoFlV). Standard bleibt die WoFlV.">
-              <input type="checkbox" checked={!!project.settings.zweiteBV} onChange={(e) => st.update((p) => ({ ...p, settings: { ...p.settings, zweiteBV: e.target.checked || undefined } }))} />
+              <input type="checkbox" checked={!!project.settings.zweiteBV} onChange={(e) => st.update((p) => ({ ...p, settings: { ...p.settings, zweiteBV: e.target.checked || undefined } }), 'Vergleich II. BV ändern')} />
               Vergleich mit II. BV: Freisitze zu ½
             </label>
             {project.settings.zweiteBV && <p className="warning small-text">Vergleichsrechnung – nur Freisitze zur Hälfte, weitere Regeln der II. BV a. F. sind nicht nachgebildet. Für neue Nachweise gilt die WoFlV.</p>}
@@ -176,17 +177,17 @@ export function Sidebar() {
             >
               Duplizieren …
             </button>
-            <button className="small icon" disabled={obenAmEnde} onClick={() => st.update((p) => moveStorey(p, storey.id, 1))} title="Geschoss in der Liste nach oben" aria-label="Geschoss nach oben">
+            <button className="small icon" disabled={obenAmEnde} onClick={() => st.update((p) => moveStorey(p, storey.id, 1), 'Geschoss verschieben')} title="Geschoss in der Liste nach oben" aria-label="Geschoss nach oben">
               <Symbol name="nachOben" />
             </button>
-            <button className="small icon" disabled={untenAmEnde} onClick={() => st.update((p) => moveStorey(p, storey.id, -1))} title="Geschoss in der Liste nach unten" aria-label="Geschoss nach unten">
+            <button className="small icon" disabled={untenAmEnde} onClick={() => st.update((p) => moveStorey(p, storey.id, -1), 'Geschoss verschieben')} title="Geschoss in der Liste nach unten" aria-label="Geschoss nach unten">
               <Symbol name="nachUnten" />
             </button>
             <button
               className="small danger"
               disabled={project.storeys.length <= 1}
               title={project.storeys.length <= 1 ? 'Das einzige Geschoss lässt sich nicht löschen' : `Geschoss „${storey.name}“ mit allen Flächen löschen`}
-              onClick={() => void bestaetigen(`Geschoss „${storey.name}“ löschen?`, 'Das Geschoss wird mit allen Flächen gelöscht (rückgängig mit Strg+Z).', 'Löschen', true).then((ok) => ok && st.update((p) => removeStorey(p, storey.id)))}
+              onClick={() => void bestaetigen(`Geschoss „${storey.name}“ löschen?`, 'Das Geschoss wird mit allen Flächen gelöscht (rückgängig mit Strg+Z).', 'Löschen', true).then((ok) => ok && st.update((p) => removeStorey(p, storey.id), 'Geschoss löschen'))}
             >
               Löschen
             </button>
@@ -218,10 +219,12 @@ export function Sidebar() {
             </label>
           </div>
           {storey.shapes.length === 0 && (
-            <div className="leer-hinweis">
-              <p className="muted">Noch keine Flächen. Plan laden (Datei → Plan laden …) und Räume erkennen (E) oder mit Rechteck (R) bzw. Polygon (P) zeichnen.</p>
+            <>
+              <Leerzustand klein titel="Noch keine Flächen">
+                Plan laden (Datei → Plan laden …) und Räume erkennen (E) oder mit Rechteck (R) bzw. Polygon (P) zeichnen.
+              </Leerzustand>
               <UmrissUebernehmen />
-            </div>
+            </>
           )}
           {outlines.length > 0 && <h3>BGF-Umrisse</h3>}
           <ul className="list shape-list">
@@ -229,7 +232,7 @@ export function Sidebar() {
               <li key={s.id} className={gewaehlt.has(s.id) ? 'active' : ''}>
                 <button type="button" className="list-btn" aria-pressed={gewaehlt.has(s.id)} onClick={(e) => listeKlick(e, s.id, outlines)} title="Klick wählt; Strg+Klick: dazu/weg; Umschalt+Klick: Bereich">
                   <span className="swatch" style={{ background: s.subtract ? 'var(--danger)' : 'var(--accent)' }} aria-hidden />
-                  <span className="grow-text">
+                  <span className="list-btn-text">
                     {s.name} <small>({s.umschliessung})</small>
                   </span>
                   <span className="num">{fmt2(shapeArea(s) * (s.subtract ? -1 : 1))} m²</span>
@@ -252,7 +255,7 @@ export function Sidebar() {
                 <button type="button" className="list-btn" aria-pressed={gewaehlt.has(s.id)} onClick={(e) => listeKlick(e, s.id, rooms)} title="Klick wählt; Strg+Klick: dazu/weg; Umschalt+Klick: Bereich">
                   <span className="swatch" style={{ background: s.subtract ? 'var(--danger)' : nutzungInfo(raumNutzung(s)).color }} aria-hidden />
                   <span className="raum-nr">{s.nummer}</span>
-                  <span className="grow-text">
+                  <span className="list-btn-text">
                     {s.name}
                     {s.ausserhalbBgf && !s.subtract && <small className="muted"> (außerhalb BGF)</small>}
                   </span>
@@ -281,7 +284,7 @@ function StoreyRow({ id, name, active }: { id: string; name: string; active: boo
       return;
     }
     const n = neu.trim();
-    if (n && n !== name) useEditor.getState().update((p) => ({ ...p, storeys: p.storeys.map((s) => (s.id === id ? { ...s, name: n } : s)) }));
+    if (n && n !== name) useEditor.getState().update((p) => ({ ...p, storeys: p.storeys.map((s) => (s.id === id ? { ...s, name: n } : s)) }), 'Geschoss umbenennen');
   };
   if (bearbeiten)
     return (
@@ -320,7 +323,7 @@ function StoreyRow({ id, name, active }: { id: string; name: string; active: boo
         }}
         title={`Geschoss ${name} bearbeiten – Doppelklick oder F2: umbenennen`}
       >
-        <span className="grow-text">{name}</span>
+        <span className="list-btn-text">{name}</span>
         <span className="num muted">{fmt2(bgf)} m² BGF</span>
       </button>
     </li>

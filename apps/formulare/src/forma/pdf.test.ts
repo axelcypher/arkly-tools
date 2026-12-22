@@ -2,12 +2,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { zlibSync } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { pdfjs, pdfOeffnen, pdfSchliessen } from '../dokumente/pdf';
+import { pdfjs, pdfOeffnen, pdfSchliessen } from '@core/platform/pdfjs';
 import type { Feld } from './felder';
 import { felderDerSeite } from './felder';
 import { parseFormular } from './formular';
 import { ersatzschriften } from './ersatzschrift';
-import { bmpLesen, formularPdf, fremdeZeichen, jpegLesen, pdfText, pngLesen, textBreite, umbrechen, winAnsi } from './pdf';
+import { bmpLesen, formularPdf, fremdeZeichen, jpegLesen, pngLesen, textBreite, umbrechen } from './pdf';
+import { pdfText, winAnsi } from '@core/dokumente/pdfText';
 
 const MUSTER = new Uint8Array(readFileSync(path.resolve(__dirname, '../__fixtures__/muster.frmsjf')));
 

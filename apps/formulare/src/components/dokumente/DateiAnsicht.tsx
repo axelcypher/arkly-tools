@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { useEffect, useMemo } from 'react';
-import { oeffnePfad, verbinde } from '../../dateisystem';
+import { oeffnePfad } from '../../dateisystem';
 import type { OffeneDatei } from '../../store';
 import { useFormulare } from '../../store';
 import { ExcelAnsicht } from './ExcelAnsicht';
 import { PdfAnsicht } from './PdfAnsicht';
 import { WordAnsicht } from './WordAnsicht';
+import { verbinde } from '@core/platform/pfade';
 
 const ART: Record<OffeneDatei['art'], string> = { pdf: 'PDF', excel: 'Excel', word: 'Word', bild: 'Bild' };
 
@@ -47,8 +48,10 @@ export function DateiKopf({
     <header className="dok-kopf">
       <div className="dok-kopf-text">
         <span className={`dok-art ${datei.art}`}>{ART[datei.art]}</span>
-        <strong title={datei.name}>{datei.name}</strong>
-        <span className="muted small-text" title={verbinde(datei.root, datei.pfad)}>
+        <strong className="kuerzen" title={datei.name}>
+          {datei.name}
+        </strong>
+        <span className="muted small-text kuerzen" title={verbinde(datei.root, datei.pfad)}>
           {datei.pfad.split('/').slice(0, -1).join(' › ')}
         </span>
       </div>

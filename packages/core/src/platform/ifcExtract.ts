@@ -30,7 +30,8 @@ export function extractIfc(api: IfcAPI, T: IfcTypeCodes, data: Uint8Array, onPro
   try {
     onProgress?.('Struktur wird gelesen …');
     const schema = api.GetModelSchema(m);
-    const scale = lengthUnitScale(api, m, T);
+    const scale = einheitFaktor(api, m, T, 'LENGTHUNIT');
+    const flaechenFaktor = einheitFaktor(api, m, T, 'AREAUNIT');
     const ids = (type: number) => {
       const v = api.GetLineIDsWithType(m, type);
       const out: number[] = [];
@@ -114,7 +115,7 @@ export function extractIfc(api: IfcAPI, T: IfcTypeCodes, data: Uint8Array, onPro
           const ql = api.GetLine(m, val(q) as number);
           const n = str(ql?.Name);
           const a = val(ql?.AreaValue);
-          if (typeof a === 'number' && (n === 'NetFloorArea' || n === 'NetArea')) for (const o of objs) netArea.set(o, a);
+          if (typeof a === 'number' && (n === 'NetFloorArea' || n === 'NetArea')) for (const o of objs) netArea.set(o, a * flaechenFaktor);
         }
       }
       if (/^Pset_.*Common$/.test(str(def?.Name))) {
@@ -132,7 +133,14 @@ export function extractIfc(api: IfcAPI, T: IfcTypeCodes, data: Uint8Array, onPro
     onProgress?.('Geometrie wird berechnet …');
     const elements: IfcMeshPart[] = [];
     const spaceTris = new Map<number, Float32Array>();
-    const collect = (mesh: { expressID: number; geometries: { size(): number; get(i: number): { geometryExpressID: number; flatTransformation: number[]; color: { x: number; y: number; z: number; w: number } } } }) => {
+    // Georeferenzierte Modelle liegen Hunderte Kilometer vom Ursprung: dort löst Float32 nur 3 bis 50 cm auf. Deshalb
+    // schon beim Einlesen (in doppelter Genauigkeit) einen vorläufigen Bezugspunkt abziehen – den ersten Punkt des Modells
+    let bezug: { x: number; y: number } | undefined;
+    const fern = (v: number) => (Math.abs(v) > FERN ? Math.floor(v) : 0);
+    const collect = (mesh: {
+      expressID: number;
+      geometries: { size(): number; get(i: number): { geometryExpressID: number; flatTransformation: number[]; color: { x: number; y: number; z: number; w: number } } };
+    }) => {
       const tris: number[] = [];
       let color: [number, number, number, number] = [0.7, 0.7, 0.7, 1];
       for (let i = 0; i < mesh.geometries.size(); i++) {
@@ -150,7 +158,8 @@ export function extractIfc(api: IfcAPI, T: IfcTypeCodes, data: Uint8Array, onPro
           const X = M[0] * x + M[4] * y + M[8] * z + M[12];
           const Y = M[1] * x + M[5] * y + M[9] * z + M[13];
           const Z = M[2] * x + M[6] * y + M[10] * z + M[14];
-          tris.push(X, Z, Y); // Grundriss: x, y = −Nord = Z(three), Höhe = Y(three)
+          bezug ??= { x: fern(X), y: fern(Z) };
+          tris.push(X - bezug.x, Z - bezug.y, Y); // Grundriss: x, y = −Nord = Z(three), Höhe = Y(three)
         }
         g.delete?.();
       }
@@ -224,20 +233,24 @@ export function extractIfc(api: IfcAPI, T: IfcTypeCodes, data: Uint8Array, onPro
     });
 
     // Georeferenzierte Modelle weit weg vom Ursprung in die Nähe von 0 verschieben
+    const basis = bezug ?? { x: 0, y: 0 };
     let minX = Infinity;
     let minY = Infinity;
-    for (const e of elements) {
+    // ohne Bauteile (Modell nur mit Räumen) zählen die Räume
+    for (const e of elements.length ? elements : spaces) {
       for (let k = 0; k < e.tris.length; k += 3) {
         minX = Math.min(minX, e.tris[k]);
         minY = Math.min(minY, e.tris[k + 1]);
       }
     }
-    const offset = { x: Math.abs(minX) > 5000 ? Math.floor(minX) : 0, y: Math.abs(minY) > 5000 ? Math.floor(minY) : 0 };
-    if (offset.x || offset.y) {
+    const versatz = (min: number, b: number) => (Number.isFinite(min) ? fern(b + min) : b);
+    const offset = { x: versatz(minX, basis.x), y: versatz(minY, basis.y) };
+    const [dx, dy] = [offset.x - basis.x, offset.y - basis.y];
+    if (dx || dy) {
       const shift = (t: Float32Array) => {
         for (let k = 0; k < t.length; k += 3) {
-          t[k] -= offset.x;
-          t[k + 1] -= offset.y;
+          t[k] -= dx;
+          t[k + 1] -= dy;
         }
       };
       elements.forEach((e) => shift(e.tris));
@@ -250,23 +263,26 @@ export function extractIfc(api: IfcAPI, T: IfcTypeCodes, data: Uint8Array, onPro
   }
 }
 
-/** Faktor Modelleinheit → Meter (für Attribute wie Geschosshöhenkoten) */
-function lengthUnitScale(api: IfcAPI, m: number, T: IfcTypeCodes): number {
-  const PREFIX: Record<string, number> = { MILLI: 1e-3, CENTI: 1e-2, DECI: 1e-1, KILO: 1e3 };
+/** ab dieser Entfernung vom Ursprung [m] gilt ein Modell als georeferenziert und wird in die Nähe von 0 verschoben */
+const FERN = 5000;
+
+const PREFIX: Record<string, number> = { MILLI: 1e-3, CENTI: 1e-2, DECI: 1e-1, KILO: 1e3 };
+
+/** Faktor Modelleinheit → Meter (Attribute wie Geschosshöhenkoten) bzw. Quadratmeter (Mengen wie NetFloorArea) */
+function einheitFaktor(api: IfcAPI, m: number, T: IfcTypeCodes, art: 'LENGTHUNIT' | 'AREAUNIT'): number {
+  const si = (l: { Prefix?: { value?: string } | null } | undefined) => (PREFIX[l?.Prefix?.value ?? ''] ?? 1) ** (art === 'AREAUNIT' ? 2 : 1);
   const ua = api.GetLineIDsWithType(m, T.IFCUNITASSIGNMENT);
-  if (ua.size() === 0) return 1;
-  const units = (api.GetLine(m, ua.get(0)).Units ?? []) as { value: number }[];
-  for (const u of units) {
-    const l = api.GetLine(m, u.value);
-    if (l?.UnitType?.value !== 'LENGTHUNIT') continue;
-    if (l.Prefix?.value) return PREFIX[l.Prefix.value] ?? 1;
-    // IfcConversionBasedUnit (z. B. Fuß)
-    if (l.ConversionFactor) {
+  for (let i = 0; i < ua.size(); i++) {
+    for (const u of (api.GetLine(m, ua.get(i)).Units ?? []) as { value: number }[]) {
+      const l = api.GetLine(m, u.value);
+      if (l?.UnitType?.value !== art) continue;
+      if (!l.ConversionFactor) return si(l);
+      // IfcConversionBasedUnit (z. B. Fuß): Zahl × Grundeinheit – die kann selbst einen Vorsatz haben (304,8 mm)
       const mw = api.GetLine(m, l.ConversionFactor.value);
       const f = mw?.ValueComponent?.value;
-      if (typeof f === 'number') return f;
+      const grund = mw?.UnitComponent?.value;
+      return typeof f === 'number' ? f * si(typeof grund === 'number' ? api.GetLine(m, grund) : undefined) : 1;
     }
-    return 1;
   }
   return 1;
 }

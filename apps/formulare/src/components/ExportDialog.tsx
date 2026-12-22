@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { aktiveFassung, exportVorschlag, useAntrag } from '../antragStore';
 import type { Eintrag } from '../dateisystem';
-import { verbinde } from '../dateisystem';
 import { ablageVon, entwurfVon, useFormulare } from '../store';
 import { Symbol } from '@core/ui/Symbol';
 import { Modal } from '@core/ui/Dialog';
+import type { BaumKnoten } from '@core/ui/Baum';
+import { Baum } from '@core/ui/Baum';
+import { geklappt, useOrdnerInhalt } from './ordnerInhalt';
+import { verbinde } from '@core/platform/pfade';
 
 /** Offener Export-Dialog (auch aus Kontextmenüs, für nicht geöffnete Formulare) */
 export const useExportDialog = create<{ pfad: string | null; oeffnen: (pfad: string) => void; schliessen: () => void }>((set) => ({
@@ -134,55 +137,53 @@ export function ExportDialog({ formularPfad, onClose }: { formularPfad: string; 
   );
 }
 
-/** Ordner des Projekts als aufklappbarer Baum – ein Klick wählt (Knöpfe mit aria-pressed, keine Baum-Rolle) */
+/** Ordner des Projekts als aufklappbarer Baum – ein Klick wählt, ein Doppelklick klappt auf */
 export function OrdnerWahl({ basis, gewaehlt, onWahl }: { basis: string; gewaehlt: string; onWahl: (o: string) => void }) {
-  return (
-    <div className="ex-baum" role="group" aria-label="Ordner im Projekt">
-      <button type="button" className={`ex-baum-zeile${gewaehlt === '' ? ' aktiv' : ''}`} aria-pressed={gewaehlt === ''} onClick={() => onWahl('')}>
-        <Symbol name="ordnerOffen" /> (Projektordner)
-      </button>
-      <OrdnerEbene basis={basis} rel="" gewaehlt={gewaehlt} onWahl={onWahl} tiefe={1} />
-    </div>
-  );
-}
-
-function OrdnerEbene({ basis, rel, gewaehlt, onWahl, tiefe }: { basis: string; rel: string; gewaehlt: string; onWahl: (o: string) => void; tiefe: number }) {
-  const ds = useFormulare((s) => s.ds);
-  const [ordner, setOrdner] = useState<string[] | null>(null);
-  useEffect(() => {
-    if (!ds) return;
-    let aktiv = true;
-    ds.liste(rel ? verbinde(basis, rel) : basis, 1)
-      .then((l) => aktiv && setOrdner(l.filter((e) => e.ordner).sort(sortiere).map((e) => e.pfad)))
-      .catch(() => aktiv && setOrdner([]));
-    return () => {
-      aktiv = false;
-    };
-  }, [ds, basis, rel]);
-  if (!ordner) return <p className="muted small-text" style={{ paddingLeft: tiefe * 14 }}>…</p>;
-  return (
-    <>
-      {ordner.map((o) => (
-        <OrdnerZeile key={o} basis={basis} pfad={rel ? `${rel}/${o}` : o} name={o} gewaehlt={gewaehlt} onWahl={onWahl} tiefe={tiefe} />
-      ))}
-    </>
-  );
-}
-
-function OrdnerZeile({ basis, pfad, name, gewaehlt, onWahl, tiefe }: { basis: string; pfad: string; name: string; gewaehlt: string; onWahl: (o: string) => void; tiefe: number }) {
   // Ordner auf dem Weg zum gewählten sind offen
-  const [auf, setAuf] = useState(() => gewaehlt.toLowerCase().startsWith(`${pfad.toLowerCase()}/`));
+  const [offen, setOffen] = useState<ReadonlySet<string>>(() => new Set(['', ...gewaehlt.split('/').slice(0, -1).map((_, i, t) => t.slice(0, i + 1).join('/'))]));
+  const inhalt = useOrdnerInhalt(basis, offen);
+  const knoten = useMemo(() => {
+    const ebene = (rel: string): BaumKnoten[] | undefined => {
+      const liste = inhalt.get(rel);
+      if (!liste) return undefined;
+      if (!Array.isArray(liste)) return [];
+      return liste
+        .filter((e) => e.ordner)
+        .sort(sortiere)
+        .map((e) => {
+          const id = rel ? `${rel}/${e.pfad}` : e.pfad;
+          return { id, name: e.pfad, nachladbar: true, kinder: ebene(id) };
+        });
+    };
+    return [{ id: '', name: '(Projektordner)', nachladbar: true, kinder: ebene('') }];
+  }, [inhalt]);
   return (
-    <>
-      <div className="ex-baum-knoten" style={{ paddingLeft: tiefe * 14 }}>
-        <button type="button" className="icon ex-baum-pfeil" aria-label={`${name}: Unterordner`} aria-expanded={auf} onClick={() => setAuf(!auf)}>
-          <Symbol name={auf ? 'pfeilUnten' : 'pfeilRechts'} />
-        </button>
-        <button type="button" className={`ex-baum-zeile${gewaehlt === pfad ? ' aktiv' : ''}`} aria-pressed={gewaehlt === pfad} onClick={() => onWahl(pfad)} onDoubleClick={() => setAuf(!auf)}>
-          <Symbol name={auf ? 'ordnerOffen' : 'ordner'} /> {name}
-        </button>
-      </div>
-      {auf && <OrdnerEbene basis={basis} rel={pfad} gewaehlt={gewaehlt} onWahl={onWahl} tiefe={tiefe + 1} />}
-    </>
+    <div className="ex-baum">
+      <Baum
+        name="Ordner im Projekt"
+        knoten={knoten}
+        offen={offen}
+        onOffen={(id, auf) => setOffen((o) => geklappt(o, id, auf))}
+        gewaehlt={new Set([gewaehlt])}
+        onWahl={(_, id) => onWahl(id)}
+        onAktion={(k) => setOffen((o) => geklappt(o, k.id, !o.has(k.id)))}
+        // Enter wählt wie ein Klick (aufklappen: → und ←)
+        onTaste={(e, k) => {
+          if (e.key !== 'Enter') return false;
+          onWahl(k.id);
+          return true;
+        }}
+        zeile={(k, { offen: auf }) => (
+          <>
+            <span className="fo-typ ordner">
+              <Symbol name={auf ? 'ordnerOffen' : 'ordner'} />
+            </span>
+            <span className="kuerzen" title={k.name}>
+              {k.name}
+            </span>
+          </>
+        )}
+      />
+    </div>
   );
 }

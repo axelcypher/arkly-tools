@@ -3,7 +3,7 @@
  * wenn es deshalb entfällt; ein Klick öffnet den Paragrafen.
  */
 
-import type { BedingungTeil } from '../bedingung';
+import type { BedingungTeil } from '@core/bedingung';
 import { angekreuzt, begruendet, ist, istNicht, nichtAngekreuzt, oder, q, und, wenn } from './hilfen';
 
 /**

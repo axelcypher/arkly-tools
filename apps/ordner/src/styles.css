@@ -1,13 +1,5 @@
 /* ATLAS (Projekt; Grund-Styles: @core/ui/base.css) */
 
-.po-lph {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px var(--s2);
-  margin-bottom: var(--s2);
-  font-size: var(--fs-s);
-}
-
 /* Vorschau des Projektordners */
 .po-ort {
   display: flex;
@@ -23,13 +15,9 @@
   gap: 2px;
 }
 .po-ort code,
-.po-pfad,
+code.po-pfad,
 .po-ergebnis code {
-  display: block;
   padding: 3px var(--s2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   user-select: text;
   -webkit-user-select: text;
 }
@@ -106,18 +94,6 @@
 }
 
 /* Prüfen */
-.po-projekt-knopf {
-  border: none;
-  background: none;
-  padding: 0;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-}
-.po-projekt-knopf:hover {
-  color: var(--accent);
-}
 .po-befunde {
   list-style: none;
   margin: var(--s2) 0;
@@ -254,7 +230,7 @@
   display: flex;
   gap: var(--s1);
 }
-/* LPh-Vorschau: eigener Modus mit Rahmen, Chips als Umriss (ansehen statt Regel setzen) */
+/* LPh-Vorschau: eigener Modus mit Rahmen (ansehen statt Regel setzen) */
 .po-vorschau-lph {
   display: flex;
   flex-wrap: wrap;
@@ -277,42 +253,6 @@
 .po-vorschau-lph > button:last-child {
   margin-left: auto;
 }
-.po-chip {
-  min-width: 24px;
-  padding: 1px var(--s2);
-  font-size: var(--fs-s);
-  line-height: 18px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--chip-bg);
-  color: var(--text);
-  cursor: pointer;
-}
-.po-chip:hover {
-  border-color: var(--accent);
-}
-.po-chip.aktiv {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-.po-chip.teils {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  border-style: dashed;
-}
-.po-chip.umriss {
-  background: transparent;
-  border-radius: var(--radius-xs);
-}
-.po-chip.umriss.aktiv {
-  background: transparent;
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  color: var(--accent);
-  font-weight: 600;
-}
-/* Meldungen über dem unteren Rand des Baums – der Baum springt nicht */
 /* als erstes Kind einer Karte: der Inhalt beginnt und endet im Abstand des Rumpfs wie in den Nachbarkarten */
 .karte-rumpf > .po-sperre > :first-child {
   margin-top: 0;
@@ -359,8 +299,8 @@
   flex: 1;
 }
 
-/* der Baum */
-.po-k-baum {
+/* Fläche des Baums (Zeilen: Baum aus core); leer darunter: Klick hebt die Auswahl auf */
+.po-k-flaeche {
   /* Resthöhe der Spalte (height 0: der Inhalt treibt die Spalte nicht in die Höhe), mindestens 240px */
   flex: 1 1 auto;
   height: 0;
@@ -371,142 +311,28 @@
   border-radius: var(--radius-xs);
   background: var(--input-bg);
   font-size: var(--fs-m);
-  user-select: none;
-  -webkit-user-select: none;
 }
-/* Tastaturfokus: der gemeinsame Fokusrahmen (base.css), dazu der Rand in Akzentfarbe */
-.po-k-baum:focus-visible {
-  border-color: var(--accent);
-}
-.po-k-leer {
-  padding: var(--s2) var(--s3);
-}
-.po-k-zeile {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-  min-height: 24px;
-  padding-right: var(--s2);
-  cursor: default;
-  white-space: nowrap;
-}
-.po-k-zeile:hover {
-  background: var(--hover);
-}
-.po-k-zeile.gewaehlt {
-  background: var(--accent-soft);
-}
-.po-k-baum:focus .po-k-zeile.cursor {
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.po-k-zeile.entfaellt .po-k-name,
-.po-k-zeile.entfaellt .po-art {
+/* LPh-Vorschau: Ordner, die nicht entstehen */
+.po-k-flaeche .entfaellt .kuerzen,
+.po-k-flaeche .entfaellt .po-art {
   opacity: 0.4;
 }
-.po-k-zeile.entfaellt .po-k-name {
+.po-k-flaeche .entfaellt .kuerzen {
   text-decoration: line-through;
 }
-.po-k-zeile.drop-in {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 2px var(--accent);
+/* „Aktionen“ nur an der Zeile, um die es geht – sonst stünde an jeder derselbe Knopf */
+.po-k-flaeche [role='treeitem']:not(:hover, :focus-within, [aria-selected='true']) .baum-aktionen {
+  visibility: hidden;
 }
-.po-k-zeile.drop-vor::before,
-.po-k-zeile.drop-nach::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: var(--accent);
-}
-.po-k-zeile.drop-vor::before {
-  top: 0;
-}
-.po-k-zeile.drop-nach::after {
-  bottom: 0;
-}
-.po-k-pfeil {
-  flex: 0 0 16px;
-  width: 16px;
-  height: 18px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--muted);
-  font-size: var(--fs-s);
-  line-height: 18px;
-  cursor: pointer;
-}
-.po-k-pfeil[aria-hidden='true'] {
-  cursor: default;
-}
-.po-k-zeile .po-art {
-  margin-right: 2px;
-}
-.po-k-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Leistungsphase nur bei einem Teil der gewählten Ordner */
+.po-lph-wahl [aria-pressed='mixed'] {
+  border-color: var(--accent);
+  border-style: dashed;
 }
 .po-k-eingabe {
   min-width: 180px;
   padding: 1px var(--s1);
   font-size: var(--fs-m);
-}
-.po-k-marke {
-  flex: 0 0 auto;
-  padding: 0 var(--s2);
-  border-radius: 999px;
-  font-size: var(--fs-xs);
-  line-height: 16px;
-  background: var(--chip-bg);
-  color: var(--muted);
-}
-.po-k-marke.lph {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-.po-k-marke.geerbt {
-  border: 1px dashed var(--border);
-  background: none;
-}
-.po-k-marke.schema {
-  background: var(--ok-bg);
-  color: var(--ok-text);
-}
-.po-k-aktionen {
-  display: none;
-  margin-left: auto;
-  gap: var(--s1);
-}
-.po-k-zeile:hover .po-k-aktionen,
-.po-k-zeile.gewaehlt .po-k-aktionen {
-  display: inline-flex;
-}
-.po-k-aktionen button {
-  min-width: 22px;
-  padding: 0 var(--s1);
-  line-height: 16px;
-}
-/* beim Ziehen immer sichtbar: klebt am unteren Rand des sichtbaren Baums */
-.po-k-stamm {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  background: var(--input-bg);
-  margin: var(--s1);
-  padding: var(--s2);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-xs);
-  color: var(--muted);
-  text-align: center;
-  font-size: var(--fs-s);
-}
-.po-k-stamm.drop-in {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-soft);
 }
 .po-k-hilfe {
   margin: var(--s1) 0 0;
@@ -514,9 +340,6 @@
 .po-k-pfad {
   margin: -2px 0 var(--s2);
   color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .po-auswahl-panel .field {
   margin-bottom: var(--s2);
@@ -671,36 +494,12 @@
   font-size: var(--fs-s);
 }
 
-.karte .warning .button-row {
-  margin-top: var(--s1);
-}
-
 /* Vorlagen: Presets und Zuordnungen */
 .po-presets li {
   display: flex;
   justify-content: space-between;
   gap: var(--s2);
   padding: 0;
-}
-/* der ganze Eintrag ist ein Knopf – per Tab erreichbar, Enter/Leertaste wählt */
-.po-preset-knopf {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--s2);
-  width: 100%;
-  padding: var(--s1) var(--s2);
-  border: none;
-  border-radius: var(--radius-xs);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.po-preset-knopf:focus-visible {
-  outline: 2px solid var(--fokus);
-  outline-offset: -2px;
 }
 .po-platzhalter-klapp {
   margin-top: var(--s2);
@@ -888,38 +687,6 @@
   font-size: var(--fs-s);
   color: var(--muted);
 }
-.po-start {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: var(--s3);
-}
-.po-karte {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  padding: var(--s3) var(--s4);
-  background: var(--bg);
-}
-/* Titel der Startkarten: Rolle Kartenkopf, daher --fs-l */
-.po-karte h3 {
-  margin: 0 0 var(--s1) !important;
-  font-size: var(--fs-l) !important;
-}
-.po-projektliste {
-  max-height: 38vh;
-  overflow: auto;
-  margin: var(--s1) 0 var(--s2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  background: var(--panel);
-}
-.po-projektliste li {
-  cursor: pointer;
-  font-size: var(--fs-m);
-}
-.po-start .po-projekt-knopf {
-  flex: 1;
-  min-width: 0;
-}
 .po-vorlagenwahl {
   margin: var(--s2) 0 0;
   padding: 0;
@@ -932,10 +699,6 @@
   font-size: var(--fs-s);
   font-weight: 600;
   color: var(--muted);
-}
-.po-karte .po-suche {
-  width: 100%;
-  margin-top: var(--s1);
 }
 .po-abweichung {
   margin: var(--s1) 0;
@@ -1007,9 +770,6 @@
 .ka-pfad {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--fs-m);
 }
 .ka-name {
@@ -1187,10 +947,6 @@
   padding-left: var(--s4);
 }
 
-.po-mails-view .po-projektliste li.active {
-  background: var(--accent-soft);
-  font-weight: 600;
-}
 .po-mails-kopf {
   display: flex;
   align-items: flex-end;
@@ -1376,70 +1132,6 @@
   font-size: var(--fs-s);
 }
 
-/* Namensschema (gemeinsame Einstellungen): Tabelle passt in die Spalte, nur „Bedeutung“ wächst */
-.po-namensschema {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  margin-top: var(--s4);
-}
-.po-namensschema h5 {
-  margin: var(--s2) 0 0;
-  font-size: var(--fs-s);
-  color: var(--muted);
-}
-.po-namensschema p {
-  margin: 0;
-}
-/* zwei Spalten nur, wenn beide breit genug für „Plannummer bzw. Dokumentnummer“ sind – sonst untereinander */
-.po-stellen {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: var(--s2);
-}
-.po-stellen label,
-.po-index {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.po-index input {
-  width: 80px;
-}
-.po-kuerzel p {
-  margin: 2px 0 var(--s1);
-}
-.po-kuerzel-tabelle {
-  table-layout: fixed;
-  margin-bottom: var(--s1);
-}
-.po-kuerzel-spalte {
-  width: 76px;
-}
-/* Schreibweisen: Platz für „BVA, BAUVORANF“ */
-.po-kuerzel-zusatz {
-  width: 140px;
-}
-.po-kuerzel-lph {
-  width: 72px;
-}
-.po-kuerzel-weg {
-  width: 32px;
-}
-.po-kuerzel-tabelle input {
-  width: 100%;
-  min-width: 0;
-}
-.po-kuerzel-tabelle td:first-child input {
-  text-transform: uppercase;
-}
-.po-kuerzel-tabelle td:first-child input::placeholder {
-  text-transform: none;
-}
-.po-kuerzel-neu input {
-  border-style: dashed;
-}
-
 /* ursprünglicher Absender einer intern weitergeleiteten Mail: Auswahl zum Korrigieren, bei Unklarheit als Warnung */
 .po-mail-ursprung {
   margin: var(--s1) 0 0 var(--s5);
@@ -1487,9 +1179,6 @@
   border: none;
   min-width: 0;
 }
-.po-einst-gruppe > .po-namensschema {
-  margin: 0;
-}
 
 /* ---------- Abgleich: Reiter statt Schrittfolge ---------- */
 .po-reiter {
@@ -1528,71 +1217,6 @@
 }
 
 /* ---------- Projektbrowser ---------- */
-.po-baum {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.po-baum .po-baum {
-  padding-left: var(--s3);
-}
-.po-baum-zeile {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  border-radius: var(--radius-xs);
-}
-.po-baum-zeile:hover {
-  background: var(--hover);
-}
-.po-baum-zeile.aktiv {
-  background: var(--accent-soft);
-}
-.po-baum-zeile.aktiv .po-baum-name {
-  color: var(--accent-text);
-  font-weight: 600;
-}
-.po-baum-pfeil {
-  flex: none;
-  width: var(--ctl-h-s);
-}
-.po-baum-pfeil {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: var(--ctl-h-s);
-  color: var(--muted);
-}
-.po-baum-name {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  flex: 1;
-  min-width: 0;
-  min-height: var(--ctl-h-s);
-  padding: 2px var(--s1);
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.po-baum-zeile {
-  cursor: pointer;
-}
-.po-baum [role='treeitem'] {
-  outline: none;
-}
-.po-baum [role='treeitem']:focus-visible > .po-baum-zeile {
-  outline: 2px solid var(--fokus);
-  outline-offset: -2px;
-}
-.po-baum-name .symbol {
-  flex: none;
-  color: var(--muted);
-}
-.po-baum-wurzel .po-baum-name {
-  font-weight: 600;
-}
 .po-browser-suche {
   width: min(22em, 40vw);
 }
@@ -1631,9 +1255,6 @@
 .po-browser-fuss {
   min-width: 0;
   font-size: var(--fs-s);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .po-browser-hinweis {
   margin: var(--s2) var(--karte-pad);
@@ -1651,7 +1272,7 @@
   width: 100%;
   min-height: var(--ctl-h-s);
   /* waagerecht wie die Zellen darunter – Kopf und Inhalt fluchten */
-  padding: var(--s1) 4px;
+  padding: var(--s1);
   border: 0;
   background: none;
   color: inherit;
@@ -1690,16 +1311,10 @@
   color: var(--muted);
 }
 .po-browser-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
+/* bündig unter dem Namen: Symbol und Abstand der Zeile darüber */
 .po-browser-ort {
-  display: block;
-  padding-left: calc(16px + var(--s2));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding-left: var(--s5);
 }
 .po-browser-datum,
 .po-browser-typ {

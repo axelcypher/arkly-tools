@@ -91,7 +91,7 @@ export const NUMIO_SCHEMA: PlatzhalterSchema = {
             ['KG 300', '{{kg300}}', 'KG 530', '{{kg530}}'],
           ],
           ergebnis: [
-            ['Kostenschätzung (LPh 2), Stand 1.7.2026', null, null, null],
+            ['Kostenschätzung (LPh 2), Stand 01.07.2026', null, null, null],
             ['Gesamt brutto', 1862031, 2152139, 2450729],
             ['KG 300', 1069200, 'KG 530', 52800],
           ],
@@ -288,8 +288,8 @@ export const NUMIO_SCHEMA: PlatzhalterSchema = {
           titel: 'Kostenkontrolle',
           vorlage: [['{{stand.datum}}', '{{stand.stufe}}', '{{stand.brutto}}']],
           ergebnis: [
-            ['1.3.2026', 'Kostenrahmen', 2152139],
-            ['1.7.2026', 'Kostenschätzung', 2152139],
+            ['01.03.2026', 'Kostenrahmen', 2152139],
+            ['01.07.2026', 'Kostenschätzung', 2152139],
           ],
         },
       ],

@@ -1,12 +1,14 @@
 import type { ExportContext, Row, Value } from '@core/excel/context';
+import { zugehoerigkeit } from '@core/excel/anbindung';
+import { runden } from '@core/format';
 import { projektWerte } from '@core/excel/projekt';
 import type { Project } from '@core/model';
-import { istRisiko, kg1, kgName } from '../din276';
+import { istRisiko, kg1, kgName } from '@core/din276';
 import type { Ergebnis } from '../kosten';
 import { berechne, bezugLabel, HAFTUNG, kennwertHerkunft } from '../kosten';
 import { istSpaeteStufe, ohneBandbreite, SPAETE_STUFE_HINWEIS, STUFEN, stufeLabel, stufeVon } from '../stufen';
 import { MENGEN_BEZUEGE, MENGEN_INFO } from '../mengen';
-import { datumAnzeige as datum } from '../datum';
+import { datumText as datum } from '@core/datum';
 
 /**
  * Datengrundlage für Excel-Export und Vorlagen der Kostenermittlung (Syntax siehe docs/excel-vorlagen.md; jeder
@@ -19,16 +21,16 @@ import { datumAnzeige as datum } from '../datum';
  */
 
 const r0 = (v: number) => Math.round(v);
-const r2 = (v: number) => Math.round(v * 100) / 100;
-const r4 = (v: number) => Math.round(v * 10000) / 10000;
+const r2 = (v: number) => runden(v, 2);
+const r4 = (v: number) => runden(v, 4);
 /** Schlüssel der Zeile „Kostenrisiken“ im Block #kg (zählt zu keiner Kostengruppe) */
 const RISIKO = 'risiko';
 
-function zugehoerig(child: string, row: Row, parent: string, p: Row): boolean {
-  if (parent === 'kg' && (child === 'position' || child === 'kg2')) return row._kg1 === (p._key ?? p.kg);
-  if (parent === 'kg2' && child === 'position') return row._kg2 === p.kg;
-  return true;
-}
+const zugehoerig = zugehoerigkeit({
+  'kg/position': (r, g) => r._kg1 === (g._key ?? g.kg),
+  'kg/kg2': (r, g) => r._kg1 === (g._key ?? g.kg),
+  'kg2/position': (r, g) => r._kg2 === g.kg,
+});
 
 const FILTERS: Record<string, (r: Row) => boolean> = {
   aktiv: (r) => r.aktiv === 'ja',
@@ -86,9 +88,7 @@ export function buildKostenContext(project: Project, date = new Date(), e: Ergeb
   const kg: Row[] = e.summen.filter((s) => s.ebene === 1).map((s) => zeileKg(s.kg, s.name, s.summe));
   // Kostenrisiken als eigene Zeile nach den Kostengruppen – so enthält die Summe des Blocks das Gesamt netto
   if (e.positionen.some((x) => x.aktiv && istRisiko(x.pos.kg))) kg.push({ ...zeileKg('', 'Kostenrisiken', e.risiko), _key: RISIKO });
-  const kg2: Row[] = e.summen
-    .filter((s) => s.ebene === 2)
-    .map((s) => ({ _kg1: kg1(s.kg), ...zeileKg(s.kg, s.name, s.summe) }));
+  const kg2: Row[] = e.summen.filter((s) => s.ebene === 2).map((s) => ({ _kg1: kg1(s.kg), ...zeileKg(s.kg, s.name, s.summe) }));
   const position: Row[] = e.positionen.map((x, i) => ({
     _kg1: istRisiko(x.pos.kg) ? RISIKO : kg1(x.pos.kg),
     _kg2: istRisiko(x.pos.kg) ? '' : x.pos.kg[1] !== '0' ? `${x.pos.kg.slice(0, 2)}0` : '',
@@ -142,4 +142,3 @@ export function buildKostenContext(project: Project, date = new Date(), e: Ergeb
     belongsTo: zugehoerig,
   };
 }
-

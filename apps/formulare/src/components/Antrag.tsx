@@ -5,10 +5,10 @@ import type { FeldDef } from '@core/ui/ansicht';
 import { useAnsicht } from '@core/ui/ansicht';
 import { AnsichtAnzeige, AnsichtEditor } from '@core/ui/AnsichtEditor';
 import type { ExportUeberschreibung, Status, UmfangEintrag } from '../antrag';
-import { eingereichtVon, einstellungenFuer, PLANSATZ_QUELLE, standFestgehaltenText, tagVon } from '../antrag';
+import { eingereichtVon, einstellungenFuer, PLANSATZ_QUELLE, standFestgehaltenText } from '../antrag';
 import { inFeldEinfuegen, PlatzhalterChips, PlatzhalterHinweise } from '@core/ui/Platzhalter';
 import { ART_HINWEIS, NAMENS_VARIABLEN, ZIEL_VARIABLEN, vorlageArtWarnung, STATUS_TEXT, alsUmfang, dokumenteDerVorlage, naechsteFassung, umfangAusKatalog, verschieben, vorlageFuer, vorlageMitAntragsart } from '../antrag';
-import { bedingungText, hatBedingung, MERKMAL_ERKLAERUNG } from '../bedingung';
+import { bedingungText, hatBedingung, MERKMAL_ERKLAERUNG } from '@core/bedingung';
 import { ausnahmenAnzahl, tagText } from '../ausnahmen';
 import { BedingungEditor } from './BedingungEditor';
 import { wiederAufnehmen } from './Ausnahme';
@@ -16,7 +16,7 @@ import type { DokZustand, SchreibInfo } from '../antragStore';
 import { aktiveFassung, antragSperre, antragsarten, antragsOrdner, artVonFassung, nachtragName, namensschemaVon, quelleVonEintrag, useAntrag, wechselLaeuft, wirksameEinstellungen, zeilenFassung } from '../antragStore';
 import type { PlansatzErgebnis } from '../plansatz';
 import { PLAN_ZUSTAND_KURZ, PLAN_ZUSTAND_TEXT, plansatzKurz } from '../plansatz';
-import { oeffnePfad, verbinde } from '../dateisystem';
+import { oeffnePfad } from '../dateisystem';
 import { ablageVon, formularDatei, useFormulare } from '../store';
 import { useExportDialog } from './ExportDialog';
 import type { MenuePunkt } from '@core/ui/Menue';
@@ -25,10 +25,15 @@ import { bestaetigen } from '@core/ui/Rueckfrage';
 import { Griff, useSortieren } from './Sortieren';
 import { Karte } from '@core/ui/Karte';
 import { Symbol } from '@core/ui/Symbol';
+import { verbinde } from '@core/platform/pfade';
+import { heuteIso } from '@core/datum';
+
+/** Kern-Variante des Statuspunkts je Status („nicht-angelegt“ ist App-eigen: Ring in Fehlerfarbe) */
+const PUNKT: Record<Status, string> = { aktuell: 'ok', offen: 'warnung', unvollstaendig: 'fehler', entfaellt: 'leer', fehlt: 'nicht-angelegt' };
 
 /** Farbpunkt für den Status eines Dokuments */
 export function StatusPunkt({ status, titel, neben = false }: { status: Status; titel?: string; /** blasser: das Formular steht nicht im Antragsumfang des aktiven Antrags (zählt nicht mit) */ neben?: boolean }) {
-  return <span className={`st-punkt ${status}${neben ? ' neben' : ''}`} role="img" aria-label={titel ?? STATUS_TEXT[status]} title={titel ?? STATUS_TEXT[status]} />;
+  return <span className={`statuspunkt ${PUNKT[status]}${neben ? ' neben' : ''}`} data-status={status} role="img" aria-label={titel ?? STATUS_TEXT[status]} title={titel ?? STATUS_TEXT[status]} />;
 }
 
 /** Zusammenfassung „5 von 8 aktuell“ */
@@ -88,7 +93,7 @@ export function FassungsWahl() {
         {!aktivDa && <span className="muted"> (neu)</span>}
       </MenueKnopf>
       {eingereicht && (
-        <span className="an-eingereicht" title={`Antrag ${aktiv} eingereicht – ${eingereicht.datei ?? 'von Hand gesetzt'} · gesperrt; zum Nachreichen den Status in den Antragsdaten vorübergehend auf „in Arbeit“ setzen`}>
+        <span className="marke ok pille an-eingereicht" title={`Antrag ${aktiv} eingereicht – ${eingereicht.datei ?? 'von Hand gesetzt'} · gesperrt; zum Nachreichen den Status in den Antragsdaten vorübergehend auf „in Arbeit“ setzen`}>
           <Symbol name="schloss" /> eingereicht {tag(eingereicht.datum)}
         </span>
       )}
@@ -178,7 +183,7 @@ function EinreichungsDatum({ wert, onSetzen, nach }: { wert: string; onSetzen: (
     setText(wert);
     setFehler(null);
   }, [wert]);
-  const heute = tagVon(new Date());
+  const heute = heuteIso();
   const zeige = (t: string) => t.split('-').reverse().join('.');
   const zurueck = wert ? ` – Esc im Feld stellt den ${zeige(wert)} wieder her` : '';
   const pruefen = (t: string) =>
@@ -259,7 +264,7 @@ function AntragStatus() {
   const bisher = manuell?.datum ?? daten?.eingereicht?.datum ?? daten?.stand?.tag;
   const setzen = (w: string, datum?: string) =>
     st.statusSetzen(
-      w === 'auto' ? null : w === 'arbeit' ? { eingereicht: false, ...(bisher ? { datum: bisher } : {}) } : { eingereicht: true, datum: datum ?? bisher ?? tagVon(new Date()) },
+      w === 'auto' ? null : w === 'arbeit' ? { eingereicht: false, ...(bisher ? { datum: bisher } : {}) } : { eingereicht: true, datum: datum ?? bisher ?? heuteIso() },
     );
   // eingereicht: Nachtrag anlegen; den festgehaltenen Stand neu festhalten (nach einem Fehlklick auf „eingereicht“) –
   // beide in einer Gruppe, damit sie gemeinsam umbrechen; ist der Ordner gerade nicht lesbar, ist Neu-Festhalten gesperrt
@@ -395,7 +400,7 @@ function Merkmale({ gesperrt }: { gesperrt: boolean }) {
       <AnsichtAnzeige ansicht={gezeigt} katalog={katalog} feld={feld} />
       {weitere.length > 0 && (
         <>
-          <button className="pk-nav-mehr" aria-expanded={alle} onClick={() => setAlle(!alle)}>
+          <button className="link small-text pk-nav-mehr" aria-expanded={alle} onClick={() => setAlle(!alle)}>
             {weitere.length} weitere {weitere.length === 1 ? 'Merkmal' : 'Merkmale'} – {alle ? 'verbergen' : 'zeigen'}
           </button>
           {alle && <AnsichtAnzeige ansicht={{ abschnitte: [{ id: 'weitere', titel: 'Weitere', felder: weitere.map((f) => f.id) }] }} katalog={katalog} feld={feld} />}
@@ -590,12 +595,12 @@ function PlansatzListe({ id, r, basis, ordner }: { id: string; r: PlansatzErgebn
         <ul className="pu-plaene">
           {r.plaene.map((p) => (
             <li key={p.schluessel} className={`pu-plan ${p.zustand}`} title={PLAN_ZUSTAND_TEXT[p.zustand]}>
-              <span className="pu-plan-nr" title={p.schluessel}>
+              <span className="pu-plan-nr kuerzen" title={p.schluessel}>
                 {p.schluessel}
               </span>
-              <span className="pu-plan-name">
+              <span className="pu-plan-name kuerzen">
                 {p.datei ? (
-                  <button className="pu-datei" title="In der App ansehen" onClick={() => basis && void useFormulare.getState().dateiAnsehen(basis, `${ordner}/${p.datei!.pfad}`)}>
+                  <button className="link pu-datei" title="In der App ansehen" onClick={() => basis && void useFormulare.getState().dateiAnsehen(basis, `${ordner}/${p.datei!.pfad}`)}>
                     {p.bezeichnung || p.datei.pfad}
                   </button>
                 ) : (
@@ -817,7 +822,7 @@ export function AntragsdatenAnsicht() {
           <span className="muted small-text">Welche Dokumente zu diesem Antrag gehören – mit Stand im Ordner {ordner}.</span>
         </div>
         {!umfang ? (
-          <div className="pu-leer">
+          <div className="pu-ohne-umfang">
             <p>
               Für dieses Projekt ist noch kein Antragsumfang festgelegt. Danach zeigt die Navigation an jedem Formular, ob es vollständig ausgefüllt ist und aktuell im
               Antragsordner liegt; fehlende Formulare lassen sich per Klick anlegen.
@@ -914,7 +919,7 @@ export function AntragsdatenAnsicht() {
                       <div className="pu-text">
                         <strong>{u.titel}</strong>
                         <span className="muted small-text">
-                          <span className={`pu-art ${u.art}`}>{ART_TEXT[u.art]}</span>{' '}
+                          <span className={`marke pu-art ${u.art}`}>{ART_TEXT[u.art]}</span>{' '}
                           {u.art === 'plansatz' && d.plansatz
                             ? plansatzKurz(d.plansatz)
                             : u.art === 'intern'
@@ -930,7 +935,7 @@ export function AntragsdatenAnsicht() {
                           <span className="small-text">
                             {(d.plansatz.plaene.length > 0 || d.plansatz.hinweise.length > 0) && (
                               <>
-                                <button className="pu-datei" aria-expanded={plaeneOffen.includes(u.id)} aria-controls={plaeneOffen.includes(u.id) ? `plaene-${u.id}` : undefined} onClick={() => setPlaeneOffen(plaeneOffen.includes(u.id) ? plaeneOffen.filter((x) => x !== u.id) : [...plaeneOffen, u.id])}>
+                                <button className="link pu-datei" aria-expanded={plaeneOffen.includes(u.id)} aria-controls={plaeneOffen.includes(u.id) ? `plaene-${u.id}` : undefined} onClick={() => setPlaeneOffen(plaeneOffen.includes(u.id) ? plaeneOffen.filter((x) => x !== u.id) : [...plaeneOffen, u.id])}>
                                   <Symbol name={plaeneOffen.includes(u.id) ? 'pfeilUnten' : 'pfeilRechts'} /> Pläne {plaeneOffen.includes(u.id) ? 'verbergen' : 'zeigen'}
                                 </button>
                                 {' · '}
@@ -938,7 +943,7 @@ export function AntragsdatenAnsicht() {
                             )}
                             {d.plansatz.hinweise.length > 0 && (
                               <>
-                                <button className="pu-hinweiszahl" title="Zu den Hinweisen unter der Liste der Pläne" aria-controls={plaeneOffen.includes(u.id) ? `plaene-${u.id}` : undefined} onClick={() => hinweiseZeigen(u.id)}>
+                                <button className="link pu-hinweiszahl" title="Zu den Hinweisen unter der Liste der Pläne" aria-controls={plaeneOffen.includes(u.id) ? `plaene-${u.id}` : undefined} onClick={() => hinweiseZeigen(u.id)}>
                                   {d.plansatz.hinweise.length === 1 ? '1 Hinweis' : `${d.plansatz.hinweise.length} Hinweise`}
                                 </button>
                                 {' · '}
@@ -950,7 +955,7 @@ export function AntragsdatenAnsicht() {
                         ) : (
                         <span className="small-text">
                           {d.datei ? (
-                            <button className="pu-datei" title="In der App ansehen" onClick={() => basis && void useFormulare.getState().dateiAnsehen(basis, `${ordner}/${d.datei!.pfad}`)}>
+                            <button className="link pu-datei" title="In der App ansehen" onClick={() => basis && void useFormulare.getState().dateiAnsehen(basis, `${ordner}/${d.datei!.pfad}`)}>
                               <Symbol name="datei" /> {d.datei.pfad}
                             </button>
                           ) : (
@@ -1126,6 +1131,17 @@ export function AntragsdatenAnsicht() {
   );
 }
 
+/** abweichende Ablage in Worten, z. B. „Antragsordner „Bauantrag“, Ziel aktive Antragsfassung“ */
+function ablageText(u: ExportUeberschreibung | null | undefined): string {
+  const teile = [
+    u?.antragsordner && `Antragsordner „${u.antragsordner}“`,
+    u?.ziel && `Ziel ${u.ziel === 'aktiv' ? 'aktive Antragsfassung' : 'fester Ordner'}`,
+    u?.zielpfad && `fester Ordner „${u.zielpfad}“`,
+    u?.namensvorlage && `Namensvorlage „${u.namensvorlage}“`,
+  ].filter(Boolean);
+  return teile.join(', ') || 'keine Abweichung';
+}
+
 /** Abweichende Export-Einstellungen nur für dieses Projekt (wie die angezeigten Pfade im Projektordner) */
 function ExportFuerProjekt() {
   const projekt = useFormulare((s) => s.projekt);
@@ -1134,7 +1150,9 @@ function ExportFuerProjekt() {
   // „wie in den Einstellungen“ für dieses Projekt: der zentrale Zielordner im Antragsordner des Projekts (einstellungenFuer)
   const globalZiel = einstellungenFuer(global, { ...ueber, zielpfad: undefined }).zielpfad;
   const reihenfolge = useFormulare((s) => namensschemaVon(s).reihenfolge);
-  const { setUeberschreibung } = useAntrag.getState();
+  const konflikt = useAntrag((s) => s.ablageKonflikt);
+  const ohneProjektdatei = useFormulare((s) => s.oap === 'fehlt');
+  const { setUeberschreibung, ablageEntscheiden } = useAntrag.getState();
   const [offen, setOffen] = useState(!!ueber);
   const vorlageFeld = useRef<HTMLInputElement>(null);
   const zielFeld = useRef<HTMLInputElement>(null);
@@ -1147,6 +1165,22 @@ function ExportFuerProjekt() {
         <Symbol name={offen ? 'pfeilUnten' : 'pfeilRechts'} /> Export für {projekt.ordner}
         <span className="muted small-text">{ueber ? ' – weicht von den Einstellungen ab' : ' – wie in den Einstellungen'} · gilt für alle Anträge des Projekts</span>
       </button>
+      {konflikt && (
+        <div className="meldung warnung" role="status">
+          <p>
+            Auf diesem Rechner galt bisher eine andere Ablage als in der Projektdatei: {ablageText(konflikt)}. Es gilt die Projektdatei: {ablageText(ueber)}.
+          </p>
+          <div className="pu-bearbeiten-knoepfe">
+            <button className="small" onClick={() => ablageEntscheiden('projektdatei')}>
+              Projektdatei beibehalten
+            </button>
+            <button className="small" onClick={() => ablageEntscheiden('rechner')}>
+              Werte dieses Rechners übernehmen
+            </button>
+          </div>
+        </div>
+      )}
+      {offen && ueber && ohneProjektdatei && <p className="field-hint">Das Projekt hat noch keine Projektdatei (.oap) – die Angaben bleiben bis dahin auf diesem Rechner.</p>}
       {offen && (
         <div className="feldraster pu-bearbeiten">
           <label>

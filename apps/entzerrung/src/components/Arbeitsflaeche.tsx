@@ -12,8 +12,6 @@ import type { Entzerrung, Ergebnis } from '../geo/ebene';
 import { mul } from '../geo/mat';
 import type { Pt } from '../geo/mat';
 import { bereichVon, flaecheText, inEbene, pixelGroesse } from '../geo/messen';
-import { fotosHinzufuegen } from '../projekt';
-import { Symbol } from '@core/ui/Symbol';
 import { ZeichenKarte } from '@core/ui/Karte';
 import { kuerzelErlaubt } from '../tastatur';
 import { ECKEN, ECKEN_KURZ } from '../model';
@@ -31,8 +29,8 @@ const FANG = 9;
 
 type Ziehen = { art: 'pan'; start: Pt; sicht: Sicht; bewegt: boolean; klickBeiEnde: boolean } | { art: 'punkt'; a: Auswahl; bewegt: boolean; stand: Dokument };
 
-/** Zeichenfläche als Karte; `ablegen`: gerade wird eine Datei über das Fenster gezogen */
-export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) {
+/** Zeichenfläche als Karte */
+export function Arbeitsflaeche() {
   const doc = useEntz((s) => s.doc);
   const fotoId = useEntz((s) => s.fotoId);
   const ebeneId = useEntz((s) => s.ebeneId);
@@ -123,7 +121,7 @@ export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) 
     sichten.current.set(schluessel, s);
     neuZeichnen((v) => v + 1);
   };
-  // Einpassen auf Anforderung (Toolbar, Taste „Pos1“)
+  // Einpassen auf Anforderung (Toolbar, Tasten F und Pos1)
   useEffect(() => {
     const f = () => {
       const s = einpassenJetzt();
@@ -316,7 +314,7 @@ export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) 
       }
       const q = punktAus(p, nachbar(z.a), aktuellerPunkt(z.a));
       if (!q) return;
-      if (!z.bewegt) useEntz.getState().merken();
+      if (!z.bewegt) useEntz.getState().merken('Punkt verschoben');
       z.bewegt = true;
       punktVerschieben(z.a, q);
       z.stand = useEntz.getState().doc;
@@ -399,7 +397,7 @@ export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) 
           className={`ef-overlay wz-${werkzeug}`}
           tabIndex={foto ? 0 : -1}
           role="img"
-          aria-label={foto ? `${ansicht === 'entzerrt' ? 'Entzerrte Ebene' : 'Foto'} ${foto.name} – Mausrad zoomt, Ziehen verschiebt, Pos1 zeigt alles` : 'Zeichenfläche'}
+          aria-label={foto ? `${ansicht === 'entzerrt' ? 'Entzerrte Ebene' : 'Foto'} ${foto.name} – Mausrad zoomt, Ziehen verschiebt, F passt ein` : 'Zeichenfläche'}
           onPointerDown={zeigerRunter}
           onPointerMove={zeigerBewegt}
           onPointerUp={zeigerHoch}
@@ -428,21 +426,8 @@ export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) 
             </g>
           )}
         </svg>
-        {!foto && (
-          <div className="canvas-message leer ef-leer">
-            <p>
-              <strong>Noch kein Foto</strong>
-              <br />
-              Ein Foto einer ebenen Fläche (Fassade, Wand, Boden) hinzufügen oder ins Fenster ziehen.
-            </p>
-            <button className="primary" onClick={() => void fotosHinzufuegen()}>
-              <Symbol name="plus" /> Foto hinzufügen …
-            </button>
-          </div>
-        )}
         {glFehler && <div className="canvas-message">Darstellung nicht möglich: {glFehler}</div>}
         {fotoFehler && fotoFehler.id === foto?.id && <div className="canvas-message">{fotoFehler.text}</div>}
-        {ablegen && <div className="ef-ablegen">Fotos oder Entzerrungs-Projekt hier ablegen</div>}
       </div>
     </ZeichenKarte>
   );
@@ -476,7 +461,7 @@ function werkzeugHinweis(w: string, ebene: Ebene | null, n: number, shift: boole
     case 'ausschnitt':
       return n ? 'Gegenüberliegende Ecke des Ausschnitts' : 'Erste Ecke des Ausschnitts anklicken';
     case 'auswahl':
-      return 'Mausrad zoomt, Ziehen verschiebt, Pos1 zeigt alles';
+      return 'Mausrad zoomt, Ziehen verschiebt, F passt ein';
     default:
       return '';
   }

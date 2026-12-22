@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { heuteIso } from '@core/datum';
 import { saveTextFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
 import { Flaeche, Karte } from '@core/ui/Karte';
@@ -167,7 +168,7 @@ export function PruefView({
     );
   // gemeinsam für die Knöpfe „Als CSV speichern …“ und „Datei → Exportieren → CSV …“
   const berichtSpeichern = (b: Geprueft) => csvSpeichern(`Prüfbericht ${b.name}`, berichtCsv(b.ergebnis));
-  const uebersichtSpeichern = (liste: SammelZeile[]) => csvSpeichern(`Prüfung aller Projekte ${new Date().toISOString().slice(0, 10)}`, sammelCsv(liste));
+  const uebersichtSpeichern = (liste: SammelZeile[]) => csvSpeichern(`Prüfung aller Projekte ${heuteIso()}`, sammelCsv(liste));
 
   // „Datei → Exportieren → CSV …“: der Einzelbericht, sonst die Übersicht aller Projekte; beim Verlassen nichts mehr
   const csvRef = useRef(onCsv);
@@ -248,7 +249,7 @@ export function PruefView({
                     <tr key={z.pfad}>
                       <td>
                         <button
-                          className="po-projekt-knopf"
+                          className="link"
                           title={`${z.pfad} – öffnen und den Bericht zeigen`}
                           onClick={() => (z.pfad.toLowerCase() === projekt.pfad.toLowerCase() ? setZeigeAlle(false) : onOeffnen?.(z.pfad))}
                         >
@@ -287,7 +288,11 @@ export function PruefView({
                 </button>
               )}
             </div>
-            {g.pfad && <code className="po-pfad">{g.pfad}</code>}
+            {g.pfad && (
+              <code className="po-pfad kuerzen" title={g.pfad}>
+                {g.pfad}
+              </code>
+            )}
             <ul className="po-befunde">
               {g.ergebnis.befunde.map((b, i) => (
                 <li key={i}>

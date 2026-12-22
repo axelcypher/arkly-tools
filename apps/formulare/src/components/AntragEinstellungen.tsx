@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PfadeVerweis } from '@core/ui/Einstellungen';
-import { VORGABE_MERKMALE, istVorgabeMerkmal } from '../bedingung';
+import { VORGABE_MERKMALE, istVorgabeMerkmal } from '@core/bedingung';
 import { ART_HINWEIS, vorlageArtWarnung, dateiname, verschieben, vorlageMitAntragsart } from '../antrag';
 import { DokumenteEinstellungen } from './DokumenteEinstellungen';
 import { Karte } from './EinstellungsKarte';

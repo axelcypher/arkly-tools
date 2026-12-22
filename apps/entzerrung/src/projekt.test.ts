@@ -80,15 +80,21 @@ vi.mock('@core/ui/Rueckfrage', async (original) => ({
 /** kleine IndexedDB-Attrappe: zwei Speicher, Ergebnisse asynchron wie im Browser */
 function attrappe() {
   const daten: Record<string, Map<string, unknown>> = { stand: new Map(), fotos: new Map() };
-  const anfrage = (f: () => unknown) => {
-    const r: { result?: unknown } = {};
-    r.result = f();
-    return r;
-  };
   const db = {
     createObjectStore: () => undefined,
     transaction: (store: string) => {
       const m = daten[store];
+      const anfragen: { result?: unknown; onsuccess?: () => void }[] = [];
+      const anfrage = (f: () => unknown) => {
+        const r: (typeof anfragen)[number] = { result: f() };
+        anfragen.push(r);
+        return r;
+      };
+      // wie im Browser: erst melden die Anfragen ihr Ergebnis, dann endet die Transaktion
+      const fertig = () => {
+        anfragen.forEach((r) => r.onsuccess?.());
+        t.oncomplete?.();
+      };
       const t: { oncomplete?: () => void; onerror?: () => void; onabort?: () => void; error?: Error; objectStore: () => unknown } = {
         objectStore: () => ({
           put: (v: unknown, k: string) => anfrage(() => m.set(k, v)),
@@ -104,8 +110,8 @@ function attrappe() {
         } else if (datei.idbAbbruch) {
           t.error = new Error('Speicherplatz voll');
           t.onabort?.();
-        } else if (datei.idbWarten) datei.idbWarten.push(() => t.oncomplete?.());
-        else t.oncomplete?.();
+        } else if (datei.idbWarten) datei.idbWarten.push(fertig);
+        else fertig();
       }, 0);
       return t;
     },
@@ -124,7 +130,7 @@ function attrappe() {
 }
 const idb = attrappe();
 
-const { speichern, verwendeteFotos, oeffnen, fotoImProjektOeffnen, fotosHinzufuegen, zwischenspeicherStarten, neu } = await import('./projekt');
+const { speichern, verwendeteFotos, oeffnen, fotoImProjektOeffnen, fotosHinzufuegen, zwischenspeicherStarten, zwischenstandVerwerfen, neu } = await import('./projekt');
 const { schliessenVorbereiten } = await import('@core/platform/rahmen');
 const { SpeicherProjektordner } = await import('@core/platform/projektordner');
 const { DateiVonAussenGeaendert } = await import('@core/platform/files');
@@ -186,6 +192,20 @@ describe('Speichern', () => {
     useEntz.getState().aendern((d) => ({ fotos: d.fotos.map((f) => ({ ...f, name: 'Ost' })) }));
     await speichern();
     expect(pfade).toEqual([null, 'C:\\Projekt\\Süd.entz']);
+  });
+
+  it('Rückgängig bis zum gespeicherten Stand: nicht mehr ungespeichert; ein Schritt weiter wieder', async () => {
+    useEntz.getState().fotoHinzufuegen('f1', 'Hof', 'image/png', 10, 8, bytes(4));
+    datei.speichern = async () => '/büro/Hof.entz';
+    expect(await speichern()).toBe(true);
+    useEntz.getState().aendern((d) => ({ fotos: d.fotos.map((f) => ({ ...f, name: 'Hof neu' })) }), { aktion: 'Foto umbenannt' });
+    expect(useEntz.getState().dirty).toBe(true);
+    useEntz.getState().rueckgaengig();
+    expect(useEntz.getState().dirty).toBe(false);
+    useEntz.getState().rueckgaengig(); // vor das Speichern zurück
+    expect(useEntz.getState().dirty).toBe(true);
+    useEntz.getState().wiederholen();
+    expect(useEntz.getState()).toMatchObject({ dirty: false, futureAktionen: ['Foto umbenannt'] });
   });
 
   it('Öffnen über den Dateidialog übernimmt den Pfad (Speichern schreibt in dieselbe Datei)', async () => {
@@ -654,7 +674,7 @@ describe('Zwischenstand beim Start und ein inzwischen begonnenes Dokument', () =
     ablegenAlt(false);
     const ende = await start(() => useEntz.getState().fotoHinzufuegen('neu', 'Neu', 'image/png', 10, 8, bytes(4, 2)));
     expect(namen()).toEqual(['Neu']);
-    expect(useEntz.getState().vergangenheit).toHaveLength(1);
+    expect(useEntz.getState().past).toHaveLength(1);
     expect(datei.fragen).toEqual([]);
     expect(await datei.vorbereitung!()).toBe(true);
     expect((idb.stand.get('stand') as { doc: { fotos: { name: string }[] } }).doc.fotos.map((f) => f.name)).toEqual(['Neu']);
@@ -677,6 +697,47 @@ describe('Zwischenstand beim Start und ein inzwischen begonnenes Dokument', () =
     expect(datei.rueckfragen).toBe(1);
     expect(namen()).toEqual(['Alt']);
     expect(useEntz.getState().bilder.alt).toEqual(bytes(4, 1));
+    ende();
+  });
+
+  it('Zwischenstand einer älteren Version (ohne Stand der Datei und Zeit) bleibt lesbar; Verwerfen beginnt leer', async () => {
+    ablegenAlt(true);
+    const ende = await start(() => undefined);
+    const s = useEntz.getState();
+    expect(s.wiederhergestellt).toBeNull(); // ohne Zeitpunkt kein Hinweis, die Änderungen bleiben als ungespeichert markiert
+    expect(s.basis).toBeNull();
+    expect(s.dirty).toBe(true);
+    zwischenstandVerwerfen();
+    expect(namen()).toEqual([]);
+    ende();
+  });
+
+  it('Stand der Datei wird mitgeschrieben: nach dem Neustart Hinweis, Verwerfen stellt ihn samt Fotos her', async () => {
+    const foto = (id: string, name: string) => ({ id, name, mime: 'image/png', breite: 10, hoehe: 8, linse: { k1: 0, k2: 0 }, hilfslinien: [], ebenen: [] });
+    let ende = await zwischenspeicherStarten();
+    useEntz.getState().laden({ fotos: [foto('a', 'A'), foto('b', 'B')] }, { a: bytes(4, 1), b: bytes(4, 2) }, '/büro/Haus.entz', false);
+    // Foto B entfernt, nicht gespeichert – seine Bilddaten braucht der Stand der Datei weiter
+    useEntz.getState().aendern((d) => ({ fotos: d.fotos.slice(0, 1) }), { aktion: 'Foto entfernt' });
+    expect(await datei.vorbereitung!()).toBe(true);
+    expect([...idb.fotos.keys()].sort()).toEqual(['a', 'b']);
+    ende();
+
+    // Neustart
+    useEntz.getState().laden({ fotos: [] }, {}, null);
+    ende = await zwischenspeicherStarten();
+    expect(namen()).toEqual(['A']);
+    expect(useEntz.getState().wiederhergestellt).toMatch(/^\d{4}-/);
+    zwischenstandVerwerfen();
+    expect(namen()).toEqual(['A', 'B']);
+    expect(useEntz.getState()).toMatchObject({ dirty: false, dateiname: '/büro/Haus.entz', wiederhergestellt: null });
+    expect(useEntz.getState().bilder.b).toEqual(bytes(4, 2));
+    ende();
+  });
+
+  it('gespeicherter Stand: nach dem Neustart kein Hinweis', async () => {
+    ablegenAlt(false);
+    const ende = await start(() => undefined);
+    expect(useEntz.getState()).toMatchObject({ dirty: false, wiederhergestellt: null });
     ende();
   });
 

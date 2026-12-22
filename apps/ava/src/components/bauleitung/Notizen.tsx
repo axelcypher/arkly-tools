@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { bestaetigen } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
 import { gewerkZweistellig } from '../../abrechnung/gewerk';
-import { heuteIso, neueId } from '../../lv/modell';
+import { heuteIso } from '@core/datum';
+import { neueId } from '../../lv/modell';
 import { useAva } from '../../store';
-import { datumKurz, DatumEingabe, TextEingabe } from '../eingaben';
+import { DatumField, TextField } from '@core/ui/fields';
+import { datumDE } from '../../anzeige';
 import { speichern } from './gemeinsam';
 
 /** Notizen und Aufgaben (mit Frist) zum Projekt bzw. Gewerk */
@@ -45,7 +47,7 @@ export function Notizen() {
             <span className="muted small-text" aria-hidden="true">
               Frist
             </span>
-            <DatumEingabe wert={frist} onChange={setFrist} title="Frist (macht die Notiz zur Aufgabe)" label="Frist" />
+            <DatumField value={frist} onChange={setFrist} title="Frist (macht die Notiz zur Aufgabe)" label="Frist" />
           </span>
           <button className="primary" onClick={neu} disabled={!text.trim()}>
             Hinzufügen
@@ -77,11 +79,11 @@ export function Notizen() {
               />
             )}
             <div className="ava-notiz-text">
-              <TextEingabe mehrzeilig zeilen={Math.min(6, n.text.split('\n').length)} wert={n.text} label="Notiz" onChange={(t) => void speichern((a) => ({ ...a, notizen: a.notizen.map((x) => (x.id === n.id ? { ...x, text: t } : x)) }))} />
+              <TextField mehrzeilig zeilen={Math.min(6, n.text.split('\n').length)} value={n.text} label="Notiz" onChange={(t) => void speichern((a) => ({ ...a, notizen: a.notizen.map((x) => (x.id === n.id ? { ...x, text: t } : x)) }))} />
               <span className="muted small-text">
-                {datumKurz(n.datum)}
+                {datumDE(n.datum)}
                 {n.gewerk ? ` · ${gewerkZweistellig(n.gewerk)}` : ''}
-                {n.frist ? ` · Frist ${datumKurz(n.frist)}` : ''}
+                {n.frist ? ` · Frist ${datumDE(n.frist)}` : ''}
                 {ueberfaellig && <span className="ava-ueberfaellig-text"> · überfällig</span>}
                 {n.erledigt && ' · erledigt'}
               </span>

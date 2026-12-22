@@ -1,18 +1,25 @@
 {
   "grenzen": {
-    "schriftgrade": 4,
-    "abstaende": 34,
-    "farben": 2,
+    "schriftgrade": 0,
+    "abstaende": 0,
+    "farben": 0,
     "farbenCode": 0,
-    "toteKlassen": 1,
-    "baseUeberschreibungen": 2,
-    "speicher": 9,
-    "dateiMenues": 1,
-    "dateiKuerzel": 8,
+    "toteKlassen": 0,
+    "baseUeberschreibungen": 0,
+    "speicher": 0,
+    "dateiMenues": 0,
+    "dateiKuerzel": 0,
     "dialogSelektoren": 0,
-    "druckHuellen": 1,
-    "titel": 1,
-    "schliessen": 2
+    "druckHuellen": 0,
+    "titel": 0,
+    "schliessen": 0
   },
-  "ausnahmen": []
+  "ausnahmen": [
+    {
+      "regel": "farben",
+      "muster": "ava-pdf-seite .*background: #fff",
+      "datei": "styles.css",
+      "grund": "Seite der PDF-Vorschau ist Papier und bleibt auch im dunklen Schema weiß"
+    }
+  ]
 }

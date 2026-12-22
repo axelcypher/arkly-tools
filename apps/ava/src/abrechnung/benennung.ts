@@ -13,6 +13,7 @@
  * vorhandener Dateien gibt es mehrere Muster (die Benennung war nicht immer einheitlich); neue Dateien bekommen das erste.
  */
 
+import { regexText } from '@core/namensschema';
 import { ersetzen, platzhalterIn, unbekanntePlatzhalter as unbekannteIn, type Wert } from '@core/platzhalter';
 import { RECHNUNG_NAME_VARIABLEN } from '../platzhalter';
 
@@ -103,7 +104,6 @@ export interface RechnungsName {
   gewerk?: string;
 }
 
-const regexText = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** JJMMTT → JJJJ-MM-TT (Jahre 00–79 → 20xx) */
 export function datumAusJJMMTT(s: string): string | undefined {

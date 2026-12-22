@@ -6,6 +6,7 @@
  * Hinweise und weitere Abschnitte; Vorbemerkungen stehen vor der ersten Gliederungsebene.
  */
 
+import { heuteIso } from '@core/datum';
 import type { Formattext } from '../format/rtf';
 
 /** Art der Position – wie sie in die Summen eingeht */
@@ -209,9 +210,10 @@ export const STANDARD_OZ_MASKE: OzMaske = {
   position: { stellen: 4, schritt: 10 },
 };
 
-export function leeresLv(bezeichnung = 'Neues Leistungsverzeichnis'): Lv {
+/** `mwst`: beim Anlegen die Vorgabe des Büros (`umsatzsteuerVorgabe`); beim Lesen von Dateien ohne Angabe bleibt es bei 19 % */
+export function leeresLv(bezeichnung = 'Neues Leistungsverzeichnis', mwst = 19): Lv {
   return {
-    kopf: { bezeichnung, waehrung: 'EUR', mwst: 19, kostengliederung: 'din276-08', datum: heuteIso() },
+    kopf: { bezeichnung, waehrung: 'EUR', mwst, kostengliederung: 'din276-08', datum: heuteIso() },
     ozMaske: structuredClone(STANDARD_OZ_MASKE),
     preisanteile: ['Löhne', 'Stoffe', 'Geräte', 'Sonstige'],
     bieter: [{ id: 0, name: 'Kostenansatz LV' }],
@@ -223,10 +225,6 @@ export function leeresLv(bezeichnung = 'Neues Leistungsverzeichnis'): Lv {
     auftrag: null,
     nachtraege: [],
   };
-}
-
-export function heuteIso(d = new Date()): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 /** alle Elemente in Lesereihenfolge mit ihrem Pfad (Abschnitte darüber) */

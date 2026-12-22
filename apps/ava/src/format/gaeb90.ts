@@ -16,7 +16,8 @@ import { alsText, ersteZeile, textAlsAbsaetze } from './rtf';
 import type { GaebExport, GaebGelesen } from './gaeb';
 import { bedarfMitGesamtbetrag } from './gaeb';
 import type { Abschnitt, Hinweis, Lv, LvElement, OzMaske, Position, PositionsArt } from '../lv/modell';
-import { heuteIso, leeresLv, neueId, ozDubletten } from '../lv/modell';
+import { heuteIso } from '@core/datum';
+import { leeresLv, neueId, ozDubletten } from '../lv/modell';
 import { gesamtbetrag, summen } from '../lv/rechnen';
 
 /* ---------- Zeichensatz IBM 850 ---------- */

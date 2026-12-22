@@ -1,4 +1,6 @@
+import { datumText } from '@core/datum';
 import { fmt2 } from '@core/format';
+import { sichererName } from '@core/platform/pfade';
 import { bitmap } from '../bilder';
 import type { Entzerrung } from '../geo/ebene';
 import { mul } from '../geo/mat';
@@ -37,7 +39,7 @@ export interface Optionen {
 }
 
 export function dateiName(s: string): string {
-  return s.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim() || 'Entzerrung';
+  return sichererName(s.replace(/\s+/g, ' '), { ersatz: '-', leer: 'Entzerrung' });
 }
 
 /** Auflösung als Text für Dateinamen: 0,0025 → „2,5mm-px“ */
@@ -233,7 +235,7 @@ async function pdfAusBild(c: HTMLCanvasElement, a: Ausgabe, foto: Foto, ebene: E
   if (o.mitMessungen) pdfMessungen(linien, texte, e, ebene, a.bereich, 1000 / o.massstab);
   plankopf(linien, texte, sb - 2 * RAND, RAND + bh + 5, o.massstab, [
     { text: [o.projekt?.trim(), `${foto.name} – ${ebene.name}`].filter(Boolean).join(' · '), groesse: 9, fett: true },
-    { text: `M 1:${o.massstab} – nur bei Druck in tatsächlicher Größe (100 %) · Maße in m · ${new Date().toLocaleDateString('de-DE')}`, groesse: 6.5, farbe: [0.3, 0.3, 0.3] },
+    { text: `M 1:${o.massstab} – nur bei Druck in tatsächlicher Größe (100 %) · Maße in m · ${datumText(new Date())}`, groesse: 6.5, farbe: [0.3, 0.3, 0.3] },
     ...genauigkeitText(e, ebene, a).map((text): KopfZeile => ({ text, groesse: 6.5, farbe: [0.3, 0.3, 0.3] })),
     { text: 'Maße aus entzerrtem Foto ermittelt; sie gelten nur für Punkte in der entzerrten Ebene. Maßgebliche Maße am Bau prüfen.', groesse: 6, farbe: [0.45, 0.45, 0.45] },
   ]);

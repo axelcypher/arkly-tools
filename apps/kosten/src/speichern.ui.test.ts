@@ -7,7 +7,7 @@ import type { Project } from '@core/model';
 import { createProject, createStorey } from '@core/model';
 import { App } from './App';
 import { KatalogDialog } from './components/KatalogDialog';
-import { katalogSpeichern, leseKatalog } from './katalog';
+import { leseKatalog } from './katalog';
 import { setKosten, useKosten } from './store';
 import { projektMitKosten } from './testdaten';
 import { useBauteile } from './bauteile';
@@ -16,7 +16,8 @@ import type { IfcExtract } from '@core/ifcData';
 /** Speichern und IFC-Aktualisieren ohne Dateisystem: Aufrufe mitschneiden, Ergebnis von außen freigeben */
 const mock = vi.hoisted(() => ({
   gespeichert: [] as Project[],
-  ifc: null as null | { resolve: (r: { project: Project; bericht: string[]; extract: IfcExtract } | null) => void },
+  /** Dateiwahl von „IFC aktualisieren …“ */
+  ifc: null as null | { resolve: (f: { name: string; bytes: Uint8Array } | null) => void },
 }));
 vi.mock('./datei', async (original) => ({
   ...(await original<typeof import('./datei')>()),
@@ -24,12 +25,18 @@ vi.mock('./datei', async (original) => ({
     mock.gespeichert.push(p);
     return { datei: datei ?? 'Neu.oap', project: p };
   },
-  ifcAktualisierenWaehlen: () =>
+}));
+vi.mock('@core/platform/files', async (original) => ({
+  ...(await original<typeof import('@core/platform/files')>()),
+  openFileWithPath: () =>
     new Promise((resolve) => {
       mock.ifc = { resolve };
     }),
 }));
+vi.mock('@core/platform/ifc', () => ({ loadIfc: async () => EXTRACT }));
 
+const IFC_DATEI = { name: 'Export.ifc', bytes: new Uint8Array([1]) };
+const ifcDateien = () => (useKosten.getState().project.dateien ?? []).filter((d) => d.art === 'ifc').map((d) => d.name);
 /** leeres IFC-Modell (keine Wände) */
 const EXTRACT: IfcExtract = { schema: 'IFC4', projectName: 'Haus', storeys: [], spaces: [], elements: [], offset: { x: 0, y: 0 } };
 
@@ -56,7 +63,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = '';
-  katalogSpeichern(null);
+  localStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -67,7 +74,7 @@ describe('Zwischenstand, Verlauf und Speichern', () => {
     useKosten.getState().wiederherstellen(geaendert, 'Haus.oap', datei, new Date(2026, 10, 11, 9, 5).getTime());
     expect(useKosten.getState().dirty).toBe(true);
     const host = render(App);
-    expect(host.textContent).toContain('Ungespeicherter Stand vom 11.11.2026 09:05 wiederhergestellt');
+    expect(host.textContent).toContain('Ungespeicherter Stand vom 11.11.2026, 09:05 Uhr wiederhergestellt');
     expect(document.title.startsWith('• ')).toBe(true);
     // Gegenprobe: gleicher Inhalt in anderen Objekten gilt als gespeichert, ebenso ein leeres Projekt ohne Datei
     act(() => useKosten.getState().wiederherstellen(structuredClone(datei), 'Haus.oap', datei));
@@ -160,13 +167,14 @@ describe('Zwischenstand, Verlauf und Speichern', () => {
       act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.startsWith('Datei'))!.click());
       const punkt = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.startsWith('IFC aktualisieren'))!;
       await act(async () => punkt.click());
+      await warten();
     };
     await ifcAktualisieren();
     expect(mock.ifc).not.toBeNull();
     act(() => useKosten.getState().update((x) => setKosten(x, { mwst: 7 })));
-    await act(async () => mock.ifc!.resolve({ project: { ...p, name: 'Aus IFC' }, bericht: ['neu'], extract: EXTRACT }));
+    await act(async () => mock.ifc!.resolve(IFC_DATEI));
     await warten();
-    expect(useKosten.getState().project.name).toBe('Kosten-Test');
+    expect(ifcDateien()).toEqual([]);
     expect(useKosten.getState().project.kosten?.mwst).toBe(7);
     expect(host.querySelector('.modal.rf')?.textContent).toContain('IFC nicht übernommen');
     // die Wände des verworfenen Modells kommen nicht in die Mengen
@@ -175,10 +183,10 @@ describe('Zwischenstand, Verlauf und Speichern', () => {
     act(() => (host.querySelector('.modal.rf button') as HTMLButtonElement).click());
     await warten();
     await ifcAktualisieren();
-    const stand = useKosten.getState().project;
-    await act(async () => mock.ifc!.resolve({ project: { ...stand, name: 'Aus IFC' }, bericht: ['neu'], extract: EXTRACT }));
+    await act(async () => mock.ifc!.resolve(IFC_DATEI));
     await warten();
-    expect(useKosten.getState().project.name).toBe('Aus IFC');
+    expect(ifcDateien()).toEqual(['Export.ifc']);
+    expect(useKosten.getState().pastAktionen.at(-1)).toBe('IFC aktualisieren');
     expect(useBauteile.getState().waende).toEqual([]);
   });
 
@@ -194,6 +202,8 @@ describe('Zwischenstand, Verlauf und Speichern', () => {
     const laden = [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Katalog laden'))!;
     await act(async () => laden.click());
     await warten();
-    expect(host.textContent).toContain('zu groß für den Browserspeicher');
+    expect(host.textContent).toContain('ließ sich nicht für das Büro hinterlegen');
+    // der Katalog bleibt bis zum Schließen benutzbar
+    expect(host.textContent).toContain('1 Einträge');
   });
 });

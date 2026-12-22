@@ -5,6 +5,7 @@ import { areaMP, diffMP, inMP, intersectMP, ringsOf, unionAll, unionMP } from '@
 import { gaubenHoeheAt } from '@core/gaube';
 import type { Point } from '@core/geometry';
 import { bounds, pointInPolygon } from '@core/geometry';
+import { fmt2, fmtPercent } from '@core/format';
 import type { BauNVOFassung, BauOFassung, Einstufung, Gebietsart, LageplanNutzung, MassNutzung, OutlineShape, Project, RoomShape, Storey, Versiegelung } from '@core/model';
 import { storeyElevations } from '@core/model';
 import { roofFrame, roofHeightFn } from '@core/roof';
@@ -1251,9 +1252,9 @@ function rasterRechnen(project: Project, st: Storey, floorZ: number, gr: MultiPo
   return out;
 }
 
-const fmtM = (v: number) => `${(Math.round(v * 100) / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
-const fmtA = (v: number) => `${(Math.round(v * 100) / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m²`;
-const pct = (v: number) => `${Math.round(v * 100)} %`;
+const fmtM = (v: number) => `${fmt2(v)} m`;
+const fmtA = (v: number) => `${fmt2(v)} m²`;
+const pct = fmtPercent;
 /**
  * Anteil nahe an einer Schwelle (⅔, ¾, ½ …) mit Nachkommastellen, damit nie „75 % (mehr als 75 % gefordert)“ dasteht;
  * innerhalb von ±1 % mit Hinweis auf die Rasterauflösung der Höhenprüfung

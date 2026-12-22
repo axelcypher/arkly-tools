@@ -11,7 +11,7 @@
  * offenlässt, zählen sie nicht.
  */
 
-import type { Bedingung } from '../bedingung';
+import type { Bedingung } from '@core/bedingung';
 import type { FormularProfil } from '../profil';
 import { gruppeV, s, zaehltNicht } from './hilfen';
 

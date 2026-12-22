@@ -6,8 +6,10 @@ import { MenueHost } from '@core/ui/Menue';
 import { RueckfrageHost } from '@core/ui/Rueckfrage';
 import { demoLaden } from './demo';
 import type { SpeicherDateien } from './dateien';
+import { lvDialog } from './lvBefehle';
 import { useAva } from './store';
 import { GewerkAnsicht } from './components/GewerkAnsicht';
+import { LvDialoge } from './components/lv/LvDialoge';
 import { useEinstellungen } from '@core/ui/Einstellungen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,25 +33,22 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root?.unmount());
   root = null;
+  lvDialog(null);
   document.body.innerHTML = '';
 });
 
 async function dialogOeffnen() {
   await act(async () => {
     root = createRoot(host);
-    root.render(createElement('div', null, createElement(GewerkAnsicht, { gewerk: 'G8', tab: 'lv' }), createElement(MenueHost), createElement(RueckfrageHost)));
+    root.render(createElement('div', null, createElement(GewerkAnsicht, { gewerk: 'G8', tab: 'lv' }), createElement(LvDialoge), createElement(MenueHost), createElement(RueckfrageHost)));
   });
   await warte(() => useAva.getState().lv && host.querySelector('.ava-lv-zeilen'));
-  const menue = [...host.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')].find((b) => b.textContent?.trim() === 'LV')!;
-  await act(async () => menue.click());
-  await warte(() => document.querySelector('[role="menu"]'));
-  const punkt = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((p) => p.textContent?.trim() === 'Als PDF / Drucken …')!;
-  await act(async () => punkt.click());
+  act(() => lvDialog('druck'));
   await warte(() => document.querySelector('.ava-lvpdf'));
 }
 
 describe('LV als PDF (Dialog)', () => {
-  it('öffnet aus dem LV-Menü, erzeugt die Vorschau und wechselt die Art', async () => {
+  it('erzeugt die Vorschau und wechselt die Art', async () => {
     await dialogOeffnen();
     expect(dialog()?.textContent).toContain('LV als PDF');
     const status = () => document.querySelector('.ava-lvpdf-stand')?.textContent ?? '';
@@ -82,7 +81,7 @@ describe('LV als PDF (Dialog)', () => {
     });
     expect(useAva.getState().lv!.lv.kopf.nummer).toBe('08-77');
     await act(async () => knopf('Kurztext-LV')!.click());
-    await act(async () => knopf('Öffnen und drucken')!.click());
+    await act(async () => knopf('Öffnen und drucken …')!.click());
     const fs = useAva.getState().fs as SpeicherDateien;
     await warte(() => fs.temp.length > 0);
     const d = fs.temp[fs.temp.length - 1];
@@ -130,16 +129,40 @@ describe('LV als PDF (Dialog)', () => {
     await act(async () => knopf('Klassisch')!.click());
   });
 
-  it('fehlendes Logo: Warnung, das PDF entsteht trotzdem; „Büro, Logo …“ schließt den Dialog und öffnet die Einstellungen', async () => {
+  it('fehlendes Logo: Warnung, das PDF entsteht trotzdem; „Büro und Logo …“ schließt den Dialog und öffnet „Allgemein“', async () => {
     useAva.setState((st) => ({ einstellungen: { ...st.einstellungen, lvDruck: { ...st.einstellungen.lvDruck, logo: '/demo/Büro/Logo.png' } } }));
     await dialogOeffnen();
     await warte(() => document.querySelector('.ava-lvpdf .meldung.warnung'));
     expect(document.querySelector('.ava-lvpdf .meldung.warnung')?.textContent).toContain('Logo nicht gefunden: /demo/Büro/Logo.png – das PDF entsteht ohne Logo.');
     await warte(() => /\d+ Seiten?/.test(document.querySelector('.ava-lvpdf-stand')?.textContent ?? ''));
     expect(knopf('Als PDF speichern …')?.disabled).toBe(false);
-    await act(async () => knopf('Büro, Logo und Bieterfelder …')!.click());
+    await act(async () => knopf('Büro und Logo …')!.click());
     expect(document.querySelector('.ava-lvpdf')).toBeNull();
-    expect(useEinstellungen.getState()).toMatchObject({ offen: true, seite: 'ava' });
+    expect(useEinstellungen.getState()).toMatchObject({ offen: true, seite: 'allgemein' });
     act(() => useEinstellungen.getState().schliessen());
+  });
+
+  it('Titelbild: der frühere Wert dieses Rechners kommt beim Öffnen in die Projektdatei; Leeren bleibt geleert', async () => {
+    const ordner = useAva.getState().projekt!.ordner;
+    localStorage.setItem(`fabrio:lv-pdf-bild:${ordner}`, `${ordner}/Bilder/Ansicht.jpg`);
+    try {
+      await dialogOeffnen();
+      await warte(() => useAva.getState().projekt!.ava.lvTitelbild !== undefined);
+      expect(useAva.getState().projekt!.ava.lvTitelbild).toBe('Bilder/Ansicht.jpg');
+      await act(async () => knopf('Modern')!.click());
+      const feld = () => [...document.querySelectorAll<HTMLLabelElement>('.ava-lvpdf-felder label')].find((l) => l.textContent?.startsWith('Bild'))!.querySelector('input')!;
+      expect(feld().value).toBe(`${ordner}/Bilder/Ansicht.jpg`);
+      await act(async () => {
+        feld().focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(feld(), '');
+        feld().dispatchEvent(new Event('input', { bubbles: true }));
+        feld().blur();
+      });
+      await warte(() => useAva.getState().projekt!.ava.lvTitelbild === '');
+      expect(useAva.getState().projekt!.ava.lvTitelbild).toBe('');
+      expect(feld().value).toBe('');
+    } finally {
+      localStorage.clear();
+    }
   });
 });

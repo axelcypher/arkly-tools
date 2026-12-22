@@ -16,7 +16,8 @@ import { projekt } from './testdaten';
 const mock = vi.hoisted(() => ({
   oeffnenAufrufe: 0,
   oeffnen: null as null | ((r: { project: Project; datei: string; basis: Project | null; bericht: string[] } | null) => void),
-  ifc: null as null | ((r: { project: Project; bericht: string[] } | null) => void),
+  /** Dateiwahl von „IFC aktualisieren …“ */
+  ifc: null as null | ((f: { name: string; bytes: Uint8Array } | null) => void),
 }));
 vi.mock('./datei', async (original) => ({
   ...(await original<typeof import('./datei')>()),
@@ -25,11 +26,18 @@ vi.mock('./datei', async (original) => ({
       mock.oeffnenAufrufe++;
       mock.oeffnen = resolve;
     }),
-  ifcAktualisierenWaehlen: () =>
+}));
+vi.mock('@core/platform/files', async (original) => ({
+  ...(await original<typeof import('@core/platform/files')>()),
+  openFileWithPath: () =>
     new Promise((resolve) => {
       mock.ifc = resolve;
     }),
 }));
+/** leeres IFC-Modell */
+vi.mock('@core/platform/ifc', () => ({ loadIfc: async () => ({ schema: 'IFC4', projectName: 'Haus', storeys: [], spaces: [], elements: [], offset: { x: 0, y: 0 } }) }));
+
+const IFC_DATEI = { name: 'Export.ifc', bytes: new Uint8Array([1]) };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -91,6 +99,7 @@ describe('IFC aktualisieren und Öffnen während der Arbeit', () => {
     act(() => knopf(host, 'Datei').click());
     const punkt = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.startsWith('IFC aktualisieren'))!;
     await act(async () => punkt.click());
+    await warten();
   };
   it('Änderung während des Lesens: das Ergebnis des Imports wird verworfen, sonst übernommen', async () => {
     const p = projekt();
@@ -98,7 +107,7 @@ describe('IFC aktualisieren und Öffnen während der Arbeit', () => {
     const host = render(App);
     await ifcAktualisieren(host);
     act(() => st().update((x) => ({ ...x, name: 'Weitergearbeitet' }), undefined, 'Name'));
-    await act(async () => mock.ifc!({ project: { ...p, name: 'Aus IFC' }, bericht: [] }));
+    await act(async () => mock.ifc!(IFC_DATEI));
     await warten();
     expect(st().project.name).toBe('Weitergearbeitet');
     expect(document.querySelector('.modal.rf')?.textContent).toContain('IFC nicht übernommen');
@@ -106,9 +115,10 @@ describe('IFC aktualisieren und Öffnen während der Arbeit', () => {
     act(() => (document.querySelector('.modal.rf button') as HTMLButtonElement).click());
     await warten();
     await ifcAktualisieren(host);
-    await act(async () => mock.ifc!({ project: { ...st().project, name: 'Aus IFC' }, bericht: [] }));
+    await act(async () => mock.ifc!(IFC_DATEI));
     await warten();
-    expect(st().project.name).toBe('Aus IFC');
+    expect(st().project.dateien?.map((d) => d.name)).toEqual(['Export.ifc']);
+    expect(st().pastAktionen.at(-1)).toBe('IFC aktualisieren');
   });
   it('anderes Projekt geöffnet, während das IFC-Modell gelesen wird: bleibt unberührt', async () => {
     const p = projekt();
@@ -117,7 +127,7 @@ describe('IFC aktualisieren und Öffnen während der Arbeit', () => {
     await ifcAktualisieren(host);
     const anderes = { ...projekt(), name: 'Anderes' };
     act(() => st().load(anderes, 'Anderes.oap', anderes));
-    await act(async () => mock.ifc!({ project: { ...p, name: 'Aus IFC' }, bericht: [] }));
+    await act(async () => mock.ifc!(IFC_DATEI));
     await warten();
     expect(st().project.name).toBe('Anderes');
     act(() => (document.querySelector('.modal.rf button') as HTMLButtonElement).click());
@@ -205,5 +215,6 @@ it('Innenhof: die Hauptanlage ist in Plan und Druck ein Pfad mit Loch, nicht gef
   };
   pruefen(render(GrzGfzView));
   act(() => root?.unmount());
-  pruefen(render(NachweisDruck, { onClose: () => undefined }));
+  render(NachweisDruck, { onClose: () => undefined });
+  pruefen(document.querySelector<HTMLElement>('.druckansicht')!);
 });

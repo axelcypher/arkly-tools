@@ -1,10 +1,10 @@
-import { Fragment, lazy, Suspense, useDeferredValue, useMemo, useState } from 'react';
-import { fmt2 } from '@core/format';
+import { Fragment, lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { fmt2, fmtPercent, runden } from '@core/format';
 import { LAGEPLAN_NUTZUNGEN, VERSIEGELUNGEN } from '@core/lageplan';
 import type { BauNVOFassung, BauOFassung, Einstufung, Gebietsart, LageplanFlaeche, LageplanNutzung, MassNutzung, OutlineShape, RoomShape, Versiegelung } from '@core/model';
 import { GEBIETSARTEN } from '@core/model';
 import type { Point } from '@core/geometry';
-import { Field, NumberField, TextField } from '@core/ui/fields';
+import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
 import type { Anrechnung, Kennzahl, Status } from '../massNutzung';
 import { aktiveVariante, anrechnungRegel, BAUNVO_FASSUNGEN, BAUO_FASSUNGEN, baunvoLabel, bauoLabel, massNachweis, recht, varianten, variantenVergleich } from '../massNutzung';
 import { flaechenAktion, mapFlaeche, removeFlaeche, setMassNutzung, useGrz } from '../store';
@@ -33,7 +33,10 @@ import { areaMP, unionAll } from '@core/polygon';
 import { polygonArea } from '@core/geometry';
 import { HilfeKnopf, useHilfe } from '@core/ui/Nachschlagewerk';
 import { StammdatenKnopf } from '@core/ui/Stammdaten';
-import { Flaeche, Karte } from '@core/ui/Karte';
+import { Hinweisliste } from '@core/ui/Bericht';
+import { Flaeche, FlaechenSpalte, Karte, ZeichenKarte } from '@core/ui/Karte';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { MarkenKnopf } from '@core/ui/Marke';
 import { BreitenLeiste } from '@core/ui/Leiste';
 import { teilFormel } from '@core/flaechenZerlegung';
 import { flaechenNummern, rechenweg, teilName } from '../rechenweg';
@@ -85,6 +88,9 @@ export function GrzGfzView() {
       undefined,
       flaechenAktion(patch),
     );
+  // Auswahl im Plan: ihre Eigenschaften in der Karte darunter zeigen, auch wenn die Tabelle gerollt ist
+  const eigenschaften = useRef<HTMLDivElement>(null);
+  useEffect(() => eigenschaften.current?.scrollIntoView?.({ block: 'nearest' }), [selected, selectedIds]);
   const gleich = <T,>(werte: T[]): T | undefined => (werte.length && werte.every((v) => v === werte[0]) ? werte[0] : undefined);
   const setVollgeschoss = (storeyId: string, v: boolean | undefined) =>
     st.update((p) => ({ ...p, storeys: p.storeys.map((s) => (s.id === storeyId ? { ...s, vollgeschoss: v } : s)) }), undefined, 'Vollgeschoss festlegen');
@@ -168,16 +174,10 @@ export function GrzGfzView() {
           </div>
           <div className="field-row">
             <Field label="Inkrafttreten">
-              <input
-                type="date"
-                aria-label="Inkrafttreten des Bebauungsplans"
-                title="bestimmt den Vollgeschossbegriff der Bauordnung"
-                value={m.planDatum ?? ''}
-                onChange={(e) => setM({ planDatum: e.target.value || undefined })}
-              />
+              <DatumField label="Inkrafttreten des Bebauungsplans" title="bestimmt den Vollgeschossbegriff der Bauordnung" value={m.planDatum} onChange={(v) => setM({ planDatum: v })} />
             </Field>
             <Field label="Öffentliche Auslegung">
-              <input type="date" aria-label="Öffentliche Auslegung des Planentwurfs" value={m.auslegungDatum ?? ''} onChange={(e) => setM({ auslegungDatum: e.target.value || undefined })} />
+              <DatumField label="Öffentliche Auslegung des Planentwurfs" value={m.auslegungDatum} onChange={(v) => setM({ auslegungDatum: v })} />
             </Field>
           </div>
           <p className="field-hint grz-hinweis-zeile">Die Auslegung bestimmt die BauNVO-Fassung (§ 25c); leer = wie Inkrafttreten. Ohne beide Daten: aktuelles Recht (z. B. § 34/35 BauGB).</p>
@@ -394,232 +394,232 @@ export function GrzGfzView() {
         </Karte>
       </BreitenLeiste>
 
-      {/* Lageplan als normale Karte (nicht ZeichenKarte), wie in der genehmigten Vorschau: Werkzeuge, Plan, Flächentabelle
-          und Eigenschaften gehören zusammen und scrollen gemeinsam; der Plan selbst hat eine feste Höhe */}
-      <Karte
-        className="grz-plan"
-        titel={ansicht === 'plan' ? 'Lageplan' : '3D-Ansicht'}
-        hilfe={<HilfeKnopf thema={['lageplan', 'ueberlagerung', 'gelaende']} titel="Lageplan" />}
-        aktionen={
-          <div className="segment" role="group" aria-label="Ansicht">
-            <button className={ansicht === 'plan' ? 'active' : undefined} aria-pressed={ansicht === 'plan'} onClick={() => setAnsicht('plan')}>
-              Lageplan
-            </button>
-            <button
-              className={ansicht === '3d' ? 'active' : undefined}
-              aria-pressed={ansicht === '3d'}
-              onClick={() => setAnsicht('3d')}
-              title="Gebäude, Gelände und Lageplan-Flächen in 3D – Vollgeschosse farbig"
-            >
-              3D
-            </button>
-          </div>
-        }
-      >
-        {ansicht === 'plan' ? (
-          <LageplanEditor n={n} />
-        ) : (
-          <Suspense fallback={<p className="busy">3D-Ansicht wird geladen …</p>}>
-            <Gelaende3D project={project} n={n} />
-          </Suspense>
-        )}
-        {mehrere.length > 0 && (
-          <div className="lp-eigenschaften lp-mehrere">
-            <strong className="lp-eigenschaften-titel">
-              {mehrere.length} Flächen gewählt · {fmt2(areaMP(unionAll(mehrere.map((f) => f.points))))} m²
-            </strong>
-            <Field label="Nutzung">
-              <select value={gleich(mehrere.map((f) => f.nutzung)) ?? ''} onChange={(e) => e.target.value && updAlle({ nutzung: e.target.value as LageplanNutzung })}>
-                {gleich(mehrere.map((f) => f.nutzung)) === undefined && <option value="">unterschiedlich</option>}
-                {LAGEPLAN_NUTZUNGEN.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Versiegelung">
-              <select value={gleich(mehrere.map((f) => f.versiegelung)) ?? ''} onChange={(e) => e.target.value && updAlle({ versiegelung: e.target.value as Versiegelung })}>
-                {gleich(mehrere.map((f) => f.versiegelung)) === undefined && <option value="">unterschiedlich</option>}
-                {VERSIEGELUNGEN.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Nachbargrundstück">
-              <select
-                value={(() => {
-                  const g = gleich(mehrere.map((f) => !!f.nachbar));
-                  return g === undefined ? '' : g ? 'ja' : 'nein';
-                })()}
-                onChange={(e) => e.target.value && updAlle({ nachbar: e.target.value === 'ja' || undefined })}
-              >
-                {gleich(mehrere.map((f) => !!f.nachbar)) === undefined && <option value="">unterschiedlich</option>}
-                <option value="nein">eigenes Grundstück</option>
-                <option value="ja">Nachbar (zählt nicht)</option>
-              </select>
-            </Field>
-            <Field label="Höhe der Oberfläche [m]" hint="über ±0,00 – für alle gewählten Flächen">
-              <NumberField value={gleich(mehrere.map((f) => f.hoehe))} allowEmpty placeholder="unterschiedlich" onChange={(v) => v !== undefined && updAlle({ hoehe: v })} />
-            </Field>
-            <div className="lp-eigenschaften-fuss">
-              <button
-                className="small danger"
-                onClick={() =>
-                  st.update(
-                    (p) =>
-                      removeFlaeche(
-                        p,
-                        mehrere.map((f) => f.id),
-                      ),
-                    undefined,
-                    'Flächen löschen',
-                  )
-                }
-              >
-                {mehrere.length} Flächen löschen
+      {/* Mitte: der Plan füllt seine Karte (er zoomt, sie rollt nicht); Eigenschaften und Flächentabelle rollen darunter.
+          Beide Karten teilen sich die Höhe fest – der Plan ändert seine Größe beim Auswählen nicht unter dem Mauszeiger */}
+      <FlaechenSpalte wachsend als="main" ariaLabel="Lageplan und Flächen">
+        <ZeichenKarte
+          className="grz-plan"
+          titel={ansicht === 'plan' ? 'Lageplan' : '3D-Ansicht'}
+          hilfe={<HilfeKnopf thema={['lageplan', 'gelaende']} titel="Lageplan" />}
+          aktionen={
+            <div className="segment" role="group" aria-label="Ansicht">
+              <button aria-pressed={ansicht === 'plan'} onClick={() => setAnsicht('plan')}>
+                Lageplan
+              </button>
+              <button aria-pressed={ansicht === '3d'} onClick={() => setAnsicht('3d')} title="Gebäude, Gelände und Lageplan-Flächen in 3D – Vollgeschosse farbig">
+                3D
               </button>
             </div>
-          </div>
-        )}
-        {sel && (
-          <div className="lp-eigenschaften" key={sel.id}>
-            <strong className="lp-eigenschaften-titel">
-              {nummern.has(sel.id) ? `Fläche ${nummern.get(sel.id)}` : 'Fläche'} · {sel.name || 'ohne Bezeichnung'}
-            </strong>
-            <Field label="Bezeichnung">
-              <TextField value={sel.name} onChange={(v) => updFlaeche(sel.id, { name: v })} />
-            </Field>
-            <Field label="Nutzung">
-              <select value={sel.nutzung} disabled={sel.nachbar} onChange={(e) => updFlaeche(sel.id, { nutzung: e.target.value as LageplanNutzung })}>
-                {LAGEPLAN_NUTZUNGEN.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Versiegelung">
-              <select value={sel.versiegelung} disabled={sel.nachbar} onChange={(e) => updFlaeche(sel.id, { versiegelung: e.target.value as Versiegelung })}>
-                {VERSIEGELUNGEN.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Nachbargrundstück">
-              <select value={sel.nachbar ? 'ja' : 'nein'} onChange={(e) => updFlaeche(sel.id, { nachbar: e.target.value === 'ja' || undefined })}>
-                <option value="nein">eigenes Grundstück</option>
-                <option value="ja">Nachbar (zählt nicht)</option>
-              </select>
-            </Field>
-            <Field label="Höhe der Oberfläche [m]" hint="über ±0,00 – für die Geländeoberfläche">
-              <NumberField value={sel.hoehe} allowEmpty onChange={(v) => updFlaeche(sel.id, { hoehe: v })} />
-            </Field>
-            <Field label="Variante" hint="z. B. „mit Terrasse“ nur in Variante B">
-              <select value={sel.variante ?? ''} onChange={(e) => updFlaeche(sel.id, { variante: e.target.value || undefined })}>
-                <option value="">alle Varianten</option>
-                {['A', 'B', 'C', 'D'].map((v) => (
-                  <option key={v} value={v}>
-                    nur Variante {v}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <KantenLaengen pts={sel.points} onChange={(pts) => updFlaeche(sel.id, { points: pts })} />
-            <TeilflaechenListe f={rw.flaechen.find((x) => x.id === sel.id)} />
-            <div className="lp-eigenschaften-fuss">
-              <button className="small danger" onClick={() => st.update((p) => removeFlaeche(p, sel.id), undefined, 'Fläche löschen')}>
-                Fläche löschen
-              </button>
+          }
+        >
+          {ansicht === 'plan' ? (
+            <LageplanEditor n={n} />
+          ) : (
+            <Suspense fallback={<Leerzustand aufFlaeche>3D-Ansicht wird geladen …</Leerzustand>}>
+              <Gelaende3D project={project} n={n} />
+            </Suspense>
+          )}
+        </ZeichenKarte>
+        <Karte className="grz-flaechen" titel="Flächen" hilfe={<HilfeKnopf thema="ueberlagerung" titel="Überlagerungen" />}>
+          {flaechen.length === 0 && <Leerzustand klein>Noch keine Flächen – im Lageplan zeichnen. Hier stehen dann Nutzung, Versiegelung und Anrechnung.</Leerzustand>}
+          {mehrere.length > 0 && (
+            <div className="lp-eigenschaften" ref={eigenschaften}>
+              <strong className="lp-eigenschaften-titel">
+                {mehrere.length} Flächen gewählt · {fmt2(areaMP(unionAll(mehrere.map((f) => f.points))))} m²
+              </strong>
+              <Field label="Nutzung">
+                <select value={gleich(mehrere.map((f) => f.nutzung)) ?? ''} onChange={(e) => e.target.value && updAlle({ nutzung: e.target.value as LageplanNutzung })}>
+                  {gleich(mehrere.map((f) => f.nutzung)) === undefined && <option value="">unterschiedlich</option>}
+                  {LAGEPLAN_NUTZUNGEN.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Versiegelung">
+                <select value={gleich(mehrere.map((f) => f.versiegelung)) ?? ''} onChange={(e) => e.target.value && updAlle({ versiegelung: e.target.value as Versiegelung })}>
+                  {gleich(mehrere.map((f) => f.versiegelung)) === undefined && <option value="">unterschiedlich</option>}
+                  {VERSIEGELUNGEN.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Nachbargrundstück">
+                <select
+                  value={(() => {
+                    const g = gleich(mehrere.map((f) => !!f.nachbar));
+                    return g === undefined ? '' : g ? 'ja' : 'nein';
+                  })()}
+                  onChange={(e) => e.target.value && updAlle({ nachbar: e.target.value === 'ja' || undefined })}
+                >
+                  {gleich(mehrere.map((f) => !!f.nachbar)) === undefined && <option value="">unterschiedlich</option>}
+                  <option value="nein">eigenes Grundstück</option>
+                  <option value="ja">Nachbar (zählt nicht)</option>
+                </select>
+              </Field>
+              <Field label="Höhe der Oberfläche [m]" hint="über ±0,00 – für alle gewählten Flächen">
+                <NumberField value={gleich(mehrere.map((f) => f.hoehe))} allowEmpty placeholder="unterschiedlich" onChange={(v) => v !== undefined && updAlle({ hoehe: v })} />
+              </Field>
+              <div className="lp-eigenschaften-fuss">
+                <button
+                  className="small danger"
+                  onClick={() =>
+                    st.update(
+                      (p) =>
+                        removeFlaeche(
+                          p,
+                          mehrere.map((f) => f.id),
+                        ),
+                      undefined,
+                      'Flächen löschen',
+                    )
+                  }
+                >
+                  {mehrere.length} Flächen löschen
+                </button>
+              </div>
             </div>
-          </div>
-        )}
-        {flaechen.length > 0 && (
-          <table className="summary-table grz-tabelle grz-flaechen-tabelle">
-            <thead>
-              <tr>
-                <th className="num" title="Nummer wie im Plan und im Druck">
-                  Nr.
-                </th>
-                <th>Fläche</th>
-                <th>Nutzung · Versiegelung</th>
-                <th className="num" title="eindeutig zugeordnete Fläche außerhalb des Gebäudes – Überlagerungen zählen nur einmal">
-                  m²
-                </th>
-                <th title="Anrechnung auf die Grundfläche (§ 19 BauNVO)">GR</th>
-              </tr>
-            </thead>
-            <tbody>
-              {flaechen.map((f) => {
-                const post = n.lageplan.find((x) => x.id === f.id);
-                return (
-                  <tr key={f.id} className={`${f.nachbar || (f.variante && f.variante !== variante) ? 'nachbar' : ''}${selectedIds.includes(f.id) ? ' selected' : ''}`}>
-                    <td className="num">{nummern.get(f.id) ?? ''}</td>
-                    <td>
-                      <button className="link" onClick={(e) => (e.shiftKey || e.ctrlKey || e.metaKey ? st.toggleSelect(f.id) : st.select(f.id))} title="Im Lageplan auswählen (Umschalt: mehrere)">
-                        {f.name || 'Fläche'}
-                      </button>
-                      {f.variante && <span className="muted small-text"> · Variante {f.variante}</span>}
-                      <label className="toggle small-text">
-                        <input type="checkbox" checked={!!f.nachbar} onChange={(e) => updFlaeche(f.id, { nachbar: e.target.checked || undefined })} />
-                        Nachbar
-                      </label>
-                    </td>
-                    <td>
-                      <select
-                        value={f.nutzung}
-                        aria-label={`Nutzung ${f.name || 'Fläche'}`}
-                        title={LAGEPLAN_NUTZUNGEN.find((x) => x.id === f.nutzung)?.label}
-                        disabled={f.nachbar}
-                        onChange={(e) => updFlaeche(f.id, { nutzung: e.target.value as LageplanNutzung })}
-                      >
-                        {LAGEPLAN_NUTZUNGEN.map((x) => (
-                          <option key={x.id} value={x.id}>
-                            {x.label}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        value={f.versiegelung}
-                        aria-label={`Versiegelung ${f.name || 'Fläche'}`}
-                        title={VERSIEGELUNGEN.find((x) => x.id === f.versiegelung)?.label}
-                        disabled={f.nachbar}
-                        onChange={(e) => updFlaeche(f.id, { versiegelung: e.target.value as Versiegelung })}
-                      >
-                        {VERSIEGELUNGEN.map((x) => (
-                          <option key={x.id} value={x.id}>
-                            {x.label}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="num" title={post ? `Fläche ${fmt2(post.flaeche)} m², außerhalb des Gebäudes ${fmt2(post.flaecheAussen)} m²` : undefined}>
-                      {fmt2(post?.flaecheEindeutig ?? 0)}
-                      {post && post.ueberlagert > 0.05 && <div className="muted small-text">{fmt2(post.ueberlagert)} überlagert</div>}
-                    </td>
-                    <td>
-                      {f.nachbar ? (
-                        <span className="muted small-text">Nachbar</span>
-                      ) : (
-                        <AnrechnungPill a={post?.anrechnung ?? 'nein'} regel={post?.regel ?? 'nein'} nutzung={f.nutzung} baunvo={n.recht.baunvo} />
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              <tr className="sum">
-                <td colSpan={3}>Summe (jede Stelle einmal)</td>
-                <td className="num">{fmt2(n.lageplan.filter((x) => !x.nachbar).reduce((a, x) => a + x.flaecheEindeutig, 0))}</td>
-                <td />
-              </tr>
-            </tbody>
-          </table>
-        )}
-      </Karte>
+          )}
+          {sel && (
+            <div className="lp-eigenschaften" key={sel.id} ref={eigenschaften}>
+              <strong className="lp-eigenschaften-titel">
+                {nummern.has(sel.id) ? `Fläche ${nummern.get(sel.id)}` : 'Fläche'} · {sel.name || 'ohne Bezeichnung'}
+              </strong>
+              <Field label="Bezeichnung">
+                <TextField value={sel.name} onChange={(v) => updFlaeche(sel.id, { name: v })} />
+              </Field>
+              <Field label="Nutzung">
+                <select value={sel.nutzung} disabled={sel.nachbar} onChange={(e) => updFlaeche(sel.id, { nutzung: e.target.value as LageplanNutzung })}>
+                  {LAGEPLAN_NUTZUNGEN.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Versiegelung">
+                <select value={sel.versiegelung} disabled={sel.nachbar} onChange={(e) => updFlaeche(sel.id, { versiegelung: e.target.value as Versiegelung })}>
+                  {VERSIEGELUNGEN.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Nachbargrundstück">
+                <select value={sel.nachbar ? 'ja' : 'nein'} onChange={(e) => updFlaeche(sel.id, { nachbar: e.target.value === 'ja' || undefined })}>
+                  <option value="nein">eigenes Grundstück</option>
+                  <option value="ja">Nachbar (zählt nicht)</option>
+                </select>
+              </Field>
+              <Field label="Höhe der Oberfläche [m]" hint="über ±0,00 – für die Geländeoberfläche">
+                <NumberField value={sel.hoehe} allowEmpty onChange={(v) => updFlaeche(sel.id, { hoehe: v })} />
+              </Field>
+              <Field label="Variante" hint="z. B. „mit Terrasse“ nur in Variante B">
+                <select value={sel.variante ?? ''} onChange={(e) => updFlaeche(sel.id, { variante: e.target.value || undefined })}>
+                  <option value="">alle Varianten</option>
+                  {['A', 'B', 'C', 'D'].map((v) => (
+                    <option key={v} value={v}>
+                      nur Variante {v}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <KantenLaengen pts={sel.points} onChange={(pts) => updFlaeche(sel.id, { points: pts })} />
+              <TeilflaechenListe f={rw.flaechen.find((x) => x.id === sel.id)} />
+              <div className="lp-eigenschaften-fuss">
+                <button className="small danger" onClick={() => st.update((p) => removeFlaeche(p, sel.id), undefined, 'Fläche löschen')}>
+                  Fläche löschen
+                </button>
+              </div>
+            </div>
+          )}
+          {flaechen.length > 0 && (
+            <table className="summary-table text felder grz-tabelle grz-flaechen-tabelle">
+              <thead>
+                <tr>
+                  <th className="num" title="Nummer wie im Plan und im Druck">
+                    Nr.
+                  </th>
+                  <th>Fläche</th>
+                  <th>Nutzung · Versiegelung</th>
+                  <th className="num" title="eindeutig zugeordnete Fläche außerhalb des Gebäudes – Überlagerungen zählen nur einmal">
+                    m²
+                  </th>
+                  <th title="Anrechnung auf die Grundfläche (§ 19 BauNVO)">GR</th>
+                </tr>
+              </thead>
+              <tbody>
+                {flaechen.map((f) => {
+                  const post = n.lageplan.find((x) => x.id === f.id);
+                  return (
+                    <tr key={f.id} className={`${f.nachbar || (f.variante && f.variante !== variante) ? 'nachbar' : ''}${selectedIds.includes(f.id) ? ' selected' : ''}`}>
+                      <td className="num">{nummern.get(f.id) ?? ''}</td>
+                      <td>
+                        <button className="link" onClick={(e) => (e.shiftKey || e.ctrlKey || e.metaKey ? st.toggleSelect(f.id) : st.select(f.id))} title="Im Lageplan auswählen (Umschalt: mehrere)">
+                          {f.name || 'Fläche'}
+                        </button>
+                        {f.variante && <span className="muted small-text"> · Variante {f.variante}</span>}
+                        <label className="toggle small-text">
+                          <input type="checkbox" checked={!!f.nachbar} onChange={(e) => updFlaeche(f.id, { nachbar: e.target.checked || undefined })} />
+                          Nachbar
+                        </label>
+                      </td>
+                      <td>
+                        <select
+                          value={f.nutzung}
+                          aria-label={`Nutzung ${f.name || 'Fläche'}`}
+                          title={LAGEPLAN_NUTZUNGEN.find((x) => x.id === f.nutzung)?.label}
+                          disabled={f.nachbar}
+                          onChange={(e) => updFlaeche(f.id, { nutzung: e.target.value as LageplanNutzung })}
+                        >
+                          {LAGEPLAN_NUTZUNGEN.map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.label}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={f.versiegelung}
+                          aria-label={`Versiegelung ${f.name || 'Fläche'}`}
+                          title={VERSIEGELUNGEN.find((x) => x.id === f.versiegelung)?.label}
+                          disabled={f.nachbar}
+                          onChange={(e) => updFlaeche(f.id, { versiegelung: e.target.value as Versiegelung })}
+                        >
+                          {VERSIEGELUNGEN.map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="num" title={post ? `Fläche ${fmt2(post.flaeche)} m², außerhalb des Gebäudes ${fmt2(post.flaecheAussen)} m²` : undefined}>
+                        {fmt2(post?.flaecheEindeutig ?? 0)}
+                        {post && post.ueberlagert > 0.05 && <div className="muted small-text">{fmt2(post.ueberlagert)} überlagert</div>}
+                      </td>
+                      <td>
+                        {f.nachbar ? (
+                          <span className="muted small-text">Nachbar</span>
+                        ) : (
+                          <AnrechnungMarke a={post?.anrechnung ?? 'nein'} regel={post?.regel ?? 'nein'} nutzung={f.nutzung} baunvo={n.recht.baunvo} />
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr className="summe">
+                  <td colSpan={3}>Summe (jede Stelle einmal)</td>
+                  <td className="num">{fmt2(n.lageplan.filter((x) => !x.nachbar).reduce((a, x) => a + x.flaecheEindeutig, 0))}</td>
+                  <td />
+                </tr>
+              </tbody>
+            </table>
+          )}
+        </Karte>
+      </FlaechenSpalte>
 
       <BreitenLeiste schluessel="grz:breite:nachweis" vorgabe={380} min={320} max={600} seite="rechts" titel="Breite des Nachweises">
         <Karte className="grz-nachweis" titel="Nachweis" hilfe={<HilfeKnopf thema={['grz', 'gfz', 'baunvo']} titel="GRZ/GFZ" />}>
@@ -629,16 +629,18 @@ export function GrzGfzView() {
               ` · Grundstück ${n.grundstueck.gemeinschaftsanlagen !== undefined ? `${fmt2(n.grundstueck.basis!)} m² + ${fmt2(n.grundstueck.gemeinschaftsanlagen)} m² Gemeinschaftsanlagen` : `${fmt2(n.grundstueck.flaeche)} m²`}${n.grundstueck.quelle === 'lageplan' ? ' (aus dem Lageplan)' : ''}`}
           </p>
           {vergleich.length > 1 && (
-            <div className="grz-varianten">
-              <div className="button-row" role="group" aria-label="Variante">
+            <div>
+              <div className="button-row">
                 <span className="muted small-text">Variante:</span>
-                {vergleich.map(({ variante: v }) => (
-                  <button key={v} className={v === variante ? 'small active' : 'small'} onClick={() => setM({ variante: v === 'A' ? undefined : v })}>
-                    {v}
-                  </button>
-                ))}
+                <div className="segment" role="group" aria-label="Variante">
+                  {vergleich.map(({ variante: v }) => (
+                    <button key={v} aria-pressed={v === variante} onClick={() => setM({ variante: v === 'A' ? undefined : v })}>
+                      {v}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <table className="summary-table grz-tabelle grz-varianten-tabelle">
+              <table className="summary-table text">
                 <thead>
                   <tr>
                     <th>Variante</th>
@@ -709,7 +711,7 @@ export function GrzGfzView() {
               Begründungen zeigen
             </label>
           </div>
-          <table className="summary-table grz-tabelle grz-vg-tabelle">
+          <table className="summary-table text felder grz-tabelle grz-vg-tabelle">
             <thead>
               <tr>
                 <th>Geschoss</th>
@@ -728,7 +730,7 @@ export function GrzGfzView() {
             <tbody>
               {n.geschosse.map((g) => (
                 <Fragment key={g.storeyId}>
-                  <tr className={begruendungen ? 'grz-vg-zeile' : undefined}>
+                  <tr>
                     <td>{g.name}</td>
                     <td className="num" title={`Quelle: ${GELAENDE_QUELLE[g.gelaende.quelle]}`}>
                       {fmt2(g.gelaende.mittel)}
@@ -739,7 +741,7 @@ export function GrzGfzView() {
                       )}
                     </td>
                     <td className="num">{fmt2(g.ueberGelaende)}</td>
-                    <td className="num">{g.oberirdisch ? `${Math.round(g.anteil * 100)} %` : '–'}</td>
+                    <td className="num">{g.oberirdisch ? fmtPercent(g.anteil) : '–'}</td>
                     <td>
                       <select
                         className={g.automatisch ? 'grz-wahl' : 'grz-wahl grz-von-hand'}
@@ -755,7 +757,7 @@ export function GrzGfzView() {
                     </td>
                   </tr>
                   {begruendungen && (
-                    <tr className="grz-begruendung">
+                    <tr className="zusatz grz-begruendung">
                       <td colSpan={5}>{g.begruendung}</td>
                     </tr>
                   )}
@@ -765,7 +767,7 @@ export function GrzGfzView() {
           </table>
 
           <h3>Geschossfläche</h3>
-          <table className="summary-table grz-tabelle">
+          <table className="summary-table text">
             <thead>
               <tr>
                 <th>Geschoss</th>
@@ -783,7 +785,7 @@ export function GrzGfzView() {
                   <td className="num">{fmt2(g.flaeche)} m²</td>
                 </tr>
               ))}
-              <tr className="sum">
+              <tr className="summe">
                 <td colSpan={2}>Summe</td>
                 <td className="num">{fmt2(n.gf)} m²</td>
               </tr>
@@ -799,7 +801,7 @@ export function GrzGfzView() {
               <p className="muted small-text">
                 {baunvoLabel(n.recht.baunvo)}: Aufenthaltsräume samt Treppenräumen zählen zur Geschossfläche. Vorschlag aus Nutzung und lichter Höhe nach {bauoLabel(n.recht.bauo)}.
               </p>
-              <table className="summary-table grz-tabelle grz-raum-tabelle">
+              <table className="summary-table text felder grz-tabelle grz-raum-tabelle">
                 <thead>
                   <tr>
                     <th>Geschoss</th>
@@ -819,7 +821,7 @@ export function GrzGfzView() {
                           {r.zuPruefen && (
                             <>
                               {' '}
-                              <span className="pill warn" title="nach Nutzung Aufenthaltsraum, aber ohne die geforderte lichte Höhe">
+                              <span className="marke warnung" title="nach Nutzung Aufenthaltsraum, aber ohne die geforderte lichte Höhe">
                                 prüfen
                               </span>
                             </>
@@ -853,7 +855,7 @@ export function GrzGfzView() {
                 Flächenbilanz
                 <HilfeKnopf thema="ueberlagerung" titel="Überlagerungen" />
               </h3>
-              <table className="summary-table grz-tabelle">
+              <table className="summary-table text grz-bilanz">
                 <tbody>
                   <tr>
                     <td>Gebäude</td>
@@ -868,7 +870,7 @@ export function GrzGfzView() {
                       <td className="num">{fmt2(n.bilanz[v.id])} m²</td>
                     </tr>
                   ))}
-                  <tr className="sum">
+                  <tr className="summe">
                     <td>Summe</td>
                     <td className="num">{fmt2(n.bilanz.summe)} m²</td>
                   </tr>
@@ -892,25 +894,29 @@ export function GrzGfzView() {
           {n.recht.hinweise.length + n.hinweise.length > 0 && (
             <>
               <h3>Hinweise</h3>
-              <ul className="grz-hinweise">
-                {n.recht.hinweise.map((h, i) => (
-                  <li key={`r${i}`}>{h}</li>
-                ))}
-                {n.hinweise.map((h, i) => (
-                  <li key={i} className={h.art === 'bedienung' ? 'bedienung' : undefined} title={h.art === 'bedienung' ? 'Bedienhinweis – erscheint nicht im Nachweis' : undefined}>
-                    {h.text}
-                    {h.tipp && <span className="muted"> {h.tipp}</span>}
-                    {h.feld === 'grundstueck' && (
-                      <>
-                        {' '}
-                        <button className="link" onClick={() => document.querySelector<HTMLInputElement>('#grz-grundstueck input')?.focus()}>
-                          zum Feld
-                        </button>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <Hinweisliste
+                name="Hinweise"
+                zeilen={[
+                  ...n.recht.hinweise,
+                  ...n.hinweise.map((h) => ({
+                    art: h.art === 'bedienung' ? ('muted' as const) : undefined,
+                    text: (
+                      <span title={h.art === 'bedienung' ? 'Bedienhinweis – erscheint nicht im Nachweis' : undefined}>
+                        {h.text}
+                        {h.tipp && <span className="muted"> {h.tipp}</span>}
+                        {h.feld === 'grundstueck' && (
+                          <>
+                            {' '}
+                            <button className="link" onClick={() => document.querySelector<HTMLInputElement>('#grz-grundstueck input')?.focus()}>
+                              zum Feld
+                            </button>
+                          </>
+                        )}
+                      </span>
+                    ),
+                  })),
+                ]}
+              />
             </>
           )}
           <p className="muted small-text">{HAFTUNG}</p>
@@ -934,7 +940,7 @@ function KantenLaengen({ pts, onChange }: { pts: Point[]; onChange: (pts: Point[
           const l = Math.hypot(b.x - a.x, b.y - a.y);
           return (
             <Field key={i} label={`Kante ${i + 1}`}>
-              <NumberField value={Math.round(l * 10000) / 10000} min={0.01} onChange={(v) => v !== undefined && onChange(kanteSetzen(pts, i, v))} />
+              <NumberField value={runden(l, 4)} min={0.01} onChange={(v) => v !== undefined && onChange(kanteSetzen(pts, i, v))} />
             </Field>
           );
         })}
@@ -970,7 +976,7 @@ function AbsolutTabelle({ zeilen }: { zeilen: { titel: string; a: Absolut | unde
   const da = zeilen.filter((z): z is { titel: string; a: Absolut; zusatz?: string } => z.a !== undefined);
   if (!da.length) return null;
   return (
-    <table className="summary-table text grz-tabelle grz-absolut-tabelle">
+    <table className="summary-table text oben grz-absolut-tabelle">
       <caption className="unsichtbar">Absolute Festsetzungen</caption>
       <thead>
         <tr>
@@ -1038,20 +1044,17 @@ export function StatusMarke({ s }: { s: Status }) {
   );
 }
 
-/** Pille der Anrechnung: Tooltip mit Begründung, Klick öffnet die Regel im Nachschlagewerk */
-export function AnrechnungPill({ a, regel, nutzung, baunvo }: { a: Anrechnung; regel: Anrechnung; nutzung: LageplanNutzung; baunvo: BauNVOFassung }) {
-  const cls = a === 'pruefen' ? 'warn' : a === 'nein' ? 'off' : 'ok';
-  const id = anrechnungRegelId(a);
+/** Marke der Anrechnung: Tooltip mit Begründung, Klick öffnet die Regel im Nachschlagewerk */
+export function AnrechnungMarke({ a, regel, nutzung, baunvo }: { a: Anrechnung; regel: Anrechnung; nutzung: LageplanNutzung; baunvo: BauNVOFassung }) {
   return (
-    <button
-      type="button"
-      className={`pill pill-knopf ${cls}`}
+    <MarkenKnopf
+      art={a === 'pruefen' ? 'warnung' : a === 'nein' ? undefined : 'ok'}
       title={`${anrechnungErklaerung(nutzung, baunvo, a, regel)} (Klick: Regel nachschlagen)`}
-      data-regel={id}
-      onClick={() => useHilfe.getState().oeffnen(['grz'], 'Anrechnung', id)}
+      dialog
+      onClick={() => useHilfe.getState().oeffnen(['grz'], 'Anrechnung', anrechnungRegelId(a))}
     >
       {ANRECHNUNG[a]}
-    </button>
+    </MarkenKnopf>
   );
 }
 

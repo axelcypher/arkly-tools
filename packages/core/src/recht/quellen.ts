@@ -15,6 +15,7 @@ import type { Paragraf } from './index';
 import type { Holen } from './netz';
 import { alsText, holenOk, istFehlerseite, NetzFehler } from './netz';
 import { heuteIso } from '../datum';
+import { pdfOeffnen, pdfSchliessen } from '../platform/pdfjs';
 import { entschluesseln, isoDatum, pruefsummen, sha256, titelOhneFussnote, zeileNormal, zeilen } from './text';
 import type { Fassung, QuellenRef } from './typen';
 
@@ -345,11 +346,7 @@ function zusammenfuegen(z: string[]): string[] {
 
 /** Text einer PDF als Zeilen (pdf.js; Zeilen nach der Lage der Textstücke) */
 export async function pdfZeilen(daten: Uint8Array): Promise<string[]> {
-  const lib = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  if (typeof window !== 'undefined' && typeof Worker !== 'undefined' && !lib.GlobalWorkerOptions.workerSrc) {
-    lib.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
-  }
-  const doc = await lib.getDocument({ data: daten.slice(), useSystemFonts: false }).promise;
+  const doc = await pdfOeffnen(daten);
   const out: string[] = [];
   try {
     for (let n = 1; n <= doc.numPages; n++) {
@@ -374,7 +371,7 @@ export async function pdfZeilen(daten: Uint8Array): Promise<string[]> {
       if (zeile.trim()) out.push(zeile);
     }
   } finally {
-    await doc.loadingTask.destroy();
+    await pdfSchliessen(doc);
   }
   return out.map(zeileNormal).filter(Boolean);
 }

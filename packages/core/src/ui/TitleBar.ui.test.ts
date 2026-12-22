@@ -117,6 +117,34 @@ describe('Titelleiste auf dem Desktop', () => {
     act(() => useUpdate.setState({ status: 'aktuell', version: undefined }));
   });
 
+  it('Update installieren fragt bei ungespeicherten Änderungen wie ×: Speichern fehlgeschlagen oder Abbrechen installiert nicht', async () => {
+    const { useUpdate } = await import('../platform/update');
+    const installieren = vi.fn(async () => {});
+    let gespeichert = false;
+    const host = await render({ onSpeichern: async () => gespeichert });
+    act(() => useUpdate.setState({ status: 'verfuegbar', version: '9.9.9', installieren }));
+    const klick = async (text: string) => {
+      await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes(text))!.click());
+      await warten();
+    };
+    await klick('Update 9.9.9');
+    await klick('Jetzt installieren');
+    expect(dialog(host)?.textContent).toContain('Änderungen an ‚P1‘ speichern?');
+    await antwort(host, 'Abbrechen');
+    expect(installieren).not.toHaveBeenCalled();
+    await klick('Jetzt installieren');
+    await antwort(host, 'Speichern');
+    await warten();
+    expect(installieren).not.toHaveBeenCalled();
+    gespeichert = true;
+    await klick('Jetzt installieren');
+    await antwort(host, 'Speichern');
+    await warten();
+    expect(installieren).toHaveBeenCalledTimes(1);
+    await klick('Später');
+    act(() => useUpdate.setState({ status: 'aktuell', version: undefined }));
+  });
+
   it('ohne Änderungen schließt das Fenster ohne Rückfrage', async () => {
     await render({ dirty: false });
     await act(async () => fenster.schliessenAngefragt!({ preventDefault: () => {} }));

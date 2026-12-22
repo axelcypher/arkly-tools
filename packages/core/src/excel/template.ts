@@ -1,3 +1,4 @@
+import { spalteText } from '../dokumente/xlsxRechnen';
 import type { ExportContext, Row, Value } from './context';
 import { belongsTo, globalMitFormat, isCollection, lookupNamed, mitZusatz, parseFilters, vergleiche, zusaetzeLesen } from './context';
 import type { Zusaetze } from './context';
@@ -115,15 +116,7 @@ function resolveCell(text: string, ctx: ExportContext, b: Bindings, firstOfRepea
 }
 
 /** Spaltenbuchstabe zu einer Spaltennummer (1 → A) */
-export const colLetter = (n: number) => {
-  let s = '';
-  while (n > 0) {
-    const m = (n - 1) % 26;
-    s = String.fromCharCode(65 + m) + s;
-    n = Math.floor((n - 1) / 26);
-  }
-  return s;
-};
+export const colLetter = spalteText;
 
 /* ---------- Blockstruktur ---------- */
 

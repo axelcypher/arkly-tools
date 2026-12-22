@@ -3,7 +3,13 @@ import type { ProjektordnerZugriff } from '@core/platform/projektordner';
 import { ordnerName, ordnerWaehlen, verbinde } from '@core/platform/projektordner';
 import type { OrdnerEintrag } from '@core/projektdatei';
 import { entzMitEndung, entzZuFoto, FOTO_ENDUNG } from '../projekt';
+import { zeitpunkt } from '@core/datum';
+import { anzahl } from '@core/format';
+import { relativ } from '@core/platform/pfade';
 import { useEscSchliessen } from '@core/ui/Dialog';
+import { Flaeche, Karte } from '@core/ui/Karte';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { Symbol } from '@core/ui/Symbol';
 
 /** so tief wird im Fotoordner gesucht */
 const TIEFE = 10;
@@ -54,7 +60,7 @@ export function FotoWahl({
     };
   }, [fs, root, lauf]);
 
-  const { gruppen, anzahl } = useMemo(() => {
+  const { gruppen, zahl } = useMemo(() => {
     const dateien = new Set((eintraege ?? []).filter((e) => !e.ordner).map((e) => e.pfad.toLowerCase()));
     const q = suche.trim().toLowerCase();
     const fotos = (eintraege ?? []).filter((e) => !e.ordner && FOTO_ENDUNG.test(e.pfad) && (!q || e.pfad.toLowerCase().includes(q)));
@@ -66,8 +72,10 @@ export function FotoWahl({
       if (!nachOrdner.has(ordner)) nachOrdner.set(ordner, []);
       nachOrdner.get(ordner)!.push({ pfad: f.pfad, name, entz: [entzZuFoto(f.pfad), entzMitEndung(f.pfad)].some((x) => dateien.has(x.toLowerCase())), geaendert: f.geaendert ?? 0 });
     }
-    const gruppen = [...nachOrdner.entries()].sort(([a], [b]) => a.localeCompare(b, 'de', { numeric: true })).map(([ordner, liste]) => ({ ordner, fotos: liste.sort((x, y) => (sortierung === 'datum' ? y.geaendert - x.geaendert : 0) || x.name.localeCompare(y.name, 'de', { numeric: true })) }));
-    return { gruppen, anzahl: fotos.length };
+    const gruppen = [...nachOrdner.entries()]
+      .sort(([a], [b]) => a.localeCompare(b, 'de', { numeric: true }))
+      .map(([ordner, liste]) => ({ ordner, fotos: liste.sort((x, y) => (sortierung === 'datum' ? y.geaendert - x.geaendert : 0) || x.name.localeCompare(y.name, 'de', { numeric: true })) }));
+    return { gruppen, zahl: fotos.length };
   }, [eintraege, suche, sortierung]);
 
   const anderenOrdner = async () => {
@@ -75,57 +83,79 @@ export function FotoWahl({
     if (p) setRoot(p);
   };
 
+  /** Fotoordner relativ zum Projektordner; null, wenn er woanders liegt */
+  const imProjekt = root === projektordner ? '' : relativ(projektordner, root);
+
   return (
-    <div className="pw-ebene fw">
-      <header className="fw-kopf">
-        <div>
-          <h2>Fotos</h2>
-          <span className="muted small-text" title={root}>
-            {ordnerName(projektordner)} › {root.startsWith(projektordner) ? root.slice(projektordner.length).replace(/^[\\/]/, '') || ordnerName(root) : root}
-            {eintraege && ` · ${anzahl} ${anzahl === 1 ? 'Foto' : 'Fotos'}`}
-          </span>
-        </div>
-        <input type="search" className="fw-suche" placeholder="Foto suchen …" aria-label="Fotos durchsuchen" value={suche} onChange={(e) => setSuche(e.target.value)} />
-        <select value={sortierung} onChange={(e) => setSortierung(e.target.value as 'name' | 'datum')} aria-label="Sortierung" title="Sortierung der Fotos">
-          <option value="name">nach Name</option>
-          <option value="datum">neueste zuerst</option>
-        </select>
-        <button onClick={() => setLauf((n) => n + 1)}>Neu einlesen</button>
-        <button onClick={() => void anderenOrdner()} title="Fotos aus einem anderen Ordner">
-          Anderer Ordner …
-        </button>
-        <button onClick={onAnderesProjekt}>Anderes Projekt</button>
-        {onSchliessen && <button onClick={onSchliessen}>Schließen</button>}
-      </header>
-      <div className="fw-inhalt">
-        {!eintraege && <p className="busy">Fotos werden gesucht …</p>}
-        {fehler && (
-          <p className="meldung fehler" role="alert">
-            Den Fotoordner gibt es nicht oder er ist nicht lesbar: {fehler}. Der Fotoordner ist eine gemeinsame Einstellung aller Apps – in ATLAS (Projektordner) unter
-            Einstellungen; mit „Anderer Ordner …“ lässt sich ein beliebiger wählen.
-          </p>
-        )}
-        {eintraege && !fehler && !anzahl && <p className="muted">{suche ? 'Kein Foto passt zur Suche.' : 'Keine Fotos (JPEG, PNG, WebP) in diesem Ordner.'}</p>}
-        {gruppen.map((g) => (
-          <section key={g.ordner} className="fw-gruppe">
-            <h3>{g.ordner || ordnerName(root)}</h3>
-            <ul>
-              {g.fotos.map((f) => (
-                <li key={f.pfad}>
-                  <button className="fw-foto" onClick={() => onFoto(root, f.pfad)} title={`${f.pfad} – ${f.entz ? 'Entzerrung öffnen' : 'neue Entzerrung mit diesem Foto'}`}>
-                    <Vorschau fs={fs} root={root} pfad={f.pfad} />
-                    <span className="fw-text">
-                      <span className="fw-name">{f.name}</span>
-                      {f.geaendert > 0 && <span className="fw-datum">{new Date(f.geaendert).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</span>}
-                    </span>
-                    {f.entz && <span className="marke ok">entzerrt</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+    <div className="pw-ebene">
+      <Flaeche>
+        <Karte
+          titel="Fotos"
+          als="main"
+          aktionen={
+            <>
+              {onSchliessen && <button onClick={onSchliessen}>Schließen</button>}
+              <button onClick={() => void anderenOrdner()} title="Fotos aus einem anderen Ordner">
+                Anderer Ordner …
+              </button>
+              <button onClick={onAnderesProjekt}>Anderes Projekt</button>
+            </>
+          }
+          leiste={
+            <div className="toolbar">
+              <input type="search" className="fw-suche" placeholder="Foto suchen …" aria-label="Fotos durchsuchen" value={suche} onChange={(e) => setSuche(e.target.value)} />
+              <select value={sortierung} onChange={(e) => setSortierung(e.target.value as 'name' | 'datum')} aria-label="Sortierung" title="Sortierung der Fotos">
+                <option value="name">nach Name</option>
+                <option value="datum">neueste zuerst</option>
+              </select>
+              <span className="muted small-text kuerzen" title={root}>
+                {ordnerName(projektordner)} › {imProjekt === null ? root : imProjekt || ordnerName(root)}
+                {eintraege && ` · ${anzahl(zahl, 'Foto', 'Fotos')}`}
+              </span>
+              <span className="tb-spacer" />
+              <button onClick={() => setLauf((n) => n + 1)}>
+                <Symbol name="neuLaden" /> Neu einlesen
+              </button>
+            </div>
+          }
+        >
+          {!eintraege && (
+            <p className="busy" role="status">
+              Fotos werden gesucht …
+            </p>
+          )}
+          {fehler && (
+            <p className="meldung fehler" role="alert">
+              Den Fotoordner gibt es nicht oder er ist nicht lesbar: {fehler}. Er gilt für alle Apps und steht unter „Datei › Einstellungen …“ auf der Seite „Pfade und Benennung“; mit „Anderer Ordner
+              …“ lässt sich hier ein beliebiger wählen.
+            </p>
+          )}
+          {eintraege && !fehler && !zahl && (
+            <Leerzustand titel={suche ? 'Kein Treffer' : 'Keine Fotos in diesem Ordner'}>
+              {suche ? 'Kein Foto passt zur Suche.' : 'Gesucht werden JPEG, PNG und WebP, auch in Unterordnern.'}
+            </Leerzustand>
+          )}
+          {gruppen.map((g) => (
+            <section key={g.ordner} className="fw-gruppe">
+              <h3>{g.ordner || ordnerName(root)}</h3>
+              <ul className="list fw-raster">
+                {g.fotos.map((f) => (
+                  <li key={f.pfad}>
+                    <button type="button" className="list-btn" onClick={() => onFoto(root, f.pfad)} title={`${f.pfad} – ${f.entz ? 'Entzerrung öffnen' : 'neue Entzerrung mit diesem Foto'}`}>
+                      <Vorschau fs={fs} root={root} pfad={f.pfad} />
+                      <span className="list-btn-text">
+                        <span className="kuerzen">{f.name}</span>
+                        {f.geaendert > 0 && <span className="kuerzen muted small-text">{zeitpunkt(f.geaendert)}</span>}
+                      </span>
+                      {f.entz && <span className="marke ok">entzerrt</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </Karte>
+      </Flaeche>
     </div>
   );
 }
@@ -185,5 +215,9 @@ function Vorschau({ fs, root, pfad }: { fs: ProjektordnerZugriff; root: string; 
       if (u) URL.revokeObjectURL(u);
     };
   }, [fs, root, pfad]);
-  return <span ref={el} className="fw-vorschau">{url && <img src={url} alt="" />}</span>;
+  return (
+    <span ref={el} className="fw-vorschau">
+      {url && <img src={url} alt="" />}
+    </span>
+  );
 }

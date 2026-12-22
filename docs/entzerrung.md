@@ -11,16 +11,17 @@ Bis Version 0.12.0 hieß die App „Entzerrung“. Einstellungen und Daten bleib
 
 Aufbau wie in allen Apps (Kartenlayout): links die Karten „Fotos“ und „Ebenen“, in der Mitte das Foto bzw. die
 entzerrte Ebene als Zeichenfläche mit Bedienhinweis und Koordinaten in der Fußzeile, rechts die Karten der Ansicht
-(„Referenz“ und „Objektiv“ bzw. „Messen“ und „Bild“).
+(„Referenz“ und „Objektiv“ bzw. „Messen“ und „Bild“). Ohne Foto steht dort der Einstieg mit den vier Schritten und den
+Knöpfen „Projekt wählen …“ (Desktop), „Datei öffnen …“ und „Fotos hinzufügen …“.
 
 1. **Foto hinzufügen**: über „Foto …“ (Plus-Symbol) im Kopf der Karte „Fotos“ bzw. „Datei › Fotos hinzufügen …“ (auch mehrere auf einmal; danach ist das erste gewählt, nicht lesbare
-   Dateien nennt eine gemeinsame Meldung), den Knopf in der leeren Fläche oder per Ziehen ins
+   Dateien nennt eine gemeinsame Meldung), den Knopf im Einstieg oder per Ziehen ins
    Fenster (JPEG, PNG, WebP). Die Ausrichtung vom
    Handy (Hochformat) wird übernommen. HEIC-Fotos vom iPhone lassen sich nicht lesen; dann am iPhone unter
    Einstellungen › Kamera › Formate „Maximale Kompatibilität“ wählen.
 2. **Referenz festlegen** (Karte „Referenz“ rechts, Fotoansicht; alle Werkzeuge zum Setzen und Messen stehen dort, oben
-   „Datei“, „Speichern“, die Umschaltung Foto | Entzerrt, Auswahl, Rückgängig/Wiederholen und „Ansicht“ – in schmalen
-   Fenstern wandert „Ansicht“ ins Menü „Mehr“). Drei Wege:
+   „Datei“, „Speichern“, Rückgängig/Wiederholen, die Umschaltung Foto | Entzerrt, Auswahl, „Ansicht“ und rechts
+   „Exportieren …“ – in schmalen Fenstern wandert „Ansicht“ ins Menü „Mehr“). Drei Wege:
    - **Rechteck**: Die vier Ecken eines bekannten Rechtecks anklicken (links unten, rechts unten, rechts oben,
      links oben), dann Breite und Höhe eintragen. Beim Setzen zeigt eine Linie zum Mauszeiger den Umriss, am
      Zeiger steht die nächste Ecke. Das Rechteck muss **genau in der Messebene** liegen: z. B. die Außenkanten
@@ -66,7 +67,7 @@ entzerrte Ebene als Zeichenfläche mit Bedienhinweis und Koordinaten in der Fuß
    der Hinweis, maßgebliche Maße am Bau zu prüfen; rechts die Maßstabsleiste. Mit „Ausschnitt ziehen“ wird nur
    ein Teil exportiert; Messungen enden dann am Bildrand, Beschriftungen außerhalb entfallen. Mehrere Ebenen ergeben keine zusammenhängende Ansicht oder Abwicklung; jede Ebene wird
    einzeln exportiert.
-   Den Dialog öffnet „Exportieren …“ in der Karte „Bild“ oder „Datei › Exportieren“ mit PNG …, JPEG … bzw. PDF … –
+   Den Dialog öffnet „Exportieren …“ rechts oben und in der Karte „Bild“ oder „Datei › Exportieren“ mit PNG …, JPEG … bzw. PDF … –
    das wechselt in die entzerrte Ansicht, das Format ist vorgewählt; solange die Referenz unvollständig ist, ist
    „Exportieren“ gesperrt.
 
@@ -80,7 +81,7 @@ In der Desktop-App beginnt RECTIO mit der **Projektübersicht** (wie die anderen
 die Stammdaten erfasst und die Projektdatei angelegt.
 
 Danach zeigt **„Datei › Fotos des Projekts …“** alle Fotos (JPEG, PNG, WebP) im **Fotoordner** des Projekts – einer
-gemeinsamen Einstellung aller Apps, Vorgabe `09 Fotos`, zu ändern in ATLAS (Projektordner) unter Einstellungen – samt
+gemeinsamen Einstellung aller Apps, Vorgabe `09 Fotos`, zu ändern unter „Datei › Einstellungen …“ auf der Seite „Pfade und Benennung“ – samt
 allen Unterordnern, gruppiert nach Ordner, mit kleinem Vorschaubild, Datum, Suche und Sortierung (Name oder neueste zuerst). „Anderer Ordner …“ wählt einen beliebigen Ordner.
 
 Die Entzerrung eines Fotos liegt **immer neben dem Foto**: gleicher Name, Endung `.entz`
@@ -111,21 +112,22 @@ die dann die Endung im Namen behält (`IMG_0012.png.entz`) und künftig zuerst g
 | Ziehen auf freier Fläche, mittlere Maustaste oder `Leertaste`+Ziehen | Verschieben |
 | Punkt ziehen | Punkt verschieben (Ecken, Passpunkte, Kanten, Hilfslinien, Messpunkte) |
 | `Enter`, Doppelklick, Rechtsklick | Linienzug, Fläche bzw. Hilfslinie abschließen |
-| Rechtsklick ohne laufendes Zeichnen | Kontextmenü zum angeklickten Element: Alles zeigen, Foto/Entzerrt, Rückgängig, Wiederholen und zuletzt „… löschen“ (z. B. „Strecke 1 löschen“) |
+| Rechtsklick ohne laufendes Zeichnen | Kontextmenü zum angeklickten Element: Einpassen, Foto/Entzerrt, Rückgängig, Wiederholen und zuletzt „… löschen“ (z. B. „Strecke 1 löschen“) |
 | `Rücktaste` | letzten Punkt beim Zeichnen zurücknehmen bzw. Auswahl löschen |
 | `Entf` | Auswahl löschen (bei Messungen mit gewähltem Punkt nur diesen Punkt) |
 | `Esc` | Zeichnen abbrechen, Auswahl aufheben, zurück zur Auswahl |
 | `Umschalt` | beim Messen waagerecht/senkrecht |
 | `E` | Foto- und entzerrte Ansicht wechseln |
-| `F2` | gewählte Ebene umbenennen (in der Ebenenliste; auch ✎ oder Doppelklick) |
-| `Pos1` | alles zeigen |
-| `Strg+Z` / `Strg+Y` | Rückgängig / Wiederholen |
-| `Strg+S` / `Strg+O` | Speichern (ein gerade bearbeitetes Feld wird übernommen) / Öffnen |
+| `F2` | Ebene bzw. Messung in der Liste umbenennen (auch Stift-Knopf oder Doppelklick; Enter übernimmt, Esc verwirft) |
+| `F` oder `Pos1` | Einpassen (alles zeigen) |
+| `Strg+Z` / `Strg+Y` | Rückgängig / Wiederholen (der Knopf nennt den Schritt) |
+| `Strg+N` / `Strg+O` | Neu / Öffnen |
+| `Strg+S` / `Strg+Umschalt+S` | Speichern (ein gerade bearbeitetes Feld wird übernommen) / Speichern unter … (Desktop) |
 
 Die Kürzel ohne Strg wirken nur, wenn kein Dialog offen ist und der Fokus nicht auf einem Knopf oder Feld liegt;
-`Tab`, Leertaste und Enter bleiben so der Bedienung mit der Tastatur erhalten. Fotos und Ebenen in den Karten
-links sind mit `Tab` erreichbar (Enter wählt, `Entf` entfernt). Beide Seiten lassen sich am Spalt zur Zeichenfläche in
-der Breite ziehen (Doppelklick: Vorgabe), die linke über „Ansicht › Fotos und Ebenen“ ausblenden; dort steht auch „Alles zeigen“ (`Pos1`).
+`Tab`, Leertaste und Enter bleiben so der Bedienung mit der Tastatur erhalten. Fotos, Ebenen und Messungen in den
+Karten sind mit `Tab` erreichbar (Enter wählt, `Entf` entfernt). Beide Seiten lassen sich am Spalt zur Zeichenfläche in
+der Breite ziehen (Doppelklick: Vorgabe), die linke über „Ansicht › Fotos und Ebenen“ ausblenden; dort steht auch „Einpassen“ (`F`).
 
 Beim Schließen fragt die App nach, solange ungespeicherte Änderungen bestehen. „Datei › Öffnen …“ merkt sich auf dem
 Desktop den Pfad: „Speichern“ schreibt danach ohne Rückfrage in dieselbe Datei. Ändert man während des
@@ -144,7 +146,8 @@ mehr ein, das spart bei großen Projekten Zeit.
 Gespeichert wird als `.entz`: ein ZIP mit `entzerrung.json` (Fotos, Ebenen, Referenzen, Messungen) und den
 unveränderten Originalfotos unter `fotos/`. Entzerrt wird bei jedem Öffnen neu. Zusätzlich speichert die
 Anwendung laufend im Browser-Speicher zwischen (IndexedDB) und stellt den Stand nach einem Neustart wieder her;
-beim Schließen wird der letzte Stand sofort geschrieben. Hat man beim Start schon etwas begonnen, bevor der Stand gelesen
+beim Schließen wird der letzte Stand sofort geschrieben. War er nicht gespeichert, steht über der Fläche, von wann er
+ist; „Verwerfen …“ kehrt zum Stand der Datei zurück (ohne Datei: leer). Hat man beim Start schon etwas begonnen, bevor der Stand gelesen
 ist, bleibt das Begonnene offen; ungespeicherte Änderungen der letzten Sitzung bietet RECTIO dann zum Laden an. Ein
 Zwischenspeichern, das länger als 10 s hängt, gilt als gescheitert. In Arkly warten Schließen, Andocken, Herauslösen und
 Update-Neustart außerdem höchstens 5 s, bis laufendes Schreiben (`.entz`, Zwischenstand, Fotos) fertig ist.

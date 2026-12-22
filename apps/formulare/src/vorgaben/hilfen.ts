@@ -2,8 +2,8 @@
  * Bausteine für die Vorgaben: Bedingungen kurz geschrieben. Merkmale und Werte wie in VORGABE_MERKMALE.
  */
 
-import type { Bedingung, BedingungTeil, Quelle, Teilbedingung } from '../bedingung';
-import { gruppe } from '../bedingung';
+import type { Bedingung, BedingungTeil, Quelle, Teilbedingung } from '@core/bedingung';
+import { gruppe } from '@core/bedingung';
 import type { Gruppe, Regel } from '../profil';
 
 /** Antragsmerkmal hat einen der Werte */

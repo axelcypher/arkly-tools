@@ -52,12 +52,12 @@ export function RaumTabelle({ onClose }: { onClose: () => void }) {
     .map((st) => ({ st, raeume: nachNummer(st.shapes.filter((s): s is RoomShape => s.kind === 'room')).sort((a, b) => rang(a.id) - rang(b.id)) }))
     .filter((g) => g.raeume.length > 0);
   const gesamt = geschosse.reduce((a, g) => a + g.raeume.reduce((b, r) => b + flaeche(r), 0), 0);
-  const upd = (storeyId: string, id: string, fn: (r: RoomShape) => Shape) => useEditor.getState().update((p) => mapShape(p, storeyId, id, (s) => (s.kind === 'room' ? fn(s) : s)));
+  const upd = (storeyId: string, id: string, fn: (r: RoomShape) => Shape) => useEditor.getState().update((p) => mapShape(p, storeyId, id, (s) => (s.kind === 'room' ? fn(s) : s)), 'Raum ändern');
   return (
     <Modal titel="Raumtabelle" kopf tabelle onClose={onClose} className="raumtabelle-dialog">
       <p className="muted small-text">Enter bzw. ↓ in Nr., Bezeichnung und Wohnung: weiter zur nächsten Zeile; Umschalt+Enter bzw. ↑: zurück.</p>
       <div className="raumtabelle-rahmen">
-        <table className="raumtabelle">
+        <table className="summary-table text felder fest raumtabelle">
           <thead>
             <tr>
               <th>Nr.</th>
@@ -74,7 +74,7 @@ export function RaumTabelle({ onClose }: { onClose: () => void }) {
           </thead>
           {geschosse.map(({ st, raeume }) => (
             <tbody key={st.id} onKeyDown={zeilenSprung}>
-              <tr className="raumtabelle-geschoss">
+              <tr className="gruppe raumtabelle-geschoss">
                 <th colSpan={9} scope="rowgroup">
                   {st.name}
                 </th>
@@ -152,7 +152,7 @@ export function RaumTabelle({ onClose }: { onClose: () => void }) {
             </tbody>
           ))}
           <tfoot>
-            <tr>
+            <tr className="summe">
               <th colSpan={9} scope="row">
                 Summe aller Räume
               </th>

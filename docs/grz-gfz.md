@@ -15,8 +15,8 @@ erhalten.
   Die Werkzeugleiste folgt der Leisten-Regel der Suite: links das Menü „Datei“ (Neu, Öffnen …, Speichern unter …,
   IFC aktualisieren …, Exportieren → Excel …/PDF …) und „Speichern“, daneben Rückgängig/Wiederholen, rechts „Exportieren“
   (Direktexport in den Berechnungsordner, siehe docs/excel-vorlagen.md) und der Hauptknopf „Nachweis drucken …“. In
-  schmalen Fenstern wandern „Datei“ und „Exportieren“ in „Mehr“; Speichern, Rückgängig und der
-  Hauptknopf bleiben sichtbar. „Neu“ beginnt ein leeres Projekt (mit Rückfrage bei ungespeicherten Änderungen) und
+  schmalen Fenstern wandert „Exportieren“ in „Mehr“; Datei, Speichern, Rückgängig und der
+  Hauptknopf bleiben sichtbar. „Neu“ (Strg+N) beginnt ein leeres Projekt (mit Rückfrage bei ungespeicherten Änderungen) und
   verwirft damit auch den Zwischenstand. Gesperrte Knöpfe nennen im Tooltip den Grund. Der Hinweis
   „Grundstücksfläche fehlt“ springt mit „zum Feld“ in das Feld „Grundstücksfläche [m²]“.
 
@@ -49,19 +49,21 @@ erhalten.
 
 ## Projekt und Bebauungsplan
 
-Die Oberfläche folgt dem Kartenlayout der Suite (Richtung C): Unter der Werkzeugleiste liegen drei Karten – links
-„Projekt und Grundstück“, in der Mitte „Lageplan“ (Umschalter Lageplan | 3D im Kartenkopf), rechts „Nachweis“. Jede
-Karte scrollt für sich; die linke und die rechte Karte lassen sich am Spalt in der Breite ziehen (Breite wird gemerkt).
+Die Oberfläche folgt dem Kartenlayout der Suite (Richtung C): Unter der Werkzeugleiste liegen links
+„Projekt und Grundstück“, in der Mitte „Lageplan“ (Umschalter Lageplan | 3D im Kartenkopf) über „Flächen“, rechts
+„Nachweis“. Jede Karte scrollt für sich; die linke und die rechte Karte lassen sich am Spalt in der Breite ziehen (Breite wird gemerkt).
 In schmalen Fenstern geben zuerst die Seitenkarten nach – die Eingaben bis 240 px, der Nachweis bis 320 px (dann
 stehen die Kacheln GRZ/GFZ/Vollgeschosse untereinander) –, der Lageplan behält möglichst seine Breite. Das „?“ steht
-im Kopf von Lageplan und Nachweis direkt hinter dem Titel. Die Kennzahlen stehen als Kacheln der Suite im Nachweis
+im Kopf von Lageplan, Flächen und Nachweis direkt hinter dem Titel. Die Kennzahlen stehen als Kacheln der Suite im Nachweis
 (höchstens fünf: GRZ, ggf. GRZ II, GFZ, ggf. BMZ, Vollgeschosse): Kopf aus Bezeichnung und Prüfergebnis als Marke
 (eingehalten, überschritten …), darunter der Wert und die Nebenzeilen (Fläche, Zulässiges, Reserve); eine
 Über- oder Unterschreitung rahmt die Kachel rot, „prüfen“ in der Warnfarbe. Absolute Festsetzungen (GR, GR II, GF in m²)
 stehen in einer Tabelle unter den Kacheln. In der Flächentabelle stehen Nutzung und Versiegelung untereinander in
 einer Spalte; die Spalte „GR“ zeigt die Anrechnung auf die Grundfläche.
-Der Lageplan ist bewusst eine normale Karte und keine reine Zeichenkarte: Werkzeuge, Plan (feste Höhe), Flächentabelle
-und Eigenschaften der Auswahl gehören zusammen und scrollen gemeinsam.
+Der Lageplan ist eine Zeichenkarte wie in QUADRIO: Der Plan füllt die Karte und zoomt, statt zu scrollen; Bedienhinweis,
+laufende Maße und die Bedeutung der Grenzlinie stehen in der Fußzeile. Darunter zeigt die Karte „Flächen“ die
+Eigenschaften der Auswahl und die Flächentabelle. Beide teilen sich die Höhe fest, damit der Plan beim Auswählen seine
+Größe behält.
 
 Die linke Karte ist in drei Abschnitte gegliedert: **Projekt und Grundstück** (Stammdaten, Grundstücksfläche,
 Bebauungsplan), **Festsetzungen** (Baugebiet, Fassungen, Maß der baulichen Nutzung, Vollgeschosse, Höhen) und
@@ -162,14 +164,14 @@ nur noch drei Punkte da sind), auf einer Fläche bzw. der Auswahl „kopieren“
 Im dunklen Schema mit „Zeichenfläche abdunkeln“ werden die Füllungen der Lageplanflächen vorgerechnet
 (`planFuellungDunkel`), damit sie nach dem Filter der Zeichenfläche im Ton der Farbmarken der Flächenbilanz erscheinen;
 die Farbmarken bleiben in der Originalfarbe. Über einer Unterlage (Bild, PDF) weicht der Ton dort etwas ab, weil der Grund nicht die helle Planfarbe ist. Mausrad zoomt (nur den Plan), mittlere Maustaste,
-Leertaste + Ziehen oder Ziehen auf freier Fläche verschiebt die Ansicht, „Einpassen“ (F) zeigt alles. Punkte
+Leertaste + Ziehen oder Ziehen auf freier Fläche verschiebt die Ansicht, „Einpassen“ (F oder Pos1) zeigt alles. Punkte
 werden auf die Innenfläche des Plans umgerechnet (ohne Rahmen), Abweichung unter 1 mm bei jedem Zoom. Der
 Ausschnitt (Zoom, Verschiebung) bleibt bei allen Änderungen stehen und wird nur beim Öffnen eines anderen Projekts
 neu eingepasst. Leertaste und Enter auf einem fokussierten Knopf oder Kästchen bedienen diesen, nicht den Plan; der
 Fokusrahmen des Plans erscheint nur bei Bedienung mit der Tastatur. Die Leiste über dem Plan hat Werkzeuge |
-Nutzung; „Einpassen“, das Menü „Ansicht“ (Beschriftung, Raster) und die Tastenübersicht (Symbol „i“, schließt mit Esc
-oder Klick daneben) stehen als Bedienfeld oben links im Plan. Eingabezeile und Flurstück-Leiste stehen fest, damit
-der Plan beim Werkzeugwechsel nicht springt. Ohne
+Nutzung | Unterlage | genaue Maße; „Einpassen“, das Menü „Ansicht“ (Beschriftung, Raster) und die Tastenkürzel (Symbol
+„i“ oder Taste ?, als Dialog wie in QUADRIO) stehen als Bedienfeld oben links im Plan. Eingabefelder und
+Flurstück-Leiste stehen fest, damit der Plan beim Werkzeugwechsel nicht springt. Ohne
 Flächen bietet der Plan „Rechteck zeichnen“, „Polygon zeichnen“ und „Unterlage laden …“ an. Die Flächentabelle
 unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
 
@@ -180,8 +182,8 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   wählt Tab bzw. Umschalt+Tab die nächste bzw. vorige Fläche.
 - **Beschriftung und Orientierung:** Jede eigene Fläche trägt im Plan „Nr · Nutzung · m²“ (eindeutiger Anteil, Nummern
   wie im Druck), abschaltbar über „Beschriftung“. Maßstabsleiste und Nordpfeil (Planoberkante = Projektnorden) stehen
-  immer im Plan, ein Raster lässt sich zuschalten. Die Hilfezeile nennt nur die wichtigsten Kürzel des Werkzeugs;
-  alle Kürzel stehen in der Tastenübersicht.
+  immer im Plan, ein Raster lässt sich zuschalten. Die Fußzeile nennt nur die wichtigsten Kürzel des Werkzeugs;
+  alle stehen im Dialog „Tastenkürzel des Lageplans“ (Taste ?).
 - **Unterlage:** „Bild/PDF laden …“ legt einen amtlichen Lageplan (PNG, JPG oder die erste Seite eines PDF) unter den Plan;
   er wird mit dem Projekt gespeichert. Danach steht dort das Menü „Unterlage“ (Anzeigen als Schalter, Kalibrieren,
   Ausrichten, Ersetzen …, zuletzt Entfernen) und daneben der Regler „Deckkraft“; läuft Kalibrieren oder Ausrichten,
@@ -193,7 +195,7 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
 - **Grundstücksgrenze:** Das Werkzeug „Grenze“ (G) zeichnet das Flurstück als Polygon (mehrere nacheinander möglich,
   der Entwurf erscheint strichpunktiert ohne Füllung). Im Werkzeug „Auswahl“ wählt ein Klick auf die Kante ein
   Flurstück; seine Punkte lassen sich ziehen, über ◇ einfügen und per Rechtsklick-Menü löschen, Entf löscht das
-  Flurstück. Die Leiste „Grenze“ (im Werkzeug Grenze bzw. bei gewähltem Flurstück) listet die Flurstücke mit Fläche
+  Flurstück. Die Leiste „Grenze“ (sobald es ein Flurstück gibt) listet die Flurstücke mit Fläche
   und löscht sie einzeln. Die strichpunktierte Linie in Plan und Druck ist dann die gezeichnete Grenze;
   ohne Grenze ist sie als „Umriss der erfassten Flächen“ beschriftet. Die Fläche der Grenze wird mit der
   eingetragenen Grundstücksfläche abgeglichen: Bei Abweichung nennt der Nachweis beide Werte, maßgebend bleibt die
@@ -202,15 +204,15 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   Nutzung neuer Flächen mit denselben Bezeichnungen wie in der Tabelle. Die
   Versiegelung wird passend vorbelegt (z. B. Zufahrt vollversiegelt, Garten Grünfläche), der Name zählt je Nutzung
   („Zufahrt 1“, „Terrasse 2“). Die Wahl wechselt das Werkzeug nicht. „sonstige“
-  (Anrechnung „prüfen“) gibt es nur noch auf ausdrückliche Wahl. Der Auswahlbereich unter dem Plan bietet für eine
+  (Anrechnung „prüfen“) gibt es nur noch auf ausdrückliche Wahl. Die Karte „Flächen“ bietet oben für eine
   gewählte Fläche Bezeichnung, Nutzung, Versiegelung, Nachbargrundstück, Höhe, die Kantenlängen und die Teilflächen
   des Rechenwegs.
-- **Genaue Eingabe:** Solange Polygon, Rechteck oder Grenze aktiv ist, steht unter der Leiste die Eingabe (bis zum
-  ersten Punkt gesperrt, der Plan springt nicht) – beim Polygon Länge [m] und
+- **Genaue Eingabe:** Solange Polygon, Rechteck oder Grenze aktiv ist, nimmt die Leiste genaue Maße an (bis zum
+  ersten Punkt gesperrt, mit Grund im Tooltip) – beim Polygon Länge [m] und
   Winkel [°] (gegen die Gebäudeachse, gegen den Uhrzeigersinn; leer: in Richtung des Mauszeigers), beim Rechteck
   Breite × Tiefe [m] entlang der Gebäudeachse in Richtung des Mauszeigers. Eine Zifferntaste springt in das erste
   Feld, Tab wechselt das Feld, Enter setzt den Punkt bzw. das Rechteck, Enter im leeren Feld schließt das Polygon.
-  Beim Zeichnen stehen Segmentlänge (bzw. Breite × Tiefe) und Fläche am Mauszeiger und in der Leiste.
+  Beim Zeichnen stehen Segmentlänge (bzw. Breite × Tiefe) und Fläche in der Fußzeile.
 - **Kantenfang:** Außer auf Ecken fängt der Cursor auf die Kantenmitte (Dreieck), das Lot vom letzten Punkt auf
   eine Kante (⊥) und jeden Punkt einer Kante (×) – z. B. eine Terrasse ohne Spalt an der Hauswand.
 - **Varianten:** Eine Fläche lässt sich im Auswahlbereich auf „nur Variante B“ (bzw. A, C, D) setzen – etwa „mit
@@ -225,8 +227,8 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
 - **Hilfslinienfang:** Beim Zeichnen und Punkteziehen fängt der Cursor auf den Verlängerungen der Nachbarkanten,
   den Achsen des (genordet schräg stehenden) Gebäudes und den Fluchten vorhandener Eckpunkte. Shift hält die
   Linie auf der Gebäudeachse, Rechtecke richten sich an ihr aus. Alt schaltet den Fang aus.
-- **3D-Ansicht:** Umschalter „Plan / 3D“ – Gebäude nach Geschossen (Vollgeschoss farbig hervorgehoben),
-  Geländemodell bzw. Lageplan-Flächen in ihrer Höhe und je Geschoss die maßgebende mittlere Geländeoberfläche.
+- **3D-Ansicht:** Umschalter „Lageplan | 3D“ im Kartenkopf – Gebäude nach Geschossen (Vollgeschoss farbig hervorgehoben),
+  Geländemodell bzw. Lageplan-Flächen in ihrer Höhe und je Geschoss die maßgebende mittlere Geländeoberfläche. „Einpassen“ (F oder Pos1) wie im Plan, Legende unten links.
 
 ### IFC-Import
 
@@ -385,8 +387,8 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
     des Tools steht nur auf dem Blatt, wenn „Haftungshinweis“ gewählt ist.
 - **Excel …**: Standardlayout (Blatt „GRZ GFZ“ mit Summenformeln) oder eigene Vorlage mit Platzhaltern wie
   `{{grz}}`, `{{gfz}}`, `{{vollgeschosse}}`, `{{bilanz.*}}` und den Sammlungen `geschoss`, `lageplan`, `raum`,
-  `hinweis` – siehe [Excel-Vorlagen](excel-vorlagen.md#terrio-grz-nachweis). Die Vorlage wird wie in QUADRIO im
-  Projekt mitgespeichert, aber getrennt von dessen Vorlage.
+  `hinweis` – siehe [Excel-Vorlagen](excel-vorlagen.md#terrio-grz-nachweis). Die Vorlage wird im Projekt
+  mitgespeichert und gilt sonst für das ganze Büro, getrennt von denen der anderen Apps.
   - Im Standardlayout sind die Kennzahlen Formeln aus den Zellen (GRZ = Grundfläche / Grundstücksfläche), dazu die
     zulässige Fläche (zulässig × Grundstücksfläche) und das Ergebnis als Vergleich – Prüfer können nachrechnen.
     Die offene Spanne steht als eigene Zeile „… mit ungeklärten Flächen („prüfen“)“ bzw. „GFZ mit zu prüfenden

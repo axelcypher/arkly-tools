@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Bedingung, Teilbedingung } from './bedingung';
-import { auswerten, bedingungAus, bedingungText, erfuellt, fehlendeMerkmale, gruppe, hatBedingung, istOffen, merkmaleAus, nurMerkmale, VORGABE_MERKMALE } from './bedingung';
+import type { Bedingung, Teilbedingung } from '@core/bedingung';
+import { auswerten, bedingungAus, bedingungText, erfuellt, fehlendeMerkmale, gruppe, hatBedingung, istOffen, merkmaleAus, nurMerkmale, VORGABE_MERKMALE } from '@core/bedingung';
 import type { Abschnitt, Feld } from './forma/felder';
 import type { FormularProfil } from './profil';
 import { abschnittZustand, bereinigt, einheiten, feldErforderlich, feldZustand, formularKontext, leeresProfil } from './profil';

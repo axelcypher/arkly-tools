@@ -1,23 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MenuePunkt } from '@core/ui/Menue';
-import { MenueKnopf, useMenueOffen, zeigeMenueAn } from '@core/ui/Menue';
-import { einstellungenPunkt } from '@core/ui/Einstellungen';
+import { useMenueOffen, zeigeMenueAn } from '@core/ui/Menue';
+import { dateiTeil, speichernTeil } from '@core/ui/dateiMenue';
+import { datumZeit } from '@core/datum';
 import { Symbol } from '@core/ui/Symbol';
 import type { LeistenTeil } from '@core/ui/Werkzeugleiste';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import { isTauri } from '@core/platform/files';
 import type { Pruefstand } from '../pruefung';
 import { aktuelleLage } from '../pruefung';
-import { heute, istGeaendert, useBaurecht } from '../store';
+import { heute, useBaurecht } from '../store';
 import { datum } from './Ampel';
 
 const EBENE_TEXT = { land: 'Land', kreis: 'Kreis', gemeinde: 'Gemeinde' } as const;
 const MODUL_TEXT = { land: 'Landesmodul', kreis: 'Kreismodul', gemeinde: 'Gemeindemodul' } as const;
-
-const datumZeit = (iso: string) => {
-  const d = new Date(iso);
-  return `${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
-};
 
 /** „Gespeichert“ neben dem Knopf – einige Sekunden sichtbar, in einer stehenden Live-Region (wird verlässlich vorgelesen) */
 function GespeichertMeldung() {
@@ -38,7 +34,7 @@ function GespeichertMeldung() {
 }
 
 /**
- * Kopfleiste (Werkzeugleiste, design.md „Kopf- und Werkzeugleisten“): links „Speichern“, dann Antrag, Einreichung,
+ * Kopfleiste (Werkzeugleiste, design.md „Kopf- und Werkzeugleisten“): links „Datei“ und „Speichern“, dann Antrag, Einreichung,
  * Module und Rechtsstand mit ihren Marken, rechts der Hauptknopf „Prüfprotokoll …“, zuletzt „Mehr“ mit den seltenen
  * Befehlen „Lage abfragen“ und „Rechtsstand prüfen“ (Desktop). Reicht die Breite nicht, kürzen sich Module und
  * Rechtsstand; danach wandert die Wahl des Antrags ins Menü. Unter 1600 px (Breite der App) werden die Warnungen zu
@@ -46,34 +42,43 @@ function GespeichertMeldung() {
  */
 export function Kopf({
   stand,
+  geaendert,
+  onNeu,
+  onOeffnen,
+  onSpeichern,
+  onSpeichernUnter,
   onRechtsstand,
   onVerbindung,
   onLage,
   onProtokoll,
-  onSpeichern,
   onAntrag,
   lageLaeuft,
 }: {
   stand: Pruefstand;
+  /** ungespeicherte Änderungen, auch eine begonnene Eingabe */
+  geaendert: boolean;
+  onNeu: () => void;
+  onOeffnen: () => void;
+  onSpeichern: () => void;
+  onSpeichernUnter: () => void;
   onRechtsstand: () => void;
   /** „Verbindung prüfen …“: Dialog mit Erreichbarkeit, Zertifikat und Proxy je Rechtsquelle */
   onVerbindung: () => void;
   onLage: () => void;
   onProtokoll: () => void;
-  onSpeichern: () => void;
   onAntrag: (antrag: string) => void;
   lageLaeuft: boolean;
 }) {
   const antrag = useBaurecht((s) => s.antrag);
-  const dirty = useBaurecht(istGeaendert);
   const antraege = useBaurecht((s) => s.antraege);
   const einreichung = useBaurecht((s) => s.pruefung.einreichung);
   const laedt = useBaurecht((s) => s.laedt);
   const paket = useBaurecht((s) => s.paket);
   const paketMeldung = useBaurecht((s) => s.paketMeldung);
+  const ablageFehler = useBaurecht((s) => s.ablageFehler);
   const normen = stand.auswertung.normen.filter((n) => n.def.quelle.art !== 'verweis');
   const fehler = normen.filter((n) => n.fehler).length;
-  const geaendert = stand.auswertung.paragrafen.filter((p) => p.geaendert.length || p.ueberholt).length;
+  const textGeaendert = stand.auswertung.paragrafen.filter((p) => p.geaendert.length || p.ueberholt).length;
   const kuenftig = normen.filter((n) => n.kuenftige?.length).length;
   // Rechtsstand: der älteste Stand der aktiven Normen (nicht die Uhrzeit des letzten Laufs)
   const zeiten = normen
@@ -94,8 +99,10 @@ export function Kopf({
   // „nie geprüft“ nur, wenn ein Teil geprüft ist – sonst sagt „Rechtsstand nicht geprüft“ dasselbe
   const warnungen =
     !laedt.length && desktop
-      ? [nie && !ungeprueft ? `${nie} nie geprüft` : '', fehler ? `${fehler} nicht abrufbar` : '', geaendert ? `${geaendert} geändert` : '', kuenftig ? `${kuenftig} neue Fassung` : ''].filter(Boolean)
+      ? [nie && !ungeprueft ? `${nie} nie geprüft` : '', fehler ? `${fehler} nicht abrufbar` : '', textGeaendert ? `${textGeaendert} geändert` : '', kuenftig ? `${kuenftig} neue Fassung` : '', ablageFehler ? `${ablageFehler.anzahl} nicht abgelegt` : ''].filter(Boolean)
       : [];
+  // die Texte gelten trotzdem – sie werden nur bei jedem Start neu geholt und fehlen ohne Netz
+  const ablageText = ablageFehler ? `Geholte Gesetzestexte ließen sich nicht im Konfigurationsordner ablegen und gelten nur bis zum Schließen der App (${ablageFehler.grund})` : '';
   const warnText = [ungeprueft ? 'Rechtsstand noch nicht geprüft' : '', ...warnungen].filter(Boolean);
   const zurAgs = () => useBaurecht.getState().fokusSetzen('lage.ags');
   const project = useBaurecht((s) => s.project);
@@ -132,7 +139,7 @@ export function Kopf({
                 : warnText[0] && !(fehler && warnText[0] === `${fehler} nicht abrufbar`)
                   ? warnText[0]
                   : undefined,
-            titel: ['Alle Texte sofort an der Quelle prüfen', ...warnText].join(' · '),
+            titel: ['Alle Texte sofort an der Quelle prüfen', ...warnText, ablageText].filter(Boolean).join(' · '),
           },
           {
             text: 'Verbindung prüfen …',
@@ -147,30 +154,14 @@ export function Kopf({
   const modulMarken = agsWiderspruch || agsVorschlag || !!lageText || stand.fehlend.length > 0;
   const rechtsstandTitel = `${paket.herkunft === 'nachgeladen' ? 'Regelpaket nachgeladen' : 'Regelpaket des Builds'} ${paket.version}${paketMeldung ? ` – ${paketMeldung}` : ''}${zeiten.length ? ` · Normen zuletzt an der Quelle bestätigt zwischen ${datumZeit(zeiten[0])} und ${datumZeit(zeiten[zeiten.length - 1])}` : ''}`;
   const teile: LeistenTeil[] = [
-    // „Datei“ links (docs/design.md, „Kopf- und Werkzeugleisten“): in LEXIO nur „Einstellungen …“ – kein „Exportieren“:
-    // „Drucken / PDF …“ (Druckvorschau, daraus auch PDF) im Hauptknopf „Prüfprotokoll …“ bringt keinen Punkt darunter mit,
-    // eine andere Ausgabe in eine Datei gibt es nicht
-    { id: 'datei', inhalt: <MenueKnopf punkte={() => [einstellungenPunkt()]}>Datei</MenueKnopf> },
-    {
-      id: 'speichern',
-      gruppe: true,
-      inhalt: (
-        <>
-          {/* ungespeicherte Änderungen als Punkt in der Ecke (Designsystem) – ändert die Breite der Leiste nicht */}
-          <button
-            type="button"
-            className={dirty ? 'ungespeichert' : undefined}
-            aria-label={dirty ? 'Speichern – ungespeicherte Änderungen' : 'Speichern'}
-            onClick={onSpeichern}
-            title={dirty ? 'Ungespeicherte Änderungen – in der Projektdatei speichern (Strg+S)' : 'In der Projektdatei speichern (Strg+S)'}
-          >
-            {/* Kompaktstufe der Werkzeugleiste: nur das Symbol, der Name steht in aria-label und title */}
-            <Symbol name="speichern" /> <span className="tb-text">Speichern</span>
-          </button>
-          <GespeichertMeldung />
-        </>
-      ),
-    },
+    // kein „Drucken …“ und kein „Exportieren“ (docs/design.md, „Kopf- und Werkzeugleisten“): Gedruckt wird über den
+    // Hauptknopf „Prüfprotokoll …“ (Strg+P, daraus auch PDF), eine andere Ausgabe in eine Datei gibt es nicht
+    dateiTeil({
+      neu: { aktion: onNeu, titel: 'Neues, leeres Projekt (fragt bei ungespeicherten Änderungen nach)' },
+      oeffnen: { aktion: onOeffnen },
+      speichernUnter: { aktion: onSpeichernUnter },
+    }),
+    speichernTeil({ geaendert, aktion: onSpeichern, danach: <GespeichertMeldung /> }),
     {
       id: 'antrag',
       // wandert als Erstes ins Menü (als Einfachauswahl), wenn Module und Rechtsstand schon gekürzt sind
@@ -228,7 +219,7 @@ export function Kopf({
                 {agsWiderspruch && (
                   <button
                     type="button"
-                    className="br-modul-chip br-modul-widerspruch"
+                    className="marke fehler br-marke-ziel"
                     onClick={zurAgs}
                     title={`Gemeindeschlüssel widersprüchlich: ${ags?.widerspruch ?? ''} – bis zur Klärung gelten die Werte der Gebietsmodule nur als Hinweis. Klick: zur Angabe.`}
                   >
@@ -238,7 +229,7 @@ export function Kopf({
                 {agsVorschlag && (
                   <button
                     type="button"
-                    className="br-modul-chip br-modul-fehlt"
+                    className="marke warnung br-marke-ziel"
                     onClick={zurAgs}
                     title={`Der Gemeindeschlüssel ist nur vorgeschlagen – bis zur Bestätigung gelten die Werte der Gebietsmodule nur als Hinweis. Klick: zur Angabe${desktop ? ' (oder „Lage abfragen“)' : ''}.`}
                   >
@@ -249,7 +240,7 @@ export function Kopf({
                   (desktop ? (
                     <button
                       type="button"
-                      className="br-modul-chip br-modul-fehlt"
+                      className="marke warnung br-marke-ziel"
                       onClick={onLage}
                       disabled={lageLaeuft}
                       title={lageLaeuft ? `${lageTitel} Die Lage wird gerade abgefragt.` : `${lageTitel} Klick: Lage abfragen.`}
@@ -257,14 +248,14 @@ export function Kopf({
                       {lageText}
                     </button>
                   ) : (
-                    <span className="br-modul-chip br-modul-fehlt" title={lageTitel} tabIndex={0}>
+                    <span className="marke warnung" title={lageTitel} tabIndex={0}>
                       {lageText}
                     </span>
                   ))}
                 {stand.fehlend.map((e) => (
                   <span
                     key={e}
-                    className="br-modul-chip br-modul-fehlt"
+                    className="marke warnung"
                     title={
                       stand.ags
                         ? `Für diesen Gemeindeschlüssel gibt es kein ${MODUL_TEXT[e]} – die Vorschriften dieser Ebene von Hand prüfen.`
@@ -306,9 +297,9 @@ export function Kopf({
             inhalt: (
               <>
                 <span className="br-kopf-marken br-nur-breit" role="group" aria-label="Warnungen zum Rechtsstand">
-                  {ungeprueft && <span className="br-marke br-marke-warn">Rechtsstand nicht geprüft</span>}
+                  {ungeprueft && <span className="marke warnung">Rechtsstand nicht geprüft</span>}
                   {warnungen.map((w) => (
-                    <span key={w} className="br-marke br-marke-warn">
+                    <span key={w} className="marke warnung" title={w.endsWith('nicht abgelegt') ? ablageText : undefined}>
                       {w}
                     </span>
                   ))}
@@ -318,8 +309,8 @@ export function Kopf({
                   <button
                     type="button"
                     ref={marke}
-                    className="br-marke br-marke-warn br-marke-knopf"
-                    title={warnText.join(' · ')}
+                    className="marke warnung br-marke-ziel"
+                    title={[...warnText, ablageText].filter(Boolean).join(' · ')}
                     aria-haspopup="menu"
                     aria-expanded={markeOffen}
                     // kurz „N Warnungen“ (die Marke steht beim Rechtsstand); der Name beginnt mit dem sichtbaren Text
@@ -358,8 +349,8 @@ export function Kopf({
     {
       id: 'protokoll',
       inhalt: (
-        <button type="button" className="primary" onClick={onProtokoll} title="Prüfprotokoll ansehen, drucken, abschließen">
-          Prüfprotokoll …
+        <button type="button" className="primary" onClick={onProtokoll} title="Prüfprotokoll ansehen, drucken, abschließen (Strg+P)">
+          <Symbol name="drucken" /> Prüfprotokoll …
         </button>
       ),
     },
@@ -382,7 +373,7 @@ export function Klaeren({ stand }: { stand: Pruefstand }) {
         <button
           key={k.id}
           type="button"
-          className="br-chip-knopf"
+          className="marke info br-chip-knopf"
           onClick={() => useBaurecht.getState().fokusSetzen(k.bestaetigen ? `${k.id}:bestaetigen` : k.id)}
           title={k.bestaetigen ? `Bestätigen entscheidet ${k.anzahl} Paragrafen, die nur wegen dieses Hinweises offen sind` : `Diese Angabe entscheidet ${k.anzahl} offene Paragrafen`}
         >

@@ -17,17 +17,29 @@ Die Ampel steht nie nur als Farbe da, immer auch als Wort.
 
 ## Bedienung
 
-- **Projekt öffnen:** „Projekte“ in der Titelleiste (Desktop: Projektübersicht) bzw. „Projektdatei öffnen …“. Die
+- **Datei:** Das Menü „Datei“ hat wie in allen Apps **Neu** (Strg+N, leeres Projekt – den Ort fragt das erste
+  Speichern ab), **Öffnen …** (Strg+O), **Speichern unter …** (Strg+Umschalt+S, Desktop: das Projekt samt den Teilen
+  der anderen Apps in eine neue Datei, die danach die offene ist; eine ersetzte fremde Datei kommt als Sicherungskopie
+  in den App-Ordner) und „Einstellungen …“; gedruckt wird über den Hauptknopf „Prüfprotokoll …“ (Strg+P). Auf dem Desktop speichert
+  **Speichern** eine geöffnete Datei an ihrem Ort, im Browser lädt es sie herunter. Eine ältere JSON-Projektdatei lässt
+  sich öffnen und bekommt beim Speichern als .oap einen neuen Ort; das Original bleibt.
+- **Zwischenstand:** Ungespeicherte Merkmale, Angaben und Festlegungen werden laufend im Browser-Speicher der App gesichert
+  (IndexedDB `arch-tools-baurecht`) und nach Absturz, Neuladen oder Update wiederhergestellt, mit der Meldung
+  „Ungespeicherter Stand vom …“ (*Speichern* bzw. *Verwerfen …*). Das Projekt selbst wird dabei frisch aus der Datei
+  gelesen; was inzwischen anderswo geändert wurde, führt das Speichern wie sonst je Eintrag zusammen. Vor dem Schließen
+  mit ungespeicherten Änderungen fragt die App nach.
+- **Projekt öffnen:** „Projekte“ in der Titelleiste (Desktop: Projektübersicht), „Datei → Öffnen …“ bzw. aus dem Projektbrowser von ATLAS. Die
   Angaben kommen aus der Projektdatei (.oap): Stammdaten, **Antragsmerkmale** des aktiven Antrags – gemeinsam mit PERMIO
   (Formulare), eine Änderung hier gilt dort und umgekehrt –, Festsetzungen aus TERRIO (GRZ-Nachweis), Geschosse, Räume
   und Wohnungen aus QUADRIO (Flächenrechner).
-- **Kopfleiste** (Werkzeugleiste nach design.md „Kopf- und Werkzeugleisten“): links **Speichern** (Strg+S;
+- **Kopfleiste** (Werkzeugleiste nach design.md „Kopf- und Werkzeugleisten“): links **Datei** und **Speichern** (Strg+S;
   ungespeicherte Änderungen zeigt der Punkt an der Ecke des Knopfs, wie in allen Apps; die Rückfrage vor dem Verlassen
   sagt „Die Baurechtsprüfung hat ungespeicherte Änderungen.“, denn ungespeichert ist nur der Teil von LEXIO im
   Projekt), dann Antrag, **geplante Einreichung** (Stichtag – z. B. § 42a BauO NRW knüpft an das Datum des Bauantrags
   an, § 90 an das Verfahrensrecht zur Zeit der Antragstellung), die aktiven Regelmodule mit ihren Marken, der
   Rechtsstand (Datum des ältesten Stands der aktiven Normen) mit den Warnmarken (nie geprüft, nicht abrufbar,
-  geändert, neue Fassung), rechts **Zusammenhänge …** (siehe unten) und der Hauptknopf **Prüfprotokoll …** und zuletzt **Mehr** (Symbol ⋯) mit den seltenen
+  geändert, neue Fassung, nicht abgelegt: geholte Texte, die sich nicht im Konfigurationsordner ablegen ließen – sie
+  gelten bis zum Schließen der App, der Grund steht im Tooltip), rechts **Zusammenhänge …** (siehe unten) und der Hauptknopf **Prüfprotokoll …** und zuletzt **Mehr** (Symbol ⋯) mit den seltenen
   Befehlen **Lage abfragen** und **Rechtsstand prüfen** (Desktop; die Web-Version hat keine). „Gemeinde unbestätigt“
   bzw. „widersprüchlich“ ist ein Knopf und springt zum Gemeindeschlüssel. Reicht die Breite nicht, kürzen sich die
   Liste der Module und der Rechtsstand (ganz im Tooltip); danach wandert die Wahl des Antrags als Einfachauswahl ins
@@ -361,7 +373,7 @@ Jeder darf festlegen – mit einem Klick, ohne Begründungstext und ohne weitere
 Nutzer: kein Pflichtfeld, keine doppelte Bestätigung):
 
 1. **Beim Festlegen:** „Von Hand festlegen …“ → Ampel wählen → „Festlegen“. „Festgelegt von“ ist vorbelegt und kein
-   Pflichtfeld (leer gilt der gemerkte Name bzw. der aus den Stammdaten, sonst „Bearbeitung“; das Feld zeigt ihn als
+   Pflichtfeld (leer gilt der Name bzw. das Kürzel aus „Einstellungen → Allgemein“ – für alle Apps dieses Rechners gemeinsam –, sonst der aus den Stammdaten, sonst „Bearbeitung“; ein hier eingetragener Name wird dort nur gemerkt, wenn noch keiner steht; das Feld zeigt ihn als
    Platzhalter). Herabstufungen (gilt → prüfen/entfällt, prüfen → entfällt) nennt der Dialog vorher. Die Festlegung
    gilt sofort (kein Entwurf) und trägt den Zeitpunkt (`bestaetigt`). Bis zum Speichern heißt die Marke „von Hand ·
    geändert“, wie „geändert“ an den Merkmalen; danach „von Hand“.

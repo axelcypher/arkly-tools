@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { zahlText } from '@core/format';
 import { APP_NAMEN } from '@core/appNamen';
 import type { Beteiligter, ProjektStatus } from '@core/model';
 import { anschriftEinzeilig, bebauungsplanText, flurText, LEISTUNGSPHASEN } from '@core/model';
 import { zuletztMerken } from '@core/platform/konfig';
-import { projekteAuflisten } from '@core/platform/projektordner';
+import { ordnerName, projekteAuflisten } from '@core/platform/projektordner';
 import { saveBinaryFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
 import { anRahmen, ZUR_APP } from '@core/platform/rahmen';
@@ -45,12 +46,7 @@ const REITER: { id: SchrittId; label: string }[] = [{ id: 'ausfuehren', label: '
 
 /** Desktop: Projektordner einlesen (`fs` ersetzt das Dateisystem des Desktops, etwa in Tests) */
 export async function ladeProjektordner(pfad: string, fs: Dateisystem = tauriDateisystem): Promise<GeladenerOrdner> {
-  const name =
-    pfad
-      .replace(/[\\/]+$/, '')
-      .split(/[\\/]/)
-      .pop() ?? pfad;
-  return { pfad, name, eintraege: await fs.liste(pfad, 12), lies: (p) => fs.lies(pfad, p) };
+  return { pfad, name: ordnerName(pfad), eintraege: await fs.liste(pfad, 12), lies: (p) => fs.lies(pfad, p) };
 }
 
 /** Auftrag aus einer anderen App (Rahmen-App): neues Projekt anlegen und danach dorthin zurück */
@@ -774,12 +770,7 @@ export function AssistentView({
                 <p className="muted small-text">
                   Beauftragte Leistungsphasen: Ordner und Vorlagen, die an Leistungsphasen gebunden sind, entstehen nur für die beauftragten. Keine Auswahl = alle Ordner.
                 </p>
-                <StammdatenFelder
-                  meta={formularMeta(stamm)}
-                  onChange={(m) => aendereStamm(stammAusMeta(m, stamm.presets ? { presets: stamm.presets } : undefined))}
-                  bereiche={['leistungen']}
-                  bearbeiterVorschlaege={allgemein.mitarbeiter}
-                />
+                <StammdatenFelder meta={formularMeta(stamm)} onChange={(m) => aendereStamm(stammAusMeta(m, stamm.presets ? { presets: stamm.presets } : undefined))} bereiche={['leistungen']} />
               </>
             )}
 
@@ -803,7 +794,7 @@ export function AssistentView({
                   <legend>Welche Vorlagen?</legend>
                   <PresetAuswahl struktur={struktur} auswahl={stamm.presets} onChange={(presets) => aendereStamm({ presets })} nichtAutomatisch={nichtAutomatisch} />
                 </fieldset>
-                <p className="muted small-text">Welche Datei wohin kommt und wie sie heißt, steht unter „Einrichtung“ → „Vorlagen“. Die Auswahl wird in der Projektdatei vermerkt.</p>
+                <p className="muted small-text">Welche Datei wohin kommt und wie sie heißt, steht unter „Einrichtung → Vorlagen“. Die Auswahl wird in der Projektdatei vermerkt.</p>
               </>
             )}
 
@@ -857,7 +848,9 @@ export function AssistentView({
                     <div>
                       <span className="field-label">{desktop ? 'Stammordner für Projekte' : 'Ausgabe'}</span>
                       {desktop ? (
-                        <code title={stammordner}>{stammordner || 'noch nicht gewählt'}</code>
+                        <code className="kuerzen" title={stammordner}>
+                          {stammordner || 'noch nicht gewählt'}
+                        </code>
                       ) : (
                         <span className="muted small-text">Im Browser entsteht der Projektordner als ZIP-Datei zum Herunterladen – entpacken, wo das Projekt liegen soll.</span>
                       )}
@@ -1067,7 +1060,7 @@ function Steckbrief({ stamm, presets, onSchritt, nichtGespeichert = false }: { s
         flurText(s.grundstueck) || s.bebauungsplan || s.aktenzeichen || s.grundstueck.flaeche ? (
           <>
             {flurText(s.grundstueck) && <div>{flurText(s.grundstueck)}</div>}
-            {s.grundstueck.flaeche ? <div>{s.grundstueck.flaeche.toLocaleString('de-DE')} m²</div> : null}
+            {s.grundstueck.flaeche ? <div>{zahlText(s.grundstueck.flaeche, 3, 0)} m²</div> : null}
             {s.bebauungsplan && <div>Bebauungsplan {bebauungsplanText(s.bebauungsplan)}</div>}
             {s.aktenzeichen && <div>Aktenzeichen {s.aktenzeichen}</div>}
           </>

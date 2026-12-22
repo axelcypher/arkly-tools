@@ -1,3 +1,4 @@
+import { datumZeit, jjmmtt } from '@core/datum';
 import { PfadeVerweis } from '@core/ui/Einstellungen';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MsgKopf } from '@core/mail/msg';
@@ -69,13 +70,7 @@ const istFalsch = (z: Zeile) => !z.befund.ok || z.inhalt.length > 0;
 /** dieselbe Nachricht? Betreff und Versandzeit gleich – ohne Versandzeit (Entwurf) nie */
 const gleicheMail = (a: MsgKopf, b: MsgKopf) => !!a.gesendet && !!b.gesendet && a.gesendet.getTime() === b.gesendet.getTime() && a.betreff === b.betreff;
 /** JJMMTT eines Tages und der Nachbartage – zum Vorfiltern der Mails, deren Kopf für den Abgleich gelesen wird */
-const tageUm = (d?: Date) =>
-  d
-    ? [-1, 0, 1].map((v) => {
-        const x = new Date(d.getTime() + v * 86400000);
-        return `${String(x.getFullYear() % 100).padStart(2, '0')}${String(x.getMonth() + 1).padStart(2, '0')}${String(x.getDate()).padStart(2, '0')}`;
-      })
-    : [];
+const tageUm = (d?: Date) => (d ? [-1, 0, 1].map((v) => jjmmtt(d.getTime() + v * 86400000)) : []);
 /** Klartext statt der technischen Meldung des Lesers (die steht im Tooltip und im Protokoll) */
 const LESEFEHLER = 'Die Datei ist keine lesbare Outlook-Mail.';
 let naechsteId = 1;
@@ -90,7 +85,7 @@ const zuLangText = (fs: Dateisystem | null, basis: string, pfad: string): string
   const voll = verbinde(basis, pfad);
   return pfadZuLang(voll) ? `Pfad zu lang (${voll.length} Zeichen, Windows erlaubt höchstens ${pfadGrenze(false) - 1}) – Thema oder Name kürzen` : null;
 };
-const tag = (d?: Date) => (d ? d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–');
+const tag = (d?: Date) => (d ? datumZeit(d) : '–');
 
 /**
  * Abweichung eines korrekt benannten Namens von der Nachricht: Datum, Richtung, Absender (der Name nennt die interne

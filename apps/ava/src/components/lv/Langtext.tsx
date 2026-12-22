@@ -4,7 +4,7 @@ import type { Absatz, Formattext, Lauf } from '../../format/rtf';
 import { EINZUG_MAX, EINZUG_STUFE, FARBEN, gleicheArt, gleicherText, laufNormal, neueErgaenzung } from '../../format/rtf';
 import { xmlSauber } from '../../format/xmlText';
 import { Symbol } from '@core/ui/Symbol';
-import { entwurfSetzen, useEntwurfAufraeumen } from '../eingaben';
+import { useEntwurfFeld } from '@core/ui/entwurf';
 
 /**
  * Langtext bearbeiten – mit dem, was der Langtext-Editor von AVAPLAN kennt und die LV-Datei verlustfrei aufnimmt:
@@ -115,7 +115,7 @@ export function ausHtml(wurzel: HTMLElement): Formattext {
         // was bisher im umgebenden Block stand, wird ein eigener Absatz; danach der Block selbst
         ausgeben(b, false);
         const liste = tag === 'UL' ? 'punkt' : tag === 'OL' ? 'nummer' : b.liste;
-        const einzug = tag === 'P' || tag === 'DIV' ? Math.min(EINZUG_MAX, Number(k.dataset.einzug) || 0) : b.einzug;
+        const einzug = ['P', 'DIV'].includes(tag) ? Math.min(EINZUG_MAX, Number(k.dataset.einzug) || 0) : b.einzug;
         const innen: Block = { el: k, liste: tag === 'UL' || tag === 'OL' || tag === 'LI' ? liste : b.liste, einzug };
         const vorher = absaetze.length;
         lesen(k, art, innen);
@@ -262,7 +262,7 @@ export function Langtext({
   const zuletzt = useRef<Formattext>(wert);
   // begonnene Eingabe zählt als ungespeicherte LV-Änderung (●), auch solange die Schreibmarke im Feld steht
   const fokus = useRef(false);
-  useEntwurfAufraeumen(fokus);
+  const entwurf = useEntwurfFeld();
   /** nach Esc: Tab springt wieder zum nächsten Feld (bis zur nächsten Taste bzw. bis zum Verlassen) – „Esc, dann Tab“ */
   const tabFrei = useRef(false);
   const [tabFreiSichtbar, setTabFreiSichtbar] = useState(false);
@@ -280,7 +280,7 @@ export function Langtext({
   const uebernehmen = () => {
     fokus.current = false;
     tabFreiSetzen(false);
-    entwurfSetzen(false);
+    entwurf(false);
     const el = ref.current;
     if (!el) return;
     const neu = ausHtml(el);
@@ -304,7 +304,7 @@ export function Langtext({
     setZustand(z);
   };
   /** nach einer Änderung ohne input-Ereignis (Einzug, Ersatzwege): begonnene Eingabe melden */
-  const geaendert = () => ref.current && entwurfSetzen(!gleicherText(ausHtml(ref.current), zuletzt.current));
+  const geaendert = () => ref.current && entwurf(!gleicherText(ausHtml(ref.current), zuletzt.current));
   const befehl = (b: string, wert?: string) => {
     ref.current?.focus();
     if (typeof document.execCommand === 'function') document.execCommand(b, false, wert);
@@ -403,7 +403,7 @@ export function Langtext({
           spellCheck
           lang="de"
           onFocus={() => (fokus.current = true)}
-          onInput={() => ref.current && entwurfSetzen(!gleicherText(ausHtml(ref.current), zuletzt.current))}
+          onInput={() => ref.current && entwurf(!gleicherText(ausHtml(ref.current), zuletzt.current))}
           onBlur={uebernehmen}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {

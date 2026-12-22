@@ -36,7 +36,7 @@ und Regionalfaktor.
   Strg+Umschalt+S) fragt nach einem neuen Namen.
 - **IFC aktualisieren …** (Menü „Datei“): ein neuer Export desselben Modells wird über die IFC-GlobalIds in das bestehende Projekt
   eingelesen; Positionen, Kennwerte und von Hand geänderte Werte bleiben erhalten, die Mengen rechnen sich neu.
-- **Werkzeugleiste:** links das Menü **Datei** (Neu, Öffnen … (Strg+O), Speichern unter … (Strg+Umschalt+S, nur
+- **Werkzeugleiste:** links das Menü **Datei** (Neu (Strg+N), Öffnen … (Strg+O), Speichern unter … (Strg+Umschalt+S, nur
   Desktop), IFC aktualisieren …), daneben **Speichern** (Punkt in der Ecke bei ungespeicherten Änderungen),
   Rückgängig/Wiederholen und der Umschalter **Kosten | Mengen prüfen**; rechts **Exportieren** (Direktexport in den
   Berechnungsordner, siehe docs/excel-vorlagen.md) und der Hauptknopf **Kosten drucken …**; Excel …, PDF … mit Dialog
@@ -45,6 +45,7 @@ und Regionalfaktor.
 - **Aufbau:** Unter der Werkzeugleiste liegen die Karten auf einer ruhigen Fläche (docs/design.md, „Fläche und
   Karten“): links „Grundlagen“ über „Mengen“, rechts „Positionen“ über der Kostenübersicht (Überschrift nach der
   Stufe, z. B. „Kostenschätzung“). Jede Karte rollt für sich; „?“ im Kartenkopf öffnet die passenden Regeln.
+  Die Breite der Seitenspalten (auch unter „Mengen prüfen“) lässt sich am Spalt ziehen und wird gemerkt.
 - **Regeln nachschlagen:** „Berechnungsregeln …“ (Menü „Darstellung und Hilfe“ der Titelleiste) bzw. F1 öffnet das Nachschlagewerk (DIN 276, DIN 277) mit Quellen und Suche.
 
 ## Mengen
@@ -150,7 +151,7 @@ Die drei Bereiche sind Karten: Die Mitte trägt die gewählte Menge mit Summe al
 
 Ein Teil unter dem Mauszeiger wird in Bild und Tabelle gemeinsam hervorgehoben, die Zeile im Rechenweg wird
 dabei eingeblendet; ein Klick darauf wählt es an oder ab (siehe oben). Im 3D-Modell steht über dem Bild
-Bezeichnung und Wert des Teils unter dem Mauszeiger; „⤢ Alles“ zeigt das ganze Modell, nach dem
+Bezeichnung und Wert des Teils unter dem Mauszeiger; „Einpassen“ (F oder Pos1) zeigt das ganze Modell, nach dem
 Auseinanderziehen der Geschosse passt sich der Ausschnitt von selbst an. Grundflächen, Räume,
 Gründung, Decken und Außenanlagen öffnen in den Grundrissen, Rauminhalt, Außenwand und Dach im 3D-Modell
 (drehen, zoomen, Geschosse auseinanderziehen); beide Darstellungen lassen sich für jede Menge umschalten.
@@ -231,12 +232,17 @@ Risiko-Positionen werden addiert.
 - Gerechnet wird **netto**; die Umsatzsteuer (Standard 19 %) wird am Ende ausgewiesen. Enthalten die
   Kennwerte die Umsatzsteuer, wird das angekreuzt – sie werden dann vor der Rechnung auf netto umgerechnet.
   Ein Satz außerhalb von 0 bis 100 % ist ungültig; dann wird mit 19 % gerechnet und darauf hingewiesen.
+- **Vorgabe des Büros:** Ein neues Projekt („Neu“ oder IFC-Import) bekommt den Satz aus den gemeinsamen Einstellungen
+  („Umsatzsteuer“) fest eingetragen. Vorhandene Kostenermittlungen ändert die Vorgabe nie: Ihr eingetragener Satz
+  bleibt, und ohne eingetragenen Satz gelten weiter 19 %.
 
 ## Kennwertkatalog
 
 Der Katalog ist eine eigene, austauschbare Datei (JSON oder CSV) mit Name, Quelle, Preisstand und
-Baupreisindex. Der zuletzt geladene Katalog bleibt in der Anwendung hinterlegt; übernommene Kennwerte stehen
-mit Quelle im Projekt.
+Baupreisindex. Hinterlegt ist **ein Katalog für das ganze Büro** (gemeinsamer Einstellungsordner); übernommene Kennwerte
+stehen mit Quelle im Projekt. Ein Katalog, der früher nur auf einem Rechner hinterlegt war, zieht beim ersten Start
+einmal um. Gibt es schon einen anderen für das Büro, gilt dieser; der eigene bleibt erhalten und steht in den
+Einstellungen zur Entscheidung.
 
 - **Katalog laden …** – JSON oder CSV
 - **Aus Projektpositionen erstellen** – die Kennwerte eines fertigen Projekts als Katalog für das nächste
@@ -251,8 +257,8 @@ mit Quelle im Projekt.
 - Stammen die Positionen aus mehreren Katalogen, nennen Grundlagen, Druck und Excel alle.
 - **Suchen** nach Kostengruppe oder Bezeichnung; Einträge ankreuzen und **Als Positionen übernehmen**
   (Doppelklick übernimmt einen Eintrag sofort, Enter im Suchfeld bei genau einem Treffer)
-- Ersetzen („Aus Projektpositionen erstellen“) und Entfernen eines hinterlegten Katalogs fragen nach.
-  Fasst der Speicher der App den Katalog nicht, meldet der Dialog das; er gilt dann nur bis zum Schließen.
+- Ersetzen (Laden, „Aus Projektpositionen erstellen“) und Entfernen des hinterlegten Katalogs fragen nach, weil es für
+  das ganze Büro gilt. Lässt sich der Katalog nicht speichern, meldet der Dialog das; er gilt dann nur bis zum Schließen.
 
 CSV aus Excel (Semikolon, Dezimalkomma):
 
@@ -320,8 +326,8 @@ Leistungsverzeichnissen gegenüber; Gruppen ohne LV schreibt sie aus dem Stand f
 - **Excel …**: Standardlayout (Blatt „Kosten“ mit Summenformeln, Beträge centgenau und in ganzen Euro angezeigt, damit die
   Summen denen im Druck gleichen) oder eigene Vorlage mit Platzhaltern wie
   `{{gesamt.brutto}}`, `{{kg300}}` und den Sammlungen `kg`, `kg2`, `position`, `menge`, `stand`, `hinweis` –
-  siehe [Excel-Vorlagen](excel-vorlagen.md#numio-kostenermittlung). Die Vorlage wird im Projekt mitgespeichert,
-  getrennt von denen der anderen Apps.
+  siehe [Excel-Vorlagen](excel-vorlagen.md#numio-kostenermittlung). Die Vorlage wird im Projekt mitgespeichert
+  und gilt sonst für das ganze Büro, getrennt von denen der anderen Apps.
 
 ## Grenzen
 

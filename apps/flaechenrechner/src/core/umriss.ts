@@ -1,3 +1,4 @@
+import { zahlText } from '@core/format';
 import type { Point } from '@core/geometry';
 import { distanceToEdges, polygonArea } from '@core/geometry';
 import type { OutlineShape, RoomShape, Storey } from '@core/model';
@@ -8,7 +9,7 @@ import { areaMP, erweitern, intersectMP, polygoneOf, unionAll } from '@core/poly
  * „Näherung“, weil ungleiche Wanddicken oder Dämmung BGF, BRI und damit die Gebühr verfälschen.
  */
 
-const z = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+const z = (v: number) => zahlText(v, 3, 2);
 
 export function naeherungsVermerk(wanddicke: number): string {
   return `Näherung: Umriss aus Räumen + Wanddicke ${z(wanddicke)} m – bei ungleichen Wanddicken oder Dämmung weichen BGF, BRI und Gebühr ab`;

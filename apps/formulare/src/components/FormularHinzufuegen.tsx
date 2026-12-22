@@ -4,13 +4,14 @@ import { anzeigeName } from '../antrag';
 import type { Vorlage } from '../antragStore';
 import { useAntrag } from '../antragStore';
 import { useFormulare } from '../store';
-import { Symbol } from '@core/ui/Symbol';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { ListenEintrag } from '@core/ui/ListenEintrag';
 import { Modal } from '@core/ui/Dialog';
+import { datumText } from '@core/datum';
 
 /** Offener Dialog „Formular hinzufügen“ */
 export const useHinzufuegenDialog = create<{ offen: boolean; setOffen: (o: boolean) => void }>((set) => ({ offen: false, setOffen: (offen) => set({ offen }) }));
 
-const datum = (ms: number) => (ms ? new Date(ms).toLocaleDateString('de-DE') : '');
 
 /**
  * Formular ins Projekt aufnehmen: Auswahl aus dem Vorlagenordner (Einstellungen › Pfade und Benennung) und den
@@ -59,33 +60,28 @@ export function FormularHinzufuegenDialog({ onClose }: { onClose: () => void }) 
         Eingaben.{!vorlagenordner && ' Leere Vorlagen lassen sich unter Datei › Einstellungen › Pfade und Benennung als Vorlagenordner angeben.'}
       </p>
       <input type="search" placeholder="Formular suchen …" value={suche} onChange={(e) => setSuche(e.target.value)} aria-label="Formular suchen" />
-      <div className="fh-liste" role="listbox" aria-label="Verfügbare Formulare">
-        {!vorlagen && <p className="muted small-text">Formulare werden gesucht …</p>}
-        {vorlagen && !liste.length && <p className="muted small-text">Keine passenden Formulare gefunden.</p>}
-        {liste.map((v) => (
-          <button
-            key={`${v.root}|${v.pfad}`}
-            role="option"
-            aria-selected={wahl === v}
-            className={`fh-zeile${wahl === v ? ' aktiv' : ''}`}
-            onClick={() => setWahl(v)}
-            onDoubleClick={() => {
-              setWahl(v);
-              void los(v);
-            }}
-          >
-            <Symbol name="formular" />
-            <span className="fh-text">
-              <strong>{v.name}</strong>
-              <span className="muted small-text">
-                {v.datei} · {v.herkunft}
-                {v.geaendert ? ` · ${datum(v.geaendert)}` : ''}
-              </span>
-            </span>
-            {vorhanden.has(v.name.toLowerCase()) && <span className="marke fh-da">schon im Projekt</span>}
-          </button>
-        ))}
-      </div>
+      {!vorlagen && <p className="muted small-text">Formulare werden gesucht …</p>}
+      {vorlagen && !liste.length && <Leerzustand klein>Keine passenden Formulare gefunden.</Leerzustand>}
+      {!!liste.length && (
+        <ul className="list fh-liste" aria-label="Verfügbare Formulare">
+          {liste.map((v) => (
+            <ListenEintrag
+              key={`${v.root}|${v.pfad}`}
+              aktiv={wahl === v}
+              onWahl={() => setWahl(v)}
+              onDoppelklick={() => {
+                setWahl(v);
+                void los(v);
+              }}
+              symbol="formular"
+              zusatz={`${v.datei} · ${v.herkunft}${v.geaendert ? ` · ${datumText(v.geaendert)}` : ''}`}
+              rechts={vorhanden.has(v.name.toLowerCase()) && <span className="marke">schon im Projekt</span>}
+            >
+              {v.name}
+            </ListenEintrag>
+          ))}
+        </ul>
+      )}
       {umfangDa && (
         <label className="ex-hinweis small-text">
           <input type="checkbox" checked={inUmfang} onChange={(e) => setInUmfang(e.target.checked)} /> in den Antragsumfang aufnehmen

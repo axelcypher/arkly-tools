@@ -989,11 +989,11 @@ describe('Datei → Exportieren', () => {
     act(() => datei().click());
     const gesperrt = punkte().find((p) => p.textContent?.startsWith('Exportieren'))!;
     expect(gesperrt.getAttribute('aria-disabled')).toBe('true');
-    expect(gesperrt.textContent).toContain('Erst einen Ordner prüfen');
+    expect(gesperrt.textContent).toContain('Erst Ordner prüfen');
     schliessen();
     // ohne aktives Projekt ist „Ordner prüfen“ gesperrt – mit Grund
     expect(knopf(host, 'Ordner prüfen').getAttribute('aria-disabled')).toBe('true');
-    expect(knopf(host, 'Ordner prüfen').title).toBe('Ordner prüfen: erst ein Projekt öffnen');
+    expect(knopf(host, 'Ordner prüfen').title).toBe('Ordner prüfen: Erst Projekt öffnen');
     await projektKarte(host, 'Kita');
     act(() => knopf(host, 'Ordner prüfen').click());
     await warten();
@@ -1006,5 +1006,47 @@ describe('Datei → Exportieren', () => {
     const csv = punkte().find((p) => p.textContent?.trim() === 'CSV …')!;
     expect(csv.title).toBe('Übersicht aller Projekte als CSV-Datei speichern');
     schliessen();
+  });
+});
+
+describe('Kopfleiste wie in allen Apps', () => {
+  const taste = (key: string) => {
+    const e = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => void document.body.dispatchEvent(e));
+    return e;
+  };
+
+  it('Datei-Menü mit den festen Punkten; Strg+N öffnet den Assistenten, Strg+O die Projektübersicht', async () => {
+    await desktopMitProjekt();
+    const host = render();
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')].find((b) => b.textContent?.trim() === 'Datei')!.click());
+    const punkte = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')].map((p) => p.textContent);
+    expect(punkte.map((p) => p?.replace(/Strg.*|Erst.*/, ''))).toEqual(['Neu', 'Öffnen …', 'Anderen Ordner öffnen …', 'Exportieren', 'Einstellungen …']);
+    act(() => void document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(taste('n').defaultPrevented).toBe(true);
+    expect(host.querySelector<HTMLElement>('[data-ansicht="start"]')!.hidden).toBe(true);
+    expect(document.title).toContain('Neues Projekt – ATLAS');
+    taste('o');
+    expect(host.querySelector<HTMLElement>('[data-ansicht="start"]')!.hidden).toBe(false);
+    expect(document.title).toBe('ATLAS');
+  });
+
+  it('ungespeicherter Text der Ordnerliste: Punkt im Fenstertitel, Rückfrage beim Verlassen, Strg+S übernimmt ihn', async () => {
+    const host = render();
+    const verlassen = () => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(verlassen()).toBe(false);
+    const alt = ordnerAlsText(useOrdner.getState().struktur.ordner);
+    act(() => useOrdner.getState().setOrdnerEntwurf({ text: `${alt}\n98_Kürzel`, basis: alt }));
+    expect(document.title).toBe('• ATLAS');
+    expect(verlassen()).toBe(true);
+    expect(taste('s').defaultPrevented).toBe(true);
+    for (let i = 0; i < 5; i++) await warten();
+    expect(useOrdner.getState().struktur.ordner.at(-1)?.pfad).toBe('98_Kürzel');
+    expect(document.title).toBe('ATLAS');
+    expect(host.isConnected).toBe(true);
   });
 });

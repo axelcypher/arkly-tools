@@ -1,3 +1,6 @@
+import { datumZeit } from '@core/datum';
+import { dateigroesse } from '@core/format';
+import { zeigeHinweis } from '@core/ui/Hinweis';
 import { Karte } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
 import { useCallback, useEffect, useState } from 'react';
@@ -5,23 +8,21 @@ import { bestaetigen, fehlerText, frageText, meldung } from '@core/ui/Rueckfrage
 import { ordnerWaehlen } from '@core/platform/projektordner';
 import type { OrdnerEintrag } from '@core/projektdatei';
 import { ablageNachtragen, mailEntwurf, rechnungsDateiname, scanAblegen, auftragsordner, TeilweiseAbgelegt } from '../../abrechnung/ablauf';
+import { regexText } from '@core/namensschema';
 import { dateinameSicher } from '../../abrechnung/benennung';
 import { gewerkZweistellig } from '../../abrechnung/gewerk';
-import { euro } from '../../abrechnung/pruefung';
+import { datumDE, euro } from '../../anzeige';
 import type { AvaProjekt, RechnungsDatensatz } from '../../avaDaten';
+import { vollerPfad } from '../../dateien';
 import { gewerkOrdner, useAva, schreibend } from '../../store';
-import { datumKurz } from '../eingaben';
 import { PdfVorschau } from '../PdfVorschau';
 import { RechnungPruefen } from './RechnungPruefen';
 import { listenTaste } from '../tastatur';
 
-const regexText = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-const zeit = (ms: number) => (ms ? new Date(ms).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
 
 /**
  * Rechnungseingang: die frischen Scans aus dem Scanordner (neueste zuerst) mit Vorschau und die erfassten
- * Rechnungen, die noch keine Datei haben. „Zuordnen & ablegen“ benennt den Scan nach dem Muster und verschiebt
+ * Rechnungen, die noch keine Datei haben. „Zuordnen und ablegen“ benennt den Scan nach dem Muster und verschiebt
  * ihn in den Auftragsordner des Gewerks; danach lässt sich der Mailentwurf an den Zahler öffnen.
  */
 export function Eingang() {
@@ -113,7 +114,16 @@ export function Eingang() {
       await laden();
       await useAva.getState().neuLaden();
       const abgelegt = r.ava.rechnungen.find((x) => x.id === d.id)!;
-      if (await bestaetigen('Abgelegt', `${r.pfad}${r.warnung ? `\n\nHinweis: ${r.warnung}` : ''}\n\nMailentwurf an den Zahler öffnen?`, 'Mail öffnen')) await mail(abgelegt);
+      // abgelegt, aber der Scan liegt noch im Scanordner: bleibt als Warnung stehen – sonst wird er noch einmal erfasst
+      if (r.warnung)
+        zeigeHinweis({
+          id: 'scan-rest',
+          art: 'warnung',
+          text: `Rechnung abgelegt, aber der Scan „${scan}“ liegt noch im Scanordner – bitte dort von Hand löschen, sonst steht er weiter unter „Scans“. ${r.warnung}`,
+          pfad: ordner,
+          aktionen: [{ text: 'Scanordner öffnen', aktion: () => fs.oeffnen(ordner), schliesst: true }],
+        });
+      if (await bestaetigen('Abgelegt', `${r.pfad}\n\nMailentwurf an den Zahler öffnen?`, 'Mail öffnen')) await mail(abgelegt);
     } catch (x) {
       if (x instanceof TeilweiseAbgelegt) {
         if (await bestaetigen('Projektdatei nicht gespeichert', `${x.message}\n\nDie Ablage jetzt erneut in der Projektdatei eintragen?`, 'Erneut eintragen')) {
@@ -194,10 +204,10 @@ export function Eingang() {
                 onClick={() => setGewaehlt(s.pfad)}
                 onKeyDown={(x) => listenTaste(x, scans, i, (y) => setGewaehlt(y.pfad))}
                 title="Doppelklick öffnet den Scan"
-                onDoubleClick={() => void fs.oeffnen(`${ordner.replace(/[\\/]+$/, '')}${ordner.includes('\\') ? '\\' : '/'}${s.pfad}`)}>
+                onDoubleClick={() => void fs.oeffnen(vollerPfad(ordner, s.pfad))}>
                 <div>{s.pfad}</div>
                 <span className="muted small-text">
-                  {zeit(s.geaendert ?? 0)} · {Math.round(s.groesse / 1024)} KB
+                  {s.geaendert ? datumZeit(s.geaendert) : ''} · {dateigroesse(s.groesse)}
                 </span>
               </li>
             ))}
@@ -220,7 +230,7 @@ export function Eingang() {
             </button>
           </div>
           {hinweis && (
-            <div className="ava-ok small-text" role="status">
+            <div className="meldung ok" role="status">
               {hinweis}
             </div>
           )}
@@ -240,7 +250,7 @@ export function Eingang() {
                   <strong>Nr. {String(r.nr)}</strong> {gewerkZweistellig(r.gewerk)} {r.firma} {r.art} {r.lfd ?? ''}
                 </div>
                 <span className="muted small-text">
-                  {datumKurz(r.rechnungsdatum)} · {euro(r.betrag)}
+                  {datumDE(r.rechnungsdatum)} · {euro(r.betrag)}
                 </span>
               </li>
             ))}
@@ -248,7 +258,7 @@ export function Eingang() {
           </ul>
           {(!d || !scan) && offene.length > 0 && (
             <p className="ava-eingang-hinweis">
-              {!scan ? 'Links einen Scan wählen' : 'Oben die Rechnung wählen, zu der der Scan gehört'}, dann „Zuordnen & ablegen“.
+              {!scan ? 'Links einen Scan wählen' : 'Oben die Rechnung wählen, zu der der Scan gehört'}, dann „Zuordnen und ablegen“.
             </p>
           )}
           {d && scan && (
@@ -260,7 +270,7 @@ export function Eingang() {
                 <input type="checkbox" checked={deckblatt} onChange={(x) => setDeckblatt(x.target.checked)} disabled={!/\.pdf$/i.test(scan)} /> Deckblatt digital voranstellen
               </label>
               <button className="primary" disabled={laeuft} onClick={() => void ablegen()}>
-                {laeuft ? 'Wird abgelegt …' : 'Zuordnen & ablegen …'}
+                {laeuft ? 'Wird abgelegt …' : 'Zuordnen und ablegen …'}
               </button>
             </div>
           )}

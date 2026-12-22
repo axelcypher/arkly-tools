@@ -1,12 +1,12 @@
 import { Symbol } from '@core/ui/Symbol';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useMemo } from 'react';
 import { computeProject, computeStorey, effektiveWofl, raumBodenVersatz, raumUmAbzug, unterbau } from '@core/calc';
 import { fmt2 } from '@core/format';
 import { isSelfIntersecting, perimeter } from '@core/geometry';
 import type { AbzugArt, Nutzungsgruppe, OutlineShape, Raumumschliessung, RoomShape, Shape, WoflKategorie } from '@core/model';
 import { istDachgeschoss, istKellergeschoss, shapeArea, storeyElevations } from '@core/model';
 import { ABZUG_ARTEN, AUSSERHALB_BGF_HINWEIS, NUTZUNGSGRUPPEN, UMSCHLIESSUNG, WOFL_HINWEIS, WOFL_KATEGORIEN, raumNutzung, woflFaktor, woflHinweis } from '@core/norms';
-import { mapShape, mapStorey, useActiveStorey, useEditor, useSelectedShape, useSelectedShapes } from '../store/store';
+import { flaechenText, mapShape, mapStorey, useActiveStorey, useEditor, useSelectedShape, useSelectedShapes } from '../store/store';
 import { BackgroundPanel } from './BackgroundPanel';
 import { Pruefliste } from './Pruefliste';
 import { katalogAnwenden, katalogEintrag, nutzungSetzen, useKatalog, wohnungNormalisieren } from '../core/katalog';
@@ -30,6 +30,7 @@ import { wohnflaecheVorschlagen } from '../core/woflVorschlag';
 import { RaumUmschliessungWahl } from './RaumUmschliessungWahl';
 import { FlaechenSpalte, Karte } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
+import { useLokal } from '@core/platform/lokal';
 
 /** Rechte Seitenspalte: oben die Karte der Auswahl bzw. des Geschosses, darunter die Auswertung. */
 export function Properties() {
@@ -63,7 +64,7 @@ function ShapeProperties({ shape }: { shape: Shape }) {
   const storey = useActiveStorey();
   const project = useEditor((s) => s.project);
   const st = useEditor.getState();
-  const upd = (fn: (s: Shape) => Shape) => st.update((p) => mapShape(p, storey.id, shape.id, fn));
+  const upd = (fn: (s: Shape) => Shape) => st.update((p) => mapShape(p, storey.id, shape.id, fn), shape.kind === 'room' ? 'Raum ändern' : 'BGF-Umriss ändern');
 
   const area = shapeArea(shape);
   const selfX = isSelfIntersecting(shape.points);
@@ -85,7 +86,7 @@ function ShapeProperties({ shape }: { shape: Shape }) {
         <button
           className="small danger"
           onClick={() => {
-            st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: s.shapes.filter((x) => x.id !== shape.id) })));
+            st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: s.shapes.filter((x) => x.id !== shape.id) })), shape.kind === 'room' ? 'Raum löschen' : 'BGF-Umriss löschen');
             st.select(null);
           }}
         >
@@ -301,7 +302,7 @@ function ShapeProperties({ shape }: { shape: Shape }) {
 
       <details className="points-editor">
         <summary>Eckpunkte ({shape.points.length})</summary>
-        <table>
+        <table className="summary-table felder">
           <thead>
             <tr>
               <th>#</th>
@@ -360,7 +361,7 @@ function MultiProperties({ shapes }: { shapes: Shape[] }) {
   const storey = useActiveStorey();
   const st = useEditor.getState();
   const ids = new Set(shapes.map((s) => s.id));
-  const updAll = (fn: (s: Shape) => Shape) => st.update((p) => mapStorey(p, storey.id, (x) => ({ ...x, shapes: x.shapes.map((sh) => (ids.has(sh.id) ? fn(sh) : sh)) })));
+  const updAll = (fn: (s: Shape) => Shape) => st.update((p) => mapStorey(p, storey.id, (x) => ({ ...x, shapes: x.shapes.map((sh) => (ids.has(sh.id) ? fn(sh) : sh)) })), flaechenText(shapes.length, 'ändern'));
   const rooms = shapes.filter((s) => s.kind === 'room');
   const outlines = shapes.filter((s) => s.kind === 'outline');
   const summe = (list: Shape[]) => list.reduce((a, s) => a + shapeArea(s) * (s.subtract ? -1 : 1), 0);
@@ -404,7 +405,7 @@ function MultiProperties({ shapes }: { shapes: Shape[] }) {
         <button
           className="small danger"
           onClick={() => {
-            st.update((p) => mapStorey(p, storey.id, (x) => ({ ...x, shapes: x.shapes.filter((sh) => !ids.has(sh.id)) })));
+            st.update((p) => mapStorey(p, storey.id, (x) => ({ ...x, shapes: x.shapes.filter((sh) => !ids.has(sh.id)) })), flaechenText(shapes.length, 'löschen'));
             st.select(null);
           }}
         >
@@ -566,7 +567,7 @@ function StoreyProperties() {
   const storey = useActiveStorey();
   const project = useEditor((s) => s.project);
   const st = useEditor.getState();
-  const upd = (fn: Parameters<typeof mapStorey>[2]) => st.update((p) => mapStorey(p, storey.id, fn));
+  const upd = (fn: Parameters<typeof mapStorey>[2]) => st.update((p) => mapStorey(p, storey.id, fn), 'Geschoss ändern');
   const elev = storeyElevations(project);
   const e0 = elev[project.storeys.indexOf(storey)] ?? 0;
   const istUnterstes = !elev.some((e, i) => e < e0 - 1e-6 && project.storeys[i].shapes.some((x) => x.kind === 'outline'));
@@ -718,7 +719,7 @@ function RaumNummern() {
     const s = p.storeys.find((x) => x.id === storey.id);
     if (!s) return;
     const r = raeumeNeuNummerieren(p, s, reihenfolge);
-    if (r.geaendert) st.update((q) => mapStorey(q, storey.id, () => r.storey));
+    if (r.geaendert) st.update((q) => mapStorey(q, storey.id, () => r.storey), 'Räume nummerieren');
     else void meldung('Neu nummerieren', 'Alle Räume tragen schon diese Nummern.');
   };
   return (
@@ -749,7 +750,7 @@ function RaumNummern() {
 }
 
 function upd(st: ReturnType<typeof useEditor.getState>, storeyId: string, fn: Parameters<typeof mapStorey>[2]) {
-  st.update((p) => mapStorey(p, storeyId, fn));
+  st.update((p) => mapStorey(p, storeyId, fn), 'Geschoss ändern');
 }
 
 function Summary() {
@@ -771,15 +772,10 @@ function Summary() {
     ['WoFl', sr.wofl, pr.total.wofl, 'm²'],
   ];
 
-  const [offen, setOffen] = useState(auswertungOffenStart);
-  const umschalten = () => {
-    setOffen(!offen);
-    try {
-      localStorage.setItem(AUSWERTUNG_KEY, offen ? '0' : '1');
-    } catch {
-      // ohne Speicher: Zustand gilt nur bis zum Neuladen
-    }
-  };
+  // gemerkter Zustand (1 = ausgeklappt), sonst nach der Fensterhöhe: unter 800 px nur die Kurzfassung
+  const [gemerkt, setGemerkt] = useLokal<0 | 1 | null>(AUSWERTUNG_KEY, (roh) => (roh === 0 || roh === 1 ? roh : null));
+  const offen = gemerkt === null ? window.innerHeight >= 800 : gemerkt === 1;
+  const umschalten = () => setGemerkt(offen ? 0 : 1);
   const mehrere = project.storeys.length > 1;
 
   return (
@@ -853,17 +849,6 @@ function Summary() {
 }
 
 const AUSWERTUNG_KEY = 'arch-flaechen-tool:auswertung-offen';
-
-/** Auswertung ausgeklappt? Gemerkter Zustand, sonst nach der Fensterhöhe (unter 800 px nur die Kurzfassung) */
-function auswertungOffenStart(): boolean {
-  try {
-    const v = localStorage.getItem(AUSWERTUNG_KEY);
-    if (v === '1' || v === '0') return v === '1';
-  } catch {
-    // kein Speicher: nach der Fensterhöhe
-  }
-  return typeof window !== 'undefined' && window.innerHeight >= 800;
-}
 
 /** Raumumschließung eines Raums: automatisch aus dem Umriss, in dem er liegt, oder von Hand (FR-02) */
 function RaumUmschliessung({ shape, upd }: { shape: RoomShape; upd: (fn: (s: Shape) => Shape) => void }) {
@@ -1054,7 +1039,7 @@ function UmrissAusRaeumen() {
     const polys = umrissAusRaeumen(raeume, d);
     if (!polys.length) return;
     const neu = polys.map((pts, i) => ({ ...createOutline(pts, polys.length > 1 ? `BGF ${i + 1}` : 'BGF'), bemerkung: naeherungsVermerk(d), pruefen: true }));
-    st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...neu, ...s.shapes] })));
+    st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...neu, ...s.shapes] })), 'BGF-Umriss anlegen');
   };
   return (
     <div className="button-row">
@@ -1079,7 +1064,7 @@ export function UmrissUebernehmen() {
         title="Kopiert nur die Umrissgeometrie (ohne Dach, Körperhöhe, Höhenversatz, Umschließung) und markiert sie zum Prüfen"
         onClick={() => {
           const neu = umrisseUebernehmen(unten);
-          useEditor.getState().update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...neu, ...s.shapes] })));
+          useEditor.getState().update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...neu, ...s.shapes] })), 'BGF-Umriss anlegen');
           useEditor.getState().setView({ showGhost: true });
         }}
       >

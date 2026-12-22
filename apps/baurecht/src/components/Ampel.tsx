@@ -43,7 +43,7 @@ export const AMPEL_ERKLAERUNG: Record<Ampel, string> = {
 };
 
 /** Klasse des Statuspunkts (Designsystem) je Ampel */
-export const STATUSPUNKT: Record<Ampel, string> = { rot: 'fehler', gelb: 'warnung', gruen: 'ok' };
+export const STATUSPUNKT: Record<Ampel, 'fehler' | 'warnung' | 'ok'> = { rot: 'fehler', gelb: 'warnung', gruen: 'ok' };
 
 /** Ampel als Punkt mit Wort */
 export function AmpelMarke({ ampel, klein = false, ohneText = false, vonHand = false }: { ampel: Ampel; klein?: boolean; ohneText?: boolean; vonHand?: boolean }) {

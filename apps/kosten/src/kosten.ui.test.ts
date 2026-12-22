@@ -7,7 +7,8 @@ import { createProject } from '@core/model';
 import { App } from './App';
 import { KatalogDialog } from './components/KatalogDialog';
 import { KostenDruck } from './components/KostenDruck';
-import { leseKatalog, katalogSpeichern } from './katalog';
+import { leseKatalog } from './katalog';
+import { katalogHinterlegen } from './katalogSpeicher';
 import { setKosten, useKosten } from './store';
 import { projekt, projektMitAnbau, projektMitKosten } from './testdaten';
 import { einstiegsAktionen, farbschemaWechseln, stammdatenAendern } from '@core/ui/rauchtest';
@@ -30,7 +31,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = '';
-  katalogSpeichern(null);
+  localStorage.clear();
 });
 
 /** Eingabe wie von Hand: Wert setzen und das Feld verlassen (die Felder übernehmen bei Fokusverlust) */
@@ -80,7 +81,7 @@ describe('NUMIO', () => {
     // nichts zu speichern: „Speichern“ gesperrt, mit Grund
     const speichern = host.querySelector<HTMLButtonElement>('[data-eintrag="speichern"] button')!;
     expect(speichern.disabled).toBe(true);
-    expect(speichern.title).toBe('Erst ein Projekt öffnen oder neu beginnen');
+    expect(speichern.title).toBe('Erst Projekt öffnen oder neu beginnen');
   });
 
   it('Werkzeugleiste: Datei | Speichern | Verlauf | Ansicht … Exportieren, Drucken; seltene Dateibefehle im Menü „Datei“', () => {
@@ -103,8 +104,18 @@ describe('NUMIO', () => {
     // Menü „Datei“: Neu, Öffnen …, Trenner, IFC aktualisieren … (im Browser ohne „Speichern unter …“)
     act(() => knopf(leiste, 'Datei').click());
     const punkte = [...document.querySelectorAll<HTMLElement>('[role="menu"] > [role]')].map((p) => (p.getAttribute('role') === 'separator' ? '—' : p.textContent));
-    expect(punkte).toEqual(['Neu', expect.stringContaining('Öffnen …'), '—', expect.stringContaining('IFC aktualisieren …'), '—', expect.stringContaining('Exportieren'), '—', expect.stringContaining('Einstellungen …')]);
-    expect(document.querySelector('[role="menu"] [aria-keyshortcuts]')?.getAttribute('aria-keyshortcuts')).toBe('Control+O');
+    expect(punkte).toEqual([
+      expect.stringContaining('Neu'),
+      expect.stringContaining('Öffnen …'),
+      '—',
+      expect.stringContaining('IFC aktualisieren …'),
+      '—',
+      expect.stringContaining('Exportieren'),
+      expect.stringContaining('Drucken …'),
+      '—',
+      expect.stringContaining('Einstellungen …'),
+    ]);
+    expect(document.querySelector('[role="menu"] [aria-keyshortcuts]')?.getAttribute('aria-keyshortcuts')).toBe('Control+N');
     // mit Gebäude ist „IFC aktualisieren …“ frei
     const ifc = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((p) => p.textContent?.startsWith('IFC aktualisieren'))!;
     expect(ifc().getAttribute('aria-disabled')).toBeNull();
@@ -114,7 +125,7 @@ describe('NUMIO', () => {
     act(() => useKosten.getState().load(createProject()));
     act(() => knopf(host.querySelector('.toolbar.werkzeugleiste')!, 'Datei').click());
     expect(ifc().getAttribute('aria-disabled')).toBe('true');
-    expect(ifc().textContent).toContain('erst Projekt mit Gebäude oder IFC-Modell öffnen');
+    expect(ifc().textContent).toContain('Erst Gebäude öffnen');
   });
 
   it('Kartenlayout: vier benannte Karten, genau ein Hauptbereich, „?“ gehört nicht zum Namen der Karte', () => {
@@ -207,11 +218,12 @@ describe('NUMIO', () => {
 
   it('druckbare Kostenermittlung mit Übersicht, Positionen, Mengen und Kostenständen', () => {
     useKosten.getState().load(projektMitKosten());
-    const host = render(KostenDruck, { onClose: () => {} });
-    const text = host.textContent ?? '';
+    render(KostenDruck, { onClose: () => {} });
+    // die Druckansicht hängt direkt unter der App
+    const text = document.body.textContent ?? '';
     expect(text).toContain('Kostenschätzung nach DIN 276:2018-12 (LPh 2)');
     expect(text).toContain('Kosten-Test');
-    expect(text).toContain('1.7.2026');
+    expect(text).toContain('01.07.2026');
     expect(text).toContain('Gesamt brutto');
     expect(text).toContain('1.954.575 €');
     expect(text).toContain('2.856 €/m² BGF');
@@ -242,11 +254,14 @@ describe('NUMIO', () => {
     expect(host.textContent).toContain('Katalog laden');
   });
 
-  it('Kennwertkatalog: aus dem Projekt erstellen, Einträge wählen und als Positionen übernehmen', () => {
+  it('Kennwertkatalog: aus dem Projekt erstellen, Einträge wählen und als Positionen übernehmen', async () => {
     useKosten.getState().load(projekt());
-    katalogSpeichern(leseKatalog('# Name: Büro\n# Stand: 1/2026\n# Index: 130\nKG;Bezeichnung;Bezug;Grundlage;von;Mittel;bis\n300;Bauwerk;BGF;;1500;1800;2100\n700;Nebenkosten;%;300+400;;20;', 'k.csv'));
+    await katalogHinterlegen(
+      leseKatalog('# Name: Büro\n# Stand: 1/2026\n# Index: 130\nKG;Bezeichnung;Bezug;Grundlage;von;Mittel;bis\n300;Bauwerk;BGF;;1500;1800;2100\n700;Nebenkosten;%;300+400;;20;', 'k.csv'),
+    );
     let zu = false;
     const host = render(KatalogDialog, { onClose: () => (zu = true) });
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
     expect(host.textContent).toContain('Büro · Stand: 1/2026 · Baupreisindex 130 · 2 Einträge');
     expect(knopf(host, 'Als Positionen übernehmen').disabled).toBe(true);
     act(() => (host.querySelector('thead input[type="checkbox"]') as HTMLInputElement).click());

@@ -91,7 +91,7 @@ function UpdateDialog({ app, dirty, vorInstallation, onClose }: { app: string; d
           {dirty && (
             <p className="warning">
               {vorInstallation
-                ? 'Es gibt ungespeicherte Änderungen. Vor dem Update wird für jede App einzeln gefragt, ob gespeichert werden soll – die Anwendung wird dafür beendet und neu gestartet.'
+                ? 'Es gibt ungespeicherte Änderungen. Vor dem Update wird gefragt, ob sie gespeichert werden sollen – die Anwendung wird dafür beendet und neu gestartet.'
                 : 'Es gibt ungespeicherte Änderungen. Bitte vorher speichern – die Anwendung wird für das Update beendet und neu gestartet.'}
             </p>
           )}

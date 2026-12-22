@@ -8,8 +8,11 @@ import type { MenuePunkt } from '@core/ui/Menue';
 import { Karte } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
 import type { Abschnitt } from '../../lv/modell';
-import { heuteIso, neueId, ozFestGrund, ozVoll } from '../../lv/modell';
-import { euro } from '../../abrechnung/pruefung';
+import { heuteIso } from '@core/datum';
+import { prozentText } from '@core/format';
+import { ohneEndung, sichererName } from '@core/platform/pfade';
+import { neueId, ozFestGrund, ozVoll } from '../../lv/modell';
+import { euro, zahlDE } from '../../anzeige';
 import type { AbrechnungsZeile, Aufmass, AufmassZeile } from '../../abrechnung/aufmass';
 import {
   abrechnung,
@@ -30,7 +33,7 @@ import { aufmassAusGaeb, gaebAufmassLesen, x31Schreiben } from '../../format/gae
 import { ozBreite } from '../lv/LvEditor';
 import { useVorhandeneLvs, VerwaistHinweis } from '../lv/Verwaist';
 import { AnsichtKarte } from '../AnsichtKarte';
-import { DatumEingabe, TextEingabe, zahlDE } from '../eingaben';
+import { DatumField, TextField } from '@core/ui/fields';
 
 const log = logger('aufmass');
 /** Grund für gesperrte Befehle zu einem Abrechnungsstand */
@@ -52,7 +55,6 @@ function datumAus(t: string): string | null {
   return j && x.getFullYear() === j && x.getMonth() === m - 1 && x.getDate() === d ? heuteIso(x) : null;
 }
 
-const prozent = (x: number | null) => (x === null ? '' : `${x > 0 ? '+' : ''}${(x * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`);
 
 /** § 2 Abs. 3 VOB/B, so knapp wie nötig (gilt nur, wenn die VOB/B vereinbart ist) */
 const SCHWELLE_TEXT =
@@ -61,7 +63,7 @@ const PAUSCHAL_TEXT =
   'Pauschale über der LV-Menge aufgemessen (abgerechnet wird höchstens die Pauschale, § 2 Abs. 7 VOB/B – mehr nur mit Nachtrag) bzw. in der Schlussrechnung nicht voll abgerechnet (Teilleistung entfallen? § 8 Abs. 1, § 2 Abs. 4 VOB/B prüfen)';
 
 /**
- * Aufmaß & Abrechnung eines LV: Mengenermittlung fürs LV (Stand 0) und Abrechnungsstände mit Aufmaßzeilen je Position
+ * Aufmaß und Abrechnung eines LV: Mengenermittlung fürs LV (Stand 0) und Abrechnungsstände mit Aufmaßzeilen je Position
  * (Rechenansatz wie „2 × 3,50 × 2,75“, Abzüge mit Minus). Links die Positionen mit LV-Menge, bisher, diesem Stand,
  * gesamt und Abweichung, rechts die Zeilen der gewählten Position. Gespeichert wird in der Projektdatei.
  */
@@ -180,7 +182,7 @@ export function AufmassAnsicht() {
     )
       return;
     // auf dem aktuellen LV rechnen (es kann sich während der Rückfrage nicht geändert haben, aber sicher ist sicher)
-    useAva.getState().lvAendern((l) => mengenUebernehmen(l, a).lv);
+    useAva.getState().lvAendern((l) => mengenUebernehmen(l, a).lv, 'Mengen aus der Mengenermittlung übernommen');
   };
 
   /** ↑/↓ wählen die vorige bzw. nächste sichtbare Position */
@@ -206,7 +208,7 @@ export function AufmassAnsicht() {
   const x31Export = async () => {
     try {
       const daten = x31Schreiben(lv, a, { stand, bezeichnung: standName, datum: standInfo?.datum, projektNummer: projekt.meta.projektcode, projektName: projekt.meta.vorhaben || projekt.name });
-      const name = `${offen.datei.name.replace(/\.(aslv|oalv)$/i, '')} ${standName.replace(/[\\/:*?"<>|]/g, ' ')}.X31`;
+      const name = `${ohneEndung(offen.datei.name)} ${sichererName(standName)}.X31`;
       await saveBinaryFile({ defaultName: name, defaultDir: ordner(), data: daten, filterName: 'GAEB DA XML (X31)', extension: 'X31', moreExtensions: ['x31'], mime: 'application/xml' });
     } catch (e) {
       log.error('X31-Export fehlgeschlagen', e);
@@ -259,7 +261,7 @@ export function AufmassAnsicht() {
       }
       let nr = 0;
       let ergebnis: ReturnType<typeof aufmassAusGaeb> | null = null;
-      const bezeichnung = rechnung?.nr ? `Rechnung ${rechnung.nr}` : g.dp === 89 ? 'Rechnung (GAEB)' : `Aufmaß ${d.name.replace(/\.[^.]+$/, '')}`;
+      const bezeichnung = rechnung?.nr ? `Rechnung ${rechnung.nr}` : g.dp === 89 ? 'Rechnung (GAEB)' : `Aufmaß ${ohneEndung(d.name)}`;
       const ok = await schreiben((x) => {
         nr = ziel === 'ermittlung' ? 0 : Math.max(0, ...x.staende.map((s) => s.nr)) + 1;
         const mitStand = nr ? { ...x, staende: [...x.staende, { nr, bezeichnung, datum: rechnung?.datum ?? g.datum ?? heuteIso() }] } : x;
@@ -353,7 +355,7 @@ export function AufmassAnsicht() {
               {
                 id: 'datum',
                 rang: 3,
-                inhalt: <DatumEingabe wert={standInfo?.datum} onChange={(d) => standAendern({ datum: d })} label="Datum des Aufmaßes" title="Datum des Aufmaßes" />,
+                inhalt: <DatumField value={standInfo?.datum} onChange={(d) => standAendern({ datum: d })} label="Datum des Aufmaßes" title="Datum des Aufmaßes" />,
                 menue: { text: 'Datum des Aufmaßes …', aktion: () => void datumAendern() },
               },
             ]
@@ -533,7 +535,7 @@ export function AufmassAnsicht() {
                       <td className="num">{r.z.ermittelt === null ? '' : zahlDE(r.z.ermittelt, 3)}</td>
                     )}
                     <td className={`num${r.z.ueberSchwelle ? ' ava-ueber' : ''}`} title={r.z.ueberSchwelle ? SCHWELLE_TEXT : undefined}>
-                      {(abrechnen ? r.z.gesamt : r.z.ermittelt !== null) ? prozent(r.z.abweichung) : ''}
+                      {(abrechnen ? r.z.gesamt : r.z.ermittelt !== null) ? prozentText(r.z.abweichung, { anteil: true, vorzeichen: true }) : ''}
                       {r.z.ueberSchwelle && <span className="unsichtbar"> (über 10 %)</span>}
                     </td>
                     {abrechnen && (
@@ -629,7 +631,7 @@ function ZeilenPanel({
             return (
               <tr key={x.id}>
                 <td>
-                  <TextEingabe wert={x.text} onChange={(t) => onAendern(x.id, { text: t || undefined })} label={`Ort oder Bauteil, Zeile ${i + 1}`} />
+                  <TextField value={x.text ?? ''} onChange={(t) => onAendern(x.id, { text: t || undefined })} label={`Ort oder Bauteil, Zeile ${i + 1}`} />
                 </td>
                 <td>
                   <AnsatzFeld zeile={x} fehler={fehler} autoFocus={x.id === neueZeile} nr={i + 1} onAendern={onAendern} />
@@ -687,10 +689,9 @@ function AnsatzFeld({
 }) {
   return (
     <span title={fehler ? 'Keine gültige Rechnung – erlaubt sind Zahlen, + − × * / : und Klammern' : undefined}>
-      <TextEingabe
-        wert={zeile.ansatz}
+      <TextField
+        value={zeile.ansatz}
         onChange={(t) => onAendern(zeile.id, { ansatz: t })}
-        className={fehler ? 'feld-fehler' : ''}
         ungueltig={fehler}
         autoFocus={autoFocus}
         label={`Ansatz, Zeile ${nr}`}
@@ -723,7 +724,7 @@ function OhnePositionPanel({ zeilen, onAendern, onLoeschen }: { zeilen: AufmassZ
               {zeilen.map((x, i) => (
                 <tr key={x.id}>
                   <td>
-                    <TextEingabe wert={x.oz} onChange={(t) => t.trim() && onAendern(x.id, { oz: t.trim() })} label={`OZ der Zeile ${i + 1}`} />
+                    <TextField value={x.oz} onChange={(t) => t.trim() && onAendern(x.id, { oz: t.trim() })} label={`OZ der Zeile ${i + 1}`} />
                   </td>
                   <td title={x.text}>{x.ansatz}</td>
                   <td>

@@ -11,6 +11,7 @@
  * Nummer im Gewerkblatt, Rechnung ohne PDF, PDF ohne Eintrag …), steht als Hinweis daneben – nie blockierend.
  */
 
+import { zahlText } from '@core/format';
 import type { RechnungsDatensatz } from '../avaDaten';
 import type { Gewerk, RechnungsDatei } from '../projekt';
 import type { Rechnungsart } from './benennung';
@@ -139,7 +140,7 @@ export function gewerkAbrechnung(gewerk: string, kk: Kostenkontrolle | null, g: 
   const summeListe = liste.reduce((s, r) => s + (r.betrag ?? 0), 0);
   if (blatt && liste.length && kostenfeststellung !== null && !gleich(summeListe, kostenfeststellung)) {
     const diff = kostenfeststellung - summeListe;
-    hinweise.push(`Kostenfeststellung im Gewerkblatt ${diff > 0 ? 'höher' : 'niedriger'} als die Summe der Rechnungsliste (${Math.abs(diff).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €).`);
+    hinweise.push(`Kostenfeststellung im Gewerkblatt ${diff > 0 ? 'höher' : 'niedriger'} als die Summe der Rechnungsliste (${zahlText(Math.abs(diff))} €).`);
   }
   return {
     gewerk,

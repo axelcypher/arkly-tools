@@ -49,6 +49,7 @@ describe('FABRIO: Speicherort der Einstellungen', () => {
     legeAn(`${BASIS}/allgemein.json`, { buero: 'Muster Architekten' });
     const { konfig } = await laden();
     await konfig.allgemeinLaden();
+    await (await import('./buero')).bueroStandLaden();
     const { VORGABE } = await import('./einstellungen');
     const { deckblattDaten } = await import('./abrechnung/ablauf');
     const { createProject } = await import('@core/model');

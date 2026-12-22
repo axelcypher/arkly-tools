@@ -7,7 +7,7 @@ import type { Beteiligter } from '../../avaDaten';
 import { gewerkZweistellig } from '../../abrechnung/gewerk';
 import { neueId } from '../../lv/modell';
 import { useAva } from '../../store';
-import { TextEingabe } from '../eingaben';
+import { TextField } from '@core/ui/fields';
 import { speichern } from './gemeinsam';
 
 /** Beteiligte des Projekts: Bauherr, Planer, Firmen – mit Kontakt (für Protokolle, Mails, Mängelanzeigen) */
@@ -80,19 +80,19 @@ export function Beteiligte() {
             return (
             <tr key={b.id}>
               <td>
-                <TextEingabe wert={b.rolle} onChange={(rolle) => setze(b.id, { rolle })} label={`Rolle ${wer}`} autoFocus={b.id === neuerEintrag} />
+                <TextField value={b.rolle} onChange={(rolle) => setze(b.id, { rolle })} label={`Rolle ${wer}`} autoFocus={b.id === neuerEintrag} />
               </td>
               <td>
-                <TextEingabe wert={b.firma} onChange={(firma) => setze(b.id, { firma })} label={`Firma ${wer}`} />
+                <TextField value={b.firma ?? ''} onChange={(firma) => setze(b.id, { firma })} label={`Firma ${wer}`} />
               </td>
               <td>
-                <TextEingabe wert={b.name} onChange={(name) => setze(b.id, { name })} label={`Name ${wer}`} />
+                <TextField value={b.name ?? ''} onChange={(name) => setze(b.id, { name })} label={`Name ${wer}`} />
               </td>
               <td>
-                <TextEingabe wert={b.email} onChange={(email) => setze(b.id, { email })} label={`E-Mail ${wer}`} />
+                <TextField value={b.email ?? ''} onChange={(email) => setze(b.id, { email })} label={`E-Mail ${wer}`} />
               </td>
               <td>
-                <TextEingabe wert={b.telefon} onChange={(telefon) => setze(b.id, { telefon })} label={`Telefon ${wer}`} />
+                <TextField value={b.telefon ?? ''} onChange={(telefon) => setze(b.id, { telefon })} label={`Telefon ${wer}`} />
               </td>
               <td>{b.gewerk ? gewerkZweistellig(b.gewerk) : ''}</td>
               <td>
@@ -122,7 +122,7 @@ export function Beteiligte() {
       <div className="feldraster">
         <label className="field">
           <span className="field-label">Rechnungen zahlt (E-Mail, Vorgabe für alle Gewerke)</span>
-          <TextEingabe wert={projekt.ava.zahler} onChange={(zahler) => void speichern((a) => ({ ...a, zahler: zahler || undefined }))} />
+          <TextField value={projekt.ava.zahler ?? ''} onChange={(zahler) => void speichern((a) => ({ ...a, zahler: zahler || undefined }))} />
           <span className="field-hint">leer = E-Mail des Bauherrn aus den Stammdaten</span>
         </label>
       </div>

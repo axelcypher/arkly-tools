@@ -97,7 +97,7 @@ describe('Kartenlayout (docs/design.md „Fläche und Karten“)', () => {
     expect(lv.getAttribute('title')).toMatch(/^Leistungsverzeichnis: /);
     expect(lv.querySelector('.lang')?.textContent).toBe('Leistungsverzeichnis');
     expect(lv.querySelector('.kurz[aria-hidden="true"]')?.textContent).toBe('LV');
-    expect(document.getElementById('ava-tab-angebote')?.getAttribute('aria-label')).toBe('Angebote & Preisspiegel');
+    expect(document.getElementById('ava-tab-angebote')?.getAttribute('aria-label')).toBe('Angebote und Preisspiegel');
   });
 
   it('Tabwechsel per Klick: der neue Tab hat den Fokus, das Tabpanel gehört zu ihm', async () => {
@@ -224,6 +224,6 @@ describe('Kartenlayout (docs/design.md „Fläche und Karten“)', () => {
     // alle App-Regeln auf .summary-table hängen an .ava-flaeche (der Druck liegt als Portal außerhalb)
     const ohneKommentare = css.replace(/\/\*[\s\S]*?\*\//g, '');
     for (const m of ohneKommentare.matchAll(/([^{}]+)\{/g))
-      for (const sel of selektoren(m[1].replace(/\s+/g, ' '))) if (sel.includes('.summary-table') && !sel.trim().startsWith('@')) expect(sel.trim()).toMatch(/^\.ava-(flaeche|spiegel-druck|druck)\b/);
+      for (const sel of selektoren(m[1].replace(/\s+/g, ' '))) if (sel.includes('.summary-table') && !sel.trim().startsWith('@')) expect(sel.trim()).toMatch(/^\.(ava-flaeche|ava-spiegel-druck|druckansicht)\b/);
   });
 });

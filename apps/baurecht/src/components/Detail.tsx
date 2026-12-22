@@ -319,7 +319,7 @@ export function Detail({ stand }: { stand: Pruefstand }) {
               {/^Nicht gesichert: Planungsrecht/.test(g) && (
                 <>
                   {' '}
-                  <button type="button" className="small br-link" onClick={() => useBaurecht.getState().fokusSetzen('merkmal:Planungsrecht:bestaetigen')}>
+                  <button type="button" className="link" onClick={() => useBaurecht.getState().fokusSetzen('merkmal:Planungsrecht:bestaetigen')}>
                     Zum Bestätigen
                   </button>
                 </>
@@ -345,7 +345,7 @@ export function Detail({ stand }: { stand: Pruefstand }) {
               <button
                 key={o}
                 type="button"
-                className="br-chip-knopf"
+                className="marke info br-chip-knopf"
                 onClick={() => (o.startsWith('paragraf:') ? zuParagraf(o.slice(9)) : useBaurecht.getState().fokusSetzen(o))}
                 title={o.startsWith('paragraf:') ? 'zum Paragrafen' : 'zur Angabe'}
               >
@@ -363,7 +363,7 @@ export function Detail({ stand }: { stand: Pruefstand }) {
             {p.offen
               .filter((o) => o.startsWith('paragraf:'))
               .map((o) => (
-                <button key={o} type="button" className="br-chip-knopf" onClick={() => zuParagraf(o.slice(9))} title="zum Paragrafen">
+                <button key={o} type="button" className="marke info br-chip-knopf" onClick={() => zuParagraf(o.slice(9))} title="zum Paragrafen">
                   {nb(offenText(o, ctx))}
                 </button>
               ))}
@@ -376,7 +376,7 @@ export function Detail({ stand }: { stand: Pruefstand }) {
           <div className="br-chips">
             {p.unsicher.map((o) => (
               // auch ein anderer Paragraf kann der unsichere Teil sein (Verweis auf eine Festlegung von Hand)
-              <button key={o} type="button" className="br-chip-knopf" onClick={() => (o.startsWith('paragraf:') ? zuParagraf(o.slice(9)) : useBaurecht.getState().fokusSetzen(o))}>
+              <button key={o} type="button" className="marke info br-chip-knopf" onClick={() => (o.startsWith('paragraf:') ? zuParagraf(o.slice(9)) : useBaurecht.getState().fokusSetzen(o))}>
                 {nb(offenText(o, ctx))}
               </button>
             ))}
@@ -389,7 +389,7 @@ export function Detail({ stand }: { stand: Pruefstand }) {
           <p className="br-leise">Zusammen mit anderen Normen beantwortet dieser Paragraf diese Fragen:</p>
           <div className="br-chips">
             {zusammenhaenge.map((e) => (
-              <button key={e.id} type="button" className="br-chip-knopf" onClick={() => useBaurecht.getState().zusammenhangZeigen(e.id)} aria-haspopup="dialog">
+              <button key={e.id} type="button" className="marke info br-chip-knopf" onClick={() => useBaurecht.getState().zusammenhangZeigen(e.id)} aria-haspopup="dialog">
                 {nb(e.z.frage)}
               </button>
             ))}
@@ -406,7 +406,7 @@ export function Detail({ stand }: { stand: Pruefstand }) {
             <ul className="br-verweise">
               {p.verweise.map((v) => (
                 <li key={v}>
-                  <button type="button" className="br-link" onClick={() => zuParagraf(v)}>
+                  <button type="button" className="link" onClick={() => zuParagraf(v)}>
                     {nb(ctx.paragraf?.(v) ?? v)}
                   </button>
                 </li>

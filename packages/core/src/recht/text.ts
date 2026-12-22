@@ -3,6 +3,7 @@
  * Gemeinsam für alle Quellen – damit dieselbe Fassung, egal woher, dieselben Prüfsummen ergibt.
  */
 
+import { zeichenAus } from '../dokumente/xml';
 import type { Paragraf } from './index';
 import type { Aenderungen } from './typen';
 
@@ -42,8 +43,8 @@ const ENTITAETEN: Record<string, string> = {
 /** HTML-/XML-Entitäten auflösen */
 export function entschluesseln(s: string): string {
   return s
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d+);/g, (_, n: string) => zeichenAus(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => zeichenAus(parseInt(n, 16)))
     .replace(/&([a-z0-9]+);/gi, (g, n: string) => ENTITAETEN[n] ?? ENTITAETEN[n.toLowerCase()] ?? g);
 }
 

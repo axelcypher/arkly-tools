@@ -7,6 +7,7 @@ import { HINWEISARTEN } from './pruefung';
 import type { Thema } from './kern';
 import type { Art, Beispiel, EinzelwertGruppe, Feld, PlatzhalterSchema, Sammlung } from './schema';
 import { ARTEN, NUTZBAR, ORTE, passt, sammlungen } from './schema';
+import { colLetter } from './template';
 
 /**
  * Platzhalter-Referenz im Excel-Dialog: durchsuchbar, links die Gruppen (Syntax, Einzelwerte, Sammlungen, benannter
@@ -71,10 +72,13 @@ function Kopieren({ text, onKopiert, was = text }: { text: string; onKopiert: (t
       aria-label={`${was} kopieren`}
       title={`${was} in die Zwischenablage kopieren`}
       onClick={() => {
-        void navigator.clipboard?.writeText(text).then(
-          () => onKopiert(text),
-          () => onKopiert(''),
-        );
+        // ohne Zwischenablage (kein Zugriff) meldet die Fußzeile, dass von Hand markiert werden muss
+        void Promise.resolve()
+          .then(() => navigator.clipboard.writeText(text))
+          .then(
+            () => onKopiert(text),
+            () => onKopiert(''),
+          );
       }}
     >
       Kopieren
@@ -156,11 +160,9 @@ function Tabelle({ kopf, zeilen, name, zeilenKopf }: { kopf?: string[]; zeilen: 
   );
 }
 
-const spalte = (i: number) => String.fromCharCode(65 + i);
-
 function BeispielAnsicht({ b, onKopiert }: { b: Beispiel; onKopiert: (t: string) => void }) {
   const breite = Math.max(1, ...b.vorlage.map((z) => z.length), ...b.ergebnis.map((z) => z.length));
-  const kopf = ['', ...Array.from({ length: breite }, (_, i) => spalte(i))];
+  const kopf = ['', ...Array.from({ length: breite }, (_, i) => colLetter(i + 1))];
   const zelle = (v: string | number | null | undefined, vorlage: boolean) =>
     v === null || v === undefined || v === '' ? (
       ''

@@ -13,6 +13,7 @@ import { MERKMAL_TITEL } from '@core/baurecht/fakten';
 import { NumberField, TextField } from '@core/ui/fields';
 import type { Pruefstand } from '../pruefung';
 import { offeneBestaetigungen, PLANUNGSRECHT, useBaurecht } from '../store';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { benutzer } from '../benutzer';
 import { faktBestaetigenOeffnen, faktSetzenOeffnen, useBelegDialogGeschlossen, vorfragenNeinOeffnen } from './Dialoge';
 import { Klaeren } from './Kopf';
@@ -227,7 +228,7 @@ function Merkmale({ klaerung, suche = '', planungsrechtOffen, planungsrechtKlaer
                     <AusloeserMarken name={faktName(def, rid)} wert={w} defs={stand.auswertung.faktDefs} />{' '}
                     <button
                       type="button"
-                      className="small br-link"
+                      className="link"
                       aria-label={`${faktName(def, rid)} ändern`}
                       onClick={() => {
                         setAuf(true);
@@ -256,14 +257,14 @@ function Merkmale({ klaerung, suche = '', planungsrechtOffen, planungsrechtKlaer
                 {merkmalUnterzeile(MERKMAL_TITEL[m.name] ?? m.name, e?.text) && <span className="br-fakt-frage">{nb(merkmalUnterzeile(MERKMAL_TITEL[m.name] ?? m.name, e?.text))}</span>}
               </span>
               {(!wert || fremd) && n ? <span className="br-klaert" title={`klärt ${n} Paragrafen`}>klärt {n}</span> : null}
-              {(geaendert[m.name] ?? '') !== wert && <span className="br-marke" title="noch nicht gespeichert">geändert</span>}
+              {(geaendert[m.name] ?? '') !== wert && <span className="marke" title="noch nicht gespeichert">geändert</span>}
             </div>
             {/* Stand der Bestätigung des Planungsrechts in einer eigenen Zeile unter dem Titel (die Frage behält die volle Breite) */}
             {m.name === 'Planungsrecht' && wert && !fremd && (planungsrechtOffen || planungsrechtNeu || planungsrechtOrt?.von) && (
               <div className="br-merkmal-marken">
                 {/* für diesen Ort bestätigt: wer und wann (gilt sofort); seit dem letzten Speichern „geändert“ und „zurücknehmen“ */}
                 {planungsrechtOffen ? (
-                  <span className="br-info-marke" title={planungsrechtOffen}>
+                  <span className="marke info" title={planungsrechtOffen}>
                     nicht für diesen Ort bestätigt
                   </span>
                 ) : (
@@ -274,12 +275,12 @@ function Merkmale({ klaerung, suche = '', planungsrechtOffen, planungsrechtKlaer
                     </span>
                     {planungsrechtNeu && (
                       <>
-                        <span className="br-marke" title="gilt schon, noch nicht gespeichert">
+                        <span className="marke" title="gilt schon, noch nicht gespeichert">
                           geändert
                         </span>
                         <button
                           type="button"
-                          className="small br-link"
+                          className="link"
                           aria-label="Bestätigung des Planungsrechts für diesen Ort zurücknehmen"
                           title="Nur die Bestätigung für diesen Ort zurücknehmen – der gewählte Wert bleibt (dann „nicht für diesen Ort bestätigt“)"
                           onClick={() => {
@@ -325,7 +326,7 @@ function Merkmale({ klaerung, suche = '', planungsrechtOffen, planungsrechtKlaer
                 {/* „leeren“ läuft hinter der Erklärung mit – keine eigene Zeile je Merkmal */}
                 <span className="br-leise br-erklaerung">
                   {e?.werte?.[wert] && <>{nb(e.werte[wert])} </>}
-                  <button type="button" className="small br-link br-leeren" aria-label={`${MERKMAL_TITEL[m.name] ?? m.name} leeren`} onClick={() => useBaurecht.getState().merkmalSetzen(m.name, '')} title={`Merkmal für den ganzen Antrag leeren – auch in ${appMitWas('formulare')}`}>
+                  <button type="button" className="link br-leeren" aria-label={`${MERKMAL_TITEL[m.name] ?? m.name} leeren`} onClick={() => useBaurecht.getState().merkmalSetzen(m.name, '')} title={`Merkmal für den ganzen Antrag leeren – auch in ${appMitWas('formulare')}`}>
                     leeren
                   </button>
                 </span>
@@ -452,7 +453,7 @@ function AusloeserMarken({ name, wert, defs }: { name: string; wert: FaktWert | 
           <button
             key={a}
             type="button"
-            className={`br-hinweis-marke br-marke-knopf br-ausloeser-marke${wie === 'Widerspruch' ? ' br-widerspruch' : ''}`}
+            className={`marke br-marke-ziel ${wie === 'Widerspruch' ? 'fehler' : 'warnung'}`}
             title={`Gefragt nur, weil „${ausloeser}“ ${wie === 'Widerspruch' ? 'widersprüchlich' : 'nur Hinweis'} ist – die Antwort zählt erst, wenn das geklärt ist`}
             aria-label={`${name}: ${wie} über „${ausloeser}“ – ${ziel}`}
             onClick={() => useBaurecht.getState().fokusSetzen(wie === 'nur Hinweis' ? `${a}:bestaetigen` : a)}
@@ -540,15 +541,15 @@ function FaktZeile({
           {typeof wert?.wert === 'boolean' ? (wert.wert ? 'ja' : 'nein') : String(wert?.wert)} <span className="br-leise">– {wert?.quelle}</span>
           {wert?.sicherheit === 'hinweis' && (
             <>
-              <span className="br-hinweis-marke" title={wert.grund}>
-                {' '}
+              {' '}
+              <span className="marke warnung" title={wert.grund}>
                 nur Hinweis
               </span>
               {/* der Grund sichtbar, mit Ausweg: feste Werte eines Gebietsmoduls gelten erst mit gesichertem Gemeindeschlüssel */}
               {/Gemeindeschlüssel/.test(wert.grund ?? '') ? (
                 <span className="br-fester-grund">
                   <span className="br-leise">gilt erst mit bestätigtem Gemeindeschlüssel</span>{' '}
-                  <button type="button" className="small br-link" aria-label={`${name}: zum Gemeindeschlüssel`} onClick={() => useBaurecht.getState().fokusSetzen('lage.ags:bestaetigen')}>
+                  <button type="button" className="link" aria-label={`${name}: zum Gemeindeschlüssel`} onClick={() => useBaurecht.getState().fokusSetzen('lage.ags:bestaetigen')}>
                     Zum Gemeindeschlüssel
                   </button>
                 </span>
@@ -577,13 +578,13 @@ function FaktZeile({
       {wert && wert.wert != null && !fest && (
         <div className="br-fakt-fuss">
           {/* Apps kurz mit Namen, die Erklärung im Tooltip */}
-          <span className={`br-herkunft br-herkunft-${wert.herkunft}`} title={wert.herkunft === 'flaechen' ? appMitWas('flaechenrechner') : wert.herkunft === 'grz' ? appMitWas('grz') : undefined}>
+          <span className={`marke${wert.herkunft === 'geodienst' ? ' info' : ''}`} title={wert.herkunft === 'flaechen' ? appMitWas('flaechenrechner') : wert.herkunft === 'grz' ? appMitWas('grz') : undefined}>
             {HERKUNFT[wert.herkunft]}
           </span>
           {wert.quelle && wert.herkunft !== 'manuell' && <span className="br-leise">{wert.quelle}</span>}
           {unsicher && (
             <>
-              <span className="br-hinweis-marke" title={wert.grund}>
+              <span className="marke warnung" title={wert.grund}>
                 nur Hinweis
               </span>
               {andereLage ? (
@@ -624,14 +625,14 @@ function FaktZeile({
                 {wert.bestaetigt.am ? `, ${datum(wert.bestaetigt.am)}` : ''})
               </span>
               {neu && (
-                <span className="br-marke" title="gilt schon, noch nicht gespeichert">
+                <span className="marke" title="gilt schon, noch nicht gespeichert">
                   geändert
                 </span>
               )}
               {eigen && (
                 <button
                   type="button"
-                  className="small br-link"
+                  className="link"
                   aria-label={`${name}: Bestätigung zurücknehmen`}
                   onClick={() => {
                     useBaurecht.getState().bestaetigungZuruecknehmen(id);
@@ -645,7 +646,7 @@ function FaktZeile({
             </>
           )}
           {wert.widerspruch && (
-            <span className="br-hinweis-marke br-widerspruch" title={wert.widerspruch}>
+            <span className="marke fehler" title={wert.widerspruch}>
               Widerspruch
             </span>
           )}
@@ -660,7 +661,7 @@ function FaktZeile({
             // Rückweg aus „Überstimmen …“: die Frage verschwindet wieder, der Fokus geht an die Liste ihrer Gruppe
             <button
               type="button"
-              className="small br-link"
+              className="link"
               aria-label={`${name}: nicht überstimmen`}
               title="Wieder den Wert nehmen, der sich aus anderen Angaben ergibt"
               onClick={() => {
@@ -674,7 +675,7 @@ function FaktZeile({
           {eigen && wert.herkunft === 'manuell' && !wert.bestaetigt && (
             <button
               type="button"
-              className="small br-link"
+              className="link"
               aria-label={`${name}: Angabe von Hand zurücksetzen`}
               onClick={() => {
                 useBaurecht.getState().faktSetzen(id, undefined, '');
@@ -788,7 +789,7 @@ function Vorfrage({ id, kinder, stand, klaerung, eigene, suche }: { id: string; 
         </p>
       )}
       {kinder.length > 0 && !erzwungen && (
-        <button type="button" className="small br-link br-einzelfragen-knopf" aria-expanded={zeigen} aria-controls={zeigen ? `br-ez-${id}` : undefined} onClick={() => setAuf(!zeigen)}>
+        <button type="button" className="link br-einzelfragen-knopf" aria-expanded={zeigen} aria-controls={zeigen ? `br-ez-${id}` : undefined} onClick={() => setAuf(!zeigen)}>
           <Symbol name={zeigen ? 'pfeilUnten' : 'pfeilRechts'} /> {zeigen ? 'Einzelfragen ausblenden' : `Einzelfragen zeigen (${kinder.length}${offen && offen < kinder.length ? `, ${offen} offen` : ''})`}
         </button>
       )}
@@ -862,7 +863,7 @@ function ErgibtSich({ ids, stand, suche }: { ids: string[]; stand: Pruefstand; s
               {!defs[id].ersetzt && (
                 <button
                   type="button"
-                  className="small br-link"
+                  className="link"
                   aria-label={`${name} überstimmen …`}
                   title="Nur für einen Sonderfall – die Antwort wird dann eigens bestätigt"
                   onClick={() => {
@@ -914,7 +915,7 @@ function ErlaeuterungGekuerzt({ text, name }: { text: string; name: string }) {
       {kurz !== text && (
         <>
           {' '}
-          <button type="button" className="small br-link br-mehr" aria-expanded={ganz} onClick={() => setGanz(!ganz)}>
+          <button type="button" className="link br-mehr" aria-expanded={ganz} onClick={() => setGanz(!ganz)}>
             {ganz ? 'weniger' : 'mehr'}
             <span className="unsichtbar"> Erläuterung zu {name}</span>
           </button>
@@ -1179,24 +1180,29 @@ export function Angaben({ stand }: { stand: Pruefstand }) {
         )}
         {(!suche || VORGABE_MERKMALE.some((m) => merkmalPasst(m, suche))) && <Merkmale klaerung={klaerung} suche={suche} planungsrechtOffen={stand.planungsrechtFrueher} planungsrechtKlaert={planungsrechtKlaert} stand={stand} />}
         {suche && !gruppen.length && !VORGABE_MERKMALE.some((m) => merkmalPasst(m, suche)) && (
-          <div className="br-leer-zustand">
-            <p>Keine Angabe zu „{suche}“{alle ? '' : ' unter den Angaben, an denen eine Regel hängt'}.</p>
-            <button
-              type="button"
-              onClick={() => {
-                setSuche('');
-                // der Leerzustand verschwindet – Fokus ins Suchfeld statt auf die Seite
-                setTimeout(() => suchfeld.current?.focus(), 0);
-              }}
-            >
-              Suche leeren
-            </button>
-            {!alle && (
-              <button type="button" onClick={() => setAlle(true)}>
-                In allen Angaben suchen
-              </button>
-            )}
-          </div>
+          <Leerzustand
+            knoepfe={
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSuche('');
+                    // der Leerzustand verschwindet – Fokus ins Suchfeld statt auf die Seite
+                    setTimeout(() => suchfeld.current?.focus(), 0);
+                  }}
+                >
+                  Suche leeren
+                </button>
+                {!alle && (
+                  <button type="button" onClick={() => setAlle(true)}>
+                    In allen Angaben suchen
+                  </button>
+                )}
+              </>
+            }
+          >
+            Keine Angabe zu „{suche}“{alle ? '' : ' unter den Angaben, an denen eine Regel hängt'}.
+          </Leerzustand>
         )}
         {gruppen.map((g) => (
           <section key={g.id} className="br-angaben-gruppe" aria-labelledby={`br-g-${g.id}`}>

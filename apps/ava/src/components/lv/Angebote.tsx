@@ -1,15 +1,17 @@
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { useMemo, useState } from 'react';
 import { bestaetigen, frageText } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
 import { AnsichtKarte } from '../AnsichtKarte';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import type { Bieter, Position } from '../../lv/modell';
-import { aendereElement, heuteIso } from '../../lv/modell';
+import { heuteIso } from '@core/datum';
+import { aendereElement } from '../../lv/modell';
 import { ASLV_NICHT_GESPEICHERT } from '../../format/aslv';
 import { auffaellig, gewerteteBieter, rangfolge, spiegelzeile, summen, abstandText } from '../../lv/rechnen';
-import { euro } from '../../abrechnung/pruefung';
+import { euro, zahlDE } from '../../anzeige';
 import { useAva } from '../../store';
-import { DatumEingabe, TextEingabe, zahlDE, ZahlEingabe } from '../eingaben';
+import { DatumField, NumberField, TextField } from '@core/ui/fields';
 import { zeilenVon } from './LvEditor';
 import { PreisspiegelDruck } from './PreisspiegelDruck';
 import { angebotEinlesen } from './Gaeb';
@@ -39,13 +41,13 @@ export function Angebote() {
   const nurAslv = offen.format === 'aslv';
   const aslvHinweis = (was: string) => `${was}: wird in LV-Dateien (.aslv) nicht gespeichert – im eigenen Format (.oalv) möglich`;
 
-  const bieterSetzen = (id: number, patch: Partial<Bieter>) => aendern((l) => ({ ...l, bieter: l.bieter.map((b) => (b.id === id ? { ...b, ...patch } : b)) }));
+  const bieterSetzen = (id: number, patch: Partial<Bieter>) => aendern((l) => ({ ...l, bieter: l.bieter.map((b) => (b.id === id ? { ...b, ...patch } : b)) }), 'Bieter geändert');
 
   const neuerBieter = async () => {
     const name = await frageText('Bieter hinzufügen', '', 'Hinzufügen', 'Name des Bieters (Firma)');
     if (!name?.trim()) return;
     const id = Math.max(9, ...lv.bieter.map((b) => b.id)) + 1;
-    aendern((l) => ({ ...l, bieter: [...l.bieter, { id, name: name.trim(), ...(nurAslv ? {} : { angebotsdatum: heuteIso() }) }] }));
+    aendern((l) => ({ ...l, bieter: [...l.bieter, { id, name: name.trim(), ...(nurAslv ? {} : { angebotsdatum: heuteIso() }) }] }), 'Bieter hinzugefügt');
     setBieterId(id);
     setModus('erfassen');
   };
@@ -62,11 +64,11 @@ export function Angebote() {
         delete preise[String(b.id)];
         return { ...e, preise };
       });
-    aendern((l) => ({ ...l, bieter: l.bieter.filter((x) => x.id !== b.id), elemente: ohnePreise(l.elemente) }));
+    aendern((l) => ({ ...l, bieter: l.bieter.filter((x) => x.id !== b.id), elemente: ohnePreise(l.elemente) }), 'Bieter entfernt');
   };
 
   const preisSetzen = (pos: Position, id: number, ep: number | null) =>
-    aendern((l) => ({ ...l, elemente: aendereElement(l.elemente, pos.id, (p) => ({ ...(p as Position), preise: { ...(p as Position).preise, [String(id)]: { ...(p as Position).preise[String(id)], ep } } })) }));
+    aendern((l) => ({ ...l, elemente: aendereElement(l.elemente, pos.id, (p) => ({ ...(p as Position), preise: { ...(p as Position).preise, [String(id)]: { ...(p as Position).preise[String(id)], ep } } })) }), 'Einheitspreis geändert');
 
   const b = lv.bieter.find((x) => x.id === bieterId);
 
@@ -192,7 +194,7 @@ export function Angebote() {
                       {x.id === 0 ? (
                         <span title="Vom Planer bepreistes LV (Kostenansatz) – kein Angebot">{x.name}</span>
                       ) : (
-                        <TextEingabe className="ava-bieter-name" label="Name des Bieters" wert={x.name} onChange={(name) => bieterSetzen(x.id, { name: name.trim() || x.name })} />
+                        <TextField className="ava-bieter-name" label="Name des Bieters" value={x.name} onChange={(name) => bieterSetzen(x.id, { name: name.trim() || x.name })} />
                       )}
                       {lv.auftrag?.bieterId === x.id && <span className="marke ok ava-nach-text">Auftrag</span>}
                       {r?.unvollstaendig && (
@@ -208,14 +210,14 @@ export function Angebote() {
                             {x.angebotsdatum ? x.angebotsdatum.split('-').reverse().join('.') : '—'}
                           </span>
                         ) : (
-                          <DatumEingabe label={`Angebot vom, ${x.name}`} wert={x.angebotsdatum} onChange={(angebotsdatum) => bieterSetzen(x.id, { angebotsdatum })} />
+                          <DatumField label={`Angebot vom, ${x.name}`} value={x.angebotsdatum} onChange={(angebotsdatum) => bieterSetzen(x.id, { angebotsdatum })} />
                         ))}
                     </td>
                     <td className="num">{euro(sb?.ohneNachlass)}</td>
                     <td className="num">
                       {x.id !== 0 && (
                         <span className="ava-prozent">
-                          <ZahlEingabe label={`Nachlass in Prozent, ${x.name}`} wert={x.nachlass ? -x.nachlass : null} nurLesen={anFest(x.id)} onChange={(n) => bieterSetzen(x.id, { nachlass: n ? -Math.abs(n) : undefined })} title="Nachlass in Prozent (z. B. 3 für 3 %)" placeholder="0" />
+                          <NumberField allowEmpty digits="frei" label={`Nachlass in Prozent, ${x.name}`} value={x.nachlass ? -x.nachlass : undefined} nurLesen={anFest(x.id)} onChange={(n) => bieterSetzen(x.id, { nachlass: n ? -Math.abs(n) : undefined })} title="Nachlass in Prozent (z. B. 3 für 3 %)" placeholder="0" />
                           <span aria-hidden="true">%</span>
                         </span>
                       )}
@@ -303,13 +305,14 @@ export function Angebote() {
                       <td>{el.einheit}</td>
                       <td className="num">{zahlDE(ka, 2)}</td>
                       <td className="num">
-                        <ZahlEingabe
-                          className="zelle"
-                          wert={ep}
-                          stellen={2}
+                        <NumberField
+                          allowEmpty
+                          zelle
+                          value={ep ?? undefined}
+                          digits={2}
                           label={`EP ${z.oz}`}
                           nurLesen={anFest(bieterId) && gesperrt.has(el.id)}
-                          onChange={(n) => preisSetzen(el, bieterId, n)}
+                          onChange={(n) => preisSetzen(el, bieterId, n ?? null)}
                           onEnter={() => {
                             const naechste = document.querySelectorAll<HTMLInputElement>('.ava-erfassen-tabelle input.zelle');
                             const liste = Array.from(naechste);
@@ -352,25 +355,25 @@ export function Preisspiegel({ nurAuffaellige = false, nurAbschnitte = false, dr
   const rang = rangfolge(lv, s);
   if (!druck && !ids.length)
     return (
-      <div className="ava-leer-hinweis">
-        {lv.bieter.some((b) => b.id !== 0) ? 'Kein Bieter wird gewertet – in der Tabelle oben „gewertet“ ankreuzen.' : 'Noch keine Angebote – mit „Bieter …“ hinzufügen oder „Angebot aus GAEB (X84, D84) …“ einlesen.'}
-      </div>
+      <Leerzustand titel={lv.bieter.some((b) => b.id !== 0) ? 'Kein Bieter wird gewertet' : 'Noch keine Angebote'}>
+        {lv.bieter.some((b) => b.id !== 0) ? 'In der Tabelle oben „gewertet“ ankreuzen.' : 'Mit „Bieter …“ hinzufügen oder „Angebot aus GAEB (X84, D84) …“ einlesen.'}
+      </Leerzustand>
     );
   return (
     <div className={`ava-spiegel${druck ? ' ava-spiegel-druck' : ''}`}>
       {!druck && (
-        <div className="ava-legende small-text" aria-label="Legende">
-          <span>
-            <span className="ava-legende-feld ava-min" /> günstigster EP
-          </span>
-          <span>
-            <span className="ava-legende-feld ava-max" /> teuerster EP
-          </span>
-          <span>
-            <span className="ava-legende-feld ava-auffaellig" /> mehr als 30 % vom Mittel (ab drei Preisen)
-          </span>
-          <span className="muted">Bedarfs- und Wahlpositionen grau – zählen nicht zur Summe</span>
-        </div>
+        <ul className="legende ava-legende" aria-label="Legende">
+          <li>
+            <i className="ava-min" /> günstigster EP
+          </li>
+          <li>
+            <i className="ava-legende-max" /> teuerster EP
+          </li>
+          <li>
+            <i className="ava-legende-auffaellig" /> mehr als 30 % vom Mittel (ab drei Preisen)
+          </li>
+          <li>Bedarfs- und Wahlpositionen grau – zählen nicht zur Summe</li>
+        </ul>
       )}
       <table className={`summary-table text${druck ? '' : ' fest'} ava-spiegel-tabelle`}>
         <thead>

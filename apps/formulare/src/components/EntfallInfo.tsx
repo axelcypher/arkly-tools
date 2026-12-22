@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMerkmalWerte } from '../merkmalWerte';
 import type { Entfall } from '../entfall';
-import { fehlendeMerkmale } from '../bedingung';
+import { fehlendeMerkmale } from '@core/bedingung';
 import { entfallGruende, entfallQuellen, entfallText, offenGruende } from '../entfall';
 import { abschnitte } from '../forma/felder';
 import { formularKontext, leeresProfil, profilSchluessel } from '../profil';

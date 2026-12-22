@@ -1,8 +1,7 @@
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useAntrag } from '../antragStore';
-import type { Bedingung } from '../bedingung';
-import { bedingungText, erfuellt, hatBedingung } from '../bedingung';
+import type { Bedingung } from '@core/bedingung';
+import { bedingungText, erfuellt, hatBedingung } from '@core/bedingung';
 import { abschnittAuswahl, feldId, gruppeAuswahl, useEinrichten } from '../einrichten';
 import type { Abschnitt, Feld } from '../forma/felder';
 import { abschnitte } from '../forma/felder';
@@ -35,11 +34,16 @@ import type { Eintrag } from '../vorgabe';
 import { herkunft, vorgabeFuer } from '../vorgabe';
 import type { OffenesFormular } from '../store';
 import { profilFuer, useFormulare, useProfil, wertVon } from '../store';
+import { konfigSperrgrund, useFormulareKonfig } from '../formulareKonfig';
 import { useAusnahmen } from '../ausnahmenAntrag';
 import { useMerkmalWerte } from '../merkmalWerte';
 import type { FeldWahl } from './BedingungEditor';
 import { BedingungEditor } from './BedingungEditor';
+import { geklappt } from './ordnerInhalt';
+import type { BaumKnoten } from '@core/ui/Baum';
+import { Baum } from '@core/ui/Baum';
 import { Karte } from '@core/ui/Karte';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { Symbol } from '@core/ui/Symbol';
 
 /**
@@ -118,162 +122,175 @@ function HerkunftZeile({ a, eintrag }: { a: Aufbau; eintrag: Eintrag }) {
   );
 }
 
-const erweitert = (e: ReactMouseEvent) => e.ctrlKey || e.metaKey || e.shiftKey;
-
 /* ---------- Baum (in der Gliederung) ---------- */
+
+/** Seiten und Gruppen sind offen, bis man sie zuklappt; Abschnitte geschlossen, bis man sie öffnet */
+const seiteId = (i: number) => `s:${i}`;
+
+type EinrichtenKnoten = { art: 'seite' } | { art: 'abschnitt'; ab: Abschnitt; felder: string[] } | { art: 'gruppe'; g: Gruppe; felder: string[] } | { art: 'feld'; f: Feld; felder: string[] };
 
 export function EinrichtenBaum({ offen }: { offen: OffenesFormular }) {
   const a = useAufbau(offen);
   const auswahl = useEinrichten((s) => s.auswahl);
-  const { auswaehlen } = useEinrichten.getState();
+  const { setAuswahl } = useEinrichten.getState();
   const hervor = useHervorheben();
-  const [auf, setAuf] = useState<Set<string>>(() => new Set());
+  const [auf, setAuf] = useState<ReadonlySet<string>>(() => new Set());
+  const [zu, setZu] = useState<ReadonlySet<string>>(() => new Set());
 
-  // wird im Formular ein Feld gewählt, klappt sein Abschnitt auf
+  // wird im Formular ein Feld gewählt, klappt auf, worin es liegt: Abschnitt, Seite und Gruppen
   useEffect(() => {
     const felder = auswahl.filter((x) => x.startsWith('f:')).map((x) => x.slice(2));
     if (!felder.length) return;
-    const ids = a.seiten.flatMap((s) => s.abschnitte.filter((ab) => ab.felder.some((f) => felder.includes(f.schluessel))).map(abschnittId));
+    const hatFeld = (schluessel: string[]) => schluessel.some((s) => felder.includes(s));
+    const ids = a.seiten.flatMap((s) => s.abschnitte.filter((ab) => hatFeld(ab.felder.map((f) => f.schluessel))).map((ab) => abschnittAuswahl(abschnittId(ab))));
     setAuf((alt) => (ids.every((id) => alt.has(id)) ? alt : new Set([...alt, ...ids])));
+    const eltern = new Set([
+      ...a.seiten.filter((s) => s.abschnitte.some((ab) => hatFeld(ab.felder.map((f) => f.schluessel)))).map((s) => seiteId(s.i)),
+      ...(a.profil.gruppen ?? []).filter((g) => hatFeld(alleFelder(a.profil, g))).map((g) => gruppeAuswahl(g.id)),
+    ]);
+    setZu((alt) => ([...alt].some((id) => eltern.has(id)) ? new Set([...alt].filter((id) => !eltern.has(id))) : alt));
     document.querySelector(`.fo-ein-baum [data-auswahl="${CSS.escape(auswahl[auswahl.length - 1])}"]`)?.scrollIntoView?.({ block: 'nearest' });
-  }, [auswahl, a.seiten]);
+  }, [auswahl, a.seiten]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const zeige = (felder: string[]) => document.querySelector(`[data-ein="${CSS.escape(felder[0])}"]`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-  const klick = (id: string, felder: string[]) => (e: ReactMouseEvent) => {
-    auswaehlen(id, erweitert(e));
-    zeige(felder);
-  };
-  const umschalten = (id: string) =>
-    setAuf((s) => {
-      const neu = new Set(s);
-      if (!neu.delete(id)) neu.add(id);
-      return neu;
-    });
-
-  const feldZeile = (f: Feld, einzug: number) => {
-    const id = feldId(f.schluessel);
-    const bed = a.profil.bedingungen?.[f.schluessel];
-    const zaehlt = a.profil.zaehlt[f.schluessel] !== false;
+  const feldKnoten = (f: Feld): BaumKnoten<EinrichtenKnoten> => {
     const inhalt = vorschau(offen, f);
+    return {
+      id: feldId(f.schluessel),
+      name: [feldTitel(f, a.profil), inhalt, erfuellt(a.profil.bedingungen?.[f.schluessel], a.k) ? '' : 'entfällt', zaehltNicht(f) ? 'zählt nicht' : ''].filter(Boolean).join(', '),
+      daten: { art: 'feld', f, felder: [f.schluessel] },
+    };
+  };
+  const zaehltNicht = (f: Feld) => a.profil.zaehlt[f.schluessel] === false && !gruppeVon(a.profil, f.schluessel);
+
+  // eine Gruppe mit ihren Untergruppen und ihren Feldern
+  const gruppeKnoten = (g: Gruppe, ab: Abschnitt, gesehen: Set<string>): BaumKnoten<EinrichtenKnoten>[] => {
+    if (gesehen.has(g.id)) return [];
+    gesehen.add(g.id);
+    const alle = alleFelder(a.profil, g);
+    const titel = gruppenTitel(
+      g,
+      ab.felder.filter((f) => alle.includes(f.schluessel)),
+      a.profil,
+    );
+    return [
+      {
+        id: gruppeAuswahl(g.id),
+        name: [`Gruppe ${titel}`, REGELN.find((r) => r.id === g.regel)?.text, erfuellt(g.bedingung, a.k) ? '' : 'entfällt'].filter(Boolean).join(', '),
+        daten: { art: 'gruppe', g, felder: alle },
+        kinder: [...untergruppen(a.profil, g.id).flatMap((u) => gruppeKnoten(u, ab, gesehen)), ...ab.felder.filter((f) => g.felder.includes(f.schluessel)).map(feldKnoten)],
+      },
+    ];
+  };
+
+  const abschnittKnoten = (ab: Abschnitt): BaumKnoten<EinrichtenKnoten> => {
+    const gruppen = gruppenIm(ab, a.profil);
+    const gruppiert = new Set(gruppen.flatMap((g) => alleFelder(a.profil, g)));
+    const gesehen = new Set<string>();
+    const p = a.profil.abschnitte[abschnittId(ab)];
+    return {
+      id: abschnittAuswahl(abschnittId(ab)),
+      name: [abschnittTitel(ab, a.profil), fuellstand(a, ab, offen).lang, p?.sichtbar === false ? 'ausgeblendet' : ''].filter(Boolean).join(', '),
+      daten: { art: 'abschnitt', ab, felder: ab.felder.map((f) => f.schluessel) },
+      kinder: [...gruppen.flatMap((g) => gruppeKnoten(g, ab, gesehen)), ...ab.felder.filter((f) => !gruppiert.has(f.schluessel)).map(feldKnoten)],
+    };
+  };
+
+  const knoten = a.seiten.map((s): BaumKnoten<EinrichtenKnoten> => ({ id: seiteId(s.i), name: `Seite ${s.i + 1}`, fest: true, daten: { art: 'seite' }, kinder: s.abschnitte.map(abschnittKnoten) }));
+  const immerOffen = [...a.seiten.map((s) => seiteId(s.i)), ...(a.profil.gruppen ?? []).map((g) => gruppeAuswahl(g.id))];
+
+  const waehlen = (ids: string[], id: string) => {
+    const vorher = new Set(auswahl);
+    const nurUmgeschaltet = ids.length <= 1 || (Math.abs(ids.length - vorher.size) === 1 && ids.every((x) => x === id || vorher.has(x)));
+    // Bereich (Umschalt): nur Felder und Gruppen lassen sich gemeinsam einstellen, und was in einer gewählten Gruppe
+    // steckt, zählt mit ihr
+    const inGruppe = new Set(ids.flatMap((x) => (x.startsWith('g:') ? alleFelder(a.profil, a.profil.gruppen!.find((g) => g.id === x.slice(2))!) : [])));
+    const ohneAbschnitte = ids.filter((x) => !x.startsWith('a:') && !inGruppe.has(x.slice(2)));
+    setAuswahl(nurUmgeschaltet || !ohneAbschnitte.length ? ids : ohneAbschnitte);
+    const erstes = id.startsWith('f:') ? id.slice(2) : id.startsWith('g:') ? alleFelder(a.profil, a.profil.gruppen!.find((g) => g.id === id.slice(2))!)[0] : felderImAbschnitt(a, id)[0];
+    if (erstes) document.querySelector(`[data-ein="${CSS.escape(erstes)}"]`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  };
+
+  const zeile = (k: BaumKnoten<EinrichtenKnoten>) => {
+    const d = k.daten!;
+    if (d.art === 'seite') return <span className="fo-ein-seite-kopf">{k.name}</span>;
+    const teil =
+      d.art === 'feld'
+        ? { bedingung: a.profil.bedingungen?.[d.f.schluessel], blass: zaehltNicht(d.f), weg: !erfuellt(a.profil.bedingungen?.[d.f.schluessel], a.k), versteckt: false }
+        : d.art === 'gruppe'
+          ? { bedingung: d.g.bedingung, blass: d.g.regel === 'nie', weg: !erfuellt(d.g.bedingung, a.k), versteckt: false }
+          : {
+              bedingung: a.profil.abschnitte[abschnittId(d.ab)]?.bedingung,
+              blass: false,
+              weg: !abschnittErforderlich(d.ab, a.profil, a.k),
+              versteckt: a.profil.abschnitte[abschnittId(d.ab)]?.sichtbar === false,
+            };
+    const inhalt = d.art === 'feld' ? vorschau(offen, d.f) : '';
+    const titel =
+      d.art === 'feld'
+        ? feldTitel(d.f, a.profil)
+        : d.art === 'abschnitt'
+          ? abschnittTitel(d.ab, a.profil)
+          : gruppenTitel(
+              d.g,
+              offen.felder.flat().filter((f) => d.felder.includes(f.schluessel)),
+              a.profil,
+            );
     return (
-      <button
-        key={f.schluessel}
-        role="treeitem"
-        aria-selected={auswahl.includes(id)}
-        data-auswahl={id}
-        className={`fo-ein-zeile feld${auswahl.includes(id) ? ' aktiv' : ''}${!zaehlt && !gruppeVon(a.profil, f.schluessel) ? ' zaehlt-nicht' : ''}${erfuellt(bed, a.k) ? '' : ' entfaellt'}`}
-        style={{ paddingLeft: 10 + einzug * 14 }}
-        onClick={klick(id, [f.schluessel])}
-        {...hervor({ felder: [f.schluessel] })}
+      <span
+        data-auswahl={k.id}
+        className={`fo-ein-zeile ${d.art}${teil.blass ? ' zaehlt-nicht' : ''}${teil.weg ? ' entfaellt' : ''}${teil.versteckt ? ' versteckt' : ''}`}
+        {...hervor({ felder: d.felder })}
       >
-        <span className="fo-ein-art" aria-hidden>
-          <Symbol name={f.art === 'kreuz' ? 'kaestchen' : 'textfeld'} />
-        </span>
-        <span className="fo-ein-name">
-          {feldTitel(f, a.profil)}
+        {d.art === 'feld' && <Symbol name={d.f.art === 'kreuz' ? 'kaestchen' : 'textfeld'} />}
+        {d.art === 'gruppe' && <Symbol name="gruppe" />}
+        <span className="fo-ein-name kuerzen" title={titel}>
+          {titel}
           {inhalt && <span className="fo-ein-inhalt"> · {inhalt}</span>}
         </span>
-        {hatBedingung(bed) && <Symbol name="bedingung" titel={`nur wenn ${bedingungText(bed, nameIn(a))}`} />}
-        {!zaehlt && !gruppeVon(a.profil, f.schluessel) && <span className="fo-ein-marke">zählt nicht</span>}
-      </button>
-    );
-  };
-
-  // eine Gruppe mit ihren Untergruppen (eingerückt) und ihren Feldern
-  const gruppeKnoten = (g: Gruppe, ab: Abschnitt, tiefe: number, gesehen = new Set<string>()): ReactNode => {
-    if (gesehen.has(g.id)) return null;
-    gesehen.add(g.id);
-    const gid = gruppeAuswahl(g.id);
-    const alle = alleFelder(a.profil, g);
-    const titelFelder = ab.felder.filter((f) => alle.includes(f.schluessel));
-    return (
-      <div key={g.id} role="group">
-        <button
-          role="treeitem"
-          aria-selected={auswahl.includes(gid)}
-          data-auswahl={gid}
-          className={`fo-ein-zeile gruppe${auswahl.includes(gid) ? ' aktiv' : ''}${g.regel === 'nie' ? ' zaehlt-nicht' : ''}${erfuellt(g.bedingung, a.k) ? '' : ' entfaellt'}`}
-          style={{ paddingLeft: 10 + tiefe * 14 }}
-          onClick={klick(gid, alle)}
-          {...hervor({ felder: alle })}
-        >
-          <Symbol name="gruppe" />
-          <span className="fo-ein-name">{gruppenTitel(g, titelFelder, a.profil)}</span>
-          {hatBedingung(g.bedingung) && <Symbol name="bedingung" titel={`nur wenn ${bedingungText(g.bedingung, nameIn(a))}`} />}
-          <span className="fo-ein-marke">{REGELN.find((r) => r.id === g.regel)?.text}</span>
-        </button>
-        {untergruppen(a.profil, g.id).map((u) => gruppeKnoten(u, ab, tiefe + 1, gesehen))}
-        {ab.felder.filter((f) => g.felder.includes(f.schluessel)).map((f) => feldZeile(f, tiefe + 1))}
-      </div>
+        {teil.versteckt && <Symbol name="augeZu" titel="in der Gliederung ausgeblendet" />}
+        {hatBedingung(teil.bedingung) && <Symbol name="bedingung" titel={`nur wenn ${bedingungText(teil.bedingung, nameIn(a))}`} />}
+        {d.art === 'abschnitt' && <Fuellstand a={a} ab={d.ab} offen={offen} />}
+        {d.art === 'gruppe' && <span className="marke pille">{REGELN.find((r) => r.id === d.g.regel)?.text}</span>}
+        {d.art === 'feld' && teil.blass && <span className="marke pille">zählt nicht</span>}
+      </span>
     );
   };
 
   return (
-    <div className="fo-ein-baum" role="tree" aria-label="Aufbau des Formulars">
-      {a.seiten.map((s) => (
-        <div key={s.i} className="fo-ein-seite">
-          <div className="fo-ein-seite-kopf">Seite {s.i + 1}</div>
-          {s.abschnitte.map((ab) => {
-            const id = abschnittId(ab);
-            const sel = abschnittAuswahl(id);
-            const p = a.profil.abschnitte[id];
-            const offenAb = auf.has(id);
-            const gruppen = gruppenIm(ab, a.profil);
-            const gruppiert = new Set(gruppen.flatMap((g) => alleFelder(a.profil, g)));
-            return (
-              <div key={id} className="fo-ein-abschnitt" role="group">
-                <div
-                  className={`fo-ein-zeile abschnitt${auswahl.includes(sel) ? ' aktiv' : ''}${p?.sichtbar === false ? ' versteckt' : ''}${abschnittErforderlich(ab, a.profil, a.k) ? '' : ' entfaellt'}`}
-                >
-                  <button
-                    className="icon fo-ein-auf"
-                    aria-expanded={offenAb}
-                    aria-label={offenAb ? `${abschnittTitel(ab, a.profil)} zuklappen` : `${abschnittTitel(ab, a.profil)} aufklappen`}
-                    onClick={() => umschalten(id)}
-                  >
-                    <Symbol name={offenAb ? 'pfeilUnten' : 'pfeilRechts'} />
-                  </button>
-                  <button
-                    role="treeitem"
-                    aria-selected={auswahl.includes(sel)}
-                    data-auswahl={sel}
-                    className="fo-ein-titel"
-                    onClick={klick(
-                      sel,
-                      ab.felder.map((f) => f.schluessel),
-                    )}
-                    {...hervor({ felder: ab.felder.map((f) => f.schluessel) })}
-                  >
-                    <span className="fo-ein-name">{abschnittTitel(ab, a.profil)}</span>
-                    {p?.sichtbar === false && <Symbol name="augeZu" titel="in der Gliederung ausgeblendet" />}
-                    {hatBedingung(p?.bedingung) && <Symbol name="bedingung" titel={`nur wenn ${bedingungText(p?.bedingung, nameIn(a))}`} />}
-                    <Fuellstand a={a} ab={ab} offen={offen} />
-                  </button>
-                </div>
-                {offenAb && (
-                  <div role="group">
-                    {gruppen.map((g) => gruppeKnoten(g, ab, 1))}
-                    {ab.felder.filter((f) => !gruppiert.has(f.schluessel)).map((f) => feldZeile(f, 1))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ))}
-    </div>
+    <Baum<EinrichtenKnoten>
+      name="Aufbau des Formulars"
+      className="fo-ein-baum"
+      knoten={knoten}
+      offen={new Set([...auf, ...immerOffen.filter((id) => !zu.has(id))])}
+      onOffen={(id, neu) => (id.startsWith('a:') ? setAuf((s) => geklappt(s, id, neu)) : setZu((s) => geklappt(s, id, !neu)))}
+      gewaehlt={new Set(auswahl)}
+      mehrfach
+      onWahl={waehlen}
+      zeile={zeile}
+    />
   );
 }
 
-/** Füllstand eines Abschnitts wie in der Gliederung: „3/5“, ✓ oder „entfällt“ */
-function Fuellstand({ a, ab, offen }: { a: Aufbau; ab: Abschnitt; offen: OffenesFormular }) {
-  if (!abschnittErforderlich(ab, a.profil, a.k)) return <span className="fo-ein-zahl">entfällt</span>;
+const felderImAbschnitt = (a: Aufbau, auswahl: string) =>
+  a.seiten
+    .flatMap((s) => s.abschnitte)
+    .find((ab) => abschnittAuswahl(abschnittId(ab)) === auswahl)
+    ?.felder.map((f) => f.schluessel) ?? [];
+
+/** Füllstand eines Abschnitts wie in der Gliederung: „3/5“, Haken oder „entfällt“ */
+function fuellstand(a: Aufbau, ab: Abschnitt, offen: OffenesFormular): { kurz: string; lang: string; voll: boolean } {
+  if (!abschnittErforderlich(ab, a.profil, a.k)) return { kurz: 'entfällt', lang: 'entfällt', voll: false };
   const zaehlen = einheiten(ab, a.profil, a.k).filter(zaehltMit);
-  const voll = zaehlen.filter((e) => ausgefuellt(e, (f) => wertVon(offen, f))).length;
-  if (!zaehlen.length) return <span className="fo-ein-zahl">–</span>;
+  const gefuellt = zaehlen.filter((e) => ausgefuellt(e, (f) => wertVon(offen, f))).length;
+  if (!zaehlen.length) return { kurz: '–', lang: '', voll: false };
+  return { kurz: `${gefuellt}/${zaehlen.length}`, lang: `${gefuellt} von ${zaehlen.length} Angaben ausgefüllt`, voll: gefuellt === zaehlen.length };
+}
+
+function Fuellstand({ a, ab, offen }: { a: Aufbau; ab: Abschnitt; offen: OffenesFormular }) {
+  const f = fuellstand(a, ab, offen);
   return (
-    <span className={`fo-ein-zahl${voll === zaehlen.length ? ' voll' : ''}`} title={`${voll} von ${zaehlen.length} Angaben ausgefüllt`}>
-      {voll === zaehlen.length ? '✓' : `${voll}/${zaehlen.length}`}
+    <span className={`marke pille fo-ein-zahl${f.voll ? ' ok' : ''}`} title={f.lang || undefined}>
+      {f.voll ? <Symbol name="haken" titel="vollständig" /> : f.kurz}
     </span>
   );
 }
@@ -290,6 +307,8 @@ export function EinrichtenPanel({ offen }: { offen: OffenesFormular }) {
   const a = useAufbau(offen);
   const auswahl = useEinrichten((s) => s.auswahl);
   const waehlt = useEinrichten((s) => !!s.waehlen);
+  // die Gliederung gilt fürs ganze Büro: ohne lesbaren Einstellungsspeicher (Notbetrieb) nur ansehen
+  const gesperrt = useFormulareKonfig(konfigSperrgrund);
   const { setAktiv, setAuswahl, feldWaehlen, waehlenAbbrechen } = useEinrichten.getState();
   // Esc bricht das Wählen eines Felds ab
   useEffect(() => {
@@ -339,6 +358,11 @@ export function EinrichtenPanel({ offen }: { offen: OffenesFormular }) {
       }
     >
       <p className="fo-ein-gilt muted small-text">Gilt für „{offen.name}“ in allen Projekten.</p>
+      {gesperrt && (
+        <p className="meldung warnung fo-ein-sperre" role="status">
+          {gesperrt}. Ändern geht wieder, sobald sie erreichbar sind.
+        </p>
+      )}
       {waehlt && (
         <div className="fo-ein-waehlen" role="status">
           <Symbol name="ziel" /> Im Formular auf das Feld klicken, von dem es abhängt …
@@ -348,25 +372,29 @@ export function EinrichtenPanel({ offen }: { offen: OffenesFormular }) {
         </div>
       )}
 
-      <div className="fo-ein-panel-inhalt">
+      <fieldset className="fo-ein-panel-inhalt" disabled={!!gesperrt} aria-label="Einstellungen der Auswahl">
         {!auswahl.length && (
-          <div className="fo-ein-leer">
+          <Leerzustand
+            klein
+            titel="Feld im Formular anklicken"
+            knoepfe={
+              a.gespeichert && (
+                <button className="small" onClick={() => useFormulare.getState().profilSetzen(a.schluessel, null)}>
+                  Alles auf die Vorgabe zurücksetzen
+                </button>
+              )
+            }
+          >
             <p>
-              <strong>Feld im Formular anklicken</strong> – oder links einen Abschnitt oder eine Gruppe. Mit <kbd>Strg</kbd> bzw. <kbd>Umschalt</kbd> mehrere Felder wählen, etwa um sie zu einer Angabe
-              zusammenzufassen.
+              Oder links einen Abschnitt oder eine Gruppe. Mit <kbd>Strg</kbd> bzw. <kbd>Umschalt</kbd> mehrere Felder wählen, etwa um sie zu einer Angabe zusammenzufassen.
             </p>
-            <ul className="muted small-text">
+            <ul className="fo-ein-hilfe small-text">
               <li>Titel: wie das Feld in der Gliederung heißt</li>
               <li>Füllstand: ob es für „3 von 5“ mitzählt</li>
               <li>Gruppe: mehrere Felder zählen als eine Angabe (z. B. Auswahl) – verschachtelbar: im Baum mit Strg Gruppen und Felder wählen</li>
               <li>Bedingung: nur erforderlich, wenn … (Antragsmerkmal oder anderes Feld, mit und/oder, auch in Gruppen)</li>
             </ul>
-            {a.gespeichert && (
-              <button className="small" onClick={() => useFormulare.getState().profilSetzen(a.schluessel, null)}>
-                Alles auf die Vorgabe zurücksetzen
-              </button>
-            )}
-          </div>
+          </Leerzustand>
         )}
 
         {abschnitt && <AbschnittEinstellungen a={a} ab={abschnitt.ab} seite={abschnitt.seite} editor={editor} />}
@@ -380,7 +408,7 @@ export function EinrichtenPanel({ offen }: { offen: OffenesFormular }) {
         {mehrfach && <Mehrfach a={a} felder={felder.map((x) => ({ f: x.f, ab: x.ab }))} gruppen={gewaehlteGruppen} editor={editor} onGruppe={(id) => setAuswahl([gruppeAuswahl(id)])} />}
 
         {auswahl.length > 1 && !mehrfach && <p className="muted small-text">Für gemeinsame Einstellungen nur Felder und Gruppen auswählen (keine Abschnitte).</p>}
-      </div>
+      </fieldset>
     </Karte>
   );
 }
@@ -430,7 +458,7 @@ function AbschnittEinstellungen({ a, ab, seite, editor }: { a: Aufbau; ab: Absch
   return (
     <>
       <div className="fo-ein-was">
-        <span className="fo-ein-typ">Abschnitt</span>
+        <span className="marke info pille fo-ein-typ">Abschnitt</span>
         <strong>{abschnittTitel(ab, a.profil)}</strong>
         <span className="muted small-text">
           Seite {seite + 1} · {ab.felder.length} Felder
@@ -479,7 +507,7 @@ function GruppeEinstellungen({ a, g, editor, onFeld, onGruppe }: { a: Aufbau; g:
   return (
     <>
       <div className="fo-ein-was">
-        <span className="fo-ein-typ">Gruppe</span>
+        <span className="marke info pille fo-ein-typ">Gruppe</span>
         <strong>{g.titel?.trim() || vorschlag}</strong>
         <span className="muted small-text">
           {alle.length} Felder{unter.length ? ` in ${unter.length + (felder.length ? 1 : 0)} Teilen` : ''} zählen als eine Angabe
@@ -532,7 +560,7 @@ function GruppeEinstellungen({ a, g, editor, onFeld, onGruppe }: { a: Aufbau; g:
           <ul className="fo-ein-liste">
             {unter.map((u) => (
               <li key={u.id}>
-                <button className="fo-ein-link" onClick={() => onGruppe(u.id)}>
+                <button className="link" onClick={() => onGruppe(u.id)}>
                   {name(u)} <span className="muted small-text">({REGELN.find((r) => r.id === u.regel)?.text})</span>
                 </button>
                 <button className="icon" aria-label={`${name(u)} herausnehmen`} title="Aus dieser Gruppe nehmen" onClick={() => a.aendern((p) => gruppeHoch(p, u.id))}>
@@ -548,7 +576,7 @@ function GruppeEinstellungen({ a, g, editor, onFeld, onGruppe }: { a: Aufbau; g:
           {!felder.length && <li className="muted small-text">keine direkt – nur Untergruppen</li>}
           {felder.map((f) => (
             <li key={f.feld.schluessel}>
-              <button className="fo-ein-link" onClick={() => onFeld(f.feld.schluessel)}>
+              <button className="link" onClick={() => onFeld(f.feld.schluessel)}>
                 {f.feld.art === 'kreuz' && (
                   <>
                     <Symbol name="kaestchen" />{' '}
@@ -588,7 +616,7 @@ function FeldEinstellungen({ a, offen, f, ab, seite, editor, onGruppe }: { a: Au
   return (
     <>
       <div className="fo-ein-was">
-        <span className="fo-ein-typ">{f.art === 'kreuz' ? 'Kästchen' : 'Textfeld'}</span>
+        <span className="marke info pille fo-ein-typ">{f.art === 'kreuz' ? 'Kästchen' : 'Textfeld'}</span>
         <strong>{feldTitel(f, a.profil)}</strong>
         <span className="muted small-text">
           Seite {seite + 1} · {abschnittTitel(ab, a.profil)} · Feldname „{f.name}“{inhalt ? ` · ${inhalt}` : ''}
@@ -611,7 +639,7 @@ function FeldEinstellungen({ a, offen, f, ab, seite, editor, onGruppe }: { a: Au
         {g ? (
           <p className="small-text">
             Zählt über die Gruppe{' '}
-            <button className="fo-ein-link" onClick={() => onGruppe(g.id)}>
+            <button className="link" onClick={() => onGruppe(g.id)}>
               „{g.titel?.trim() || 'ohne Namen'}“
             </button>{' '}
             ({REGELN.find((r) => r.id === g.regel)?.text}).{' '}
@@ -662,7 +690,7 @@ function Mehrfach({ a, felder, gruppen, editor, onGruppe }: { a: Aufbau; felder:
   return (
     <>
       <div className="fo-ein-was">
-        <span className="fo-ein-typ">Auswahl</span>
+        <span className="marke info pille fo-ein-typ">Auswahl</span>
         <strong>
           {[felder.length && `${felder.length} ${felder.length === 1 ? 'Feld' : 'Felder'}`, gruppen.length && `${gruppen.length} ${gruppen.length === 1 ? 'Gruppe' : 'Gruppen'}`]
             .filter(Boolean)

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { adressName, adressenAusKarte, inRolle, sucheAdressen, zusammenfuehren } from './adressbuch';
-import { xlsxLesen } from './dokumente/xlsx';
+import { xlsxLesen } from '@core/dokumente/xlsx';
 import { abschnitte, felderDerSeite } from './forma/felder';
 import { parseFormular } from './forma/formular';
 import type { Projektkarte } from './forma/projektkarte';

@@ -1,11 +1,7 @@
 // @vitest-environment happy-dom
-import { act, createElement } from 'react';
-import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { themeAnwenden, useTheme } from './theme';
-import { ThemeMenu } from '../ui/TitleBar';
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+import { farbschemaPunkte } from '../ui/TitleBar';
 
 describe('Farbschema', () => {
   it('Wechsel setzt data-theme sofort – ohne weiteren Aufruf', () => {
@@ -31,18 +27,11 @@ describe('Farbschema', () => {
 
   it('Menü: „Hell“ wirkt sofort; ohne Zeichenfläche keine Option „abdunkeln“', () => {
     useTheme.getState().setWahl('dunkel');
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    act(() => root.render(createElement(ThemeMenu, { zeichenflaeche: false })));
-    act(() => host.querySelector('button')!.click());
-    expect(host.textContent).not.toContain('Zeichenfläche');
-    const hell = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Hell'))!;
-    act(() => hell.click());
+    const texte = (z?: boolean) => farbschemaPunkte(z).map((p) => ('text' in p ? p.text : ''));
+    const hell = farbschemaPunkte(false).find((p) => 'text' in p && p.text === 'Hell') as { aktion?: () => void };
+    hell.aktion!();
     expect(document.documentElement.dataset.theme).toBe('hell');
-    act(() => root.render(createElement(ThemeMenu, {})));
-    act(() => host.querySelector('button')!.click());
-    expect(host.textContent).toContain('Zeichenfläche');
-    act(() => root.unmount());
+    expect(texte(false).join()).not.toContain('Zeichenfläche');
+    expect(texte().join()).toContain('Zeichenfläche');
   });
 });

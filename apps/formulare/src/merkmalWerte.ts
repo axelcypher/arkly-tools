@@ -4,6 +4,7 @@
  * öffnen …“) gibt es keine Projektdatei: Dann gelten sie je Datei und liegen im lokalen Speicher des Browsers (U-02).
  */
 import { create } from 'zustand';
+import { lokalLesen, lokalSchreiben } from '@core/platform/lokal';
 import { useAntrag } from './antragStore';
 import type { OffenesFormular } from './store';
 
@@ -12,21 +13,17 @@ const SPEICHER = 'formulare:merkmale-datei';
 
 type Werte = Record<string, Record<string, string>>;
 
-function laden(): Werte {
-  try {
-    const roh = JSON.parse(localStorage.getItem(SPEICHER) ?? '{}') as unknown;
-    if (!roh || typeof roh !== 'object') return {};
+const laden = (): Werte =>
+  lokalLesen(SPEICHER, (roh) => {
     const out: Werte = {};
+    if (!roh || typeof roh !== 'object') return out;
     for (const [k, v] of Object.entries(roh as Record<string, unknown>)) {
       if (!v || typeof v !== 'object') continue;
       const m = Object.fromEntries(Object.entries(v as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string' && !!e[1]));
       if (Object.keys(m).length) out[k] = m;
     }
     return out;
-  } catch {
-    return {};
-  }
-}
+  });
 
 interface DateiMerkmale {
   /** Schlüssel der Datei (`datei|<Name>`) → Merkmale */
@@ -47,11 +44,8 @@ export const useDateiMerkmale = create<DateiMerkmale>((set, get) => ({
     if (Object.keys(m).length) werte[datei] = m;
     else delete werte[datei];
     set({ werte });
-    try {
-      localStorage.setItem(SPEICHER, JSON.stringify(werte));
-    } catch {
-      // ohne Speicher gelten sie nur bis zum Neuladen
-    }
+    // ohne Speicher gelten sie nur bis zum Neuladen
+    lokalSchreiben(SPEICHER, werte);
   },
   neuLesen: () => set({ werte: laden() }),
 }));

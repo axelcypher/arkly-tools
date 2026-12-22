@@ -3,6 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { MockInstance } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APP_NAMEN } from '@core/appNamen';
 import { readProjectFile } from '@core/archive';
 import { baurechtAusRoh } from '@core/baurecht/projekt';
 import { projektdateiRoh } from '@core/projektdatei';
@@ -195,9 +196,9 @@ describe('Baurecht – Oberfläche', () => {
     expect(f.grund).toBeUndefined();
     // gilt sofort: Zeitpunkt gesetzt, als „von Hand“ erkennbar, bis zum Speichern „geändert“ – kein Entwurf
     expect(f.bestaetigt).toMatch(/^\d{4}-/);
-    const marken = () => [...host.querySelectorAll('.br-marke')].map((m) => m.textContent);
+    const marken = () => [...host.querySelectorAll('.marke')].map((m) => m.textContent);
     expect(marken()).toContain('von Hand · geändert');
-    expect([...host.querySelectorAll('.br-marke, .br-detail-festlegung')].some((m) => /Entwurf/.test(m.textContent ?? ''))).toBe(false);
+    expect([...host.querySelectorAll('.marke, .br-detail-festlegung')].some((m) => /Entwurf/.test(m.textContent ?? ''))).toBe(false);
 
     await speichernOhneDialog();
     // in der geschriebenen Datei: mit Zeitpunkt des Speicherns, Wert, Namen und Datum
@@ -347,11 +348,11 @@ describe('Baurecht – Oberfläche', () => {
     act(() => knopf(dlg, 'Übernehmen')!.click());
     expect(useBaurecht.getState().pruefung.fakten['gebaeude.aufenthaltsraeume']).toMatchObject({ wert: false, bestaetigt: { von: expect.any(String) } });
     const arNach = host.querySelector<HTMLElement>('.br-fakt[data-fakt="gebaeude.aufenthaltsraeume"]')!;
-    expect(arNach.querySelector('.br-widerspruch')).toBeNull();
+    expect(arNach.querySelector('.marke.fehler')).toBeNull();
     // eine abweichende ältere Antwort ohne Bestätigung: Widerspruch, „Als Sonderfall übernehmen …“
     act(() => useBaurecht.getState().faktSetzen('gebaeude.besucher', 300, 'TP'));
     const alt = host.querySelector<HTMLElement>('.br-fakt[data-fakt="gebaeude.besucher"]')!;
-    expect(alt.querySelector('.br-widerspruch')).toBeTruthy();
+    expect(alt.querySelector('.marke.fehler')).toBeTruthy();
     expect(knopf(alt, 'Als Sonderfall übernehmen …')).toBeTruthy();
     // im Protokoll: „Ergibt sich aus anderen Angaben“ mit Grund
     act(() => knopf(host, 'Prüfprotokoll …')!.click());
@@ -605,7 +606,7 @@ describe('Baurecht – Oberfläche', () => {
       act(() => oeffnen.click());
       await pause();
       const d = document.querySelector<HTMLElement>('.br-protokoll')!;
-      expect(document.activeElement?.closest('.br-protokoll-aktionen'), 'Startfokus in der Aktionsleiste').toBeTruthy();
+      expect(document.activeElement?.closest('.report-actions'), 'Startfokus in der Aktionsleiste').toBeTruthy();
       if (zu === 'Esc') act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
       else act(() => knopf(d, 'Schließen')!.click());
       await pause();
@@ -968,7 +969,7 @@ describe('Runde 14: Planungsrecht als Entwurf, eingeklappte Rückfragen', () => 
     act(() => knopf(d, 'Schließen')!.click());
     act(() => knopf(host.querySelector('[data-merkmal="Planungsrecht"]')!, 'zurücknehmen')!.click());
     expect(useBaurecht.getState().pruefung.planungsrechtOrt).toBeUndefined();
-    expect(host.querySelector('[data-merkmal="Planungsrecht"] .br-info-marke')?.textContent).toMatch(/nicht für diesen Ort bestätigt/);
+    expect(host.querySelector('[data-merkmal="Planungsrecht"] .marke.info')?.textContent).toMatch(/nicht für diesen Ort bestätigt/);
   });
 
   it('Einzelheiten: „Nicht gesichert: Planungsrecht“ führt zum Bestätigen am Merkmal', async () => {
@@ -1381,7 +1382,7 @@ describe('Runde 15: Fokusziele, Hinweis-Rückfragen, Protokoll, Speichern', () =
     const gruen = Number(/(\d+) entfällt/.exec(d.textContent ?? '')?.[1]);
     expect(gruen).toBeGreaterThan(0);
     expect(d.textContent).not.toContain('in diesem Ausdruck nicht aufgeführt');
-    act(() => d.querySelector<HTMLInputElement>('.br-protokoll-aktionen input[type="checkbox"]')!.click());
+    act(() => d.querySelector<HTMLInputElement>('.report-actions input[type="checkbox"]')!.click());
     expect(d.textContent).toContain(`Vorschriften mit „entfällt“ (${gruen}) sind in diesem Ausdruck nicht aufgeführt`);
   });
 
@@ -1556,7 +1557,7 @@ describe('Runde 15: Fokusziele, Hinweis-Rückfragen, Protokoll, Speichern', () =
     expect(inDatei().festlegungen[useBaurecht.getState().auswahl!].bestaetigt).toMatch(/^\d{4}-/);
     // der Fokus woanders im Protokoll – ein Speichern von anderswo (Strg+S) lässt ihn dort
     act(() => useBaurecht.getState().merkmalSetzen('Gebäudeart', 'Doppelhaushälfte'));
-    const haken = d.querySelector<HTMLInputElement>('.br-protokoll-aktionen input[type="checkbox"]')!;
+    const haken = d.querySelector<HTMLInputElement>('.report-actions input[type="checkbox"]')!;
     act(() => haken.focus());
     await speichernOhneDialog();
     await warten(50);
@@ -1658,7 +1659,7 @@ describe('Runde 15: Fokusziele, Hinweis-Rückfragen, Protokoll, Speichern', () =
     const host = render();
     // Herkunfts-Chip kurz mit Namen, die Erklärung im Tooltip
     act(() => knopf(host, 'alle Angaben')?.click());
-    const chip = host.querySelector<HTMLElement>('.br-herkunft-flaechen')!;
+    const chip = [...host.querySelectorAll<HTMLElement>('.br-fakt-fuss .marke')].find((m) => m.textContent === APP_NAMEN.flaechenrechner.name)!;
     expect(chip.textContent).toBe('QUADRIO');
     expect(chip.title).toBe('QUADRIO (Flächenrechner)');
     // Startseite ohne Projekt
@@ -1721,7 +1722,7 @@ describe('Designsystem: Dialogkopf, Enter, Druckvorschau, Symbole', () => {
   it('Prüfprotokoll: „Drucken / PDF …“ ist der Hauptknopf rechts außen, „Schließen“ steht links davon', () => {
     const host = render();
     act(() => knopf(host, 'Prüfprotokoll …')!.click());
-    const knoepfe = [...document.querySelectorAll<HTMLButtonElement>('.br-protokoll .report-actions > button')];
+    const knoepfe = [...document.querySelectorAll<HTMLButtonElement>('.br-protokoll .report-actions .druck-knoepfe > button')];
     expect(knoepfe.at(-1)!.textContent?.trim()).toBe('Drucken / PDF …');
     expect(knoepfe.at(-1)!.classList.contains('primary')).toBe(true);
     expect(knoepfe.at(-2)!.textContent?.trim()).toBe('Schließen');
@@ -1780,7 +1781,7 @@ describe('Rückfrage, die nur über einen Hinweis gestellt wird', () => {
     expect(useBaurecht.getState().pruefung.fakten['nw.altbau_verfahrensfrei']).toMatchObject({ wert: true, sicherheit: 'sicher' });
     expect(useBaurecht.getState().pruefung.fakten['nw.altbau_verfahrensfrei'].ueberHinweis).toBeUndefined();
     // angezeigt nicht als gesichert: Marke „über „Umfang der Beseitigung“ (nur Hinweis)“, sie führt zu „Bestätigen …“ am Umfang
-    const marke = [...host.querySelectorAll<HTMLButtonElement>('.br-angaben .br-ausloeser-marke')].find((b) => /Umfang der Beseitigung/.test(b.getAttribute('aria-label') ?? ''));
+    const marke = [...host.querySelectorAll<HTMLButtonElement>('.br-angaben button.br-marke-ziel')].find((b) => /Umfang der Beseitigung/.test(b.getAttribute('aria-label') ?? ''));
     expect(marke, 'Marke an der Antwort').toBeTruthy();
     // sichtbar kurz wie an den Angaben selbst, Auslöser und Sprungziel im Namen (der sichtbare Text steht wörtlich darin)
     expect(marke!.textContent).toBe('nur Hinweis');
@@ -1799,6 +1800,6 @@ describe('Rückfrage, die nur über einen Hinweis gestellt wird', () => {
     expect(document.activeElement?.hasAttribute('data-bestaetigen')).toBe(true);
     // ist der Umfang bestätigt, verschwindet die Marke
     act(() => useBaurecht.getState().faktBestaetigen('vorhaben.beseitigung_umfang', useBaurecht.getState().pruefung.fakten['vorhaben.beseitigung_umfang'], 'TP'));
-    expect(host.querySelector('.br-angaben .br-ausloeser-marke')).toBeNull();
+    expect(host.querySelector('.br-angaben button.br-marke-ziel')).toBeNull();
   });
 });

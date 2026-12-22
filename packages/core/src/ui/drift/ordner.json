@@ -1,18 +1,25 @@
 {
   "grenzen": {
     "schriftgrade": 0,
-    "abstaende": 2,
+    "abstaende": 0,
     "farben": 0,
     "farbenCode": 0,
-    "toteKlassen": 4,
-    "baseUeberschreibungen": 1,
-    "speicher": 6,
-    "dateiMenues": 1,
-    "dateiKuerzel": 4,
+    "toteKlassen": 0,
+    "baseUeberschreibungen": 0,
+    "speicher": 0,
+    "dateiMenues": 0,
+    "dateiKuerzel": 0,
     "dialogSelektoren": 0,
     "druckHuellen": 0,
-    "titel": 1,
-    "schliessen": 2
+    "titel": 0,
+    "schliessen": 0
   },
-  "ausnahmen": []
+  "ausnahmen": [
+    {
+      "regel": "dateiKuerzel",
+      "datei": "components/OrdnerEditor.tsx",
+      "muster": "^if \\(strg && ",
+      "grund": "Strg+Z/Y und Strg+N wirken nur auf die fokussierte Zeile des Ordnerbaums; useDateiKuerzel gilt fensterweit und steht schon in App.tsx"
+    }
+  ]
 }

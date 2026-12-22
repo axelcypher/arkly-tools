@@ -9,6 +9,8 @@ import { useAva } from './store';
 import type { Vorlagetext } from './lv/textbibliothek';
 import { vorlagenAendern, vorlagenLaden } from './lv/textbibliothek';
 import { GewerkAnsicht } from './components/GewerkAnsicht';
+import { lvDialog } from './lvBefehle';
+import { LvDialoge } from './components/lv/LvDialoge';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -64,7 +66,7 @@ beforeEach(async () => {
   await vorlagenAendern(() => structuredClone(VORLAGEN));
   await act(() => {
     root = createRoot(host);
-    root.render(createElement('div', null, createElement(GewerkAnsicht, { gewerk: 'G8', tab: 'lv' }), createElement(MenueHost), createElement(RueckfrageHost)));
+    root.render(createElement('div', null, createElement(GewerkAnsicht, { gewerk: 'G8', tab: 'lv' }), createElement(LvDialoge), createElement(MenueHost), createElement(RueckfrageHost)));
   });
   await warte(() => useAva.getState().lv && host.querySelector('.ava-lv-zeilen'));
 });
@@ -72,6 +74,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root?.unmount());
   root = null;
+  lvDialog(null);
   document.body.innerHTML = '';
 });
 

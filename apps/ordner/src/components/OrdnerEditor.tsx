@@ -3,7 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { LEISTUNGSPHASEN } from '@core/model';
 import { Modal } from '@core/ui/Dialog';
 import { FlaechenSpalte, Karte } from '@core/ui/Karte';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { BreitenLeiste } from '@core/ui/Leiste';
+import { Baum, type BaumKnoten } from '@core/ui/Baum';
+import { Chip } from '@core/ui/Marke';
 import { TextField } from '@core/ui/fields';
 import type { MenuePunkt } from '@core/ui/Menue';
 import { MenueKnopf, useMenueOffen, zeigeMenue, zeigeMenueAn } from '@core/ui/Menue';
@@ -35,8 +38,6 @@ const LPH = LEISTUNGSPHASEN.map((l) => l.nr);
 const klein = (p: string) => p.toLowerCase();
 const elternVon = (p: string) => p.split('/').slice(0, -1).join('/');
 const enthalten = (liste: string[], p: string) => liste.some((x) => klein(x) === klein(p));
-/** Kennung einer Zeile (für aria-activedescendant – ohne Leerzeichen) */
-const zeilenId = (p: string) => `po-k-${encodeURIComponent(klein(p)).replace(/[%.']/g, '_')}`;
 /** so viele Schritte merkt sich „Rückgängig“ */
 const VERLAUF = 100;
 
@@ -46,7 +47,20 @@ export const BEISPIEL_GEWERK: Baustein = {
   ordner: [{ pfad: 'Angebote' }, { pfad: 'Vergabe' }, { pfad: 'Verträge' }, { pfad: 'Rechnungen' }, { pfad: 'Schriftverkehr' }],
 };
 
-type Wo = 'in' | 'vor' | 'nach';
+/** Ablagestellen des Baums in der Schreibweise von `verschiebenNach` */
+const WO = { davor: 'vor', danach: 'nach', hinein: 'in' } as const;
+/** Knoten des Baums: Kennung ist der Pfad */
+type Knoten = BaumKnoten<BaumZeile>;
+function knotenAus(zeilen: BaumZeile[]): Knoten[] {
+  const wurzel: Knoten[] = [];
+  const offen: Knoten[] = [];
+  for (const z of zeilen) {
+    const k: Knoten = { id: z.pfad, name: z.name, daten: z, ...(z.hatKinder ? { kinder: [] } : {}) };
+    (z.tiefe ? offen[z.tiefe - 1].kinder! : wurzel).push(k);
+    offen[z.tiefe] = k;
+  }
+  return wurzel;
+}
 
 /** Meldung im Editor: Erfolg oder Fehler (Fehler als Warnung gestaltet) */
 interface Meldung {
@@ -68,18 +82,12 @@ function ohneLoseTrenner(liste: MenuePunkt[]): MenuePunkt[] {
 }
 
 /**
- * Kontextmenü an einer festen Stelle zeigen (Kontextmenütaste): ein Mausereignis mit
- * dieser Position für `zeigeMenue`; der Fokus kehrt danach an das Element zurück, das ihn beim Öffnen hatte (den Baum).
- */
-const zeigeMenueBei = (x: number, y: number, punkte: MenuePunkt[], name: string) => zeigeMenue(new MouseEvent('contextmenu', { clientX: x || 1, clientY: y || 1 }), punkte, name);
-
-/**
  * Zeilenknopf „Aktionen“: öffnet das Kontextmenü der Zeile am Knopf (`zeigeMenueAn`); `aria-expanded` folgt dem Menü
  * über `useMenueOffen`. Kein `MenueKnopf`: die Zeile wird beim Öffnen erst gewählt, der Knopf liegt mit `tabIndex -1`
  * außerhalb der Tab-Reihenfolge und zeigt keinen Aufklapp-Pfeil. Bekommt er den Fokus (Mausdruck, Rückgabe nach Esc oder
- * einer Auswahl), reicht er ihn an den Baum weiter – dort wirken die Pfeiltasten.
+ * einer Auswahl), reicht er ihn an seine Zeile weiter – dort wirken die Pfeiltasten.
  */
-function ZeilenKnopf({ pfad, onOeffnen, onFokus }: { pfad: string; onOeffnen: (el: HTMLButtonElement) => void; onFokus: () => void }) {
+function ZeilenKnopf({ pfad, onOeffnen }: { pfad: string; onOeffnen: (el: HTMLButtonElement) => void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const offen = useMenueOffen(ref);
   return (
@@ -91,11 +99,8 @@ function ZeilenKnopf({ pfad, onOeffnen, onFokus }: { pfad: string; onOeffnen: (e
       aria-label={`Aktionen für ${pfad}`}
       aria-haspopup="menu"
       aria-expanded={offen}
-      onFocus={onFokus}
-      onClick={(e) => {
-        e.stopPropagation();
-        onOeffnen(e.currentTarget);
-      }}
+      onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus()}
+      onClick={(e) => onOeffnen(e.currentTarget)}
     >
       <Symbol name="mehr" />
     </button>
@@ -134,14 +139,10 @@ export function OrdnerEditor({
 }) {
   const zeilen = useMemo(() => baumZeilen(ordner), [ordner]);
   const [auswahl, setAuswahl] = useState<string[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [anker, setAnker] = useState<string | null>(null);
   const [zu, setZu] = useState<Set<string>>(new Set());
-  const [bearbeitet, setBearbeitet] = useState<{ pfad: string; neu: boolean } | null>(null);
+  const [bearbeitet, setBearbeitet] = useState<string | null>(null);
   const [ablage, setAblage] = useState<OrdnerRegel[] | null>(null);
   const [verlauf, setVerlauf] = useState<{ zurueck: OrdnerRegel[][]; vor: OrdnerRegel[][] }>({ zurueck: [], vor: [] });
-  const [ziehen, setZiehen] = useState<string[] | null>(null);
-  const [ziel, setZiel] = useState<{ pfad: string; wo: Wo } | null>(null);
   const [mehrere, setMehrere] = useState<string[] | null>(null);
   const [vorschau, setVorschau] = useState<number[]>([]);
   const [vorschauModus, setVorschauModus] = useState(false);
@@ -151,7 +152,15 @@ export function OrdnerEditor({
   /** Grund der Sperre für Tooltips (ohne Sperre nichts) */
   const grund = gesperrt ? SPERRGRUND : undefined;
   const gesperrtMelden = () => fehler(`${SPERRGRUND}.`);
-  const baum = useRef<HTMLDivElement>(null);
+  const flaeche = useRef<HTMLDivElement>(null);
+  /** Zeile, die nach dem nächsten Zeichnen den Fokus bekommt (umbenannt, verschoben, eingefügt: neue Kennung) */
+  const fokusAuf = useRef<string | null>(null);
+  useEffect(() => {
+    if (fokusAuf.current === null || bearbeitet) return;
+    const pfad = klein(fokusAuf.current);
+    fokusAuf.current = null;
+    [...(flaeche.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])].find((el) => klein(el.dataset.knoten ?? '') === pfad)?.focus();
+  });
   /** die Liste, die dieser Editor zuletzt geschrieben hat – ändert sie sich von außen, beginnt der Verlauf neu */
   const eigene = useRef(ordner);
 
@@ -161,7 +170,6 @@ export function OrdnerEditor({
     setVerlauf({ zurueck: [], vor: [] });
     const da = new Set(baumZeilen(ordner).map((z) => klein(z.pfad)));
     setAuswahl((a) => a.filter((p) => da.has(klein(p))));
-    setCursor((c) => (c && da.has(klein(c)) ? c : null));
   }, [ordner]);
 
   // Meldungen verschwinden nach einer Weile (Fehler etwas später)
@@ -172,20 +180,11 @@ export function OrdnerEditor({
   }, [meldung]);
 
   const zeile = (p: string | null) => (p == null ? undefined : zeilen.find((z) => klein(z.pfad) === klein(p)));
-  const sichtbar = useMemo(() => {
-    const out: BaumZeile[] = [];
-    let ausserBis: string | null = null;
-    for (const z of zeilen) {
-      if (ausserBis && klein(z.pfad).startsWith(`${ausserBis}/`)) continue;
-      ausserBis = null;
-      out.push(z);
-      if (z.hatKinder && zu.has(klein(z.pfad))) ausserBis = klein(z.pfad);
-    }
-    return out;
-  }, [zeilen, zu]);
+  const knoten = useMemo(() => knotenAus(zeilen), [zeilen]);
+  const offen = useMemo(() => new Set(zeilen.filter((z) => z.hatKinder && !zu.has(klein(z.pfad))).map((z) => z.pfad)), [zeilen, zu]);
 
-  /** neue Liste übernehmen (mit Rückgängig); `waehlen` = danach gewählte Ordner */
-  const aendern = (neu: OrdnerRegel[], waehlen?: string[]) => {
+  /** neue Liste übernehmen (mit Rückgängig); `waehlen` = danach gewählte Ordner – der Fokus folgt ihnen, wenn er im Baum steht */
+  const aendern = (neu: OrdnerRegel[], waehlen?: string[], fokus = true) => {
     if (gesperrt) return false;
     if (neu === ordner || JSON.stringify(neu) === JSON.stringify(ordner)) return false;
     setVerlauf((v) => ({ zurueck: [...v.zurueck.slice(-VERLAUF + 1), ordner], vor: [] }));
@@ -193,8 +192,8 @@ export function OrdnerEditor({
     onChange(neu);
     if (waehlen) {
       setAuswahl(waehlen);
-      setCursor(waehlen[waehlen.length - 1] ?? null);
-      setAnker(waehlen[0] ?? null);
+      const aktiv = document.activeElement;
+      if (fokus && waehlen.length && (!aktiv || aktiv === document.body || flaeche.current?.contains(aktiv))) fokusAuf.current = waehlen[waehlen.length - 1];
       // Elternordner der neu gewählten aufklappen
       setZu((alt) => {
         const n = new Set(alt);
@@ -222,17 +221,16 @@ export function OrdnerEditor({
     onChange(nachher);
   };
 
-  const gewaehlt = auswahl.filter((p) => zeile(p));
+  const gewaehlt = auswahl.flatMap((p) => zeile(p)?.pfad ?? []);
   const einer = gewaehlt.length === 1 ? zeile(gewaehlt[0]) : undefined;
 
   /* ---------- Aktionen ---------- */
 
   const anlegen = (eltern: string) => {
     const r = hinzufuegen(ordner, eltern);
-    if (aendern(r.ordner, [r.pfad])) setBearbeitet({ pfad: r.pfad, neu: true });
+    if (aendern(r.ordner, [r.pfad])) setBearbeitet(r.pfad);
   };
-  const daneben = (pfad: string | null) => anlegen(pfad ? elternVon(pfad) : '');
-  const namenSetzen = (pfad: string, name: string) => {
+  const namenSetzen = (pfad: string, name: string, fokus = false) => {
     const neu = umbenennen(ordner, pfad, name);
     if (neu === ordner) {
       if (name.trim() && name.trim() !== pfad.split('/').pop()) fehler(`„${name.trim()}“ gibt es in diesem Ordner schon.`);
@@ -242,7 +240,8 @@ export function OrdnerEditor({
     const neuerPfad = elternVon(pfad) ? `${elternVon(pfad)}/${n}` : n;
     // Unterordner wandern mit: die Auswahl folgt
     const umschreiben = (p: string) => (klein(p) === klein(pfad) ? neuerPfad : klein(p).startsWith(`${klein(pfad)}/`) ? `${neuerPfad}${p.slice(pfad.length)}` : p);
-    aendern(neu, (auswahl.length ? auswahl : [pfad]).map(umschreiben));
+    aendern(neu, (auswahl.length ? auswahl : [pfad]).map(umschreiben), fokus);
+    if (fokus) fokusAuf.current = neuerPfad;
   };
   const loeschenFragen = async (pfade: string[]) => {
     const oben = obersteAuswahl(pfade);
@@ -276,17 +275,14 @@ export function OrdnerEditor({
   };
   const dupl = (pfad: string) => {
     const r = duplizieren(ordner, pfad);
-    if (r.pfad && aendern(r.ordner, [r.pfad])) setBearbeitet({ pfad: r.pfad, neu: true });
+    if (r.pfad && aendern(r.ordner, [r.pfad])) setBearbeitet(r.pfad);
   };
-  const nachDrop = (pfade: string[], zielPfad: string, wo: Wo) => {
-    const r = verschiebenNach(ordner, pfade, zielPfad, wo);
-    if (!r)
-      return fehler(
-        zielPfad && obersteAuswahl(pfade).some((p) => klein(zielPfad) === klein(p) || klein(zielPfad).startsWith(`${klein(p)}/`))
-          ? 'Ein Ordner lässt sich nicht in sich selbst verschieben.'
-          : 'Dort gibt es schon einen Ordner mit diesem Namen.',
-      );
-    if (wo === 'in' && zielPfad) setZu((alt) => new Set([...alt].filter((x) => x !== klein(zielPfad))));
+  /** was mit dieser Zeile gezogen wird: die Auswahl, wenn sie dazugehört, sonst nur sie */
+  const gezogen = (pfad: string) => obersteAuswahl(enthalten(gewaehlt, pfad) ? gewaehlt : [pfad]);
+  const ablegen = (quelle: string, zielPfad: string, wo: (typeof WO)[keyof typeof WO]) => {
+    const r = verschiebenNach(ordner, gezogen(quelle), zielPfad, wo);
+    if (!r) return;
+    if (wo === 'in') aufZu(zielPfad, true);
     aendern(r.ordner, r.pfade);
   };
   /** Bausteine ändern – gesperrt nicht */
@@ -354,117 +350,61 @@ export function OrdnerEditor({
 
   /* ---------- Auswahl ---------- */
 
-  /** Kontextmenü per Tastatur: für die Zeile mit der Schreibmarke, unter ihr angeordnet (ohne Schreibmarke am Baum) */
-  const menueTastatur = () => {
-    const z = zeile(cursor);
-    const el = z ? document.getElementById(zeilenId(z.pfad)) : null;
-    const sel = z && !enthalten(gewaehlt, z.pfad) ? [z.pfad] : gewaehlt;
-    if (z && !enthalten(gewaehlt, z.pfad)) waehlen(z.pfad);
-    const r = (el ?? baum.current)?.getBoundingClientRect();
-    baum.current?.focus();
-    zeigeMenueBei((r?.left ?? 0) + (el ? 24 + z!.tiefe * 18 : 8), el ? (r?.bottom ?? 0) : (r?.top ?? 0) + 8, kontextPunkte(sel), menueName(sel));
-  };
-
-  const waehlen = (p: string, e?: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }) => {
-    if (e?.shiftKey && (anker ?? cursor)) {
-      const reihe = sichtbar.map((z) => klein(z.pfad));
-      const a = reihe.indexOf(klein((anker ?? cursor)!));
-      const b = reihe.indexOf(klein(p));
-      if (a >= 0 && b >= 0) {
-        setAuswahl(sichtbar.slice(Math.min(a, b), Math.max(a, b) + 1).map((z) => z.pfad));
-        setCursor(p);
-        return;
-      }
-    }
-    if (e?.ctrlKey || e?.metaKey) setAuswahl((alt) => (enthalten(alt, p) ? alt.filter((x) => klein(x) !== klein(p)) : [...alt, p]));
-    else setAuswahl([p]);
-    setCursor(p);
-    setAnker(p);
-  };
-  const umklappen = (p: string) =>
+  const aufZu = (p: string, auf: boolean) =>
     setZu((alt) => {
       const n = new Set(alt);
-      if (!n.delete(klein(p))) n.add(klein(p));
+      if (auf) n.delete(klein(p));
+      else n.add(klein(p));
       return n;
     });
+  /** Ordner, denen Menü und Tasten einer Zeile gelten: die Auswahl, wenn sie dazugehört, sonst nur sie (dann auch gewählt) */
+  const zielVon = (p: string): string[] => {
+    if (enthalten(gewaehlt, p)) return gewaehlt;
+    setAuswahl([p]);
+    return [p];
+  };
+  const umbenennenBeginnen = (p: string) => (gesperrt ? gesperrtMelden() : setBearbeitet(p));
 
-  const tasten = (e: React.KeyboardEvent) => {
-    if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'TEXTAREA') return;
+  /** Tasten der Zeile, die der Baum nicht selbst kennt; true = verarbeitet */
+  const tasten = (e: React.KeyboardEvent, knoten: Knoten): boolean => {
+    const z = knoten.daten!;
     const strg = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
-    const i = sichtbar.findIndex((z) => cursor && klein(z.pfad) === klein(cursor));
-    const z = i >= 0 ? sichtbar[i] : undefined;
     const tun = (f: () => void) => {
-      e.preventDefault();
       f();
+      return true;
     };
     // nur lesen: Ändern per Taste meldet den Grund (Pfeile, Auswahl, Kopieren und das Menü bleiben)
-    const aendernd = (strg && ['z', 'y', 'n', 'v', 'd'].includes(k)) || e.key === 'Delete' || (!!z && (e.key === 'F2' || e.key === 'Enter' || (e.altKey && e.key.startsWith('Arrow'))));
-    if (gesperrt && aendernd) return tun(gesperrtMelden);
+    if (gesperrt && ((strg && ['z', 'y', 'n', 'v', 'd'].includes(k)) || e.key === 'Delete' || (e.altKey && e.key.startsWith('Arrow')))) return tun(gesperrtMelden);
     if (strg && k === 'z' && !e.shiftKey) return tun(rueckgaengig);
     if (strg && (k === 'y' || (k === 'z' && e.shiftKey))) return tun(wiederholen);
     if (strg && k === 'a') return tun(() => setAuswahl(zeilen.map((x) => x.pfad)));
-    if (strg && k === 'n') return tun(() => (e.shiftKey ? daneben(cursor) : anlegen(cursor ?? '')));
-    if (strg && k === 'c') return tun(() => kopieren(gewaehlt));
-    if (strg && k === 'v') return tun(() => ablage && einfuegenIn(ablage, gewaehlt, 'Kopie'));
-    if (strg && k === 'd') return tun(() => z && dupl(z.pfad));
-    if (e.key === 'Delete') return tun(() => void loeschenFragen(gewaehlt));
-    if ((e.key === 'F2' || e.key === 'Enter') && z) return tun(() => setBearbeitet({ pfad: z.pfad, neu: false }));
-    // Umschalt+F10 bzw. die Menütaste: das Kontextmenü der Zeile mit der Schreibmarke
-    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) return tun(menueTastatur);
-    if (e.altKey && z) {
+    if (strg && k === 'n') return tun(() => anlegen(e.shiftKey ? elternVon(z.pfad) : z.pfad));
+    if (strg && k === 'c') return tun(() => kopieren(zielVon(z.pfad)));
+    if (strg && k === 'v') return tun(() => ablage && einfuegenIn(ablage, zielVon(z.pfad), 'Kopie'));
+    if (strg && k === 'd') return tun(() => dupl(z.pfad));
+    if (e.key === 'Delete') return tun(() => void loeschenFragen(zielVon(z.pfad)));
+    if (e.key === 'F2') return tun(() => umbenennenBeginnen(z.pfad));
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))
+      return tun(() => {
+        // unter der Zeile, eingerückt wie ihr Name; der Fokus kehrt danach zu ihr zurück
+        const r = e.currentTarget.getBoundingClientRect();
+        const pfade = zielVon(z.pfad);
+        zeigeMenue(new MouseEvent('contextmenu', { clientX: r.left + 24 + z.tiefe * 16 || 1, clientY: r.bottom || 1 }), kontextPunkte(pfade), menueName(pfade));
+      });
+    if (e.altKey) {
       if (e.key === 'ArrowUp') return tun(() => schieben(z, -1));
       if (e.key === 'ArrowDown') return tun(() => schieben(z, 1));
-      if (e.key === 'ArrowRight' && !z.erster) return tun(() => einr(z));
-      if (e.key === 'ArrowLeft' && z.tiefe > 0) return tun(() => ausr(z));
-      return;
+      if (e.key === 'ArrowRight') return tun(() => einr(z));
+      if (e.key === 'ArrowLeft') return tun(() => ausr(z));
     }
-    const gehe = (n: number) => {
-      const ziel = sichtbar[Math.max(0, Math.min(sichtbar.length - 1, n))];
-      if (ziel) waehlen(ziel.pfad, { shiftKey: e.shiftKey });
-    };
-    if (e.key === 'ArrowDown') return tun(() => gehe(i < 0 ? 0 : i + 1));
-    if (e.key === 'ArrowUp') return tun(() => gehe(i < 0 ? 0 : i - 1));
-    if (e.key === 'Home') return tun(() => gehe(0));
-    if (e.key === 'End') return tun(() => gehe(sichtbar.length - 1));
-    if (e.key === 'ArrowRight' && z?.hatKinder) return tun(() => (zu.has(klein(z.pfad)) ? umklappen(z.pfad) : gehe(i + 1)));
-    if (e.key === 'ArrowLeft' && z) return tun(() => (z.hatKinder && !zu.has(klein(z.pfad)) ? umklappen(z.pfad) : z.tiefe > 0 && waehlen(elternVon(z.pfad))));
-  };
-
-  /* ---------- Ziehen & Ablegen ---------- */
-
-  const zielAus = (e: React.DragEvent, p: string): Wo => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    if (!r.height) return 'in';
-    const y = e.clientY - r.top;
-    return y < r.height * 0.25 ? 'vor' : y > r.height * 0.75 && !zeile(p)?.hatKinder ? 'nach' : y > r.height * 0.75 && zu.has(klein(p)) ? 'nach' : 'in';
-  };
-  /** Darf die gezogene Auswahl dort abgelegt werden? (nicht in sich selbst, kein gleichnamiger Ordner) */
-  const erlaubt = (zielPfad: string, wo: Wo) => !!ziehen && !!verschiebenNach(ordner, ziehen, zielPfad, wo);
-  const ueber = (e: React.DragEvent, zielPfad: string, wo: Wo) => {
-    if (!ziehen) return;
-    if (!erlaubt(zielPfad, wo)) {
-      // verbotenes Ziel: kein Ablegen anbieten (Mauszeiger „nicht erlaubt“), nicht hervorheben
-      try {
-        e.dataTransfer.dropEffect = 'none';
-      } catch {
-        // ohne Datenübergabe (Tests)
-      }
-      if (ziel) setZiel(null);
-      return;
-    }
-    e.preventDefault();
-    try {
-      e.dataTransfer.dropEffect = 'move';
-    } catch {
-      // ohne Datenübergabe (Tests)
-    }
-    if (!ziel || ziel.pfad !== zielPfad || ziel.wo !== wo) setZiel({ pfad: zielPfad, wo });
+    return false;
   };
 
   /* ---------- Darstellung ---------- */
 
   const vorschauAktiv = vorschauModus && vorschau.length > 0;
+  const entfaellt = (p: string) => vorschauAktiv && !ordnerGilt(ordner, p, vorschau);
   const entstehen = vorschauAktiv ? zeilen.filter((z) => ordnerGilt(ordner, z.pfad, vorschau)).length : zeilen.length;
   const vorschauBeenden = () => {
     setVorschauModus(false);
@@ -483,14 +423,14 @@ export function OrdnerEditor({
     const kopierPunkt: MenuePunkt | null = sel.length ? { text: sel.length > 1 ? `${sel.length} Ordner kopieren` : 'Kopieren', symbol: 'kopie', tasten: 'Strg+C', aktion: () => kopieren(sel) } : null;
     const liste = ohneLoseTrenner([
       { text: p ? 'Unterordner anlegen' : 'Ordner anlegen', symbol: 'plus', tasten: 'Strg+N', aktion: () => anlegen(p ?? '') },
-      ...(p ? [{ text: 'Ordner daneben anlegen', tasten: 'Strg+Umschalt+N', aktion: () => daneben(p) }] : []),
+      ...(p ? [{ text: 'Ordner daneben anlegen', tasten: 'Strg+Umschalt+N', aktion: () => anlegen(elternVon(p)) }] : []),
       {
         text: sel.length > 1 ? `Unterordner in ${sel.length} Ordnern anlegen …` : sel.length ? 'Mehrere Unterordner anlegen …' : 'Mehrere Ordner anlegen …',
         aktion: () => setMehrere(sel.length ? sel : ['']),
       },
       ...bausteine.map((b) => ({ text: `Baustein „${b.name}“ einfügen`, titel: b.ordner.map((o) => o.pfad).join(', '), aktion: () => einfuegenIn(b.ordner, sel, `Baustein „${b.name}“`) })),
       TRENNER,
-      ...(p ? [{ text: 'Umbenennen', symbol: 'stift' as const, tasten: 'F2', aktion: () => setBearbeitet({ pfad: p, neu: false }) }] : []),
+      ...(p ? [{ text: 'Umbenennen', symbol: 'stift' as const, tasten: 'F2', aktion: () => umbenennenBeginnen(p) }] : []),
       ...(p ? [{ text: 'Duplizieren', tasten: 'Strg+D', titel: 'Kopie samt Unterordnern direkt dahinter', aktion: () => dupl(p) }] : []),
       ...(kopierPunkt ? [kopierPunkt] : []),
       ...(ablage
@@ -623,16 +563,14 @@ export function OrdnerEditor({
               Vorschau: Welche Ordner entstehen bei LPh …
             </span>
             {LPH.map((n) => (
-              <button
+              <Chip
                 key={n}
-                className={`po-chip umriss${vorschau.includes(n) ? ' aktiv' : ''}`}
-                aria-pressed={vorschau.includes(n)}
-                aria-label={`Vorschau LPh ${n}`}
-                title={`LPh ${n} ${LEISTUNGSPHASEN[n - 1].label}`}
-                onClick={() => setVorschau((v) => (v.includes(n) ? v.filter((x) => x !== n) : [...v, n].sort((a, b) => a - b)))}
+                an={vorschau.includes(n)}
+                title={`Vorschau LPh ${n} ${LEISTUNGSPHASEN[n - 1].label}`}
+                onChange={(an) => setVorschau((v) => (an ? [...v, n].sort((a, b) => a - b) : v.filter((x) => x !== n)))}
               >
                 {n}
-              </button>
+              </Chip>
             ))}
             <span className="small-text po-vorschau-stand">
               {vorschauAktiv ? `${entstehen} von ${zeilen.length} Ordnern entstehen` : 'Leistungsphasen wählen – die übrigen Ordner erscheinen durchgestrichen.'}
@@ -643,158 +581,78 @@ export function OrdnerEditor({
           </div>
         )}
         <div className="po-k-rahmen">
+          {/* freie Fläche unter dem Baum: Klick hebt die Auswahl auf, Rechtsklick legt im Stamm an */}
           <div
-            ref={baum}
-            className={`po-k-baum${ziehen ? ' zieht' : ''}`}
-            role="tree"
-            aria-label="Ordnerstruktur"
-            aria-multiselectable
-            tabIndex={0}
-            aria-activedescendant={cursor && zeile(cursor) ? zeilenId(cursor) : undefined}
-            onKeyDown={tasten}
+            ref={flaeche}
+            className="po-k-flaeche"
+            onClick={(e) => !(e.target as Element).closest('[role="treeitem"]') && setAuswahl([])}
+            // die Meldung läge beim Ziehen über den untersten Zeilen
+            onPointerMove={() => meldung && flaeche.current?.querySelector('[data-ziehen]') && setMeldungZustand(null)}
             onContextMenu={(e) => {
-              if (e.target !== e.currentTarget) return;
-              e.preventDefault();
-              // Umschalt+F10 bzw. Menütaste (ohne Mausposition): wie für die Zeile mit der Schreibmarke
-              if (e.button !== 2 || (!e.clientX && !e.clientY)) return menueTastatur();
+              if ((e.target as Element).closest('[role="treeitem"]')) return;
               setAuswahl([]);
               zeigeMenue(e, kontextPunkte([]), menueName([]));
             }}
-            onClick={(e) => e.target === e.currentTarget && (setAuswahl([]), setCursor(null))}
           >
-            {!zeilen.length && <p className="muted small-text po-k-leer">Noch keine Ordner – der Knopf „Ordner“ (mit Plus) legt den ersten an.</p>}
-            {sichtbar.map((z) => {
-              const sel = enthalten(gewaehlt, z.pfad);
-              const offen = z.hatKinder && !zu.has(klein(z.pfad));
-              const kette = lphKette(ordner, z.pfad);
-              const geerbt = kette.filter((k) => klein(k.pfad) !== klein(z.pfad));
-              const entfaellt = vorschauAktiv && !ordnerGilt(ordner, z.pfad, vorschau);
-              const dropHier = ziel && klein(ziel.pfad) === klein(z.pfad) ? ` drop-${ziel.wo}` : '';
-              return (
-                <div
-                  key={z.pfad}
-                  id={zeilenId(z.pfad)}
-                  role="treeitem"
-                  aria-level={z.tiefe + 1}
-                  aria-selected={sel}
-                  aria-expanded={z.hatKinder ? offen : undefined}
-                  aria-label={z.pfad}
-                  className={`po-k-zeile${sel ? ' gewaehlt' : ''}${cursor && klein(cursor) === klein(z.pfad) ? ' cursor' : ''}${entfaellt ? ' entfaellt' : ''}${dropHier}`}
-                  style={{ paddingLeft: 4 + z.tiefe * 18 }}
-                  title={entfaellt ? `${z.pfad} – entsteht bei LPh ${lphText(vorschau)} nicht` : z.regel ? z.pfad : `${z.pfad} – ohne eigene Regel, entsteht über seine Unterordner`}
-                  draggable={!bearbeitet && !gesperrt}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    waehlen(z.pfad, e);
-                    baum.current?.focus();
-                  }}
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    if (gesperrt) return gesperrtMelden();
-                    setBearbeitet({ pfad: z.pfad, neu: false });
-                  }}
-                  onContextMenu={(e) => {
-                    if (!sel) waehlen(z.pfad);
-                    const pfade = sel ? gewaehlt : [z.pfad];
-                    // der Fokus kehrt nach dem Menü in den Baum zurück
-                    baum.current?.focus();
-                    zeigeMenue(e, kontextPunkte(pfade), menueName(pfade));
-                  }}
-                  onDragStart={(e) => {
-                    if (gesperrt) return e.preventDefault();
-                    const pfade = sel ? gewaehlt : [z.pfad];
-                    // eine Meldung läge über der Ablagefläche „in den Stamm“
-                    setMeldungZustand(null);
-                    if (!sel) waehlen(z.pfad);
-                    setZiehen(obersteAuswahl(pfade));
-                    try {
-                      e.dataTransfer.effectAllowed = 'move';
-                      e.dataTransfer.setData('text/plain', pfade.join('\n'));
-                    } catch {
-                      // ohne Datenübergabe (z. B. in Tests) genügt der Zustand
-                    }
-                  }}
-                  onDragOver={(e) => ueber(e, z.pfad, zielAus(e, z.pfad))}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (ziehen) nachDrop(ziehen, z.pfad, zielAus(e, z.pfad));
-                    setZiehen(null);
-                    setZiel(null);
-                  }}
-                  onDragEnd={() => {
-                    setZiehen(null);
-                    setZiel(null);
-                  }}
-                >
-                  <button
-                    className="po-k-pfeil"
-                    tabIndex={-1}
-                    aria-label={z.hatKinder ? `${z.pfad} ${offen ? 'zuklappen' : 'aufklappen'}` : undefined}
-                    aria-hidden={!z.hatKinder}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (z.hatKinder) umklappen(z.pfad);
-                    }}
-                  >
-                    {z.hatKinder && <Symbol name={offen ? 'pfeilUnten' : 'pfeilRechts'} />}
-                  </button>
-                  <span className="po-art ordner" aria-hidden />
-                  {bearbeitet && klein(bearbeitet.pfad) === klein(z.pfad) ? (
+            <Baum
+              name="Ordnerstruktur"
+              mehrfach
+              knoten={knoten}
+              offen={offen}
+              onOffen={aufZu}
+              gewaehlt={new Set(gewaehlt)}
+              onWahl={setAuswahl}
+              onAktion={(k) => umbenennenBeginnen(k.id)}
+              onTaste={tasten}
+              onMenue={(e, k) => {
+                const pfade = zielVon(k.id);
+                zeigeMenue(e, kontextPunkte(pfade), menueName(pfade));
+              }}
+              ziehen={{
+                erlaubt: () => !gesperrt && !bearbeitet,
+                ziel: (q, z, lage) => !!verschiebenNach(ordner, gezogen(q.id), z.id, WO[lage]),
+                ablegen: (q, z, lage) => ablegen(q.id, z.id, WO[lage]),
+              }}
+              klasse={(k) => (entfaellt(k.id) ? 'entfaellt' : undefined)}
+              zeile={(k) =>
+                bearbeitet && klein(bearbeitet) === klein(k.id) ? (
+                  <>
+                    <span className="po-art ordner" aria-hidden />
                     <NamenEingabe
-                      name={z.name}
-                      onFertig={(v) => {
+                      name={k.name}
+                      onFertig={(v, taste) => {
                         setBearbeitet(null);
-                        if (v !== null) namenSetzen(z.pfad, v);
-                        baum.current?.focus();
+                        // mit Enter und Esc zurück zur Zeile; beim Verlassen bleibt der Fokus, wo er hinging
+                        fokusAuf.current = taste ? k.id : null;
+                        if (v !== null) namenSetzen(k.id, v, taste);
                       }}
                     />
-                  ) : (
-                    <span className="po-k-name">{z.name}</span>
-                  )}
-                  {!!z.regel?.lph?.length && (
-                    <span className="po-k-marke lph" title={`entsteht nur mit LPh ${lphText(z.regel.lph)}`}>
-                      LPh {lphText(z.regel.lph)}
-                    </span>
-                  )}
-                  {!z.regel?.lph?.length && geerbt.length > 0 && (
-                    <span className="po-k-marke geerbt" title={`erbt die Leistungsphasen von „${geerbt[geerbt.length - 1].pfad}“`}>
-                      LPh {lphText(geerbt[geerbt.length - 1].lph)}
-                    </span>
-                  )}
-                  {z.regel?.dateischema && (
-                    <span className="po-k-marke schema" title="Dateien darin werden gegen das Dateinamenschema geprüft">
-                      Schema
-                    </span>
-                  )}
-                  <span className="po-k-aktionen">
-                    <ZeilenKnopf
-                      pfad={z.pfad}
-                      onFokus={() => baum.current?.focus()}
-                      onOeffnen={(el) => {
-                        if (!sel) waehlen(z.pfad);
-                        const pfade = sel ? gewaehlt : [z.pfad];
-                        zeigeMenueAn(el, kontextPunkte(pfade), menueName(pfade));
-                      }}
-                    />
-                  </span>
-                </div>
-              );
-            })}
-            {ziehen && (
-              <div
-                className={`po-k-stamm${ziel?.pfad === '' ? ' drop-in' : ''}`}
-                onDragOver={(e) => ueber(e, '', 'in')}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  nachDrop(ziehen, '', 'in');
-                  setZiehen(null);
-                  setZiel(null);
-                }}
-              >
-                Hierher ziehen: {ziehen.length > 1 ? `${ziehen.length} Ordner ` : ''}in den Stamm des Projektordners
-              </div>
-            )}
+                  </>
+                ) : (
+                  <ZeilenInhalt z={k.daten!} ordner={ordner} entfaellt={entfaellt(k.id) ? lphText(vorschau) : null} />
+                )
+              }
+              aktionen={(k) => (
+                <ZeilenKnopf
+                  pfad={k.id}
+                  onOeffnen={(el) => {
+                    const pfade = zielVon(k.id);
+                    zeigeMenueAn(el, kontextPunkte(pfade), menueName(pfade));
+                  }}
+                />
+              )}
+              leer={
+                <Leerzustand
+                  titel="Noch keine Ordner"
+                  klein
+                  knoepfe={
+                    <button className="small" title={grund} disabled={gesperrt} onClick={() => anlegen('')}>
+                      <Symbol name="plus" /> Ordner
+                    </button>
+                  }
+                />
+              }
+            />
           </div>
           {meldung && (
             <p className={`meldung ${meldung.art} po-editor-meldung`} role={meldung.art === 'fehler' ? 'alert' : 'status'}>
@@ -806,7 +664,8 @@ export function OrdnerEditor({
           )}
         </div>
         <p className="muted small-text po-k-hilfe">
-          Rechtsklick oder Umschalt+F10 zeigt alle Aktionen mit ihren Tastenkürzeln. Ziehen verschiebt: auf einen Ordner hinein, an seinen Rand davor bzw. dahinter.
+          Rechtsklick oder Umschalt+F10 zeigt alle Aktionen mit ihren Tastenkürzeln. Ziehen verschiebt: auf einen Ordner hinein, an seinen Rand davor bzw. dahinter – am Rand eines obersten Ordners in
+          den Stamm.
         </p>
       </Karte>
 
@@ -824,7 +683,7 @@ export function OrdnerEditor({
                 <>
                   <h3>{einer.name}</h3>
                   {einer.tiefe > 0 && (
-                    <p className="po-k-pfad small-text" title={einer.pfad}>
+                    <p className="po-k-pfad kuerzen small-text" title={einer.pfad}>
                       {einer.pfad.split('/').join(' › ')}
                     </p>
                   )}
@@ -857,7 +716,7 @@ export function OrdnerEditor({
               {gewaehlt.length > 1 && (
                 <>
                   <h3>{gewaehlt.length} Ordner gewählt</h3>
-                  <p className="po-k-pfad small-text" title={gewaehlt.join('\n')}>
+                  <p className="po-k-pfad kuerzen small-text" title={gewaehlt.join('\n')}>
                     {gewaehlt
                       .slice(0, 6)
                       .map((p) => p.split('/').pop())
@@ -978,18 +837,50 @@ export function OrdnerEditor({
   );
 }
 
+/** Zeile im Baum: Name und Marken (eigene bzw. geerbte Leistungsphasen, Dateischema) */
+function ZeilenInhalt({ z, ordner, entfaellt }: { z: BaumZeile; ordner: OrdnerRegel[]; entfaellt: string | null }) {
+  const lph = z.regel?.lph;
+  const geerbt = lphKette(ordner, z.pfad)
+    .filter((k) => klein(k.pfad) !== klein(z.pfad))
+    .at(-1);
+  return (
+    <>
+      <span className="po-art ordner" aria-hidden />
+      <span className="kuerzen" title={entfaellt ? `${z.pfad} – entsteht bei LPh ${entfaellt} nicht` : z.regel ? z.pfad : `${z.pfad} – ohne eigene Regel, entsteht über seine Unterordner`}>
+        {z.name}
+      </span>
+      {lph?.length ? (
+        <span className="marke pille info" title={`entsteht nur mit LPh ${lphText(lph)}`}>
+          LPh {lphText(lph)}
+        </span>
+      ) : (
+        geerbt && (
+          <span className="marke pille" title={`erbt die Leistungsphasen von „${geerbt.pfad}“`}>
+            LPh {lphText(geerbt.lph)}
+          </span>
+        )
+      )}
+      {z.regel?.dateischema && (
+        <span className="marke pille ok" title="Dateien darin werden gegen das Dateinamenschema geprüft">
+          Schema
+        </span>
+      )}
+    </>
+  );
+}
+
 /** Name direkt im Baum bearbeiten: Enter übernimmt, Esc bricht ab, Verlassen übernimmt */
-function NamenEingabe({ name, onFertig }: { name: string; onFertig: (v: string | null) => void }) {
+function NamenEingabe({ name, onFertig }: { name: string; /** `taste`: mit Enter bzw. Esc beendet */ onFertig: (v: string | null, taste: boolean) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const fertig = useRef(false);
   useEffect(() => {
     ref.current?.focus();
     ref.current?.select();
   }, []);
-  const ende = (v: string | null) => {
+  const ende = (v: string | null, taste: boolean) => {
     if (fertig.current) return;
     fertig.current = true;
-    onFertig(v);
+    onFertig(v, taste);
   };
   return (
     <input
@@ -997,14 +888,12 @@ function NamenEingabe({ name, onFertig }: { name: string; onFertig: (v: string |
       className="po-k-eingabe"
       defaultValue={name}
       aria-label="Neuer Name"
-      onClick={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === 'Enter') ende(e.currentTarget.value);
-        if (e.key === 'Escape') ende(null);
+        if (e.key === 'Enter') ende(e.currentTarget.value, true);
+        if (e.key === 'Escape') ende(null, true);
       }}
-      onBlur={(e) => ende(e.currentTarget.value)}
+      onBlur={(e) => ende(e.currentTarget.value, false)}
     />
   );
 }
@@ -1020,7 +909,9 @@ function LphWahl({ titel, stand, onUmschalten, onAlle }: { titel: string; stand:
           return (
             <button
               key={n}
-              className={`po-chip${s === 'ja' ? ' aktiv' : s === 'teils' ? ' teils' : ''}`}
+              type="button"
+              // `Chip` aus core kennt kein „teils“
+              className="chip"
               aria-pressed={s === 'ja' ? true : s === 'teils' ? 'mixed' : false}
               aria-label={`LPh ${n}`}
               title={`LPh ${n} ${LEISTUNGSPHASEN[n - 1].label}`}

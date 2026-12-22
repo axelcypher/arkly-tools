@@ -124,10 +124,34 @@ const strukturAnsicht = (ordner = [{ pfad: '05 Protokolle' }, { pfad: '07 Aussch
   const host = render();
   einrichtung(host, 'Struktur');
   const baum = host.querySelector<HTMLElement>('[role="tree"]')!;
-  const z = (pfad: string) => host.querySelector<HTMLElement>(`[role="treeitem"][aria-label="${pfad}"]`)!;
+  const z = (pfad: string) => host.querySelector<HTMLElement>(`[role="treeitem"][data-knoten="${pfad}"]`)!;
+  const cursorzeile = () => baum.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')!;
+  const flaeche = host.querySelector<HTMLElement>('.po-k-flaeche')!;
   const klick = (pfad: string) => act(() => z(pfad).dispatchEvent(new MouseEvent('click', { bubbles: true })));
-  const taste = (ziel: Element, key: string, mod: KeyboardEventInit = {}) => act(() => ziel.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mod })));
-  return { host, baum, z, klick, taste };
+  /** Taste an das Element – am Baum selbst an die Zeile mit der Tab-Stelle, dort steht der Fokus */
+  const taste = (ziel: Element, key: string, mod: KeyboardEventInit = {}) =>
+    act(() => (ziel === baum ? cursorzeile() : ziel).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mod })));
+  return { host, baum, flaeche, z, cursorzeile, klick, taste };
+};
+/** Zeile mit dem Zeiger ziehen: die Zeilen liegen im Test 20 px hoch untereinander; `anteil` = Höhe in der Zielzeile (0.5 = hinein) */
+const ziehBeginn = (host: Element, quelle: string) => {
+  const zeilen = [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+  zeilen.forEach((el, i) => {
+    el.getBoundingClientRect = () => ({ top: i * 20, height: 20, left: 0, right: 100, bottom: i * 20 + 20, width: 100, x: 0, y: i * 20, toJSON: () => null });
+  });
+  const stelle = (pfad: string) => zeilen.findIndex((el) => el.dataset.knoten === pfad);
+  const zeiger = (typ: string, ziel: EventTarget, y: number) => act(() => void ziel.dispatchEvent(new PointerEvent(typ, { bubbles: true, button: 0, clientX: 5, clientY: y })));
+  let y = stelle(quelle) * 20 + 10;
+  zeiger('pointerdown', zeilen[stelle(quelle)], y);
+  return {
+    ueber: (ziel: string, anteil = 0.5) => {
+      const el = zeilen[stelle(ziel)];
+      document.elementFromPoint = () => el;
+      y = (stelle(ziel) + anteil) * 20;
+      zeiger('pointermove', el, y);
+    },
+    los: () => zeiger('pointerup', window, y),
+  };
 };
 /** das gemeinsame Menü (`@core/ui/Menue`, in der Titelleiste eingehängt) */
 const menue = (host: Element) => host.querySelector<HTMLElement>('.menue[role="menu"]');
@@ -234,8 +258,9 @@ describe('Store: projektordner.json', () => {
 
 describe('Struktur-Editor', () => {
   it('Kontextmenü per Tastatur: Umschalt+F10 für die Zeile mit der Schreibmarke, Fokus im Menü, Pfeile, Pos1/Ende, Tab schließt, Fokus zurück', () => {
-    const { host, baum, klick, taste } = strukturAnsicht();
+    const { host, baum, z, cursorzeile, klick, taste } = strukturAnsicht();
     klick('05 Protokolle');
+    act(() => z('05 Protokolle').focus());
     taste(baum, 'ArrowDown');
     expect(useOrdner.getState().struktur.ordner).toHaveLength(4);
     taste(baum, 'F10', { shiftKey: true });
@@ -273,11 +298,11 @@ describe('Struktur-Editor', () => {
     expect(document.activeElement).toBe(liste[0]);
     taste(document.activeElement!, 'End');
     expect(document.activeElement).toBe(liste[liste.length - 1]);
-    expect(host.querySelector('.po-k-zeile.cursor')?.getAttribute('aria-label')).toBe('07 Ausschreibung');
+    expect(cursorzeile().dataset.knoten).toBe('07 Ausschreibung');
     // Tab schließt, der Fokus kehrt in den Baum zurück
     taste(document.activeElement!, 'Tab');
     expect(menue(host)).toBeNull();
-    expect(document.activeElement).toBe(baum);
+    expect(document.activeElement).toBe(z('07 Ausschreibung'));
     // die Menütaste wirkt ebenso; Enter führt den Eintrag aus
     taste(baum, 'ContextMenu');
     expect(menue(host)?.getAttribute('aria-label')).toBe('Aktionen für 07 Ausschreibung');
@@ -287,17 +312,17 @@ describe('Struktur-Editor', () => {
     expect(host.querySelector('input[aria-label="Neuer Name"]')).not.toBeNull();
   });
 
-  it('contextmenu-Ereignis von der Tastatur (ohne Mausposition) auf dem Baum: Menü der Cursorzeile statt „ins Leere“', () => {
-    const { host, baum, klick } = strukturAnsicht();
+  it('contextmenu-Ereignis von der Tastatur (ohne Mausposition) auf der Zeile: ihr Menü statt „ins Leere“', () => {
+    const { host, flaeche, cursorzeile, klick } = strukturAnsicht();
     klick('09 Fotos');
-    act(() => baum.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 0 })));
+    act(() => cursorzeile().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 0 })));
     expect(menue(host)?.getAttribute('aria-label')).toBe('Aktionen für 09 Fotos');
     expect(useOrdner.getState().struktur.ordner).toHaveLength(4);
-    expect(host.querySelector('[role="treeitem"][aria-selected="true"]')?.getAttribute('aria-label')).toBe('09 Fotos');
+    expect(host.querySelector('[role="treeitem"][aria-selected="true"]')?.getAttribute('data-knoten')).toBe('09 Fotos');
     act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     expect(menue(host)).toBeNull();
     // Gegenprobe: Rechtsklick mit der Maus ins Leere – Auswahl weg, nur „Ordner anlegen“ und kein loser Trennstrich
-    act(() => baum.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 300 })));
+    act(() => flaeche.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 300 })));
     expect(menue(host)?.getAttribute('aria-label')).toBe('Aktionen');
     expect([...menue(host)!.children].map((c) => c.tagName)).toEqual(['BUTTON', 'BUTTON']);
     expect(eintraege(host).map(name)).toEqual(['Ordner anlegen', 'Mehrere Ordner anlegen …']);
@@ -318,18 +343,20 @@ describe('Struktur-Editor', () => {
   });
 
   it('Meldungen: Fehler als .meldung.fehler (role=alert), Erfolg als .meldung.ok – über dem Baum, ohne ihn zu verschieben', () => {
-    const { host, z, klick, taste, baum } = strukturAnsicht();
-    // Fehler: in sich selbst verschieben
-    act(() => z('07 Ausschreibung').dispatchEvent(new Event('dragstart', { bubbles: true })));
-    act(() => z('07 Ausschreibung/Dach').dispatchEvent(new Event('drop', { bubbles: true, cancelable: true })));
+    const { host, flaeche, z, klick, taste, baum } = strukturAnsicht();
+    // Fehler: ein Name, den es in diesem Ordner schon gibt
+    act(() => z('09 Fotos').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+    const feld = host.querySelector<HTMLInputElement>('input[aria-label="Neuer Name"]')!;
+    eingabe(feld, '05 Protokolle', false);
+    taste(feld, 'Enter');
     const fehler = host.querySelector('.po-editor-meldung')!;
     expect(fehler.classList.contains('meldung')).toBe(true);
     expect(fehler.classList.contains('fehler')).toBe(true);
     expect(fehler.getAttribute('role')).toBe('alert');
-    expect(fehler.textContent).toContain('nicht in sich selbst');
+    expect(fehler.textContent).toContain('gibt es in diesem Ordner schon');
     // die Meldung liegt im Rahmen des Baums (absolut), nicht davor im Fluss
     expect(fehler.parentElement?.className).toBe('po-k-rahmen');
-    expect(fehler.previousElementSibling).toBe(baum);
+    expect(fehler.previousElementSibling).toBe(flaeche);
     const zu = fehler.querySelector<HTMLButtonElement>('button[aria-label="Meldung schließen"]')!;
     expect(zu.querySelector('svg.symbol')).not.toBeNull();
     act(() => zu.click());
@@ -344,22 +371,41 @@ describe('Struktur-Editor', () => {
     expect(ok.getAttribute('role')).toBe('status');
   });
 
-  it('Ziehen: verbotene Ziele werden nicht hervorgehoben und bieten kein Ablegen an; die Stammfläche zeigt die Anzahl', () => {
+  it('Ziehen: verbotene Ziele werden nicht hervorgehoben und nehmen nichts an; mehrere markierte Ordner ziehen zusammen', () => {
     const { host, z, klick } = strukturAnsicht();
+    const pfade = () => useOrdner.getState().struktur.ordner.map((o) => o.pfad);
     klick('07 Ausschreibung');
     act(() => z('09 Fotos').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })));
-    act(() => z('07 Ausschreibung').dispatchEvent(new Event('dragstart', { bubbles: true })));
-    expect(host.querySelector('.po-k-stamm')?.textContent).toBe('Hierher ziehen: 2 Ordner in den Stamm des Projektordners');
-    // in den eigenen Unterordner: verboten
-    const verboten = new Event('dragover', { bubbles: true, cancelable: true });
-    act(() => z('07 Ausschreibung/Dach').dispatchEvent(verboten));
-    expect(verboten.defaultPrevented).toBe(false);
-    expect(z('07 Ausschreibung/Dach').className).not.toMatch(/drop-/);
-    // Gegenprobe: in einen anderen Ordner erlaubt
-    const erlaubt = new Event('dragover', { bubbles: true, cancelable: true });
-    act(() => z('05 Protokolle').dispatchEvent(erlaubt));
-    expect(erlaubt.defaultPrevented).toBe(true);
-    expect(z('05 Protokolle').className).toContain('drop-in');
+    const vorher = pfade();
+    const zug = ziehBeginn(host, '07 Ausschreibung');
+    // in den eigenen Unterordner: verboten – auch für den mitgezogenen Ordner, der dort gar nicht liegt
+    zug.ueber('07 Ausschreibung/Dach');
+    expect(z('07 Ausschreibung/Dach').dataset.ziehen).toBeUndefined();
+    zug.los();
+    expect(pfade()).toEqual(vorher);
+    const zweiter = ziehBeginn(host, '09 Fotos');
+    zweiter.ueber('07 Ausschreibung/Dach');
+    expect(z('07 Ausschreibung/Dach').dataset.ziehen).toBeUndefined();
+    // Gegenprobe: in einen anderen Ordner erlaubt – beide wandern
+    zweiter.ueber('05 Protokolle');
+    expect(z('05 Protokolle').dataset.ziehen).toBe('hinein');
+    zweiter.los();
+    expect(pfade()).toEqual(['05 Protokolle', '05 Protokolle/07 Ausschreibung', '05 Protokolle/07 Ausschreibung/Dach', '05 Protokolle/09 Fotos']);
+  });
+
+  it('Ziehen in den Stamm: am Rand eines obersten Ordners davor bzw. dahinter', () => {
+    const { host, z } = strukturAnsicht();
+    const pfade = () => useOrdner.getState().struktur.ordner.map((o) => o.pfad);
+    const zug = ziehBeginn(host, '07 Ausschreibung/Dach');
+    zug.ueber('05 Protokolle', 0.1);
+    expect(z('05 Protokolle').dataset.ziehen).toBe('davor');
+    zug.los();
+    expect(pfade()).toEqual(['Dach', '05 Protokolle', '07 Ausschreibung', '09 Fotos']);
+    const zurueck = ziehBeginn(host, 'Dach');
+    zurueck.ueber('09 Fotos', 0.9);
+    expect(z('09 Fotos').dataset.ziehen).toBe('danach');
+    zurueck.los();
+    expect(pfade()).toEqual(['05 Protokolle', '07 Ausschreibung', '09 Fotos', 'Dach']);
   });
 
   it('Werkzeugleiste kurz, „Weitere“ als Menü mit fester Beschriftung „Einfügen“; Seitenleiste ohne doppelte Knopfreihen; kein Kursiv', () => {
@@ -412,7 +458,7 @@ describe('Struktur-Editor', () => {
     // Ordner ohne eigene Regel: kein Kursiv mehr, sondern Erklärung im Tooltip
     act(() => useOrdner.setState({ struktur: { ...STANDARD, ordner: [{ pfad: 'A/B' }] } }));
     expect(z('A').className).not.toContain('implizit');
-    expect(z('A').title).toContain('ohne eigene Regel');
+    expect(z('A').querySelector<HTMLElement>('.kuerzen')!.title).toContain('ohne eigene Regel');
     // Hilfe unter dem Baum: ein Satz statt Kürzel-Block
     expect(host.querySelector('.po-k-hilfe')?.textContent).toContain('Rechtsklick oder Umschalt+F10');
     expect(host.querySelector('.po-k-hilfe')?.textContent).not.toContain('Strg+C');
@@ -424,8 +470,8 @@ describe('Struktur-Editor', () => {
     act(() => knopf(host, 'LPh-Vorschau').click());
     const leiste = host.querySelector('.po-vorschau-lph')!;
     expect(leiste.textContent).toContain('Vorschau: Welche Ordner entstehen bei LPh');
-    expect(leiste.querySelectorAll('.po-chip.umriss')).toHaveLength(9);
-    act(() => leiste.querySelector<HTMLButtonElement>('button[aria-label="Vorschau LPh 4"]')!.click());
+    expect(leiste.querySelectorAll('.chip')).toHaveLength(9);
+    act(() => leiste.querySelector<HTMLButtonElement>('button[title^="Vorschau LPh 4 "]')!.click());
     expect(z('07 Ausschreibung').className).toContain('entfaellt');
     expect(leiste.textContent).toContain('2 von 4 Ordnern entstehen');
     act(() => knopf(leiste, 'Vorschau beenden').click());
@@ -534,8 +580,8 @@ describe('Vorlagen', () => {
 
   it('Preset-Liste per Tastatur (Knöpfe), zugängliche Namen, „immer“, Platzhalter eingeklappt, Presets oben', () => {
     const host = vorlagenAnsicht();
-    const knoepfe = [...host.querySelectorAll<HTMLButtonElement>('.po-presets li button.po-preset-knopf')];
-    expect(knoepfe.map((b) => b.querySelector('span')!.textContent)).toEqual(['Alle Vorlagen', 'Bauantrag']);
+    const knoepfe = [...host.querySelectorAll<HTMLButtonElement>('.po-presets li button')];
+    expect(knoepfe.map((b) => b.querySelector('.kuerzen')!.textContent)).toEqual(['Alle Vorlagen', 'Bauantrag']);
     expect(knoepfe[0].getAttribute('aria-current')).toBe('true');
     act(() => knoepfe[1].click());
     expect(host.querySelector('.po-presets li button[aria-current="true"]')?.textContent).toContain('Bauantrag');
@@ -583,12 +629,12 @@ describe('Vorlagen', () => {
 describe('Kürzel (Einstellungen)', () => {
   it('ungültiges neues Kürzel bleibt zum Korrigieren stehen – mit Fehlermarke; „LPh“ in der Spalte', async () => {
     render();
-    act(() => einstellungenOeffnen('ordner'));
-    const bereich = document.querySelector<HTMLElement>('.po-namensschema')!;
+    act(() => einstellungenOeffnen('pfade', 'plaene.namensschema'));
+    await warten();
+    const bereich = document.querySelector<HTMLElement>('.einst-namensschema')!;
     expect([...bereich.querySelectorAll('th')].map((t) => t.textContent)).toContain('LPh');
     expect(bereich.textContent).not.toContain('LPH');
-    expect(knopf(bereich, 'Vorgabe wiederherstellen').textContent).toBe('Vorgabe wiederherstellen …');
-    const antragsarten = [...bereich.querySelectorAll('.po-kuerzel')].find((k) => k.querySelector('h5')?.textContent === 'Antrags- und Verfahrensarten')!;
+    const antragsarten = [...bereich.querySelectorAll('.einst-kuerzel')].find((k) => k.querySelector('h6')?.textContent === 'Antrags- und Verfahrensarten')!;
     act(() => plusKnopf(antragsarten, 'Kürzel hinzufügen').click());
     const feld = () => bereich.querySelector<HTMLInputElement>('input[aria-label="Antrags- und Verfahrensarten: Kürzel neues Kürzel"]')!;
     eingabe(feld(), 'baua');
@@ -601,12 +647,12 @@ describe('Kürzel (Einstellungen)', () => {
     expect(gespeichertes.value).toBe('WEG');
     expect(gespeichertes.getAttribute('aria-invalid')).toBeNull();
     expect(gespeichertes.className).not.toContain('feld-fehler');
-    expect(useAtlasEntwurf.getState().entwurf.namensschema!.antragsarten.map((k) => k.kuerzel)).toContain('WEG');
     // gespeichert erst mit „Übernehmen“ – im gemeinsamen Namensschema des Büros
-    expect(useOrdner.getState().allgemein.namensschema?.antragsarten.map((k) => k.kuerzel) ?? []).not.toContain('WEG');
+    const gespeichert = () => localStorage.getItem('arch-tools:konfig:allgemein') ?? '';
+    expect(gespeichert()).not.toContain('WEG');
     act(() => [...document.querySelectorAll<HTMLButtonElement>('.einst button')].find((x) => x.textContent?.trim() === 'Übernehmen')!.click());
     await warten();
-    expect(useOrdner.getState().allgemein.namensschema!.antragsarten.map((k) => k.kuerzel)).toContain('WEG');
+    expect(gespeichert()).toContain('WEG');
   });
 });
 
@@ -670,19 +716,23 @@ describe('Runde 3: Entwurf, Rückfrage, Sicherung, Ziehen, Menüs', () => {
     expect(zweite[0].inhalt).toEqual({ struktur: kaputt, vorlagenordner: '/v' });
   });
 
-  it('Ziehen blendet eine Meldung aus – sie läge über der Ablagefläche „in den Stamm“', () => {
-    const { host, z, klick, taste, baum } = strukturAnsicht();
+  it('Ziehen blendet eine Meldung aus – sie läge über den untersten Zeilen', () => {
+    const { host, klick, taste, baum } = strukturAnsicht();
     klick('09 Fotos');
     taste(baum, 'c', { ctrlKey: true });
     expect(host.querySelector('.po-editor-meldung')).not.toBeNull();
-    act(() => z('05 Protokolle').dispatchEvent(new Event('dragstart', { bubbles: true })));
-    expect(host.querySelector('.po-k-stamm')).not.toBeNull();
+    const zug = ziehBeginn(host, '05 Protokolle');
+    // drücken allein genügt nicht
+    expect(host.querySelector('.po-editor-meldung')).not.toBeNull();
+    zug.ueber('07 Ausschreibung');
+    zug.ueber('09 Fotos');
     expect(host.querySelector('.po-editor-meldung')).toBeNull();
+    zug.los();
   });
 
   it('Aktionen-Knopf an der Zeile ist als Menüknopf ausgezeichnet; „Mehrere Ordner anlegen …“ ohne Auswahl; Strg+Enter sichtbar', () => {
-    const { host, z, klick, baum, taste } = strukturAnsicht();
-    const punkte = () => z('09 Fotos').querySelector<HTMLButtonElement>('.po-k-aktionen button')!;
+    const { host, z, klick, flaeche, taste } = strukturAnsicht();
+    const punkte = () => z('09 Fotos').querySelector<HTMLButtonElement>('.baum-aktionen button')!;
     expect(punkte().getAttribute('aria-haspopup')).toBe('menu');
     expect(punkte().getAttribute('aria-label')).toBe('Aktionen für 09 Fotos');
     expect(punkte().querySelector('svg.symbol')).not.toBeNull();
@@ -692,10 +742,10 @@ describe('Runde 3: Entwurf, Rückfrage, Sicherung, Ziehen, Menüs', () => {
     // Esc schließt nur das Menü; der Fokus kehrt in den Baum zurück
     taste(menue(host)!, 'Escape');
     expect(menue(host)).toBeNull();
-    expect(document.activeElement).toBe(baum);
+    expect(document.activeElement).toBe(z('09 Fotos'));
     // ohne Auswahl: „Mehrere Ordner anlegen …“ (im Stamm)
-    act(() => baum.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-    act(() => baum.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 5, clientY: 5 })));
+    act(() => flaeche.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    act(() => flaeche.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 5, clientY: 5 })));
     const labels = eintraege(host).map((b) => b.textContent);
     expect(labels.some((l) => l?.startsWith('Mehrere Ordner anlegen …'))).toBe(true);
     expect(labels.some((l) => l?.startsWith('Mehrere Unterordner'))).toBe(false);
@@ -748,11 +798,11 @@ describe('Runde 3: Entwurf, Rückfrage, Sicherung, Ziehen, Menüs', () => {
   });
 
   it('Zeilenknopf „Aktionen“: Symbol „mehr“ (nicht der Aufklapp-Pfeil), aria-haspopup, aria-expanded folgt dem Menü – auch bei Esc und einem anderen Menü', async () => {
-    const { host, z, baum, taste } = strukturAnsicht();
-    const aktionen = (pfad: string) => z(pfad).querySelector<HTMLButtonElement>('.po-k-aktionen button')!;
+    const { host, z, taste } = strukturAnsicht();
+    const aktionen = (pfad: string) => z(pfad).querySelector<HTMLButtonElement>('.baum-aktionen button')!;
     const pfad = (b: Element) => b.querySelector('svg.symbol path')?.getAttribute('d');
     // nicht dasselbe Symbol wie der Pfeil zum Auf-/Zuklappen
-    const pfeil = z('07 Ausschreibung').querySelector('.po-k-pfeil')!;
+    const pfeil = z('07 Ausschreibung').querySelector('.baum-pfeil')!;
     expect(pfad(aktionen('07 Ausschreibung'))).not.toBe(pfad(pfeil));
     expect(pfad(aktionen('07 Ausschreibung'))).toMatch(/^M5 13a1/);
     expect(aktionen('07 Ausschreibung').getAttribute('aria-haspopup')).toBe('menu');
@@ -769,7 +819,7 @@ describe('Runde 3: Entwurf, Rückfrage, Sicherung, Ziehen, Menüs', () => {
     expect(menue(host)).toBeNull();
     expect(aktionen('09 Fotos').getAttribute('aria-expanded')).toBe('false');
     // der Fokus landet über den Knopf wieder im Baum (dort wirken die Pfeiltasten)
-    expect(document.activeElement).toBe(baum);
+    expect(document.activeElement).toBe(z('09 Fotos'));
     // ein anderes Menü (Rechtsklick auf eine andere Zeile) löst das Zeilenmenü ab
     act(() => aktionen('09 Fotos').click());
     await nachlaufen();
@@ -789,7 +839,7 @@ describe('Runde 3: Entwurf, Rückfrage, Sicherung, Ziehen, Menüs', () => {
     await nachlaufen();
     expect(menue(host)).toBeNull();
     expect(aktionen('09 Fotos').getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(baum);
+    expect(document.activeElement).toBe(z('09 Fotos'));
   });
 
   it('reservierte Namen auch mit Leerzeichen vor der Endung („AUX .txt“)', () => {
@@ -840,17 +890,21 @@ describe('Folgerunde: unlesbare Struktur sperrt die Bearbeitung', () => {
     expect(knopf(leiste, 'Weitere').disabled).toBe(false);
     // Baum: fokussierbar, Pfeiltasten und Auswahl wie gewohnt; nicht ziehbar
     const baum = host.querySelector<HTMLElement>('[role="tree"]')!;
-    expect(baum.tabIndex).toBe(0);
-    const taste = (key: string, mod: KeyboardEventInit = {}) => act(() => baum.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mod })));
+    const cursor = () => baum.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')!;
+    const taste = (key: string, mod: KeyboardEventInit = {}) => act(() => cursor().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mod })));
+    act(() => cursor().focus());
     taste('ArrowDown');
-    taste('ArrowDown');
+    taste(' ');
     const zweite = host.querySelectorAll<HTMLElement>('[role="treeitem"]')[1];
-    expect(baum.getAttribute('aria-activedescendant')).toBe(zweite.id);
+    expect(document.activeElement).toBe(zweite);
     expect(zweite.getAttribute('aria-selected')).toBe('true');
-    expect(zweite.getAttribute('draggable')).toBe('false');
+    const zug = ziehBeginn(host, zweite.dataset.knoten!);
+    zug.ueber(host.querySelectorAll<HTMLElement>('[role="treeitem"]')[0].dataset.knoten!);
+    expect(host.querySelector('[data-ziehen]')).toBeNull();
+    zug.los();
     // Seitenleiste zur Auswahl: Name, LPh, Dateischema, Löschen gesperrt
     const seite = host.querySelector('.po-auswahl-panel')!;
-    expect(seite.querySelector('h3')?.textContent).toBe(zweite.querySelector('.po-k-name')?.textContent);
+    expect(seite.querySelector('h3')?.textContent).toBe(zweite.querySelector('.kuerzen')?.textContent);
     for (const el of seite.querySelectorAll('input, button')) expect(istGesperrt(el)).toBe(true);
     for (const el of host.querySelectorAll('.po-bausteine button')) expect(istGesperrt(el)).toBe(true);
     // F2, Entf und Doppelklick ändern nichts, sondern nennen den Grund
@@ -912,7 +966,11 @@ describe('Folgerunde: unlesbare Struktur sperrt die Bearbeitung', () => {
     expect(host.querySelector('fieldset[disabled]')).toBeNull();
     expect(plusKnopf(host.querySelector('.po-werkzeuge')!, 'Ordner').disabled).toBe(false);
     expect(plusKnopf(host.querySelector('.po-werkzeuge')!, 'Ordner').title).toBe('Ordner im Stamm anlegen');
-    expect(host.querySelector('[role="treeitem"]')!.getAttribute('draggable')).toBe('true');
+    const erste = [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')].map((el) => el.dataset.knoten!);
+    const frei = ziehBeginn(host, erste[1]);
+    frei.ueber(erste[0]);
+    expect(host.querySelector('[data-ziehen="quelle"]')).not.toBeNull();
+    frei.los();
   });
 
   it('„Angezeigte Struktur übernehmen“ scheitert: Fehler als .meldung.fehler (role=alert) neben dem Hinweis; Gegenprobe ohne Fehler', async () => {

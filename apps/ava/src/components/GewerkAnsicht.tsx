@@ -1,49 +1,40 @@
 import { useEffect, useState } from 'react';
-import { bestaetigen, frageText, meldung } from '@core/ui/Rueckfrage';
+import { meldung } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
-import { leeresLv } from '../lv/modell';
-import { ASLV_NICHT_GESPEICHERT, aslvVerluste } from '../format/aslv';
 import { gewerkZweistellig } from '../abrechnung/gewerk';
 import { vollerPfad } from '../dateien';
 import type { LvDatei } from '../projekt';
 import { aktuelleLvs } from '../projekt';
 import type { GewerkTab } from '../store';
 import { gewerkOrdner, useAva } from '../store';
-import { lvWechseln, lvWeiter } from '../App';
+import { lvAusGaeb, lvDialog, lvNeuAnlegen, lvWechseln } from '../lvBefehle';
 import { LvEditor, lvNeuNummerieren } from './lv/LvEditor';
 import { Angebote } from './lv/Angebote';
 import { AuftragAnsicht } from './lv/Auftrag';
 import { RechnungenAnsicht } from './abrechnung/RechnungenAnsicht';
 import { AufmassAnsicht } from './abrechnung/Aufmass';
 import { Dateiliste } from './Dateiliste';
-import { gaebWaehlen, phasenName, useGaebExport } from './lv/Gaeb';
-import { LvKopfDialog } from './lv/LvKopfDialog';
-import { useExcelExport } from './lv/ExcelExport';
-import { LvPdfDialog } from './lv/LvPdfDialog';
-import { Textbibliothek } from './lv/Textbibliothek';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { MenueKnopf, type MenuePunkt } from '@core/ui/Menue';
 import { AnsichtKarte, GewerkRahmenKontext, type GewerkRahmen } from './AnsichtKarte';
 
 /** `kurz`: Beschriftung bei schmalem Fenster; `kopf`: der LV-Kopf (Auswahl, Neues LV, LV-Befehle, Speichern) gehört dazu */
 const TABS: { id: GewerkTab; text: string; kurz: string; title: string; lv?: boolean; kopf?: boolean }[] = [
   { id: 'lv', text: 'Leistungsverzeichnis', kurz: 'LV', title: 'Gliederung, Positionen, Texte, Mengen', lv: true, kopf: true },
-  { id: 'angebote', text: 'Angebote & Preisspiegel', kurz: 'Angebote', title: 'Bieter, Preise erfassen, Preisspiegel, Rangfolge, Vergabe', lv: true, kopf: true },
-  { id: 'auftrag', text: 'Auftrag & Nachträge', kurz: 'Auftrag', title: 'Vergabe, Auftragssumme, Nachträge, Übernahme in die Kostenkontrolle', kopf: true },
-  { id: 'aufmass', text: 'Aufmaß & Abrechnung', kurz: 'Aufmaß', title: 'Mengenermittlung fürs LV, Aufmaß je Position und Abrechnungsstand, Mengenvergleich', lv: true, kopf: true },
+  { id: 'angebote', text: 'Angebote und Preisspiegel', kurz: 'Angebote', title: 'Bieter, Preise erfassen, Preisspiegel, Rangfolge, Vergabe', lv: true, kopf: true },
+  { id: 'auftrag', text: 'Auftrag und Nachträge', kurz: 'Auftrag', title: 'Vergabe, Auftragssumme, Nachträge, Übernahme in die Kostenkontrolle', kopf: true },
+  { id: 'aufmass', text: 'Aufmaß und Abrechnung', kurz: 'Aufmaß', title: 'Mengenermittlung fürs LV, Aufmaß je Position und Abrechnungsstand, Mengenvergleich', lv: true, kopf: true },
   { id: 'rechnungen', text: 'Rechnungen', kurz: 'Rechnungen', title: 'Rechnungen dieses Gewerks aus allen Quellen, neue Rechnung prüfen' },
-  { id: 'dateien', text: 'Dateien & Korrespondenz', kurz: 'Dateien', title: 'Auftrag, Nachträge, Schriftverkehr, Mails' },
+  { id: 'dateien', text: 'Dateien und Korrespondenz', kurz: 'Dateien', title: 'Auftrag, Nachträge, Schriftverkehr, Mails' },
 ];
 
 export function GewerkAnsicht({ gewerk, tab }: { gewerk: string; tab: GewerkTab }) {
   const projekt = useAva((s) => s.projekt)!;
   const lv = useAva((s) => s.lv);
-  const einstellungen = useAva((s) => s.einstellungen);
   const g = gewerkOrdner(projekt, gewerk);
   const lvs = g ? g.lvs : [];
   const aktuelle = g ? aktuelleLvs(g) : [];
   const [fehler, setFehler] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'kopf' | 'druck' | null>(null);
-  const [vorlagen, setVorlagen] = useState(false);
   const blatt = projekt.kk?.kk.gewerke.find((x) => x.gewerk === gewerk);
   const name = g?.name || blatt?.bezeichnung || '';
 
@@ -63,37 +54,6 @@ export function GewerkAnsicht({ gewerk, tab }: { gewerk: string; tab: GewerkTab 
     if (r.art !== 'abgebrochen') setFehler(r.art === 'fehler' ? r.text : null);
   };
 
-  const neu = async () => {
-    if (!(await lvWeiter())) return;
-    const bez = await frageText('Neues Leistungsverzeichnis', `${gewerkZweistellig(gewerk)} ${name}`.trim(), 'Anlegen', `Wird im Gewerkeordner als ${einstellungen.lv.neuesFormat === 'aslv' ? 'LV-Datei (.aslv)' : 'eigene LV-Datei (.oalv)'} angelegt.`);
-    if (!bez) return;
-    try {
-      await useAva.getState().lvNeu(g, gewerk, einstellungen.lv.neuesFormat, bez);
-    } catch (e) {
-      await meldung('LV ließ sich nicht anlegen', String(e instanceof Error ? e.message : e), e);
-    }
-  };
-
-  const ausGaeb = async () => {
-    if (!(await lvWeiter())) return;
-    try {
-      const r = await gaebWaehlen(g ? vollerPfad(projekt.ordner, g.pfad) : projekt.ordner);
-      if (!r) return;
-      // Grund-, Wahl- oder Zulagepositionen o. Ä. hält die .aslv nicht: dann im eigenen Format anlegen (nach Rückfrage)
-      let format = einstellungen.lv.neuesFormat;
-      const verluste = format === 'aslv' ? aslvVerluste(leeresLv(''), r.g.lv) : [];
-      if (verluste.length) {
-        if (!(await bestaetigen('Als eigene LV-Datei anlegen?', `Die GAEB-Datei enthält Angaben, die eine LV-Datei (.aslv) nicht speichern kann: ${verluste.map((v) => ASLV_NICHT_GESPEICHERT[v]).join(', ')}. Als .aslv würden sie verloren gehen und Summen könnten sich ändern. Stattdessen als eigene LV-Datei (.oalv) anlegen?`, 'Als .oalv anlegen'))) return;
-        format = 'oalv';
-      }
-      const bez = await frageText('LV aus GAEB anlegen', r.g.lv.kopf.bezeichnung || `${gewerkZweistellig(gewerk)} ${name}`, 'Anlegen', `${r.name} (${phasenName(r.g)}): ${r.g.lv.elemente.length} Element(e) auf oberster Ebene. Wird als ${format === 'aslv' ? 'LV-Datei (.aslv)' : 'eigene LV-Datei (.oalv)'} angelegt.`);
-      if (!bez) return;
-      await useAva.getState().lvNeu(g, gewerk, format, bez, r.g.lv);
-    } catch (e) {
-      await meldung('GAEB-Import fehlgeschlagen', String(e instanceof Error ? e.message : e), e);
-    }
-  };
-
   const offenesLv = lv?.gewerk === gewerk ? lv : null;
   const t = TABS.find((x) => x.id === tab) ?? TABS[0];
   /**
@@ -105,15 +65,12 @@ export function GewerkAnsicht({ gewerk, tab }: { gewerk: string; tab: GewerkTab 
     requestAnimationFrame(() => document.getElementById(`ava-tab-${id}`)?.focus());
   };
 
-  /** Befehle für das offene LV – im Menü „LV“ und im Kontextmenü der LV-Liste */
+  /** Befehle für das offene LV – im Menü „LV“ und im Kontextmenü der LV-Liste; Anlegen, Export und Drucken stehen unter „Datei“ */
   const lvBefehle = (): MenuePunkt[] =>
     offenesLv
       ? [
-          { text: 'LV-Eigenschaften …', titel: 'Bezeichnung, Termine, Vergabeart, Projekt, Auftraggeber (Deckblatt), OZ-Maske, Umsatzsteuer', aktion: () => setDialog('kopf') },
+          { text: 'LV-Eigenschaften …', titel: 'Bezeichnung, Termine, Vergabeart, Projekt, Auftraggeber (Deckblatt), OZ-Maske, Umsatzsteuer', aktion: () => lvDialog('kopf') },
           { text: 'Neu nummerieren …', titel: 'Ordnungszahlen nach der OZ-Maske neu vergeben', aktion: () => void lvNeuNummerieren() },
-          { text: 'Als PDF / Drucken …', symbol: 'drucken', titel: 'Langtext-LV, Kurztext-LV oder Blankett als PDF – mit Deckblatt, Seitenzahlen und Summen', aktion: () => setDialog('druck') },
-          { text: 'GAEB-Export …', symbol: 'export', titel: 'Als GAEB DA XML oder GAEB 90 für die Bieter bzw. andere AVA-Software (X81–X86, D81–D86)', aktion: () => useGaebExport.getState().oeffnen() },
-          { text: 'Excel-Export …', symbol: 'export', titel: 'LV mit Preisen und Preisspiegel als Excel-Mappe (.xlsx)', aktion: () => useExcelExport.getState().oeffnen() },
         ]
       : [];
 
@@ -158,12 +115,10 @@ export function GewerkAnsicht({ gewerk, tab }: { gewerk: string; tab: GewerkTab 
           </span>
         )}
         <MenueKnopf
-          title={offenesLv ? 'Befehle für das LV: neu anlegen, Eigenschaften, nummerieren, PDF und Drucken, GAEB- und Excel-Export' : 'Neues LV in diesem Gewerk anlegen – leer oder aus einer GAEB-Datei'}
+          title={offenesLv ? 'Befehle für das LV: Eigenschaften, neu nummerieren, Vorlagetexte' : 'Vorlagetexte des Büros'}
           punkte={() => [
-            { text: 'Neues leeres LV …', titel: 'Neues, leeres LV in diesem Gewerk anlegen', aktion: () => void neu() },
-            { text: 'Neues LV aus GAEB-Datei …', titel: 'LV aus einer GAEB-Datei (GAEB DA XML X81–X86 oder GAEB 90 D81–D86) als neue LV-Datei in diesem Gewerk anlegen', aktion: () => void ausGaeb() },
-            { text: 'Vorlagetexte …', titel: 'Vorlagetexte des Büros ansehen und bearbeiten: Positionen, Vorbemerkungen, Hinweise und ihre Gruppen', aktion: () => setVorlagen(true) },
-            ...(offenesLv ? ([{ trenner: true }, ...lvBefehle()] satisfies MenuePunkt[]) : []),
+            ...lvBefehle(),
+            { text: 'Vorlagetexte …', titel: 'Vorlagetexte des Büros ansehen und bearbeiten: Positionen, Vorbemerkungen, Hinweise und ihre Gruppen', aktion: () => lvDialog('vorlagen') },
           ]}
         >
           LV
@@ -193,7 +148,7 @@ export function GewerkAnsicht({ gewerk, tab }: { gewerk: string; tab: GewerkTab 
             </button>
           ))}
         </div>
-        <span className="muted small-text ava-gewerk-angaben" title={angaben}>
+        <span className="muted small-text ava-gewerk-angaben kuerzen" title={angaben}>
           {angaben}
         </span>
         {g && (
@@ -212,15 +167,19 @@ export function GewerkAnsicht({ gewerk, tab }: { gewerk: string; tab: GewerkTab 
     <GewerkRahmenKontext.Provider value={rahmen}>
       {t.lv && !offenesLv ? (
         <AnsichtKarte>
-          <div className="ava-leer-hinweis">
+          <Leerzustand
+            titel={lvs.length ? 'Kein LV geöffnet' : 'Noch kein Leistungsverzeichnis'}
+            knoepfe={
+              <>
+                <button className="primary" onClick={() => void lvNeuAnlegen(gewerk)}>
+                  Neues LV anlegen …
+                </button>
+                <button onClick={() => void lvAusGaeb(gewerk)}>LV aus GAEB-Datei …</button>
+              </>
+            }
+          >
             {lvs.length ? 'Ein LV dieses Gewerks in der Auswahl „LV-Datei“ wählen oder ein neues anlegen.' : 'In diesem Gewerk gibt es noch kein Leistungsverzeichnis.'}
-            <div className="button-row">
-              <button className="primary" onClick={() => void neu()}>
-                Neues LV anlegen …
-              </button>
-              <button onClick={() => void ausGaeb()}>LV aus GAEB-Datei …</button>
-            </div>
-          </div>
+          </Leerzustand>
         </AnsichtKarte>
       ) : t.id === 'lv' ? (
         <LvEditor lvBefehle={lvBefehle} />
@@ -235,9 +194,6 @@ export function GewerkAnsicht({ gewerk, tab }: { gewerk: string; tab: GewerkTab 
       ) : (
         <Dateiliste gewerk={gewerk} />
       )}
-      {offenesLv && dialog === 'kopf' && <LvKopfDialog onClose={() => setDialog(null)} />}
-      {offenesLv && dialog === 'druck' && <LvPdfDialog onClose={() => setDialog(null)} />}
-      {vorlagen && <Textbibliothek onClose={() => setVorlagen(false)} />}
     </GewerkRahmenKontext.Provider>
   );
 }

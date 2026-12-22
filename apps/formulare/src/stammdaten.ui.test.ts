@@ -17,6 +17,8 @@ import { cp1252Schreiben } from './forma/cp1252';
 import type { Projektkarte } from './forma/projektkarte';
 import { useAntrag } from './antragStore';
 import { useEinrichten } from './einrichten';
+import { allgemeinAendern } from '@core/platform/konfig';
+import { formulareKonfigNeuLaden } from './formulareKonfig';
 import { useFormulare } from './store';
 import { VORGABE_NAMENSSCHEMA } from '@core/namensschema';
 
@@ -65,8 +67,10 @@ async function projektdaten(): Promise<Uint8Array> {
 let ds: SpeicherDateisystem;
 let root: ReturnType<typeof createRoot> | null = null;
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  localStorage.setItem('arch-tools:konfig:allgemein', JSON.stringify({ oapPfad: 'Planung/Berechnungen/{Kürzel}.oap' }));
+  await formulareKonfigNeuLaden();
   useEinstellungen.setState({ offen: false });
   useAdressbuchDialog.setState({ offen: false });
   entwurfVerwerfen();
@@ -123,6 +127,8 @@ const knopf = (host: Element, text: string) => [...host.querySelectorAll('button
 const knopfGenau = (host: Element, text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
 const knoepfe = (host: Element, text: string) => [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes(text));
 const knopfMit = (host: Element, label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+/** Knopf „Speichern“ der Kopfleiste (hier: die Projektdaten) */
+const speichernKnopf = (host: Element) => host.querySelector<HTMLButtonElement>('.toolbar [data-eintrag="speichern"] button')!;
 const klick = async (el: HTMLElement) => {
   act(() => el.click());
   await warte();
@@ -221,7 +227,7 @@ describe('Formular einrichten', () => {
     await klick(imFormular(host, '0:Memo1'));
     expect(panel(host).textContent).toContain('Feldname „Memo1“');
     await klick(panel(host).querySelector<HTMLInputElement>('input[aria-label="Zählt für den Füllstand"]')!);
-    const zweite = host.querySelectorAll<HTMLButtonElement>('.fo-ein-baum .fo-ein-titel')[1];
+    const zweite = host.querySelectorAll<HTMLButtonElement>('.fo-ein-baum .fo-ein-zeile.abschnitt')[1];
     if (zweite) {
       await klick(zweite);
       await klick(panel(host).querySelector<HTMLInputElement>('input[role="switch"]')!);
@@ -351,7 +357,8 @@ describe('Formular einrichten', () => {
     expect(panel(host).querySelector<HTMLSelectElement>('select[aria-label="Übergeordnete Gruppe"]')!.value).toBe('g1');
     // im Baum: die Untergruppe eingerückt unter der oberen; im Formular sind beim Wählen der oberen alle vier umrandet
     expect([...host.querySelectorAll('.fo-ein-baum .fo-ein-zeile.gruppe')].map((z) => z.getAttribute('data-auswahl'))).toEqual(['g:g1', 'g:g2']);
-    expect(imBaum(host, 'g:g2').style.paddingLeft).toBe('38px');
+    const ebene = (id: string) => Number(imBaum(host, id).closest('[role="treeitem"]')!.getAttribute('aria-level'));
+    expect(ebene('g:g2')).toBe(ebene('g:g1') + 1);
     await klick(imBaum(host, 'g:g1'));
     expect(['0:CheckBox1', '0:CheckBox2', '0:CheckBox3', '0:CheckBox4'].every((s) => imFormular(host, s).classList.contains('gewaehlt'))).toBe(true);
     expect(panel(host).textContent).toContain('Untergruppen');
@@ -408,7 +415,7 @@ describe('Formular einrichten', () => {
     // ein Feld im Formular: gewählt, im Baum markiert (sein Abschnitt klappt auf), der Abschnittsrahmen ist weg
     await klick(imFormular(host, '0:CheckBox2'));
     expect(imFormular(host, '0:CheckBox2').classList.contains('gewaehlt')).toBe(true);
-    expect(imBaum(host, 'f:0:CheckBox2').getAttribute('aria-selected')).toBe('true');
+    expect(imBaum(host, 'f:0:CheckBox2').closest('[role="treeitem"]')!.getAttribute('aria-selected')).toBe('true');
     expect(host.querySelector('.fo-ein-rahmen')).toBeNull();
     // im Einrichten-Modus wird nichts eingetippt: die Fläche liegt über dem Feld
     expect(useFormulare.getState().offen!.aenderungen).toEqual({});
@@ -426,10 +433,10 @@ describe('Einstellungen', () => {
     let host = adressbuchDialog()!;
     await klick(knopf(host, 'Aus den Projektdaten einlesen'));
     await warte();
-    const namen = [...host.querySelectorAll('.es-adress-eintrag strong')].map((s) => s.textContent);
+    const namen = [...host.querySelectorAll('.es-adressliste-eintraege .list-btn-text > :first-child')].map((s) => s.textContent);
     expect(namen).toEqual(['Beispiel', 'Kreis Soest', 'Mustermann']);
     // die Behörde aus beiden Projekten erscheint einmal, mit beiden Verwendungen
-    await klick([...host.querySelectorAll<HTMLButtonElement>('.es-adress-eintrag')].find((b) => b.textContent?.includes('Kreis Soest'))!);
+    await klick([...host.querySelectorAll<HTMLButtonElement>('.es-adressliste-eintraege .list-btn')].find((b) => b.textContent?.includes('Kreis Soest'))!);
     expect([...host.querySelectorAll('.es-verwendungen li')].map((l) => l.textContent)).toEqual(['BS9 · Bauaufsichtsbehörde', 'H24 · Bauaufsichtsbehörde']);
 
     await klick(knopfGenau(host, 'Schließen'));
@@ -492,8 +499,9 @@ describe('Einstellungen', () => {
     const host = adressbuchDialog()!;
     await klick(knopf(host, 'Aus den Projektdaten einlesen'));
     await warte();
-    const namen = () => [...host.querySelectorAll('.es-adress-eintrag strong')].map((s) => s.textContent);
-    const eintrag = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('.es-adress-eintrag')].find((b) => b.textContent?.includes(name))!;
+    // Name und Marke („eigene“, „geändert“)
+    const namen = () => [...host.querySelectorAll('.es-adressliste-eintraege .list-btn')].map((b) => `${b.querySelector('.kuerzen')!.textContent}${b.querySelector('.marke')?.textContent ?? ''}`);
+    const eintrag = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('.es-adressliste-eintraege .list-btn')].find((b) => b.textContent?.includes(name))!;
     const formFeld = (titel: string) => host.querySelector<HTMLInputElement>(`.es-adress-form input[aria-label="${titel}"]`)!;
 
     // neu anlegen – ohne Projektkarte
@@ -581,7 +589,7 @@ describe('Projektdatei (.oap) als Quelle der Projektstammdaten', () => {
     // in der Projektkarte den Namen ändern und speichern: die Projektdatei wird mitgeführt
     act(() => useFormulare.getState().karteSetzen(201, 40, 'Musterfrau'));
     await warte();
-    await klick(knopf(host, 'Projektdaten speichern'));
+    await klick(speichernKnopf(host));
     await warte();
     const p = readProjectFile(ds.dateien.get(OAP)!);
     expect(p.meta).toMatchObject({ projektcode: 'BS9', vorhaben: 'Umbau Wohnhaus', bearbeiter: 'TP', bauherr: { name: 'Musterfrau', adresse: { ort: 'Musterstadt' } } });
@@ -610,7 +618,7 @@ describe('Projektdatei (.oap) als Quelle der Projektstammdaten', () => {
     expect(knopf(host, 'Projektdatei (.oap)').textContent).toContain('nicht gefunden');
     act(() => useFormulare.getState().karteSetzen(201, 40, 'Neue Bauherrin'));
     await warte();
-    await klick(knopf(host, 'Projektdaten speichern'));
+    await klick(speichernKnopf(host));
     await warte();
     // gespeichert ist die Projektkarte; statt eines Fehlers fragt der Dialog die Stammdaten ab
     const dialog = dialogMitTitel('Projektdatei für BS9 anlegen')!;
@@ -633,11 +641,11 @@ describe('Projektdatei (.oap) als Quelle der Projektstammdaten', () => {
   it('Ort neuer Projektdateien mit {Datum} und {Vorhaben} – Einstellungen zeigen Beispiel und verweisen auf Pfade und Benennung', async () => {
     const d = new Date();
     const heute = [d.getFullYear() % 100, d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('');
-    useFormulare.setState({ oapVorlage: 'Organisation/{Kürzel} {Datum} {Vorhaben}.oap' });
+    await act(async () => void (await allgemeinAendern({ oapPfad: 'Organisation/{Kürzel} {Datum} {Vorhaben}.oap' })));
     const host = await oeffnen();
     act(() => useFormulare.getState().karteSetzen(101, 30, 'Neubau EFH'));
     await warte();
-    await klick(knopf(host, 'Projektdaten speichern'));
+    await klick(speichernKnopf(host));
     await warte();
     const dialog = dialogMitTitel('Projektdatei für BS9 anlegen') as HTMLElement;
     expect(useFormulare.getState().stammdatenDialog?.meta.vorhaben).toBe('Neubau EFH');
@@ -650,7 +658,7 @@ describe('Projektdatei (.oap) als Quelle der Projektstammdaten', () => {
     await warte();
     const abschnitt = () => document.getElementById('permio-projektdatei')!;
     expect(abschnitt().textContent).toContain(`z. B. Organisation/BS9 ${heute} Neubau Einfamilienhaus.oap`);
-    act(() => useFormulare.getState().setOapVorlage('Organisation/{PROJEKT_KUERZEL} {Bauherr} {PROJEKT_KURZNAME}.oap'));
+    await act(async () => void (await allgemeinAendern({ oapPfad: 'Organisation/{PROJEKT_KUERZEL} {Bauherr} {PROJEKT_KURZNAME}.oap' })));
     await warte();
     expect(abschnitt().textContent).toContain('z. B. Organisation/BS9 {Bauherr} EFH Musterweg.oap');
     expect(knopf(abschnitt(), 'Pfade und Benennung …')).toBeDefined();

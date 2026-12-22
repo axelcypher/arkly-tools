@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * Web-Version (ohne Projektordner): Formular per „Formular öffnen …“, Speichern heißt Herunterladen.
+ * Web-Version (ohne Projektordner): Formular per „Formular öffnen …“, Speichern lädt die Datei herunter.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -12,6 +12,7 @@ import { imLeistenMenue, leistenMenueTexte } from './testLeiste';
 import { useAntrag } from './antragStore';
 import { umfangZeigen } from './components/Antrag';
 import { useDateiMerkmale } from './merkmalWerte';
+import { formulareKonfigNeuLaden } from './formulareKonfig';
 import { useFormulare } from './store';
 
 const MUSTER = new Uint8Array(readFileSync(path.resolve(__dirname, '__fixtures__/muster.frmsjf')));
@@ -30,8 +31,9 @@ vi.mock('@core/platform/files', async (original) => ({
 
 let root: ReturnType<typeof createRoot> | null = null;
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  await formulareKonfigNeuLaden();
   datei.bytes = MUSTER;
   datei.heruntergeladen = [];
   useFormulare.setState({ ds: null, projekt: null, offen: null, karte: null, haupt: 'formular', meldung: null, profile: {}, ansicht: 'felder', gliederungOffen: true, verlaufOffen: false });
@@ -90,29 +92,30 @@ describe('Web-Version', () => {
     act(() => useFormulare.getState().setHaupt('projektkarte'));
     await warte();
     expect(useFormulare.getState().haupt).toBe('formular');
-    expect(knopfGenau(host, 'Herunterladen')).toBeDefined();
+    expect(knopfGenau(host, 'Speichern')).toBeDefined();
     expect(host.querySelector('.fo-gliederung nav[aria-label="Gliederung"]')).not.toBeNull();
   });
 
-  it('Werkzeugleiste der Web-Version: erst nur „Formular öffnen …“, mit Formular „Datei“ (Formular öffnen …, Drucken …) und „Herunterladen“', async () => {
+  it('Werkzeugleiste der Web-Version: erst nur „Datei“ (Öffnen …), mit Formular Speichern als Download, Drucken …', async () => {
     const host = await render();
     const leiste = () => host.querySelector<HTMLElement>('.toolbar.werkzeugleiste')!;
     const sichtbar = () => [...leiste().querySelectorAll<HTMLElement>(':scope > [data-eintrag]')].filter((e) => !e.hidden).map((e) => e.dataset.eintrag);
-    // „Formular öffnen …“ sichtbar; „Datei“ trägt nur die zentralen Einstellungen
-    expect(sichtbar()).toEqual(['datei', 'oeffnen']);
-    expect(knopfGenau(leiste(), 'Formular öffnen …')).toBeDefined();
+    expect(sichtbar()).toEqual(['datei']);
+    expect(await leistenMenueTexte(host, 'Datei')).toEqual(['Öffnen …', 'Einstellungen …']);
     await oeffnen();
-    expect(sichtbar()).toEqual(['datei', 'speichern', 'umschalter', ...(useFormulare.getState().ansicht === 'seite' ? ['zoom'] : []), 'ansicht', 'status']);
-    expect(await leistenMenueTexte(host, 'Datei')).toEqual(['Formular öffnen …', 'Drucken …', 'Einstellungen …']);
+    expect(sichtbar()).toEqual(['datei', 'speichern', 'verlauf', 'umschalter', ...(useFormulare.getState().ansicht === 'seite' ? ['zoom'] : []), 'ansicht', 'status']);
+    expect(await leistenMenueTexte(host, 'Datei')).toEqual(['Öffnen …', 'Drucken …', 'Einstellungen …']);
     expect(leiste().querySelector('button.primary')).toBeNull();
-    expect(knopfGenau(leiste(), 'Herunterladen')).toBeDefined();
+    act(() => useFormulare.getState().wertSetzen(useFormulare.getState().offen!.felder.flat().find((f) => f.art === 'text' && !f.berechnet)!, 'Beispiel'));
+    await warte();
+    expect(knopfGenau(leiste(), 'Speichern')!.title).toBe('Formular als Datei herunterladen (Strg+S) – ungespeicherte Änderungen');
   });
 
   it('Herunterladen meldet die neue Datei; die Originaldatei wieder geöffnet: Verlauf zeigt die Eingaben als „nicht in dieser Datei“ (B-08)', async () => {
     let host = await render();
     await oeffnen();
     eingabe(feld(host, 'Bauherrschaft', 1), 'Musterweg 7');
-    await klick(knopfGenau(host, 'Herunterladen')!);
+    await klick(knopfGenau(host, 'Speichern')!);
     expect(datei.heruntergeladen).toEqual(['Bauantrag.frmsjf']);
     const meldung = host.querySelector('.fo-meldung')!.textContent!;
     expect(meldung).toContain('heruntergeladen als „Bauantrag.frmsjf“ – bitte die neue Datei weiterverwenden');

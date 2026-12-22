@@ -1,9 +1,10 @@
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { einfuegeStelle, zeigerZiehen } from '@core/ui/ziehen';
 import { Karte } from '@core/ui/Karte';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { formularAktualisieren } from '../aktualisieren';
 import { useId, useMemo, useState } from 'react';
-import { oeffnePfad, verbinde } from '../dateisystem';
+import { oeffnePfad } from '../dateisystem';
 import { ablageVon, auswahlVon, formularDatei, hatEntwurf, istGeaendert, useFormulare } from '../store';
 import { aktiveFassung, aktiverEingereicht, antragSperre, useAntrag, wechselLaeuft, zeilenFassung } from '../antragStore';
 import { AntragsAblage, SammelExportKnopf } from './AntragsAblage';
@@ -11,6 +12,7 @@ import type { FormularEintrag } from '../projekte';
 import { projektSchluessel } from '../projekte';
 import { formularLoeschen, formularUmbenennen } from '../dateiAktionen';
 import { AblageBaum } from './AblageBaum';
+import { Ungespeichert } from './Ungespeichert';
 import { ausUmfangEntfernen, FassungsWahl, formularePunkte, StatusPunkt, umfangZeigen } from './Antrag';
 import { nachReihenfolge, passt, STATUS_TEXT } from '../antrag';
 import { useExportDialog } from './ExportDialog';
@@ -20,25 +22,19 @@ import type { MenuePunkt } from '@core/ui/Menue';
 import { zeigeMenue, zeigeMenueAn } from '@core/ui/Menue';
 import { Symbol } from '@core/ui/Symbol';
 import { zeitKurz, zeitLang } from '../zeit';
+import { verbinde } from '@core/platform/pfade';
+import { lokalText, lokalTextSchreiben } from '@core/platform/lokal';
 
 /** Aufklappbarer Abschnitt der Navigation; der Zustand bleibt je Abschnitt erhalten */
 function Abschnitt({ id, titel, kopf, children, start = true }: { id: string; titel: ReactNode; kopf?: ReactNode; children: ReactNode; start?: boolean }) {
   const schluessel = `formulare:block:${id}`;
   const [auf, setAuf] = useState(() => {
-    try {
-      const v = localStorage.getItem(schluessel);
-      return v === null ? start : v === '1';
-    } catch {
-      return start;
-    }
+    const v = lokalText(schluessel);
+    return v === null ? start : v === '1';
   });
   const umschalten = () => {
     setAuf(!auf);
-    try {
-      localStorage.setItem(schluessel, auf ? '0' : '1');
-    } catch {
-      // nur für diese Sitzung
-    }
+    lokalTextSchreiben(schluessel, auf ? '0' : '1');
   };
   return (
     <section className="nav-abschnitt">
@@ -46,7 +42,7 @@ function Abschnitt({ id, titel, kopf, children, start = true }: { id: string; ti
         <button className="nav-kopf-titel" aria-expanded={auf} onClick={umschalten} title={typeof titel === 'string' ? titel : undefined}>
           <Symbol name={auf ? 'pfeilUnten' : 'pfeilRechts'} />
           {/* in einer schmalen Navigation mit Auslassung; die Knöpfe daneben rücken bei Bedarf in die nächste Zeile */}
-          <span className="nav-kopf-titel-text">{titel}</span>
+          <span className="kuerzen">{titel}</span>
         </button>
         <span className="nav-kopf-knoepfe">{kopf}</span>
       </div>
@@ -78,20 +74,10 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
   const { projektWaehlen, formularOeffnen, setHaupt, setAuswahl } = useFormulare.getState();
   const [pfadeBearbeiten, setPfadeBearbeiten] = useState(false);
   // Projektordner: ganze Auswahl („Ordner“) oder nur die Dokumente im Antragsordner („Antrag“) – je Rechner gemerkt
-  const [ablageAnsicht, setAblageAnsichtRoh] = useState<'ordner' | 'antrag'>(() => {
-    try {
-      return localStorage.getItem('formulare:ablage-ansicht') === 'antrag' ? 'antrag' : 'ordner';
-    } catch {
-      return 'ordner';
-    }
-  });
+  const [ablageAnsicht, setAblageAnsichtRoh] = useState<'ordner' | 'antrag'>(() => (lokalText('formulare:ablage-ansicht') === 'antrag' ? 'antrag' : 'ordner'));
   const setAblageAnsicht = (a: 'ordner' | 'antrag') => {
     setAblageAnsichtRoh(a);
-    try {
-      localStorage.setItem('formulare:ablage-ansicht', a);
-    } catch {
-      // nur für diese Sitzung
-    }
+    lokalTextSchreiben('formulare:ablage-ansicht', a);
   };
   const dokumente = useAntrag((s) => s.dokumente);
   const fassung = useAntrag((s) => aktiveFassung(s, projekt));
@@ -228,9 +214,9 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
     // zuerst, dass es nicht zum Antragsumfang gehört – der Status dahinter (nicht verwechselbar mit „Antragsordner“)
     const stammText = stamm ? `nicht im Antragsumfang von ${fassung} · ${STATUS_TEXT[stamm]}` : '';
     return (
-      <div key={f.pfad} role="listitem" data-formular={f.pfad} data-ziehen={markierung(name, liste, f.pfad)}>
+      <li key={f.pfad} className={gezeigt ? 'active' : undefined} data-formular={f.pfad} data-ziehen={markierung(name, liste, f.pfad)}>
         <button
-          className={`nav-eintrag${gezeigt ? ' aktiv' : ''}`}
+          className="list-btn nav-eintrag"
           aria-current={gezeigt ? 'page' : undefined}
           aria-keyshortcuts={sortierbar ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           onPointerDown={sortierbar ? ziehen(name, liste, f.pfad) : undefined}
@@ -244,21 +230,17 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
             {doc && <StatusPunkt status={doc.status} />}
             {stamm && <StatusPunkt status={stamm} titel={stammText} neben />}
           </span>
-          <span className="nav-text">{f.name}</span>
+          <span className="nav-text kuerzen">{f.name}</span>
           {fremd && (
             <span className="nav-schloss" title="Anderswo geöffnet (Sperrdatei vorhanden)" role="img" aria-label="gesperrt">
               <Symbol name="schloss" />
             </span>
           )}
-          {ungespeichert && (
-            <span className="fo-ungespeichert" title="Nicht gespeicherte Eingaben">
-              ●
-            </span>
-          )}
+          {ungespeichert && <Ungespeichert />}
           {/* die Zeit immer als letztes, rechtsbündig – Markierungen davor */}
           {formularInfo[f.pfad]?.letzteAenderung ? <span className="nav-zeit">{zeitKurz(formularInfo[f.pfad].letzteAenderung)}</span> : null}
         </button>
-      </div>
+      </li>
     );
   };
   const fehlendeZeile = (d: (typeof fehlende)[number]) => {
@@ -276,9 +258,9 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
       ];
     };
     return (
-      <div key={d.eintrag.id} role="listitem">
+      <li key={d.eintrag.id}>
         <button
-          className={`nav-eintrag fehlt${gesperrt || wechsel ? ' gesperrt' : ''}`}
+          className={`list-btn nav-eintrag fehlt${gesperrt || wechsel ? ' gesperrt' : ''}`}
           title={
             gesperrt
               ? `${d.eintrag.titel} fehlt – der Antrag ist eingereicht und gesperrt; zum Nachreichen den Status in den Antragsdaten vorübergehend auf „in Arbeit“ setzen`
@@ -301,10 +283,10 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
             <Symbol name="formular" />
             <StatusPunkt status="fehlt" />
           </span>
-          <span className="nav-text">{d.eintrag.titel}</span>
+          <span className="nav-text kuerzen">{d.eintrag.titel}</span>
           {!gesperrt && !wechsel && <span className={`nav-unter${doppelt ? ' nav-doppelt' : ''}`}>{doppelt ? 'doppelt?' : 'anlegen'}</span>}
         </button>
-      </div>
+      </li>
     );
   };
 
@@ -316,8 +298,8 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
           <div className="fo-projektkopf">
             <div className="fo-projektkopf-text" title={verbinde(projekt.root, projekt.ordner)}>
               <span className="nav-klein">Projekt</span>
-              <strong>{projekt.ordner}</strong>
-              {projekt.titel && <span className="fo-projektkopf-titel">{projekt.titel}</span>}
+              <strong className="kuerzen">{projekt.ordner}</strong>
+              {projekt.titel && <span className="fo-projektkopf-titel kuerzen">{projekt.titel}</span>}
             </div>
             <div className="fo-projektkopf-knoepfe">
               <button className="small" title="Alle Projekte – zuletzt geöffnete und je Quelle (Strg+K sucht direkt)" onClick={onProjekte}>
@@ -356,32 +338,28 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
           {/* Projektdaten (für das ganze Projekt) und Antragsdaten (nur für den aktiven Antrag) – ein Knopf in zwei Hälften */}
           <div className="fo-daten" role="group" aria-label="Daten">
             <button
-              className={`nav-eintrag fo-eintrag-karte${haupt === 'projektkarte' ? ' aktiv' : ''}`}
+              className={`fo-eintrag-karte${haupt === 'projektkarte' ? ' aktiv' : ''}`}
               aria-current={haupt === 'projektkarte' ? 'page' : undefined}
               onClick={() => setHaupt('projektkarte')}
               title="Projektdaten – gelten für das ganze Projekt: Vorhaben, Beteiligte, Grundstück (aus der Projektkarte); daraus werden die Formulare ausgefüllt"
             >
               <Symbol name="karte" />
               <span className="fo-eintrag-karte-text">
-                <strong>Projektdaten</strong>
-                <span className="nav-unter">ganzes Projekt</span>
+                <strong className="kuerzen">Projektdaten</strong>
+                <span className="nav-unter kuerzen">ganzes Projekt</span>
               </span>
-              {karte && Object.keys(karte.aenderungen).length > 0 && (
-                <span className="fo-ungespeichert" title="Nicht gespeicherte Änderungen">
-                  ●
-                </span>
-              )}
+              {karte && Object.keys(karte.aenderungen).length > 0 && <Ungespeichert titel="Nicht gespeicherte Änderungen" />}
             </button>
             <button
-              className={`nav-eintrag fo-eintrag-karte${haupt === 'antrag' ? ' aktiv' : ''}`}
+              className={`fo-eintrag-karte${haupt === 'antrag' ? ' aktiv' : ''}`}
               aria-current={haupt === 'antrag' ? 'page' : undefined}
               onClick={() => setHaupt('antrag')}
               title={`Antragsdaten – gelten nur für den Antrag ${fassung}: Status, Antragsmerkmale, Antragsumfang${eingereicht ? ' · eingereicht und gesperrt' : ''}`}
             >
               <Symbol name={eingereicht ? 'schloss' : 'stapel'} />
               <span className="fo-eintrag-karte-text">
-                <strong>Antragsdaten</strong>
-                <span className="nav-unter">{eingereicht ? `${fassung} · eingereicht` : fassung}</span>
+                <strong className="kuerzen">Antragsdaten</strong>
+                <span className="nav-unter kuerzen">{eingereicht ? `${fassung} · eingereicht` : fassung}</span>
               </span>
             </button>
           </div>
@@ -426,35 +404,36 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
                   </p>
                   {!sammel.unterordner && (
                     <>
-                      <p className="nav-leer">Neue Formulare entstehen auf der obersten Ebene.</p>
-                      <p className="nav-leer">Vorhanden: {sammel.alle.join(', ')}</p>
+                      <p className="nav-gruppe-text muted small-text">Neue Formulare entstehen auf der obersten Ebene.</p>
+                      <p className="nav-gruppe-text muted small-text">Vorhanden: {sammel.alle.join(', ')}</p>
                     </>
                   )}
                   {imUnterordner.length + fehlende.length > 0 ? (
-                    <div className="nav-liste" role="list" aria-labelledby={`${gruppenId}-antrag`} data-formular-liste="antrag">
+                    <ul className="list" aria-labelledby={`${gruppenId}-antrag`} data-formular-liste="antrag">
                       {imUnterordner.map(formularZeile('antrag', imUnterordner))}
                       {fehlende.map(fehlendeZeile)}
-                    </div>
+                    </ul>
                   ) : (
-                    sammel.unterordner && <p className="nav-leer">Noch keine Formulare in {sammel.unterordner}.</p>
+                    sammel.unterordner && <Leerzustand klein>Noch keine Formulare in {sammel.unterordner}.</Leerzustand>
                   )}
                   <p className="nav-gruppe" id={`${gruppenId}-alle`}>
                     Alle Anträge · oberste Ebene
                   </p>
                   {imStamm.length ? (
-                    <div className="nav-liste" role="list" aria-labelledby={`${gruppenId}-alle`} data-formular-liste="alle">
+                    <ul className="list" aria-labelledby={`${gruppenId}-alle`} data-formular-liste="alle">
                       {imStamm.map(formularZeile('alle', imStamm))}
-                    </div>
+                    </ul>
                   ) : (
-                    <p className="nav-leer">Keine Formulare für alle Anträge.</p>
+                    <Leerzustand klein>Keine Formulare für alle Anträge.</Leerzustand>
                   )}
                 </div>
+              ) : !formulare.length && !fehlende.length ? (
+                <Leerzustand klein>Keine Formulare in diesem Projekt.</Leerzustand>
               ) : (
-                <div className="nav-liste" role="list" aria-label="Formulare" data-formular-liste="formulare">
+                <ul className="list" aria-label="Formulare" data-formular-liste="formulare">
                   {alleFormulare.map(formularZeile('formulare', alleFormulare))}
                   {fehlende.map(fehlendeZeile)}
-                  {!formulare.length && !fehlende.length && <p className="nav-leer">Keine Formulare in diesem Projekt.</p>}
-                </div>
+                </ul>
               )}
             </Abschnitt>
 
@@ -466,12 +445,11 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
                 titel="Projektordner"
                 kopf={
                   <>
-                    <span className="fo-ablage-umschalter" role="group" aria-label="Ansicht des Projektordners">
-                      <button className={ablageAnsicht === 'ordner' ? 'active' : ''} aria-pressed={ablageAnsicht === 'ordner'} title="Angezeigte Pfade des Projektordners" onClick={() => setAblageAnsicht('ordner')}>
+                    <span className="segment fo-ablage-umschalter" role="group" aria-label="Ansicht des Projektordners">
+                      <button aria-pressed={ablageAnsicht === 'ordner'} title="Angezeigte Pfade des Projektordners" onClick={() => setAblageAnsicht('ordner')}>
                         Ordner
                       </button>
                       <button
-                        className={ablageAnsicht === 'antrag' ? 'active' : ''}
                         aria-pressed={ablageAnsicht === 'antrag'}
                         title="Nur die Dokumente im Antragsordner der aktiven Fassung – mit Vollständigkeit und „bereit“"
                         onClick={() => setAblageAnsicht('antrag')}
@@ -519,13 +497,13 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
                   <AntragsAblage ablage={ablage} />
                 ) : ablage ? (
                   <>
-                    <p className="nav-ablage-name" title={verbinde(ablage.root, ablage.pfad)}>
+                    <p className="nav-ablage-name kuerzen" title={verbinde(ablage.root, ablage.pfad)}>
                       {ablage.pfad}
                     </p>
                     <AblageBaum key={`${ablage.root}|${ablage.pfad}`} ordner={ablage} auswahl={auswahl} />
                   </>
                 ) : (
-                  <p className="nav-leer">Kein Projektordner mit dem Kürzel „{projekt.ordner}“ gefunden.</p>
+                  <Leerzustand klein>Kein Projektordner mit dem Kürzel „{projekt.ordner}“ gefunden.</Leerzustand>
                 )}
               </Abschnitt>
             )}

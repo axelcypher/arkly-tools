@@ -4,11 +4,12 @@
  * gemeinsamen Ordner, nicht im Projekt). Beim nächsten Öffnen derselben Datei bietet FABRIO an, ihn
  * wiederherzustellen. Gespeichert oder verworfen, wird der Zwischenstand gelöscht.
  *
+ * Datenbank, Store und Schlüssel heißen seit der ersten Fassung so (siehe platform/zwischenstand.ts) – nicht ändern.
  * Alle Zugriffe laufen nacheinander (eine Kette): ein gerade angestoßenes Löschen kommt vor einem späteren Lesen.
- * Ohne IndexedDB (Tests) hält eine Map im Speicher die Stände.
  */
 
 import { logger } from '@core/platform/log';
+import { zwischenspeicher, type Zwischenspeicher } from '@core/platform/zwischenstand';
 import type { DateiStand } from './dateien';
 import type { Lv } from './lv/modell';
 
@@ -28,54 +29,10 @@ export interface Zwischenstand {
 /** Schlüssel je LV-Datei (Groß-/Kleinschreibung wie unter Windows egal) */
 export const schluessel = (ordner: string, pfad: string) => `${ordner.toLowerCase()}|${pfad.toLowerCase()}`;
 
-interface Ablage {
-  lesen(k: string): Promise<unknown>;
-  schreiben(k: string, wert: unknown): Promise<void>;
-  loeschen(k: string): Promise<void>;
-}
-
-const DB = 'arch-tools-fabrio';
-const STORE = 'zwischenstand';
-
-function indexedDbAblage(): Ablage {
-  let db: Promise<IDBDatabase> | null = null;
-  const verbindung = () =>
-    (db ??= new Promise((resolve, reject) => {
-      const r = indexedDB.open(DB, 1);
-      r.onupgradeneeded = () => r.result.createObjectStore(STORE);
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    }));
-  const anfrage = <T>(modus: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>) =>
-    verbindung().then(
-      (d) =>
-        new Promise<T>((resolve, reject) => {
-          const t = d.transaction(STORE, modus);
-          const r = f(t.objectStore(STORE));
-          t.oncomplete = () => resolve(r.result);
-          t.onerror = () => reject(t.error);
-          t.onabort = () => reject(t.error);
-        }),
-    );
-  return {
-    lesen: (k) => anfrage('readonly', (s) => s.get(k)),
-    schreiben: (k, w) => anfrage('readwrite', (s) => s.put(w, k)).then(() => undefined),
-    loeschen: (k) => anfrage('readwrite', (s) => s.delete(k)).then(() => undefined),
-  };
-}
-
-function speicherAblage(): Ablage {
-  const m = new Map<string, unknown>();
-  return {
-    lesen: async (k) => (m.has(k) ? structuredClone(m.get(k)) : undefined),
-    schreiben: async (k, w) => void m.set(k, structuredClone(w)),
-    loeschen: async (k) => void m.delete(k),
-  };
-}
-
-let ablage: Ablage = typeof indexedDB === 'undefined' ? speicherAblage() : indexedDbAblage();
-/** nur für Tests: frische Ablage im Speicher */
-export const zwischenspeicherZuruecksetzen = () => void (ablage = speicherAblage());
+const neueAblage = (): Zwischenspeicher => zwischenspeicher({ db: 'arch-tools-fabrio', stores: ['zwischenstand'] });
+let ablage = neueAblage();
+/** nur für Tests: frische Ablage */
+export const zwischenspeicherZuruecksetzen = () => void (ablage = neueAblage());
 
 let kette: Promise<unknown> = Promise.resolve();
 function nacheinander<T>(f: () => Promise<T>): Promise<T> {

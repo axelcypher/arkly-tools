@@ -14,10 +14,11 @@ describe('Platzhalter von FABRIO', () => {
     expect(veraltetePlatzhalter(VORGABE.lv.dateiname, LV_NAME_VARIABLEN)).toEqual([]);
   });
 
-  it('globale Werte: Vorhaben ersatzweise der Projektname, Bearbeitung zuerst vom Deckblatt', () => {
+  it('globale Werte: Vorhaben ersatzweise der Projektname, Bearbeitung zuerst aus dem Projekt, sonst der büroweite Eintrag', () => {
     const w = globaleAva({ ...META, vorhaben: '' }, 'Projekt X', 'AB');
     expect(w.PROJEKT_VORHABEN).toBe('Projekt X');
-    expect(w.BEARBEITER).toBe('AB');
+    expect(w.BEARBEITER).toBe('TP');
     expect(globaleAva(META, 'P').BEARBEITER).toBe('TP');
+    expect(globaleAva({ ...META, bearbeiter: ' ' }, 'P', 'AB').BEARBEITER).toBe('AB');
   });
 });

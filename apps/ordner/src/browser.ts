@@ -1,3 +1,4 @@
+import { dateigroesse } from '@core/format';
 import { APP_NAMEN } from '@core/appNamen';
 import type { SymbolName } from '@core/ui/Symbol';
 import type { Eintrag } from './dateisystem';
@@ -29,7 +30,7 @@ export interface Sortierung {
 
 const nameVon = (pfad: string) => pfad.split('/').pop() ?? pfad;
 const ortVon = (pfad: string) => pfad.split('/').slice(0, -1).join('/');
-/** Endung klein, ohne Punkt; '' ohne Endung */
+/** Endung klein, ohne Punkt; '' ohne Endung. Anders als `endung` im Kern zählt auch ein Name nur aus der Endung („.bat“) – Windows führt ihn aus */
 export const endung = (name: string) => (/\.([^./\\]+)$/.exec(name)?.[1] ?? '').toLowerCase();
 
 const alsBrowser = (e: Eintrag): BrowserEintrag => ({ pfad: e.pfad, name: nameVon(e.pfad), ordner: e.ordner, groesse: e.groesse, geaendert: e.geaendert ?? 0, ort: ortVon(e.pfad) });
@@ -178,18 +179,5 @@ export function symbolFuer(e: Pick<BrowserEintrag, 'name' | 'ordner'>): SymbolNa
   return 'datei';
 }
 
-/** „12 KB“, „3,4 MB“ – wie im Explorer auf ganze KB aufgerundet; Ordner ohne Größe */
-export function groesseText(e: Pick<BrowserEintrag, 'ordner' | 'groesse'>): string {
-  if (e.ordner) return '';
-  const kb = Math.ceil(e.groesse / 1024);
-  if (kb < 1024) return `${kb.toLocaleString('de-DE')} KB`;
-  const mb = e.groesse / (1024 * 1024);
-  if (mb < 1024) return `${mb.toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
-  return `${(mb / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} GB`;
-}
-
-/** „02.12.2026 14:05“; unbekannt → '' */
-export function datumText(ms: number): string {
-  if (!ms) return '';
-  return new Date(ms).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-}
+/** Größe wie im Explorer; Ordner ohne */
+export const groesseText = (e: Pick<BrowserEintrag, 'ordner' | 'groesse'>): string => (e.ordner ? '' : dateigroesse(e.groesse));

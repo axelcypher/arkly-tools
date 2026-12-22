@@ -589,12 +589,6 @@ body,
   margin-right: var(--s1);
 }
 
-.tb-icon {
-  display: inline-block;
-  width: 1.1em;
-  text-align: center;
-}
-
 button {
   font: inherit;
   padding: var(--s1) var(--s2);
@@ -2227,10 +2221,6 @@ code {
   color: var(--muted);
 }
 
-.schema-symbol {
-  vertical-align: -2px;
-}
-
 .titlebar-btn:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
@@ -2283,55 +2273,6 @@ code {
   font-size: var(--fs-xs);
   line-height: 16px;
   text-align: center;
-}
-
-.titlebar-menu {
-  position: relative;
-}
-
-.titlebar-dropdown {
-  position: absolute;
-  right: 0;
-  top: 30px;
-  z-index: 40;
-  width: 250px;
-  padding: var(--s1);
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--schatten-schwebend);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.titlebar-dropdown-head {
-  padding: 2px var(--s1) var(--s1);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-}
-
-.titlebar-dropdown [role='menu'] {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.titlebar-dropdown button {
-  text-align: left;
-  border-color: transparent;
-  background: transparent;
-}
-
-.titlebar-dropdown button.active {
-  background: var(--accent-soft);
-}
-
-.titlebar-dropdown .toggle {
-  margin: var(--s1) var(--s1) 2px;
-  padding-top: var(--s1);
-  border-top: 1px solid var(--border);
 }
 
 .window-controls {

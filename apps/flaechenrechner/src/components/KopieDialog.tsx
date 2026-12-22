@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { create } from 'zustand';
 import { Modal } from '@core/ui/Dialog';
+import { Field } from '@core/ui/fields';
 import type { KopieOptionen, Lage } from '../core/geschosse';
 import { geschossNameVorschlag, wohnungenImProjekt } from '../core/geschosse';
 import { ablageStatus, duplicateStorey, flaechenEinfuegen, useEditor } from '../store/store';
@@ -63,7 +64,7 @@ export async function geschossDuplizierenAktion(storeyId: string): Promise<void>
   if (!o) return;
   const { name, lage, ...kopie } = o;
   const r = duplicateStorey(useEditor.getState().project, storeyId, raeume ? kopie : { nummernAnpassen: false, wohnung: null }, { name, lage });
-  useEditor.getState().update(() => r.project);
+  useEditor.getState().update(() => r.project, 'Geschoss duplizieren');
   useEditor.getState().setActiveStorey(r.id);
 }
 
@@ -101,8 +102,7 @@ function KopieDialog({ frage }: { frage: Frage }) {
       >
         {g && (
           <>
-            <label className="field">
-              <span className="field-label">Name des neuen Geschosses</span>
+            <Field label="Name des neuen Geschosses">
               <input
                 value={name}
                 autoFocus
@@ -112,7 +112,7 @@ function KopieDialog({ frage }: { frage: Frage }) {
                   setNameVonHand(true);
                 }}
               />
-            </label>
+            </Field>
             <div className="field" role="radiogroup" aria-label="Lage des neuen Geschosses">
               <span className="field-label">Lage</span>
               {(['darueber', 'darunter'] as const).map((l) => (
@@ -141,8 +141,7 @@ function KopieDialog({ frage }: { frage: Frage }) {
           </label>
         )}
         {raeume && (
-          <label className="field">
-            <span className="field-label">Wohnung der Räume mit Wohnflächenanrechnung</span>
+          <Field label="Wohnung der Räume mit Wohnflächenanrechnung">
             <select value={wohnung} onChange={(e) => setWohnung(e.target.value)}>
               <option value="">Wohnung beibehalten</option>
               {wohnungen.map((w) => (
@@ -152,13 +151,12 @@ function KopieDialog({ frage }: { frage: Frage }) {
               ))}
               <option value="*neu">Wohnung hinzufügen …</option>
             </select>
-          </label>
+          </Field>
         )}
         {raeume && wohnung === '*neu' && (
-          <label className="field">
-            <span className="field-label">Name der neuen Wohnung</span>
+          <Field label="Name der neuen Wohnung">
             <input value={neu} placeholder="z. B. WE 02" onChange={(e) => setNeu(e.target.value)} autoFocus />
-          </label>
+          </Field>
         )}
         <div className="dialog-buttons">
           <button type="button" onClick={abbrechen}>

@@ -170,6 +170,17 @@ describe('useDateiKuerzel', () => {
     expect(k.rueckgaengig).toHaveBeenCalledOnce();
   });
 
+  it('verlaufImFeld „ohneVerlassen“: das Feld wird dabei nicht verlassen', () => {
+    const k = alle();
+    const feld = einrichten({ ...k, verlaufImFeld: 'ohneVerlassen' });
+    const verlassen = vi.fn();
+    feld.addEventListener('blur', verlassen);
+    feld.focus();
+    expect(taste('z', {}, feld).defaultPrevented).toBe(true);
+    expect(k.rueckgaengig).toHaveBeenCalledOnce();
+    expect(verlassen).not.toHaveBeenCalled();
+  });
+
   it('gedrückt gehalten nur einmal; Strg+Umschalt+S ohne eigenen Befehl speichert; AltGr und inaktiv nie', () => {
     const speichern = vi.fn();
     einrichten({ speichern });
@@ -210,5 +221,20 @@ describe('useProjektApp', () => {
     act(() => root?.unmount());
     root = null;
     expect(ab).toHaveBeenCalledOnce();
+  });
+
+  it('ohne eigene Angabe gilt der gemeinsame Schließschutz; false schaltet ihn ab', () => {
+    const verlassen = () => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const App = (o: Partial<ProjektAppOptionen>) => createElement('i', null, String(useProjektApp({ app: 'NUMIO', geaendert: true, ...o })));
+    render(createElement(App));
+    expect(verlassen()).toBe(true);
+    act(() => root!.render(createElement(App, { geaendert: false })));
+    expect(verlassen()).toBe(false);
+    act(() => root!.render(createElement(App, { schutz: false })));
+    expect(verlassen()).toBe(false);
   });
 });

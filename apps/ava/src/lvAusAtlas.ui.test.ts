@@ -6,7 +6,7 @@ import { writeArchive } from '@core/archive';
 import { createProject } from '@core/model';
 import type { ProjektordnerZugriff } from '@core/platform/projektordner';
 import { RueckfrageHost } from '@core/ui/Rueckfrage';
-import { lvAusAtlas } from './App';
+import { lvAusAtlas } from './lvBefehle';
 import type { OffenesProjekt } from './store';
 import { useAva } from './store';
 

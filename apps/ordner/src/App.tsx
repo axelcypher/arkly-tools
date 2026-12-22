@@ -3,11 +3,15 @@ import { APP_NAMEN } from '@core/appNamen';
 import { LogDialog } from '@core/ui/LogDialog';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { TitleBar } from '@core/ui/TitleBar';
+import { dateiTeil, type DateiMenueOptionen } from '@core/ui/dateiMenue';
+import { useProjektApp } from '@core/ui/useProjektApp';
 import { MenueKnopf, type MenuePunkt } from '@core/ui/Menue';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
-import { einstellungenOeffnen, einstellungenPunkt } from '@core/ui/Einstellungen';
+import { einstellungenOeffnen } from '@core/ui/Einstellungen';
 import { zuletztMerken } from '@core/platform/konfig';
+import { eingabeAbschliessen } from '@core/platform/eingabe';
 import { logger } from '@core/platform/log';
+import { schliessenSchutz } from '@core/platform/schliessenSchutz';
 import { Flaeche } from '@core/ui/Karte';
 import { ProjektEinstieg } from '@core/ui/ProjektWahl';
 import { Symbol } from '@core/ui/Symbol';
@@ -213,6 +217,7 @@ export function App() {
    * Beenden, Herauslösen, Andocken bzw. Update unterbleiben, und eine Meldung in ATLAS sagt, was noch offen ist.
    */
   const speichernAufAnfrage = async (): Promise<boolean> => {
+    eingabeAbschliessen();
     const offen: string[] = [];
     const s = useOrdner.getState();
     // im Konflikt bzw. bei unlesbarer Struktur nicht übernehmen: das hieße, die Entscheidung still vorwegzunehmen
@@ -220,7 +225,7 @@ export function App() {
     if (s.ordnerEntwurf && !s.konflikt) {
       if (s.strukturFehler) offen.push('der Text der Ordnerliste – die Struktur ist nicht lesbar und deshalb gesperrt');
       else if (s.ordnerEntwurf.basis !== ordnerAlsText(s.struktur.ordner))
-        offen.push('der Text der Ordnerliste – er geht von einem älteren Stand aus; bitte unter „Einrichtung“ → „Struktur“ prüfen und übernehmen oder verwerfen');
+        offen.push('der Text der Ordnerliste – er geht von einem älteren Stand aus; bitte unter „Einrichtung → Struktur“ prüfen und übernehmen oder verwerfen');
       else {
         try {
           const grund = await s.ordnerEntwurfUebernehmen();
@@ -260,10 +265,6 @@ export function App() {
     [], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  useEffect(() => {
-    document.title = APP_NAMEN.ordner.name;
-  }, []);
-
   // Seite „ATLAS“ im zentralen Einstellungsdialog
   useEffect(() => atlasSeiteAnmelden(), []);
   // gemeinsame Einstellungen aus dem Konfigurationsordner
@@ -275,13 +276,6 @@ export function App() {
   useEffect(() => {
     if (ansicht === 'struktur' || ansicht === 'vorlagen') void useOrdner.getState().neuLesen();
   }, [ansicht]);
-
-  // Anstehendes Schreiben der Einstellungen beim Schließen nicht verlieren
-  useEffect(() => {
-    const jetzt = () => void useOrdner.getState().speichernJetzt();
-    window.addEventListener('beforeunload', jetzt);
-    return () => window.removeEventListener('beforeunload', jetzt);
-  }, []);
 
   // Vorlagenordner beim Start und bei jedem Wechsel der Ansicht frisch einlesen – Vorlagen ändern sich nebenher
   useEffect(() => {
@@ -318,23 +312,36 @@ export function App() {
       setAnsicht('neu');
     });
 
-  // „Datei → Exportieren“: die Ausgaben in eine Datei – in ATLAS der Bericht aus „Ordner prüfen“ als CSV
-  // eigenes Untermenü statt exportUntermenue aus core: ATLAS bietet weder Excel noch PDF, nur den Prüfbericht als CSV
-  const dateiPunkte = (): MenuePunkt[] => [
-    { text: 'Neues Projekt', symbol: 'plus', titel: 'Assistent für ein neues Projekt: Stammdaten, Umfang, Vorlagen, Anlegen', aktion: () => setAnsicht('neu') },
-    { text: 'Projekt öffnen', symbol: 'ordnerOffen', titel: 'Zur Projektübersicht', aktion: () => setAnsicht('start') },
-    { text: desktop ? 'Anderen Ordner öffnen …' : 'Projektordner einlesen …', titel: 'Einen Projektordner an beliebiger Stelle öffnen', aktion: () => void andererOrdner() },
-    { trenner: true },
-    {
+  // wie in den anderen Apps: das aktive Projekt; im Assistenten das neue
+  const name = ansicht === 'neu' ? 'Neues Projekt' : (projekt?.name ?? '');
+  const offen = useProjektApp({
+    app: APP_NAMEN.ordner.name,
+    name,
+    geaendert: dirty,
+    // beim Verlassen der Seite auch ein verzögertes Schreiben der Struktur anstoßen
+    schutz: (istGeaendert) =>
+      schliessenSchutz(() => {
+        void useOrdner.getState().speichernJetzt();
+        return istGeaendert();
+      }),
+    kuerzel: { neu: () => setAnsicht('neu'), oeffnen: () => setAnsicht('start'), speichern: () => void speichernAufAnfrage() },
+  });
+
+  const datei = (): DateiMenueOptionen => ({
+    neu: { titel: 'Assistent für ein neues Projekt: Stammdaten, Umfang, Vorlagen, Anlegen', aktion: () => setAnsicht('neu') },
+    oeffnen: { titel: 'Zur Projektübersicht', aktion: () => setAnsicht('start') },
+    zusatz: [
+      { text: desktop ? 'Anderen Ordner öffnen …' : 'Projektordner einlesen …', symbol: 'ordner', titel: 'Einen Projektordner an beliebiger Stelle öffnen', aktion: () => void andererOrdner() },
+    ],
+    // eigenes Untermenü statt exportUntermenue: ATLAS gibt nur den Bericht aus „Ordner prüfen“ aus, als CSV
+    exportieren: {
       text: 'Exportieren',
       symbol: 'export',
       unter: [{ text: 'CSV …', symbol: 'export', titel: csv?.titel, aktion: () => csv?.aktion() }],
       deaktiviert: !csv,
-      hinweis: csv ? undefined : 'Erst einen Ordner prüfen',
+      hinweis: csv ? undefined : 'Erst Ordner prüfen',
     },
-    { trenner: true },
-    einstellungenPunkt(),
-  ];
+  });
 
   /** Knöpfe der Ansichten des aktiven Projekts – ohne Projekt gesperrt, mit Grund */
   const projektKnoepfe = ANSICHTEN.filter((a) => a.projekt).map((a) => (
@@ -343,7 +350,7 @@ export function App() {
       className={ansicht === a.id ? 'active' : ''}
       aria-pressed={ansicht === a.id}
       aria-disabled={!projekt || undefined}
-      title={projekt ? a.title : `${a.label}: erst ein Projekt öffnen`}
+      title={projekt ? a.title : `${a.label}: Erst Projekt öffnen`}
       onClick={() => projekt && setAnsicht(a.id)}
     >
       {a.label}
@@ -354,9 +361,8 @@ export function App() {
     <div className="app">
       <TitleBar
         app={APP_NAMEN.ordner.name}
-        // wie in den anderen Apps: das aktive Projekt; im Assistenten das neue
-        name={ansicht === 'neu' ? 'Neues Projekt' : (projekt?.name ?? '')}
-        dirty={dirty}
+        name={name}
+        dirty={offen}
         ungespeichert={ungespeichert}
         onSpeichern={speichernAufAnfrage}
         onOpenLog={() => setLogOpen(true)}
@@ -367,8 +373,7 @@ export function App() {
       <Werkzeugleiste
         name="Ansichten"
         teile={[
-          // „Datei“ (docs/design.md, „Kopf- und Werkzeugleisten“): Neu, Öffnen, „Exportieren“ (jede Ausgabe in eine Datei) und „Einstellungen …“
-          { id: 'datei', gruppe: true, inhalt: <MenueKnopf punkte={dateiPunkte}>Datei</MenueKnopf> },
+          dateiTeil(datei),
           {
             id: 'neu',
             inhalt: (
@@ -402,7 +407,7 @@ export function App() {
         ]}
       />
       {strukturFehler && ansicht !== 'struktur' && ansicht !== 'vorlagen' && (
-        <div className="warning po-konflikt" role="alert">
+        <div className="meldung warnung po-konflikt" role="alert">
           Die Bürostruktur ist nicht lesbar – bis zur Klärung gilt die Standardstruktur von ATLAS; neue Projekte entstehen nach ihr.
           <button className="small" onClick={() => setAnsicht('struktur')}>
             Zur Struktur
@@ -410,7 +415,7 @@ export function App() {
         </div>
       )}
       {konflikt && (
-        <div className="warning po-konflikt" role="alert">
+        <div className="meldung warnung po-konflikt" role="alert">
           Die Struktur wurde inzwischen von einem anderen Rechner geändert – neu laden? Ihre Änderungen sind noch nicht gespeichert.
           <button className="small" disabled={konfliktLaeuft} onClick={() => void useOrdner.getState().konfliktLoesen('neu-laden')}>
             Neu laden
@@ -418,7 +423,7 @@ export function App() {
           <button
             className="small"
             disabled={konfliktLaeuft}
-            title="Ihre Fassung speichern – die des anderen Rechners kommt vorher in die Sicherungen (unter „Einrichtung“ → „Struktur“)"
+            title="Ihre Fassung speichern – die des anderen Rechners kommt vorher in die Sicherungen (unter „Einrichtung → Struktur“)"
             onClick={() =>
               void useOrdner
                 .getState()

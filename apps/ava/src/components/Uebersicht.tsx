@@ -1,14 +1,18 @@
+import { dateiname } from '@core/platform/pfade';
+import { Balken } from '@core/ui/Balken';
+import { Hinweisliste } from '@core/ui/Bericht';
 import { Karte } from '@core/ui/Karte';
 import { useMemo } from 'react';
 import { meldung } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
 import { alleGewerke, gewerkAbrechnung } from '../abrechnung/aggregat';
 import { gewerkZweistellig } from '../abrechnung/gewerk';
-import { euro } from '../abrechnung/pruefung';
+import { prozentText } from '@core/format';
+import { euro } from '../anzeige';
 import { vollerPfad } from '../dateien';
 import { useAva } from '../store';
 
-const prozent = (n: number | null) => (n === null || !Number.isFinite(n) ? '' : `${n.toLocaleString('de-DE', { maximumFractionDigits: 0 })} %`);
+const prozent = (n: number | null) => prozentText(n, { stellen: 0 });
 
 /** Kostenübersicht des Projekts: je Gewerk aus Kostenkontrolle, LV-Dateien und Rechnungen */
 export function Uebersicht() {
@@ -46,7 +50,7 @@ export function Uebersicht() {
         <div className="ava-kopf-info">
           {projekt.kk ? (
             <>
-              <span title={projekt.kk.pfad}>Kostenkontrolle: {projekt.kk.pfad.split('/').pop()}</span>
+              <span title={projekt.kk.pfad}>Kostenkontrolle: {dateiname(projekt.kk.pfad)}</span>
               <button className="small" onClick={() => void oeffnen(projekt.kk!.pfad)} title="Öffnet die Excel-Datei der Kostenkontrolle mit dem Standardprogramm">
                 Kostenkontrolle öffnen
               </button>
@@ -157,8 +161,9 @@ export function Uebersicht() {
                 </td>
                 <td>
                   {z.anteil !== null && (
-                    <div className="ava-balken" title={`${prozent(z.anteil)} des Kostenanschlags freigegeben`} role="img" aria-label={`${prozent(z.anteil)} freigegeben`}>
-                      <div style={{ width: `${Math.min(100, Math.max(0, z.anteil))}%` }} className={z.anteil > 100.5 ? 'ava-balken-ueber' : ''} />
+                    <div className="ava-anteil" title={`${prozent(z.anteil)} des Kostenanschlags freigegeben`}>
+                      <Balken name={`${gewerkZweistellig(z.gewerk)}: vom Kostenanschlag freigegeben`} {...(z.anteil > 100.5 ? { teile: [{ wert: 1, name: prozent(z.anteil), art: 'fehler' as const }] } : { wert: z.anteil / 100 })} />
+                      <span className="small-text num">{prozent(z.anteil)}</span>
                     </div>
                   )}
                 </td>
@@ -186,15 +191,18 @@ export function Uebersicht() {
         </tfoot>
       </table>
       {(hinweise.length > 0 || rechnungsHinweise > 0) && (
-        <div className="warning ava-hinweise">
-          <strong>Hinweise</strong>
-          <ul>
-            {hinweise.map((h, i) => (
-              <li key={i}>{h}</li>
-            ))}
-            {rechnungsHinweise > 0 && <li>{rechnungsHinweise} Rechnung(en) mit Abweichungen zwischen Rechnungsliste, Gewerkblatt und Auftragsordner – siehe „Rechnungen“.</li>}
-          </ul>
-        </div>
+        <section className="ava-abschnitt">
+          <h3>Hinweise</h3>
+          <Hinweisliste
+            name="Hinweise"
+            zeilen={[
+              ...hinweise.map((text) => ({ text, art: 'warnung' as const })),
+              ...(rechnungsHinweise > 0
+                ? [{ text: `${rechnungsHinweise} Rechnung(en) mit Abweichungen zwischen Rechnungsliste, Gewerkblatt und Auftragsordner – siehe „Rechnungen“.`, art: 'warnung' as const }]
+                : []),
+            ]}
+          />
+        </section>
       )}
     </Karte>
   );

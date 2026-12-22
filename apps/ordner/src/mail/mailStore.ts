@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { konfigAendern, konfigLesen, konfigNeuLesen } from '@core/platform/konfig';
+import { konfigAendern, konfigBeobachten, konfigLesen, konfigNeuLesen } from '@core/platform/konfig';
 import type { Korrektur, Person } from './ursprung';
 
 /**
@@ -75,6 +75,17 @@ interface MailState extends MailEinstellungen {
   setKorrektur: (schluessel: string, k: Korrektur | null) => Promise<void>;
 }
 
+/** laufende eigene Schreibvorgänge – solange liest die Änderungsmeldung nicht nach: Die angezeigte Änderung gilt schon */
+let schreibt = 0;
+async function schreiben<T>(aendern: (roh: unknown) => T): Promise<T> {
+  schreibt++;
+  try {
+    return await konfigAendern(BEREICH_MAILS, aendern);
+  } finally {
+    schreibt--;
+  }
+}
+
 export const useMails = create<MailState>()((set, get) => ({
   eigene: [],
   korrekturen: {},
@@ -103,7 +114,7 @@ export const useMails = create<MailState>()((set, get) => ({
     else delete lokal[schluessel];
     set({ korrekturen: lokal, fehler: null });
     try {
-      const ergebnis = await konfigAendern(BEREICH_MAILS, (roh) => {
+      const ergebnis = await schreiben((roh) => {
         const o = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>;
         const alle = korrekturenAus(o.korrekturen);
         if (k) alle[schluessel] = k;
@@ -128,7 +139,7 @@ export const useMails = create<MailState>()((set, get) => ({
     const weg = vorher.filter((x) => !neu.eigene.includes(x));
     set({ ...neu, fehler: null });
     try {
-      const ergebnis = await konfigAendern(BEREICH_MAILS, (roh) => {
+      const ergebnis = await schreiben((roh) => {
         const o = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>;
         return { ...o, eigene: [...aus(o).eigene.filter((x) => !weg.includes(x)), ...dazu.filter((x) => !aus(o).eigene.includes(x))] };
       });
@@ -156,4 +167,8 @@ export function eigeneDomainRaten(mails: { domains: string[] }[]): string | null
 // Speicherort der Einstellungen gewechselt bzw. Netzlaufwerk weg oder wieder da: neu lesen (gelesen wird erst bei Bedarf)
 konfigNeuLesen(() => {
   if (useMails.getState().geladen) void useMails.getState().laden();
+});
+// in einem anderen Fenster oder an einem anderen Rechner geändert
+konfigBeobachten(BEREICH_MAILS, () => {
+  if (useMails.getState().geladen && !schreibt) void useMails.getState().laden();
 });

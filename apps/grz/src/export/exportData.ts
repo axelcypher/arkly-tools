@@ -1,5 +1,7 @@
 import { raumBodenVersatz } from '@core/calc';
 import type { ExportContext, Row, Value } from '@core/excel/context';
+import { zugehoerigkeit } from '@core/excel/anbindung';
+import { runden } from '@core/format';
 import { projektWerte } from '@core/excel/projekt';
 import { polygonArea } from '@core/geometry';
 import { nutzungLabel, versiegelungInfo } from '@core/lageplan';
@@ -8,7 +10,7 @@ import type { Kennzahl, Nachweis } from '../massNutzung';
 import { aktiveVariante, baunvoLabel, bauoLabel, istAufenthaltsraum, massNachweis, sachlicheHinweise, varianten } from '../massNutzung';
 import { ANRECHNUNG, AUFENTHALT, flaechenVergleich, gfOffenWas, GELAENDE_QUELLE, GF_ART, GRUNDSTUECK_QUELLE, HAFTUNG, kennzahlStellenVon, roemisch, STATUS } from '../texte';
 import { bebauungsplanText, GEBIETSARTEN } from '@core/model';
-import { datumText } from '@core/ui/DruckKopf';
+import { datumText } from '@core/datum';
 import { flaechenNummern, rechenweg, teilName } from '../rechenweg';
 
 /**
@@ -20,13 +22,10 @@ import { flaechenNummern, rechenweg, teilName } from '../rechenweg';
  *   {{lageplan[eigen].name}}              mit Filter
  */
 
-const r2 = (v: number) => Math.round(v * 100) / 100;
-const r4 = (v: number) => Math.round(v * 10000) / 10000;
+const r2 = (v: number) => runden(v, 2);
+const r4 = (v: number) => runden(v, 4);
 /** Kennzahl auf die Stellen der App gerundet (mindestens 3, nahe am Grenzwert mehr) */
-const rk = (v: number, k: Kennzahl) => {
-  const f = 10 ** kennzahlStellenVon(k);
-  return Math.round(v * f) / f;
-};
+const rk = (v: number, k: Kennzahl) => runden(v, kennzahlStellenVon(k));
 const opt = (v: number | undefined, f = r4): Value => (v === undefined ? '' : f(v));
 
 const FILTERS: Record<string, (r: Row) => boolean> = {
@@ -47,11 +46,10 @@ const FILTERS: Record<string, (r: Row) => boolean> = {
   gf: (r) => r._gf === 'ja',
 };
 
-function zugehoerig(child: string, row: Row, parent: string, p: Row): boolean {
-  if (parent === 'geschoss' && child === 'raum') return row._geschossId === p._id;
-  if (parent === 'raum' && child === 'geschoss') return row._id === p._geschossId;
-  return true;
-}
+const zugehoerig = zugehoerigkeit({
+  'geschoss/raum': (r, g) => r._geschossId === g._id,
+  'raum/geschoss': (g, r) => g._id === r._geschossId,
+});
 
 function kennzahlWerte(prefix: string, k: Kennzahl | undefined, kurz: string): Record<string, Value> {
   return {

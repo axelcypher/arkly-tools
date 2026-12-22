@@ -5,7 +5,7 @@ import { entpacken, fotoPfad, packen } from './datei';
 import { leistenBreite, leistenFeld, pdfMessungen, pdfPlan, passenderMassstab, pixelZuEbene, plankopfLayout } from './export/export';
 import { abbilden } from './geo/mat';
 import { ausgabe } from './geo/messen';
-import { pdfErzeugen, winAnsi } from './export/pdf';
+import { pdfErzeugen, textBreite } from './export/pdf';
 import type { PdfLinie, PdfText } from './export/pdf';
 import { crc32, jpegDichte, jpegMitMassstab, pngDichte, pngMitMassstab } from './export/png';
 import { entzerrung } from './geo/ebene';
@@ -211,8 +211,16 @@ describe('PDF', () => {
     expect(pdf).toMatch(/q 28\.346 28\.346 283\.465 283\.465 re W n\n[^Q]* S\nQ/);
   });
 
-  it('WinAnsi', () => {
-    expect(winAnsi('ä–€✓')).toEqual([0xe4, 0x96, 0x80, 0x3f]);
+  it('WinAnsi: Unbekanntes wird zu „?“, zusammengesetzte Umlaute (Dateinamen vom Mac) bleiben lesbar', () => {
+    const text = (t: string) => /Tm (\(.*\)) Tj/.exec(new TextDecoder('latin1').decode(pdfErzeugen({ breite: 10, hoehe: 10, linien: [], texte: [{ x: 1, y: 1, text: t, groesse: 8 }] })))![1];
+    expect(text('ä–€✓')).toBe('(\\344\\226\\200?)');
+    expect(text('Su\u0308d')).toBe('(S\\374d)');
+  });
+
+  it('Textbreite nach den Maßen der Schrift: rechtsbündiger Text endet am Rand', () => {
+    // Helvetica: „1“ und „2“ je 556/1000 der Schriftgröße, Komma 278
+    expect(textBreite('1,2', 10)).toBeCloseTo((1.39 * 10 * 25.4) / 72, 6);
+    expect(textBreite('Su\u0308d', 10)).toBeCloseTo(textBreite('Süd', 10), 9);
   });
 
   it('wählt Maßstab und Papier', () => {
@@ -325,11 +333,11 @@ describe('Bearbeiten', () => {
       klick(p);
     abschliessen();
     const id = aktuell(useEntz.getState()).ebene!.messungen[0].id;
-    const vorher = useEntz.getState().vergangenheit.length;
+    const vorher = useEntz.getState().past.length;
     useEntz.getState().merken();
     punktVerschieben({ art: 'messung', id, index: 2 }, { x: 11, y: 11 });
     punktVerschieben({ art: 'messung', id, index: 2 }, { x: 12, y: 12 });
-    expect(useEntz.getState().vergangenheit.length).toBe(vorher + 1);
+    expect(useEntz.getState().past.length).toBe(vorher + 1);
     expect(aktuell(useEntz.getState()).ebene!.messungen[0].punkte[2]).toEqual({ x: 12, y: 12 });
 
     useEntz.getState().setze({ auswahl: { art: 'messung', id, index: 1 } });

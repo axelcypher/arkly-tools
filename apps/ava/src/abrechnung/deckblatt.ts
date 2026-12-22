@@ -14,7 +14,8 @@ import { APP_NAMEN } from '@core/appNamen';
 import type { Pruefung } from './pruefung';
 import { rund2 } from '../lv/rechnen';
 import { pdfText } from './pdfText';
-import { datumDE, euro, pruefen } from './pruefung';
+import { pruefen } from './pruefung';
+import { datumDE, euro } from '../anzeige';
 
 export interface DeckblattDaten {
   kuerzel: string;

@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
+import { dialogOffen, eingabeAbschliessen } from '@core/platform/eingabe';
 import { isTauri } from '@core/platform/files';
 import { logger } from '@core/platform/log';
+import { ZwischenstandHinweis } from '@core/ui/Bericht';
+import { useProjektdateiAusAtlas } from '@core/ui/dateiAusAtlas';
 import { hinweisF6Eigen, hinweisFokussieren } from '@core/ui/Hinweis';
 import { Flaeche } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
 import { APP_NAMEN, appMitWas } from '@core/appNamen';
 import { LogDialog } from '@core/ui/LogDialog';
 import { ProjektEinstieg, ProjektWahl } from '@core/ui/ProjektWahl';
-import { aenderungenSpeichern, fehlerText, meldung } from '@core/ui/Rueckfrage';
+import { aenderungenSpeichern, fehlerText, meldung, oeffnenFehlgeschlagen } from '@core/ui/Rueckfrage';
 import { TitleBar } from '@core/ui/TitleBar';
+import { useProjektApp } from '@core/ui/useProjektApp';
+import { dateiname } from '@core/platform/pfade';
+import { benutzerBereitstellen } from './benutzer';
 import { Angaben } from './components/Angaben';
 import { AmpelMarke, AMPEL_ERKLAERUNG } from './components/Ampel';
 import { Detail } from './components/Detail';
@@ -20,30 +26,41 @@ import { VerbindungDialog } from './components/Verbindung';
 import { ZusammenhaengeDialog } from './components/Zusammenhaenge';
 import { Vorschriften } from './components/Vorschriften';
 import { lageAbfragen } from './lage';
-import { ausProjektwahl, dateiOeffnen, speichernJetzt } from './projekt';
+import { ausProjektwahl, dateiOeffnen, neuesProjekt, speichernJetzt } from './projekt';
 import { auswertungMit, herabstufungen, texteLaden, usePruefstand } from './pruefung';
 import { abgelegtesPaket, paketNachladen } from './regelpaket';
 import { istGeaendert, useBaurecht } from './store';
 
 const log = logger('baurecht');
+const APP = APP_NAMEN.baurecht.name;
+
+/** laufendes Speichern und der Stand, den es schreibt */
+let laufend: { ergebnis: Promise<boolean>; pruefung: unknown; merkmale: unknown } | null = null;
 
 /**
  * Speichern – ohne weitere Rückfrage: wer und wann festgelegt bzw. bestätigt hat, steht schon an jedem Eintrag (gilt
- * sofort, kein Entwurf). true = gespeichert.
+ * sofort, kein Entwurf). true = gespeichert. Ein zweites Strg+S bzw. ein Doppelklick während des Speicherns startet
+ * keinen zweiten Lauf; wurde inzwischen weitergearbeitet, folgt danach einer mit dem neueren Stand. `unter` fragt immer
+ * nach dem Ort („Speichern unter …“).
  */
-let speichertGerade: Promise<boolean> | null = null;
-
-export function speichern(): Promise<boolean> {
-  // ein zweites Strg+S bzw. ein Doppelklick während des Speicherns startet keinen zweiten Lauf – es bekommt das Ergebnis
-  // des laufenden
-  if (speichertGerade) return speichertGerade;
-  speichertGerade = speichernLauf().finally(() => {
-    speichertGerade = null;
+export function speichern(unter = false): Promise<boolean> {
+  // eine begonnene Eingabe gehört dazu
+  eingabeAbschliessen();
+  const s = useBaurecht.getState();
+  if (laufend) {
+    if (!unter && ((s.pruefung === laufend.pruefung && s.merkmale === laufend.merkmale) || !istGeaendert(s))) return laufend.ergebnis;
+    return laufend.ergebnis.then(() => speichern(unter));
+  }
+  const ergebnis = speichernLauf(unter).finally(() => {
+    laufend = null;
   });
-  return speichertGerade;
+  // der Lauf hat seinen Stand schon genommen (bis zum ersten Warten läuft er sofort)
+  const { pruefung, merkmale } = useBaurecht.getState();
+  laufend = { ergebnis, pruefung, merkmale };
+  return ergebnis;
 }
 
-async function speichernLauf(): Promise<boolean> {
+async function speichernLauf(unter: boolean): Promise<boolean> {
   if (!useBaurecht.getState().quelle) return false;
   // Modulwerte, die nicht mehr gelten, nicht wieder in die Datei schreiben (eine Auswertung nur, wenn es welche gibt)
   if (Object.values(useBaurecht.getState().pruefung.fakten).some((f) => f.herkunft === 'modul')) useBaurecht.getState().veralteteModulwerteEntfernen(auswertungMit(useBaurecht.getState().pruefung.fakten).fakten);
@@ -52,7 +69,7 @@ async function speichernLauf(): Promise<boolean> {
   let ok = false;
   try {
     const konflikte: string[] = [];
-    ok = await speichernJetzt(konflikte);
+    ok = await speichernJetzt(konflikte, unter);
     if (ok && konflikte.length)
       await meldung('Gleichzeitig geändert', `Diese Einträge wurden inzwischen auch an anderer Stelle (andere App-Instanz) geändert; gespeichert ist Ihr Stand:\n\n${konflikte.join('\n')}\n\nBitte prüfen, ob das so stimmt.`);
     return ok;
@@ -62,7 +79,10 @@ async function speichernLauf(): Promise<boolean> {
     return false;
   } finally {
     // Rückmeldung im Kopf (sichtbar und angesagt)
-    if (ok) useBaurecht.setState({ gespeichertMeldung: { am: Date.now(), text: warGeaendert ? 'Gespeichert' : 'Gespeichert – keine Änderungen' } });
+    // eine neue Datei ist auch ohne Änderungen mehr als „keine Änderungen“
+    const q = useBaurecht.getState().quelle;
+    const neueDatei = q?.art === 'ordner' && q !== s.quelle;
+    if (ok) useBaurecht.setState({ gespeichertMeldung: { am: Date.now(), text: warGeaendert || neueDatei ? 'Gespeichert' : 'Gespeichert – keine Änderungen' } });
   }
 }
 
@@ -109,14 +129,15 @@ export function bereichWechseln(rueckwaerts: boolean) {
   }
 }
 
-function Start({ onWahl }: { onWahl: () => void }) {
+function Start({ onWahl, onDatei, onNeu }: { onWahl: () => void; onDatei: () => void; onNeu: () => void }) {
   return (
     <ProjektEinstieg
       app="baurecht"
       als="main"
       text="Rechtsprüfung vor dem Einreichen eines Antrags: alle Vorschriften, die für das Vorhaben eine Rolle spielen – je Paragraf als Ampel, mit Begründung und dem Text in der maßgeblichen Fassung."
       onProjekte={isTauri() ? onWahl : undefined}
-      onDateiOeffnen={() => void dateiOeffnen()}
+      onDateiOeffnen={onDatei}
+      onNeu={onNeu}
       dateiHinweis="Projektdatei (.oap)"
       fussnote={`Die Angaben kommen aus der Projektdatei (.oap) – Stammdaten, Antragsmerkmale aus ${appMitWas('formulare')}, Festsetzungen aus ${appMitWas('grz')}, Geschosse aus ${appMitWas('flaechenrechner')}.`}
     >
@@ -138,6 +159,7 @@ export function App() {
   const project = useBaurecht((s) => s.project);
   const quelle = useBaurecht((s) => s.quelle);
   const dirty = useBaurecht(istGeaendert);
+  const wiederhergestellt = useBaurecht((s) => s.wiederhergestellt);
   const [wahl, setWahl] = useState(() => isTauri());
   const [logOffen, setLogOffen] = useState(false);
   const [verbindung, setVerbindung] = useState(false);
@@ -145,10 +167,45 @@ export function App() {
   const [lageLaeuft, setLageLaeuft] = useState(false);
   const stand = usePruefstand();
   const name = project?.name ?? 'Kein Projekt';
+  const datei = !quelle ? null : quelle.art === 'ordner' ? dateiname(quelle.datei) : quelle.name;
 
+  // ungespeicherte Festlegungen, Bestätigungen und Merkmale nicht stillschweigend verwerfen; true = weiter
+  const weiter = async () => !istGeaendert(useBaurecht.getState()) || aenderungenSpeichern(name, () => speichern(), UNGESPEICHERT);
+
+  const neu = async () => {
+    if (!(await weiter())) return;
+    neuesProjekt();
+    setWahl(false);
+  };
+  const oeffnen = async () => {
+    if ((await weiter()) && (await dateiOeffnen(weiter))) setWahl(false);
+  };
+  useProjektdateiAusAtlas(APP, async (g) => {
+    if (!(await weiter())) return false;
+    await ausProjektwahl(g);
+    setWahl(false);
+  });
+
+  const geaendert = useProjektApp({
+    app: APP,
+    name: project?.name,
+    geaendert: dirty,
+    kuerzel: {
+      neu: () => void neu(),
+      oeffnen: () => void oeffnen(),
+      speichern: quelle ? () => void speichern() : undefined,
+      speichernUnter: quelle ? () => void speichern(isTauri()) : undefined,
+      drucken: project ? () => setProtokoll(true) : undefined,
+    },
+  });
+
+  // Zwischenstand wiederhergestellt: gleich das Projekt zeigen, nicht die Projektwahl des Starts
   useEffect(() => {
-    document.title = project ? `${name} – ${APP_NAMEN.baurecht.name}` : APP_NAMEN.baurecht.name;
-  }, [project, name]);
+    if (wiederhergestellt) setWahl(false);
+  }, [wiederhergestellt]);
+
+  // Name für Festlegungen und Bestätigungen aus den gemeinsamen Einstellungen
+  useEffect(() => void benutzerBereitstellen(), []);
 
   // Regelpaket: abgelegtes (falls neuer), dann nachladen
   useEffect(() => {
@@ -179,33 +236,24 @@ export function App() {
     return () => hinweisF6Eigen(false);
   }, []);
 
-  // Strg+S speichern; F6 / Umschalt+F6 springt zwischen Kopf, Angaben, Ergebnis, Vorschriften, Einzelheiten und Hinweisen
+  // F6 / Umschalt+F6 springt zwischen Kopf, Angaben, Ergebnis, Vorschriften, Einzelheiten und Hinweisen
   useEffect(() => {
     const taste = (e: KeyboardEvent) => {
-      const strg = e.ctrlKey || e.metaKey;
-      if (strg && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        void speichern();
-      }
-      if (e.key === 'F6' && !document.querySelector('[role="dialog"], [role="alertdialog"]')) {
-        e.preventDefault();
-        bereichWechseln(e.shiftKey);
-      }
+      if (e.key !== 'F6' || dialogOffen()) return;
+      e.preventDefault();
+      bereichWechseln(e.shiftKey);
     };
     window.addEventListener('keydown', taste);
     return () => window.removeEventListener('keydown', taste);
   }, []);
 
-  // anderer Antrag: ungespeicherte Festlegungen, Bestätigungen und Merkmale nicht stillschweigend verwerfen
   const antragWechseln = async (antrag: string) => {
     if (antrag === useBaurecht.getState().antrag) return;
-    if (istGeaendert(useBaurecht.getState()) && !(await aenderungenSpeichern(name, () => speichern(), UNGESPEICHERT))) return;
-    useBaurecht.getState().antragWaehlen(antrag);
+    if (await weiter()) useBaurecht.getState().antragWaehlen(antrag);
   };
 
   const projekteOeffnen = async () => {
-    if (istGeaendert(useBaurecht.getState()) && !(await aenderungenSpeichern(name, () => speichern(), UNGESPEICHERT))) return;
-    setWahl(true);
+    if (await weiter()) setWahl(true);
   };
 
   const lage = async () => {
@@ -241,15 +289,31 @@ export function App() {
           ))}
         </nav>
       )}
-      <TitleBar app={APP_NAMEN.baurecht.name} name={name} dirty={dirty} ungespeichert={UNGESPEICHERT} zeichenflaeche={false} onOpenLog={() => setLogOffen(true)} onProjekte={() => void projekteOeffnen()} onSpeichern={quelle ? speichernMitMeldung : undefined} />
+      <TitleBar app={APP} name={name} dirty={geaendert} ungespeichert={UNGESPEICHERT} zeichenflaeche={false} onOpenLog={() => setLogOffen(true)} onProjekte={() => void projekteOeffnen()} onSpeichern={quelle ? speichernMitMeldung : undefined} />
       {project ? (
         <>
           <h1 className="unsichtbar">
-            {APP_NAMEN.baurecht.name} – {name}
+            {APP} – {name}
           </h1>
-          <Kopf stand={stand} onRechtsstand={() => void texteLaden(stand.module, stand.einreichung, { aktualisieren: true })} onVerbindung={() => setVerbindung(true)} onLage={() => void lage()} onProtokoll={() => setProtokoll(true)} onSpeichern={() => void speichern()} onAntrag={(a) => void antragWechseln(a)} lageLaeuft={lageLaeuft} />
+          <Kopf
+            stand={stand}
+            geaendert={geaendert}
+            onNeu={() => void neu()}
+            onOeffnen={() => void oeffnen()}
+            onSpeichern={() => void speichern()}
+            onSpeichernUnter={() => void speichern(true)}
+            onRechtsstand={() => void texteLaden(stand.module, stand.einreichung, { aktualisieren: true })}
+            onVerbindung={() => setVerbindung(true)}
+            onLage={() => void lage()}
+            onProtokoll={() => setProtokoll(true)}
+            onAntrag={(a) => void antragWechseln(a)}
+            lageLaeuft={lageLaeuft}
+          />
+          {wiederhergestellt !== null && (
+            <ZwischenstandHinweis stand={wiederhergestellt} datei={datei} onSpeichern={() => void speichern()} onVerwerfen={() => useBaurecht.getState().antragWaehlen(useBaurecht.getState().antrag)} />
+          )}
           {!isTauri() && (
-            <div className="br-hinweisband" role="note">
+            <div className="meldung warnung" role="note">
               Web-Version: Die Gesetzestexte lassen sich hier nicht abrufen. Ohne Text kann die App nicht prüfen, ob sich ein Paragraf seit der Prüfung der Regel geändert hat – deshalb bleibt, was sonst entfiele, gelb. Die volle Prüfung bietet die Desktop-App.
             </div>
           )}
@@ -268,27 +332,28 @@ export function App() {
         </>
       ) : (
         <>
-          <h1 className="unsichtbar">{APP_NAMEN.baurecht.name}</h1>
-          <Start onWahl={() => setWahl(true)} />
+          <h1 className="unsichtbar">{APP}</h1>
+          <Start onWahl={() => setWahl(true)} onDatei={() => void oeffnen()} onNeu={() => void neu()} />
         </>
       )}
       {wahl && (
         <ProjektWahl
-          app={APP_NAMEN.baurecht.name}
+          app={APP}
           offeneDatei={quelle?.art === 'ordner' ? quelle.datei : null}
           onGewaehlt={async (g) => {
             try {
               await ausProjektwahl(g);
               setWahl(false);
             } catch (e) {
-              await meldung('Projekt nicht geöffnet', fehlerText(e), e);
+              await oeffnenFehlgeschlagen(e, g.datei);
             }
           }}
           onSchliessen={() => setWahl(false)}
           onDateiOeffnen={() => {
             setWahl(false);
-            void dateiOeffnen();
+            void oeffnen();
           }}
+          onNeu={() => void neu()}
           dateiHinweis="Projektdatei (.oap)"
         />
       )}

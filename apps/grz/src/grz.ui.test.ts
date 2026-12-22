@@ -178,7 +178,9 @@ describe('TERRIO', () => {
       root = createRoot(host);
       root.render(createElement(NachweisDruck, { onClose: () => {} }));
     });
-    const text = host.textContent ?? '';
+    // die Druckansicht liegt unter .app bzw. am body, nicht im Baum der Karte
+    const blatt = document.querySelector<HTMLElement>('.druckansicht')!;
+    const text = blatt.textContent ?? '';
     expect(text).toContain('Nachweis des Maßes der baulichen Nutzung');
     expect(text).toContain('14.03.1967');
     expect(text).not.toContain('((');
@@ -187,7 +189,10 @@ describe('TERRIO', () => {
     expect(text).toContain('Aufenthaltsräume in Nicht-Vollgeschossen');
     expect(text).toContain('Zimmer I');
     // Lageplan mit Nummern der eigenen Flächen
-    expect([...host.querySelectorAll('.plan-svg text[data-flaeche]')].map((t) => t.textContent)).toEqual(['1', '2']);
+    expect([...blatt.querySelectorAll('.plan-svg text[data-flaeche]')].map((t) => t.textContent)).toEqual(['1', '2']);
+    // gemeinsame Unterschriftszeilen; hochkant wie bisher
+    expect([...blatt.querySelectorAll('.unterschriften > div')].map((x) => x.textContent)).toEqual(['Ort, Datum', 'Entwurfsverfasser/in']);
+    expect(blatt.closest('.report-backdrop')!.classList.contains('druck-hoch')).toBe(true);
   });
 
   it('öffnet Druck und Excel über die Werkzeugleiste', () => {
@@ -263,8 +268,8 @@ describe('Fehlerkorrekturen (Phase 1)', () => {
     useGrz.getState().wiederherstellen(geaendert, 'Haus.oap', datei, new Date(2026, 10, 11, 9, 5).getTime());
     expect(useGrz.getState().dirty).toBe(true);
     const host = render(App);
-    const leiste = [...host.querySelectorAll('.grz-bericht')].find((e) => e.textContent?.includes('wiederhergestellt'))!;
-    expect(leiste.textContent).toContain('Ungespeicherter Stand vom 11.11.2026 09:05 wiederhergestellt');
+    const leiste = [...host.querySelectorAll('.meldung.bericht')].find((e) => e.textContent?.includes('wiederhergestellt'))!;
+    expect(leiste.textContent).toContain('Ungespeicherter Stand vom 11.11.2026, 09:05 Uhr wiederhergestellt');
     expect(document.title.startsWith('• ')).toBe(true);
     // gleicher Inhalt (andere Objekte): gespeichert
     useGrz.getState().wiederherstellen(structuredClone(datei), 'Haus.oap', datei);
@@ -294,22 +299,24 @@ describe('Fehlerkorrekturen (Phase 1)', () => {
       root = createRoot(host);
       root.render(createElement(NachweisDruck, { onClose: () => {} }));
     });
+    // die Druckansicht liegt unter .app bzw. am body, nicht im Baum der Karte
+    const blatt = document.querySelector<HTMLElement>('.druckansicht')!;
     const n = massNachweis(p);
     // Terrasse zählt 1968/77 nicht: angerechnet 0; Summe GR = Kachel
-    const zeile = [...host.querySelectorAll('.grz-report tr')].find((tr) => tr.children[1]?.textContent === 'Terrasse')!;
+    const zeile = [...blatt.querySelectorAll('.grz-report tr')].find((tr) => tr.children[1]?.textContent === 'Terrasse')!;
     expect(zeile.children[6].textContent).toBe('0,00');
-    expect(host.querySelector('.grz-summe-gr td.num')!.textContent).toBe(fmt2(n.grz.flaeche));
+    expect(blatt.querySelector('.grz-summe-gr td.num')!.textContent).toBe(fmt2(n.grz.flaeche));
     // Garten-Nummer im Garten, nicht im Gebäude
     const gid = p.lageplan!.flaechen[2].id;
-    const t = host.querySelector(`.plan-svg text[data-flaeche="${gid}"]`)!;
+    const t = blatt.querySelector(`.plan-svg text[data-flaeche="${gid}"]`)!;
     const q = { x: Number(t.getAttribute('x')), y: Number(t.getAttribute('y')) };
     expect(pointInPolygon(q, p.lageplan!.flaechen[2].points)).toBe(true);
     expect(pointInPolygon(q, rectPoints({ x: 0, y: 0 }, { x: 12, y: 11.25 }))).toBe(false);
-    expect(host.querySelector('.plan-massstab')).not.toBeNull();
-    expect(host.querySelector('.plan-nordpfeil')).not.toBeNull();
+    expect(blatt.querySelector('.plan-massstab')).not.toBeNull();
+    expect(blatt.querySelector('.plan-nordpfeil')).not.toBeNull();
     // Haftungssatz nur auf Wunsch; Stand wie eingetragen (nicht automatisch heute)
-    expect(host.querySelector('.grz-haftung')).toBeNull();
-    expect(host.querySelector('.druck-kopf')!.textContent).not.toContain('Stand');
+    expect(blatt.querySelector('.grz-haftung')).toBeNull();
+    expect(blatt.querySelector('.druck-kopf')!.textContent).not.toContain('Stand');
   });
 
   it('G-13: weltpunkt rechnet mit der Innenfläche (ohne Rahmen) – exakt bei jedem Zoom', () => {
@@ -489,7 +496,12 @@ describe('Plan und Einstieg (G-22, G-24, G-27)', () => {
     expect(texte().some((t) => t?.includes('Zufahrt'))).toBe(false);
     const hilfe = host.querySelector('.lp-hint')!.textContent!;
     expect(hilfe.split(' · ').length).toBeLessThanOrEqual(3);
-    expect(host.querySelector('.lp-tasten-liste')!.textContent).toContain('Strg+C');
+    expect(host.querySelector('.modal')).toBeNull();
+    // alle Kürzel im Dialog (Knopf im Plan oder Taste ?), Esc schließt ihn
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Alle Tastenkürzel …"]')!.click());
+    expect(document.querySelector('.modal')!.textContent).toContain('Strg+C');
+    act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(document.querySelector('.modal')).toBeNull();
     expect(host.querySelector('.lp-massstab')).not.toBeNull();
     expect(host.querySelector('.lp-nordpfeil')).not.toBeNull();
   });
@@ -546,7 +558,7 @@ describe('Plan und Einstieg (G-22, G-24, G-27)', () => {
     p.lageplan = { flaechen: [] };
     useGrz.getState().load(p);
     const host = render(GrzGfzView);
-    const knopf = [...host.querySelectorAll('.grz-hinweise button')].find((b) => b.textContent === 'zum Feld') as HTMLButtonElement;
+    const knopf = [...host.querySelectorAll('.grz-nachweis .hinweisliste button')].find((b) => b.textContent === 'zum Feld') as HTMLButtonElement;
     act(() => knopf.click());
     expect(document.activeElement).toBe(host.querySelector('#grz-grundstueck input'));
   });
@@ -557,17 +569,18 @@ describe('Nachweis-Spalte, Regeln, Rückgängig (G-28, G-29, G-32)', () => {
     const { existsSync, readFileSync } = await import('node:fs');
     const pfad = ['src/styles.css', 'apps/grz/src/styles.css'].find((x) => existsSync(x))!;
     const css = readFileSync(pfad, 'utf8');
-    expect(css).toMatch(/\.nowrap,\s*\.num\s*\{\s*white-space: nowrap;/);
+    expect(css).toMatch(/\.nowrap\s*\{\s*white-space: nowrap;/);
+    // Zahlenspalten kommen ganz aus core
+    expect(css).not.toMatch(/\.num\s*[,{]/);
     // Layout aus core (Fläche und Karten): kein eigenes Spalten-Raster, keine Spalten-Karten, keine Umbruch-Regel mehr
     expect(css).not.toMatch(/\.grz-view\s*\{/);
     expect(css).not.toMatch(/\.grz-col\b/);
     expect(css).not.toMatch(/@media \(max-width: 1280px\)/);
     // Kartenkopf ganz aus core: das „?“ kommt über die Eigenschaft hilfe, keine eigene Regel für das h2
     expect(css).not.toMatch(/\.karte-kopf h2\s*\{/);
-    // Radien nach Rolle aus der Skala: nur Token, Pillen (999px) und das Farbfeld der 3D-Legende (Kleinstteil)
+    // Radien nach Rolle aus der Skala: nur Token (Marken, Chips und Legende kommen aus core)
     const radien = [...css.matchAll(/border-radius: ([^;]+);/g)].map((m) => m[1]);
-    expect(radien.filter((r) => !/^var\(--radius(-s|-xs)?\)$/.test(r) && r !== '999px')).toEqual(['2px']);
-    expect(css).toMatch(/\.grz-3d-legende i \{[^}]*border-radius: 2px;/);
+    expect(radien.filter((r) => !/^var\(--radius(-s|-xs)?\)$/.test(r))).toEqual([]);
     // Stammdaten-Knopf und Planungsphase ganz aus core (eine eigene Spalten-Regel ließ die Phase über die Karte ragen)
     expect(css).not.toMatch(/\.sd-knopf/);
     // Verweisknopf (button.link) kommt aus core, keine eigene Regel
@@ -582,7 +595,7 @@ describe('Nachweis-Spalte, Regeln, Rückgängig (G-28, G-29, G-32)', () => {
     expect(css).not.toMatch(/(^|\n)\.metric[ .>:{]/);
     // Schriftgrößen nur aus der Skala
     expect(css.match(/font-size: [^;]+;/g)!.filter((f) => !/var\(--fs-(xs|s|m|l|xl)\)/.test(f))).toEqual([]);
-    const spalten = css.slice(css.indexOf('.grz-vg-tabelle th:nth-child(1)'), css.indexOf('.grz-tabelle.grz-vg-tabelle th.num'));
+    const spalten = css.slice(css.indexOf('.grz-vg-tabelle th:nth-child(1)'), css.indexOf('.grz-vg-tabelle td .small-text'));
     expect(spalten.match(/width: calc\([\d.]+ \* var\(--fs-m\)\)/g)).toHaveLength(4);
     expect(spalten).not.toMatch(/width: \d+(%|px)/);
     // Spanne des Geländes bricht in der festen Spalte um, statt die Nachbarspalte zu überdecken
@@ -624,9 +637,9 @@ describe('Nachweis-Spalte, Regeln, Rückgängig (G-28, G-29, G-32)', () => {
     p.massNutzung = { ...p.massNutzung, planDatum: '2020-05-01' };
     useGrz.getState().load(p);
     const host = render(GrzGfzView);
-    const pille = [...host.querySelectorAll('button.pill-knopf')].find((b) => b.textContent === 'prüfen') as HTMLButtonElement;
+    const pille = [...host.querySelectorAll('.grz-flaechen-tabelle button.marke')].find((b) => b.textContent === 'prüfen') as HTMLButtonElement;
     expect(pille.title).toContain('Terrasse nach BauNVO 1990: nicht ausdrücklich geregelt');
-    expect(pille.dataset.regel).toBe('baunvo-19');
+    expect(pille.className).toBe('marke warnung');
     act(() => pille.click());
     expect(useHilfe.getState()).toMatchObject({ offen: true, regel: 'baunvo-19' });
     act(() => useHilfe.getState().schliessen());
@@ -824,7 +837,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     // Klick auf die linke Kante von Flurstück 1
     zeiger(svg, 'pointerdown', { x: -5, y: 6 });
     zeiger(svg, 'pointerup', { x: -5, y: 6 });
-    expect(host.querySelector('.lp-chip.active')!.textContent).toContain('Flurstück 1');
+    expect(host.querySelector('.chip[aria-pressed="true"]')!.textContent).toContain('Flurstück 1');
     const griffe = host.querySelectorAll('circle.vertex-handle');
     expect(griffe).toHaveLength(4);
     // Ecke (-5|-4) nach (-6|-4) ziehen
@@ -847,20 +860,42 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     useGrz.getState().load(p);
     const host = render(GrzGfzView);
     expect(host.querySelector('.lp-legende')).toBeNull();
-    act(() => knopf(host.querySelector('.lp-leer')!, 'Polygon zeichnen').click());
+    act(() => knopf(host.querySelector<HTMLElement>('.grz-plan .leerzustand')!, 'Polygon zeichnen').click());
     expect(useGrz.getState().werkzeug).toBe('polygon');
-    expect(host.querySelector('.lp-leer')).toBeNull();
-    const tasten = host.querySelector('details.lp-tasten') as HTMLDetailsElement;
-    tasten.open = true;
-    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-    expect(tasten.open).toBe(false);
+    expect(host.querySelector('.grz-plan .leerzustand')).toBeNull();
+    // Taste ? öffnet die Übersicht; Esc schließt nur sie, das Werkzeug bleibt
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true })));
+    expect(document.querySelector('.modal')).not.toBeNull();
+    act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(document.querySelector('.modal')).toBeNull();
+    expect(useGrz.getState().werkzeug).toBe('polygon');
     // Gegenprobe: das zweite Esc wechselt zur Auswahl
     act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     expect(useGrz.getState().werkzeug).toBe('auswahl');
     act(() => useGrz.getState().update((x) => ({ ...x, lageplan: { flaechen } }), undefined, 'Flächen'));
-    const nr = [...host.querySelector('.grz-plan .grz-tabelle')!.querySelectorAll('tbody tr:not(.sum) td:first-child')].map((t) => t.textContent);
+    const nr = [...host.querySelector('.grz-flaechen .grz-tabelle')!.querySelectorAll('tbody tr:not(.summe) td:first-child')].map((t) => t.textContent);
     expect(nr).toEqual(['1', '2']);
     expect([...host.querySelectorAll('.lp-beschriftung')].map((t) => t.textContent?.split(' · ')[0])).toEqual(expect.arrayContaining(['1', '2']));
+  });
+
+  it('F und Pos1 passen den Plan ein; Pos1 in einer Liste lässt den Ausschnitt stehen', () => {
+    useGrz.getState().load(projekt());
+    const host = render(GrzGfzView);
+    const svg = host.querySelector('svg.grz-skizze')!;
+    const vb = () => svg.getAttribute('viewBox');
+    const passend = vb();
+    const taste = (key: string, ziel: Element) => act(() => void ziel.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+    const zoom = () => act(() => void svg.dispatchEvent(new WheelEvent('wheel', { deltaY: 200, bubbles: true, cancelable: true })));
+    for (const key of ['f', 'Home']) {
+      zoom();
+      expect(vb()).not.toBe(passend);
+      taste(key, document.body);
+      expect(vb()).toBe(passend);
+    }
+    zoom();
+    const gezoomt = vb();
+    taste('Home', host.querySelector('.grz-flaechen .grz-tabelle button.link')!);
+    expect(vb()).toBe(gezoomt);
   });
 
   it('Eingaben: Mindestens > höchstens und GRZ II < GRZ melden am Feld; zwingend zeigt ein Feld „Anzahl“', () => {
@@ -992,9 +1027,9 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     const svg = host.querySelector('svg.grz-skizze')!;
     act(() => svg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, ...bildpunkt(svg, { x: -5, y: 10 }) })));
     act(() => svg.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1, ...bildpunkt(svg, { x: -5, y: 10 }) })));
-    expect(host.querySelector('.lp-chip.active')).not.toBeNull();
-    act(() => (host.querySelector('.grz-plan .grz-tabelle button.link') as HTMLButtonElement).click());
-    expect(host.querySelector('.lp-chip.active')).toBeNull();
+    expect(host.querySelector('.chip[aria-pressed="true"]')).not.toBeNull();
+    act(() => (host.querySelector('.grz-flaechen .grz-tabelle button.link') as HTMLButtonElement).click());
+    expect(host.querySelector('.chip[aria-pressed="true"]')).toBeNull();
     act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })));
     expect(useGrz.getState().project.lageplan!.grenze).toHaveLength(1);
     expect(useGrz.getState().project.lageplan!.flaechen).toHaveLength(1);
@@ -1129,11 +1164,11 @@ describe('Designsystem: Kontextmenü, Symbole, Druckvorschau, Feldfehler', () =>
     const einfuegen = menuePunkt(host, 'Einfügen');
     expect(einfuegen.getAttribute('aria-disabled')).toBe('true');
     expect(einfuegen.textContent).toContain('Nichts kopiert');
-    expect(einfuegen.title).toBe('Zuerst Flächen kopieren (Strg+C)');
+    expect(einfuegen.title).toBe('Erst Flächen kopieren (Strg+C)');
     esc();
     // Kante des Flurstücks: wählt es und bietet „Flurstück löschen“
     kontext(svg, { x: -5, y: 6 });
-    expect(host.querySelector('.lp-chip.active')!.textContent).toContain('Flurstück 1');
+    expect(host.querySelector('.chip[aria-pressed="true"]')!.textContent).toContain('Flurstück 1');
     expect(menueTexte(host)).toEqual(['Flurstück löschen']);
     act(() => menuePunkt(host, 'Flurstück löschen').click());
     expect(useGrz.getState().project.lageplan!.grenze).toBeUndefined();
@@ -1181,13 +1216,12 @@ describe('Designsystem: Kontextmenü, Symbole, Druckvorschau, Feldfehler', () =>
     expect(host.querySelector('.toolbar button[aria-label="Speichern"]')!.classList.contains('ungespeichert')).toBe(false);
     expect(host.querySelector('.toolbar')!.textContent).not.toMatch(/[↶↷×?]/);
     // Tastenübersicht im Lageplan: Symbol statt „?“, Name über aria-label
-    const tasten = host.querySelector('.lp-tasten-knopf')!;
+    const tasten = host.querySelector('button[aria-label="Alle Tastenkürzel …"]')!;
     expect(tasten.querySelector('svg.symbol')).not.toBeNull();
     expect(tasten.textContent).toBe('');
-    expect(tasten.getAttribute('aria-label')).toBe('Tastenübersicht');
     act(() => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Nachweis drucken'))!.click());
-    const knoepfe = [...host.querySelectorAll('.report-actions > button')];
-    expect(knoepfe.map((b) => b.textContent)).toEqual(['Schließen', 'Drucken / PDF …']);
+    const knoepfe = [...host.querySelectorAll('.report-actions .druck-knoepfe button')];
+    expect(knoepfe.map((b) => b.textContent?.trim())).toEqual(['Schließen', 'Drucken / PDF …']);
     expect(knoepfe[1].classList.contains('primary')).toBe(true);
     expect(knoepfe[0].classList.contains('primary')).toBe(false);
   });
@@ -1197,15 +1231,15 @@ describe('Designsystem: Kontextmenü, Symbole, Druckvorschau, Feldfehler', () =>
     p.storeys = [];
     useGrz.getState().load(p);
     const host = render(App);
-    const hinweis = [...host.querySelectorAll('.grz-bericht')].find((e) => e.textContent?.includes('noch keinen Gebäudeumriss'))!;
-    expect(hinweis.className).toBe('meldung grz-bericht');
+    const hinweis = [...host.querySelectorAll('.meldung.bericht')].find((e) => e.textContent?.includes('noch keinen Gebäudeumriss'))!;
+    expect(hinweis.className).toBe('meldung bericht');
     expect(hinweis.getAttribute('role')).toBe('status');
     act(() => root?.unmount());
     const datei = projekt();
     useGrz.getState().wiederherstellen({ ...datei, name: 'Umbenannt' }, 'Haus.oap', datei, Date.now());
     const host2 = render(App);
-    const leiste = [...host2.querySelectorAll('.grz-bericht')].find((e) => e.textContent?.includes('wiederhergestellt'))!;
-    expect(leiste.className).toBe('meldung warnung grz-bericht');
+    const leiste = [...host2.querySelectorAll('.meldung.bericht')].find((e) => e.textContent?.includes('wiederhergestellt'))!;
+    expect(leiste.className).toBe('meldung warnung bericht');
     // ungespeichert: Punkt an „Speichern“ statt Zeichen im Text, Zustand im Namen des Knopfs
     const speichern = host2.querySelector('.toolbar button.ungespeichert')!;
     expect(speichern.getAttribute('aria-label')).toBe('Speichern – ungespeicherte Änderungen');
@@ -1252,7 +1286,7 @@ describe('Designsystem: Kontextmenü, Symbole, Druckvorschau, Feldfehler', () =>
       expect(Number(pfad().getAttribute('fill-opacity'))).toBeCloseTo(dunkel.deckung, 6);
       expect(dunkel.farbe).not.toBe(farbe);
       // Legende bleibt in der Originalfarbe, ohne Filter
-      const marke = [...host.querySelectorAll<HTMLElement>('.grz-tabelle .swatch')].find((m) => m.parentElement?.textContent?.includes(versiegelungInfo(f.versiegelung).label))!;
+      const marke = [...host.querySelectorAll<HTMLElement>('.grz-bilanz .swatch')].find((m) => m.parentElement?.textContent?.includes(versiegelungInfo(f.versiegelung).label))!;
       expect(marke.style.background).not.toBe('');
       expect(marke.style.filter).toBe('');
       // Gegenprobe: dunkles Schema ohne Abdunkeln der Zeichenfläche → wieder die Originalfarbe
@@ -1284,7 +1318,8 @@ describe('Kopf- und Werkzeugleisten (Leisten-Regel)', () => {
     act(() => [...document.querySelectorAll<HTMLButtonElement>('.toolbar.werkzeugleiste button[aria-haspopup="menu"]')].find((b) => b.textContent?.trim() === 'Datei')!.click());
     const texte = menueTexte(document.body);
     expect(texte.slice(0, 2)).toEqual(['Neu', 'Öffnen …']);
-    expect(texte.slice(-3)).toEqual(['IFC aktualisieren …', 'Exportieren', 'Einstellungen …']);
+    expect(texte.slice(-3)).toEqual(['Exportieren', 'Drucken …', 'Einstellungen …']);
+    expect(texte).toContain('IFC aktualisieren …');
     expect(menuePunkt(document.body, 'Exportieren').getAttribute('aria-disabled')).toBe('true');
     // ohne Gebäude ist auch der Direktexport gesperrt, mit Grund im Tooltip
     const direkt = document.querySelector<HTMLButtonElement>('[data-eintrag="export"] button')!;
@@ -1292,7 +1327,7 @@ describe('Kopf- und Werkzeugleisten (Leisten-Regel)', () => {
     expect(direkt.title).toContain('Erst ein Gebäude öffnen');
     const ifc = menuePunkt(document.body, 'IFC aktualisieren …');
     expect(ifc.getAttribute('aria-disabled')).toBe('true');
-    expect(ifc.textContent).toContain('Kein Gebäude');
+    expect(ifc.textContent).toContain('Erst Gebäude öffnen');
     expect(ifc.title).toContain('Erst ein Gebäude öffnen');
     act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     // Gegenprobe: mit Gebäude frei
@@ -1301,7 +1336,7 @@ describe('Kopf- und Werkzeugleisten (Leisten-Regel)', () => {
     expect(document.querySelector('.modal')).not.toBeNull();
   });
 
-  it('schmales Fenster: „Datei“ wandert in „Mehr“, Speichern, Rückgängig und der Hauptknopf bleiben sichtbar', async () => {
+  it('schmales Fenster: „Exportieren“ wandert in „Mehr“, Datei, Speichern, Rückgängig und der Hauptknopf bleiben sichtbar', async () => {
     const { leistenMessung } = await import('@core/ui/Werkzeugleiste');
     const alt = leistenMessung.breite;
     // Leiste 300 px, jeder Eintrag 80 px: nicht alles passt
@@ -1311,20 +1346,21 @@ describe('Kopf- und Werkzeugleisten (Leisten-Regel)', () => {
       const host = render(App);
       act(() => window.dispatchEvent(new Event('resize')));
       const leiste = host.querySelector('.toolbar.werkzeugleiste')!;
-      expect((leiste.querySelector('[data-eintrag="datei"]') as HTMLElement).hidden).toBe(true);
-      for (const id of ['speichern', 'verlauf', 'drucken']) expect((leiste.querySelector(`[data-eintrag="${id}"]`) as HTMLElement).hidden).toBe(false);
-      // „Datei“ und „Exportieren“ (Direktexport) stehen jetzt in „Mehr“
+      expect((leiste.querySelector('[data-eintrag="export"]') as HTMLElement).hidden).toBe(true);
+      for (const id of ['datei', 'speichern', 'verlauf', 'drucken']) expect((leiste.querySelector(`[data-eintrag="${id}"]`) as HTMLElement).hidden).toBe(false);
+      // „Exportieren“ (Direktexport) steht jetzt in „Mehr“
       act(() => (leiste.querySelector('button[aria-label="Mehr"]') as HTMLButtonElement).click());
-      expect(menueTexte(document.body)).toEqual(['Datei', 'Exportieren']);
-      // das Untermenü „Datei“ in „Mehr“ führt seine Befehle aus (Neu ohne Änderungen: sofort ein leeres Projekt)
-      act(() => menuePunkt(document.body, 'Datei').click());
+      expect(menueTexte(document.body)).toEqual(['Exportieren']);
+      act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+      // das Menü „Datei“ führt seine Befehle aus (Neu ohne Änderungen: sofort ein leeres Projekt)
+      act(() => (leiste.querySelector('[data-eintrag="datei"] button') as HTMLButtonElement).click());
       expect(menueTexte(document.body)).toContain('Neu');
       await act(async () => menuePunkt(document.body, 'Neu').click());
       for (let i = 0; i < 10 && useGrz.getState().project.name !== 'Neues Projekt'; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
       expect(useGrz.getState().project.name).toBe('Neues Projekt');
       act(() => useGrz.getState().load(projekt()));
       act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-      // Gegenprobe: wieder breit → „Datei“ und „Exportieren“ zurück in der Leiste, kein „Mehr“
+      // Gegenprobe: wieder breit → „Exportieren“ zurück in der Leiste, kein „Mehr“
       leistenMessung.breite = (el: Element) => (el.classList.contains('werkzeugleiste') ? 2000 : 80);
       act(() => window.dispatchEvent(new Event('resize')));
       expect((leiste.querySelector('[data-eintrag="datei"]') as HTMLElement).hidden).toBe(false);
@@ -1376,14 +1412,14 @@ describe('Kopf- und Werkzeugleisten (Leisten-Regel)', () => {
 });
 
 describe('Kartenlayout (Richtung C)', () => {
-  it('drei Karten auf der Fläche mit Kartenkopf: Projekt und Grundstück, Lageplan, Nachweis; Seitenkarten mit ziehbarer Breite', () => {
+  it('Karten auf der Fläche mit Kartenkopf: Projekt und Grundstück, Lageplan über Flächen, Nachweis; Seitenkarten mit ziehbarer Breite', () => {
     useGrz.getState().load(projekt());
     const host = render(GrzGfzView);
     const flaeche = host.querySelector('.flaeche.grz-view')!;
     expect(flaeche).not.toBeNull();
     const karten = [...flaeche.querySelectorAll('section.karte')];
     // das h2 ist der reine Titel (Kartenname für Vorleseprogramme), das „?“ steht daneben im Kartentitel
-    expect(karten.map((k) => k.querySelector('.karte-kopf h2')!.textContent)).toEqual(['Projekt und Grundstück', 'Lageplan', 'Nachweis']);
+    expect(karten.map((k) => k.querySelector('.karte-kopf h2')!.textContent)).toEqual(['Projekt und Grundstück', 'Lageplan', 'Flächen', 'Nachweis']);
     for (const k of karten.slice(1)) {
       expect(k.querySelector('.karte-titel > h2 + .hilfe-knopf')).not.toBeNull();
       expect(k.querySelector('.karte-kopf h2 button')).toBeNull();
@@ -1397,7 +1433,9 @@ describe('Kartenlayout (Richtung C)', () => {
     expect(leisten).toHaveLength(2);
     // in schmalen Fenstern geben die Seitenkarten nur bis zu ihrem eigenen min nach: Eingaben 240 px, Nachweis 320 px
     expect(leisten.map((l) => l.style.getPropertyValue('--leiste-eigen-min'))).toEqual(['240px', '320px']);
-    expect(flaeche.querySelector(':scope > section.karte.grz-plan')).not.toBeNull();
+    expect(flaeche.querySelector(':scope > main.flaechen-spalte > section.zeichen-karte.grz-plan')).not.toBeNull();
+    // Bedienhinweis und Bedeutung der Grenzlinie in der Fußzeile der Zeichenkarte
+    expect(flaeche.querySelector('.grz-plan > .zeichen-fuss .lp-hint')!.textContent).toContain('Klicken: auswählen');
     // der Plan trägt .canvas (helle Planfarben, im dunklen Schema als Ganzes invertiert)
     expect(host.querySelector('svg.grz-skizze.canvas')).not.toBeNull();
     // Umschalter Lageplan | 3D im Kartenkopf; Gegenprobe: 3D gewählt → Titel „3D-Ansicht“, Knopf gedrückt

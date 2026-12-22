@@ -7,7 +7,7 @@ import { createProject } from '@core/model';
 import { MenueHost } from '@core/ui/Menue';
 import { App } from './App';
 import { KostenView } from './components/KostenView';
-import { KG_RISIKO } from './din276';
+import { KG_RISIKO } from '@core/din276';
 import { setKosten, useKosten } from './store';
 import { projekt, projektMitKosten } from './testdaten';
 
@@ -201,5 +201,23 @@ describe('Kostenansicht: Bedienung', () => {
     const gewaehlt = karte(host, 'Kostenschätzung').querySelectorAll('tr.selected');
     expect(gewaehlt).toHaveLength(1);
     expect(gewaehlt[0].textContent).toContain('Variante A');
+  });
+});
+
+describe('Rückgängig nennt den Schritt', () => {
+  it('Felder, neue und gelöschte Position stehen mit Namen im Verlauf', async () => {
+    useKosten.getState().load(projektMitKosten());
+    const host = ansicht();
+    const letzte = () => useKosten.getState().pastAktionen.at(-1);
+    const mwst = [...host.querySelectorAll('label')].find((l) => l.textContent?.includes('Umsatzsteuer') && l.querySelector('input:not([type="checkbox"])'))!.querySelector('input')!;
+    eingabe(mwst, '7');
+    expect(kosten().mwst).toBe(7);
+    expect(letzte()).toBe('Umsatzsteuer ändern');
+    act(() => useKosten.getState().undo());
+    expect(kosten().mwst ?? 19).toBe(19);
+    const zahl = kosten().positionen.length;
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label*="löschen"]')!.click());
+    expect(kosten().positionen).toHaveLength(zahl - 1);
+    expect(letzte()).toMatch(/löschen$/);
   });
 });

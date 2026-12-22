@@ -7,9 +7,9 @@ import type { GewerkAngaben } from '../../avaDaten';
 import { auftragEintragen } from '../../abrechnung/kostenkontrolle';
 import { kgAus } from '../../abrechnung/kostengruppen';
 import { mitAuftrag } from '../../lv/vergabe';
-import { datumDE, euro } from '../../abrechnung/pruefung';
+import { datumDE, euro } from '../../anzeige';
 import type { Nachtrag } from '../../lv/modell';
-import { heuteIso } from '../../lv/modell';
+import { heuteIso } from '@core/datum';
 import { brutto, rangfolge, summen } from '../../lv/rechnen';
 import { ASLV_NICHT_GESPEICHERT } from '../../format/aslv';
 import { vollerPfad } from '../../dateien';
@@ -18,7 +18,7 @@ import { gewerkOrdner, useAva } from '../../store';
 import { useVorhandeneLvs, VerwaistHinweis } from './Verwaist';
 import { vergabeWechselOk } from './Vergabe';
 import { NachtragPruefungDruck, NachtragPruefungTabelle, nachtragPositionAnlegen } from './Nachtrag';
-import { Angabe, DatumEingabe, Feld, TextEingabe, ZahlEingabe } from '../eingaben';
+import { Angabe, DatumField, Field, NumberField, TextField } from '@core/ui/fields';
 
 /** Vergabe, Auftragssumme, Nachträge – und die Übernahme in den Kostenanschlag der Kostenkontrolle */
 export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
@@ -45,7 +45,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
     const r = rang.find((x) => x.id === id);
     if (!(await vergabeWechselOk(lv!, id))) return;
     if (r?.unvollstaendig && !(await bestaetigen('Unvollständiges Angebot', `Im Angebot von „${lv!.bieter.find((b) => b.id === id)?.name}“ fehlen ${r.ohnePreis} Preis(e). Angebote ohne alle geforderten Preise sind in der Regel auszuschließen (§ 16a Abs. 2 VOB/A) – trotzdem die Vergabe an diesen Bieter vermerken?`, 'Trotzdem vermerken'))) return;
-    aendern((l) => mitAuftrag(l, id, nurAslv));
+    aendern((l) => mitAuftrag(l, id, nurAslv), 'Vergabe vermerkt');
   };
 
   const angabenSetzen = (patch: Partial<GewerkAngaben>) =>
@@ -84,7 +84,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
     if (n.status === 'beauftragt' && status !== 'beauftragt' && !(await bestaetigen('Beauftragung zurücknehmen?', `Nachtrag ${n.nr} ist beauftragt und gehört zum Auftrags-LV. Als „${status}“ vermerken? Seine Positionen sind danach nicht mehr festgeschrieben.`, 'Zurücknehmen', true))) return;
     nachtragSetzen(n.nr, { status });
   };
-  const nachtragSetzen = (nr: number, patch: Partial<Nachtrag>) => aendern((l) => ({ ...l, nachtraege: l.nachtraege.map((n) => (n.nr === nr ? { ...n, ...patch } : n)) }));
+  const nachtragSetzen = (nr: number, patch: Partial<Nachtrag>) => aendern((l) => ({ ...l, nachtraege: l.nachtraege.map((n) => (n.nr === nr ? { ...n, ...patch } : n)) }), `Nachtrag ${nr} geändert`);
 
   return (
     <AnsichtKarte titel="Auftrag" className="ava-auftrag-seite">
@@ -130,7 +130,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
                 {!rang.length && (
                   <tr>
                     <td colSpan={5} className="muted">
-                      Noch keine Angebote mit Preisen – unter „Angebote & Preisspiegel“ erfassen.
+                      Noch keine Angebote mit Preisen – unter „Angebote und Preisspiegel“ erfassen.
                     </td>
                   </tr>
                 )}
@@ -141,16 +141,16 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
                 <Angabe label="Auftragnehmer">
                   <strong>{auftragBieter?.name}</strong>
                 </Angabe>
-                <Feld label="Auftragsdatum" hinweis={nurAslv ? 'nur im eigenen Format (.oalv) speicherbar' : undefined}>
+                <Field label="Auftragsdatum" hint={nurAslv ? 'nur im eigenen Format (.oalv) speicherbar' : undefined}>
                   {nurAslv ? (
                     <input type="date" value={lv.auftrag.datum?.slice(0, 10) ?? ''} disabled title={aslvHinweis(ASLV_NICHT_GESPEICHERT.auftragDatum)} />
                   ) : (
-                    <DatumEingabe wert={lv.auftrag.datum} onChange={(datum) => aendern((l) => ({ ...l, auftrag: l.auftrag && { ...l.auftrag, datum } }))} />
+                    <DatumField value={lv.auftrag.datum} onChange={(datum) => aendern((l) => ({ ...l, auftrag: l.auftrag && { ...l.auftrag, datum } }), 'Auftrag geändert')} />
                   )}
-                </Feld>
-                <Feld label="Auftragssumme netto" hinweis="leer = Angebot nach Nachlass">
-                  <ZahlEingabe wert={lv.auftrag.summeNetto ?? null} stellen={2} onChange={(n) => aendern((l) => ({ ...l, auftrag: l.auftrag && { ...l.auftrag, summeNetto: n ?? undefined } }))} placeholder={euro(s?.bieter.get(lv.auftrag.bieterId)?.netto)} />
-                </Feld>
+                </Field>
+                <Field label="Auftragssumme netto" hint="leer = Angebot nach Nachlass">
+                  <NumberField allowEmpty value={lv.auftrag.summeNetto} digits={2} onChange={(n) => aendern((l) => ({ ...l, auftrag: l.auftrag && { ...l.auftrag, summeNetto: n ?? undefined } }), 'Auftrag geändert')} placeholder={euro(s?.bieter.get(lv.auftrag.bieterId)?.netto)} />
+                </Field>
                 <Angabe label="brutto" zahl>
                   <strong>{euro(brutto(auftragNetto, ust))}</strong>
                 </Angabe>
@@ -160,7 +160,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
                   </button>
                   <button
                     onClick={async () => {
-                      if (await bestaetigen('Vergabe aufheben?', `Die Vergabe an „${auftragBieter?.name ?? ''}“ zurücknehmen? Das Auftrags-LV ist danach nicht mehr festgeschrieben.`, 'Vergabe aufheben', true)) aendern((l) => ({ ...l, auftrag: null }));
+                      if (await bestaetigen('Vergabe aufheben?', `Die Vergabe an „${auftragBieter?.name ?? ''}“ zurücknehmen? Das Auftrags-LV ist danach nicht mehr festgeschrieben.`, 'Vergabe aufheben', true)) aendern((l) => ({ ...l, auftrag: null }), 'Vergabe aufgehoben');
                     }}
                     title="Vergabe zurücknehmen; das Auftrags-LV ist danach nicht mehr festgeschrieben"
                   >
@@ -214,10 +214,10 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
                   <tr>
                     <td>{n.nr}</td>
                     <td>
-                      <TextEingabe label={`Bezeichnung Nachtrag ${n.nr}`} wert={n.titel} onChange={(titel) => nachtragSetzen(n.nr, { titel })} />
+                      <TextField label={`Bezeichnung Nachtrag ${n.nr}`} value={n.titel} onChange={(titel) => nachtragSetzen(n.nr, { titel })} />
                     </td>
                     <td>
-                      <DatumEingabe label={`Datum Nachtrag ${n.nr}`} wert={n.datum} onChange={(datum) => nachtragSetzen(n.nr, { datum })} />
+                      <DatumField label={`Datum Nachtrag ${n.nr}`} value={n.datum} onChange={(datum) => nachtragSetzen(n.nr, { datum })} />
                     </td>
                     <td>
                       <select aria-label={`Status Nachtrag ${n.nr}`} value={n.status} onChange={(e) => void statusSetzen(n, e.target.value as Nachtrag['status'])}>
@@ -227,7 +227,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
                       </select>
                     </td>
                     <td className="num">
-                      <ZahlEingabe label={`Betrag netto Nachtrag ${n.nr}`} wert={n.betrag ?? null} stellen={2} onChange={(betrag) => nachtragSetzen(n.nr, { betrag: betrag ?? undefined })} placeholder={s?.nachtraege.get(n.nr) ? euro(s.nachtraege.get(n.nr)) : 'aus Positionen'} />
+                      <NumberField allowEmpty label={`Betrag netto Nachtrag ${n.nr}`} value={n.betrag} digits={2} onChange={(betrag) => nachtragSetzen(n.nr, { betrag: betrag ?? undefined })} placeholder={s?.nachtraege.get(n.nr) ? euro(s.nachtraege.get(n.nr)) : 'aus Positionen'} />
                     </td>
                     <td className="num">{euro(brutto(netto, ust))}</td>
                     <td className="ava-nachtrag-aktionen">
@@ -274,7 +274,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
               title={lv.auftrag ? 'Nachtrag hinzufügen' : 'Erst die Vergabe vermerken – Nachträge ändern oder ergänzen den Auftrag'}
               onClick={() => {
                 const nr = Math.max(0, ...lv.nachtraege.map((n) => n.nr), ...[...(s?.nachtraege.keys() ?? [])]) + 1;
-                aendern((l) => ({ ...l, nachtraege: [...l.nachtraege, { nr, titel: `Nachtrag ${nr}`, datum: heuteIso(), status: 'angeboten' }] }));
+                aendern((l) => ({ ...l, nachtraege: [...l.nachtraege, { nr, titel: `Nachtrag ${nr}`, datum: heuteIso(), status: 'angeboten' }] }), 'Nachtrag angelegt');
               }}
             >
               <Symbol name="plus" /> Nachtrag
@@ -329,30 +329,29 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
       </section>
 
       <section className="ava-abschnitt">
-        <h3>Auftragnehmer & Zahlung</h3>
+        <h3>Auftragnehmer und Zahlung</h3>
         <div className="feldraster">
-          <Feld label="Firma">
-            <TextEingabe wert={angaben.firma ?? blatt?.auftragnehmer ?? auftragBieter?.name} onChange={(firma) => angabenSetzen({ firma })} />
-          </Feld>
-          <Feld label="Ansprechpartner">
-            <TextEingabe wert={angaben.ansprechpartner} onChange={(ansprechpartner) => angabenSetzen({ ansprechpartner })} />
-          </Feld>
-          <Feld label="E-Mail der Firma">
-            <TextEingabe wert={angaben.email} onChange={(email) => angabenSetzen({ email })} />
-          </Feld>
-          <Feld label="Telefon">
-            <TextEingabe wert={angaben.telefon} onChange={(telefon) => angabenSetzen({ telefon })} />
-          </Feld>
-          <Feld label="Rechnungen zahlt (E-Mail)" hinweis={`leer = für das Projekt: ${projekt.ava.zahler || projekt.meta.bauherr.kontakte.find((k) => k.art === 'email')?.wert || 'Bauherr'}`}>
-            <TextEingabe wert={angaben.zahler} onChange={(zahler) => angabenSetzen({ zahler })} />
-          </Feld>
-          <Feld label="Kostengruppe (DIN 276)" hinweis={angaben.kostengruppe && !kgAus(angaben.kostengruppe) ? undefined : 'für Positionen ohne eigene Kostengruppe, z. B. 334'}>
-            <TextEingabe
-              wert={angaben.kostengruppe}
+          <Field label="Firma">
+            <TextField value={angaben.firma ?? blatt?.auftragnehmer ?? auftragBieter?.name ?? ''} onChange={(firma) => angabenSetzen({ firma })} />
+          </Field>
+          <Field label="Ansprechpartner">
+            <TextField value={angaben.ansprechpartner ?? ''} onChange={(ansprechpartner) => angabenSetzen({ ansprechpartner })} />
+          </Field>
+          <Field label="E-Mail der Firma">
+            <TextField value={angaben.email ?? ''} onChange={(email) => angabenSetzen({ email })} />
+          </Field>
+          <Field label="Telefon">
+            <TextField value={angaben.telefon ?? ''} onChange={(telefon) => angabenSetzen({ telefon })} />
+          </Field>
+          <Field label="Rechnungen zahlt (E-Mail)" hint={`leer = für das Projekt: ${projekt.ava.zahler || projekt.meta.bauherr.kontakte.find((k) => k.art === 'email')?.wert || 'Bauherr'}`}>
+            <TextField value={angaben.zahler ?? ''} onChange={(zahler) => angabenSetzen({ zahler })} />
+          </Field>
+          <Field label="Kostengruppe (DIN 276)" hint={angaben.kostengruppe && !kgAus(angaben.kostengruppe) ? undefined : 'für Positionen ohne eigene Kostengruppe, z. B. 334'}>
+            <TextField
+              value={angaben.kostengruppe ?? ''}
               onChange={(kostengruppe) => angabenSetzen({ kostengruppe: kostengruppe.trim() || undefined })}
+              list="ava-kg-gewerk"
               ungueltig={!!angaben.kostengruppe && !kgAus(angaben.kostengruppe)}
-              liste="ava-kg-gewerk"
-              className={!!angaben.kostengruppe && !kgAus(angaben.kostengruppe) ? 'feld-fehler' : ''}
             />
             {!!angaben.kostengruppe && !kgAus(angaben.kostengruppe) && (
               <span className="feld-meldung">
@@ -364,7 +363,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
                 <option key={kg} value={`${kg} ${name}`} />
               ))}
             </datalist>
-          </Feld>
+          </Field>
         </div>
       </section>
 

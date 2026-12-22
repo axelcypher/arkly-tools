@@ -1,10 +1,11 @@
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Aenderungen, Stil, Zelle } from '../../dokumente/xlsx';
-import { alsZahl, formatieren, spaltenName, xlsxAendern, xlsxLesen, zellName } from '../../dokumente/xlsx';
+import type { Aenderungen, Stil, Zelle } from '@core/dokumente/xlsx';
+import { alsZahl, formatieren, spaltenName, xlsxAendern, xlsxLesen, zellName } from '@core/dokumente/xlsx';
 import type { OffeneDatei } from '../../store';
 import { dateiSchluessel, useFormulare } from '../../store';
 import { DateiKopf, useSpeichernTaste } from './DateiAnsicht';
+import { Ungespeichert } from '../Ungespeichert';
 
 /** höchstens so viele Zeilen/Spalten anzeigen (große Tabellen bleiben bedienbar) */
 const MAX_ZEILEN = 1500;
@@ -279,6 +280,7 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
           <button
             key={b.teil}
             className={i === blattNr ? 'aktiv' : ''}
+            aria-current={i === blattNr || undefined}
             onClick={() => {
               setBlattNr(i);
               setAuswahl('A1');
@@ -286,7 +288,7 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
             }}
           >
             {b.name}
-            {aenderungen.get(i)?.size ? <span className="fo-ungespeichert"> ●</span> : null}
+            {aenderungen.get(i)?.size ? <Ungespeichert /> : null}
           </button>
         ))}
       </nav>

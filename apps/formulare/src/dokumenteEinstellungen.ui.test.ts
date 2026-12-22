@@ -3,18 +3,20 @@ import { act, createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RueckfrageHost } from '@core/ui/Rueckfrage';
+import { formulareKonfigNeuLaden } from './formulareKonfig';
 import { VORGABE_EXPORT, VORGABE_KATALOG, VORGABE_VORLAGEN, vorlagenAus } from './antrag';
 import { useAntrag } from './antragStore';
 import { entwurfUebernehmen, entwurfVerwerfen, entwurfWert } from './einstellungsEntwurf';
-import { VORGABE_MERKMALE } from './bedingung';
+import { VORGABE_MERKMALE } from '@core/bedingung';
 import { DokumenteEinstellungen } from './components/DokumenteEinstellungen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: ReturnType<typeof createRoot> | null = null;
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  await formulareKonfigNeuLaden();
   entwurfVerwerfen();
   useAntrag.setState({
     einstellungen: { ...VORGABE_EXPORT },
@@ -243,7 +245,7 @@ describe('Einstellungen › Antrag & Export › Antragsdokumente', () => {
     await klick(knopf('Entfernen', document.querySelector('.modal.rf')!));
     expect(entwurfWert('vorlagen')).toBe(vorher);
     expect(document.querySelector('.es-dok-liste')).toBeNull();
-    expect(document.querySelector('.es-dok-leer')!.textContent).toContain('Noch keine Dokumente');
+    expect(document.querySelector('.leerzustand')!.textContent).toContain('Noch keine Dokumente');
     expect(document.activeElement).toBe(knopf('Dokument hinzufügen'));
     // mit gewählter Vorlage kein „0 von 0 Dokumenten …“
     waehlen(vorlageWahl(), 'baua');
@@ -278,7 +280,7 @@ describe('Einstellungen › Antrag & Export › Antragsdokumente', () => {
     expect(entwurfWert('katalog')).toEqual(VORGABE_KATALOG);
     expect(vorlage('baua').dokumente).toContain('x1');
     await act(() => entwurfUebernehmen());
-    expect(JSON.parse(localStorage.getItem('formulare:vorlagen')!).find((v: { id: string }) => v.id === 'baua').dokumente).toContain('x1');
+    expect(JSON.parse(localStorage.getItem('arch-tools:konfig:formulare')!).antragsvorlagen.find((v: { id: string }) => v.id === 'baua').dokumente).toContain('x1');
   });
 
   it('„Vorgabe wiederherstellen“ der Antragsdokumente schreibt Vorlagen, die ohnehin so abgeleitet würden, nicht fest', async () => {

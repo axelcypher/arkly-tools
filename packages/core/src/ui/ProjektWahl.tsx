@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { readProjectFile } from '../archive';
+import { heuteIso } from '../datum';
 import type { Project, ProjectMeta } from '../model';
 import { createProject, leereMeta } from '../model';
 import { allgemeinAendern, angeheftetLesen, anheftenUmschalten, gleicherPfad, zuletztMerken } from '../platform/konfig';
@@ -34,11 +35,6 @@ export interface GewaehltesProjekt {
 }
 
 const fehlerAus = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-const isoHeute = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
 
 /**
  * Projektwahl für Apps, die mit der Projektdatei arbeiten (QUADRIO, TERRIO, NUMIO …): die
@@ -150,7 +146,7 @@ export function ProjektWahl({
     if (!fs || !allgemein) return;
     const pfad = projektdateiPfad(allgemein.oapPfad, { nummer: meta.projektcode, kurzname: meta.kurzname, vorhaben: meta.vorhaben });
     const p = createProject(meta.vorhaben || meta.kurzname || meta.projektcode || ordnerName(ordner));
-    p.meta = { ...meta, angelegt: isoHeute() };
+    p.meta = { ...meta, angelegt: heuteIso() };
     if (!(await projektdateiAnlegen(fs, ordner, pfad, p, app))) throw new Error(`Es gibt schon eine Datei ${pfad} – bitte das Projekt neu öffnen.`);
     log.info(`Projektdatei angelegt: ${verbinde(ordner, pfad)}`);
     setDialog(null);

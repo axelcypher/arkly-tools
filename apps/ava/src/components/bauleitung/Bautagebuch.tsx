@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { allgemeinLaden } from '@core/platform/konfig';
+import { dateiname } from '@core/platform/pfade';
+import { usePfadWert } from '@core/einstellungen/pfade';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
 import { Karte } from '@core/ui/Karte';
@@ -8,12 +9,14 @@ import type { Firmeneinsatz, Tagesbericht } from '../../avaDaten';
 import { tagesberichtPdf } from '../../bauleitung/berichte';
 import { wetterAbrufen } from '../../bauleitung/wetter';
 import { gewerkZweistellig } from '../../abrechnung/gewerk';
-import { heuteIso, neueId } from '../../lv/modell';
+import { heuteIso } from '@core/datum';
+import { neueId } from '../../lv/modell';
 import { vollerPfad } from '../../dateien';
 import { useAva } from '../../store';
-import { datumKurz, DatumEingabe, Feld, TextEingabe, ZahlEingabe } from '../eingaben';
+import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
+import { datumDE } from '../../anzeige';
 import { listenTaste } from '../tastatur';
-import { berichtAblegen, berichtKopf, pdfZeigen, speichern } from './gemeinsam';
+import { berichtAblegen, berichtKopf, pdfZeigen, speichern, verfasserNeu } from './gemeinsam';
 
 /** Bautagebuch: ein Tagesbericht je Tag mit Wetter, Firmen, Leistungen, Behinderungen, Anordnungen, Fotos */
 export function Bautagebuch() {
@@ -27,7 +30,7 @@ export function Bautagebuch() {
     const heute = heuteIso();
     if (liste.some((x) => x.datum === heute) && !(await bestaetigen('Weiterer Bericht?', 'Für heute gibt es schon einen Tagesbericht. Trotzdem einen weiteren anlegen?', 'Anlegen'))) return;
     const neuId = neueId('t');
-    const verfasser = useAva.getState().einstellungen.deckblatt.bearbeiter || projekt.meta.bearbeiter;
+    const verfasser = verfasserNeu();
     // Nummer und Firmen auf dem frischen Stand der Projektdatei (ein Kollege kann gerade einen Bericht angelegt haben)
     await speichern((a) => {
       const vorher = [...a.bautagebuch].sort((x, y) => y.datum.localeCompare(x.datum))[0];
@@ -78,7 +81,7 @@ export function Bautagebuch() {
                 }
               >
                 <div>
-                  <strong>{datumKurz(x.datum)}</strong> {x.nr ? <span className="muted">Nr. {x.nr}</span> : null}
+                  <strong>{datumDE(x.datum)}</strong> {x.nr ? <span className="muted">Nr. {x.nr}</span> : null}
                 </div>
                 <span className="muted small-text">{[x.wetter, `${x.firmen.length} Firma(en)`].filter(Boolean).join(' · ')}</span>
               </li>
@@ -87,7 +90,7 @@ export function Bautagebuch() {
           </ul>
         </Karte>
       </BreitenLeiste>
-      <Karte als="main" titel={t ? `Tagesbericht ${datumKurz(t.datum)}` : 'Tagesbericht'}>{t ? <Bericht key={t.id} t={t} neu={t.id === neuerBericht} /> : <p className="muted">Mit „Tagesbericht“ beginnen.</p>}</Karte>
+      <Karte als="main" titel={t ? `Tagesbericht ${datumDE(t.datum)}` : 'Tagesbericht'}>{t ? <Bericht key={t.id} t={t} neu={t.id === neuerBericht} /> : <p className="muted">Mit „Tagesbericht“ beginnen.</p>}</Karte>
     </>
   );
 }
@@ -108,17 +111,17 @@ function Bericht({ t, neu }: { t: Tagesbericht; neu: boolean }) {
   }, [projekt.kk, projekt.ava.gewerke]);
 
   // Fotos des Tages aus dem Fotoordner des Projekts (gemeinsame Einstellung)
+  const fotoordner = String(usePfadWert('ablage.fotoordner') ?? '').trim();
   useEffect(() => {
     let aktuell = true;
     void (async () => {
       try {
-        const ordner = (await allgemeinLaden()).fotoordner;
-        if (!ordner) return;
-        const liste = await useAva.getState().fs.liste(`${projekt.ordner.replace(/[\\/]+$/, '')}/${ordner}`, 3);
+        if (!fotoordner) return;
+        const liste = await useAva.getState().fs.liste(vollerPfad(projekt.ordner, fotoordner), 3);
         const tag = t.datum;
         const passend = liste
           .filter((e) => !e.ordner && /\.(jpe?g|png|heic)$/i.test(e.pfad) && e.geaendert && heuteIso(new Date(e.geaendert)) === tag)
-          .map((e) => ({ pfad: `${ordner}/${e.pfad}`, name: e.pfad.split('/').pop()! }));
+          .map((e) => ({ pfad: `${fotoordner}/${e.pfad}`, name: dateiname(e.pfad) }));
         if (aktuell) setFotos(passend);
       } catch {
         if (aktuell) setFotos([]);
@@ -127,7 +130,7 @@ function Bericht({ t, neu }: { t: Tagesbericht; neu: boolean }) {
     return () => {
       aktuell = false;
     };
-  }, [t.datum, projekt.ordner]);
+  }, [t.datum, projekt.ordner, fotoordner]);
 
   const wetter = async () => {
     const k = projekt.meta.koordinaten;
@@ -159,26 +162,26 @@ function Bericht({ t, neu }: { t: Tagesbericht; neu: boolean }) {
   return (
     <div className="ava-bericht">
       <div className="feldraster">
-        <Feld label="Datum">
-          <DatumEingabe wert={t.datum} onChange={(d) => d && setze({ datum: d })} />
-        </Feld>
-        <Feld label="Nr.">
-          <ZahlEingabe wert={t.nr ?? null} onChange={(n) => setze({ nr: n ? Math.round(n) : undefined })} />
-        </Feld>
-        <Feld label="Verfasser">
-          <TextEingabe wert={t.verfasser} onChange={(verfasser) => setze({ verfasser })} />
-        </Feld>
-        <Feld label="Wetter">
+        <Field label="Datum">
+          <DatumField value={t.datum} onChange={(d) => d && setze({ datum: d })} />
+        </Field>
+        <Field label="Nr.">
+          <NumberField allowEmpty digits="frei" value={t.nr} onChange={(n) => setze({ nr: n ? Math.round(n) : undefined })} />
+        </Field>
+        <Field label="Verfasser">
+          <TextField value={t.verfasser ?? ''} onChange={(verfasser) => setze({ verfasser })} />
+        </Field>
+        <Field label="Wetter">
           <div className="ava-reihe">
-            <TextEingabe wert={t.wetter} onChange={(w) => setze({ wetter: w })} />
+            <TextField value={t.wetter ?? ''} onChange={(w) => setze({ wetter: w })} />
             <button className="small" onClick={() => void wetter()} title="Wetter am Ort des Vorhabens für diesen Tag abrufen (Open-Meteo, nur Koordinaten und Datum werden gesendet)">
               abrufen
             </button>
           </div>
-        </Feld>
-        <Feld label="Temperatur">
-          <TextEingabe wert={t.temperatur} onChange={(temperatur) => setze({ temperatur })} />
-        </Feld>
+        </Field>
+        <Field label="Temperatur">
+          <TextField value={t.temperatur ?? ''} onChange={(temperatur) => setze({ temperatur })} />
+        </Field>
       </div>
       <h3>Firmen auf der Baustelle</h3>
       <table className="summary-table text felder">
@@ -195,14 +198,14 @@ function Bericht({ t, neu }: { t: Tagesbericht; neu: boolean }) {
           {t.firmen.map((f, i) => (
             <tr key={i}>
               <td>
-                <TextEingabe wert={f.firma} onChange={(x) => firma(i, { firma: x })} liste="ava-firmen" label={`Firma ${i + 1}`} />
+                <TextField value={f.firma} onChange={(x) => firma(i, { firma: x })} list="ava-firmen" label={`Firma ${i + 1}`} />
               </td>
               <td>{f.gewerk ? gewerkZweistellig(f.gewerk) : ''}</td>
               <td className="num">
-                <ZahlEingabe className="ava-personen" wert={f.personen ?? null} onChange={(n) => firma(i, { personen: n ?? undefined })} label={`Personen ${f.firma || `Firma ${i + 1}`}`} />
+                <NumberField allowEmpty digits="frei" className="ava-personen" value={f.personen} onChange={(n) => firma(i, { personen: n ?? undefined })} label={`Personen ${f.firma || `Firma ${i + 1}`}`} />
               </td>
               <td>
-                <TextEingabe wert={f.taetigkeit} onChange={(x) => firma(i, { taetigkeit: x })} label={`Tätigkeit ${f.firma || `Firma ${i + 1}`}`} />
+                <TextField value={f.taetigkeit ?? ''} onChange={(x) => firma(i, { taetigkeit: x })} label={`Tätigkeit ${f.firma || `Firma ${i + 1}`}`} />
               </td>
               <td>
                 <button className="small icon" title="Firma entfernen" aria-label={`${f.firma || `Firma ${i + 1}`} entfernen`} onClick={() => setze((x) => ({ firmen: x.firmen.filter((_, j) => j !== i) }))}>
@@ -245,18 +248,18 @@ function Bericht({ t, neu }: { t: Tagesbericht; neu: boolean }) {
         </select>
       </div>
       <div className="feldraster">
-        <Feld label="Ausgeführte Leistungen" breit>
-          <TextEingabe mehrzeilig zeilen={5} wert={t.leistungen} onChange={(leistungen) => setze({ leistungen })} autoFocus={neu} />
-        </Feld>
-        <Feld label="Behinderungen, Erschwernisse, Mängel" breit hinweis="Ein Eintrag hier ersetzt nicht die schriftliche Behinderungsanzeige des Auftragnehmers (§ 6 Abs. 1 VOB/B).">
-          <TextEingabe mehrzeilig zeilen={3} wert={t.behinderungen} onChange={(behinderungen) => setze({ behinderungen })} />
-        </Feld>
-        <Feld label="Anordnungen und Vereinbarungen" breit>
-          <TextEingabe mehrzeilig zeilen={3} wert={t.anordnungen} onChange={(anordnungen) => setze({ anordnungen })} />
-        </Feld>
-        <Feld label="Besucher" breit>
-          <TextEingabe wert={t.besucher} onChange={(besucher) => setze({ besucher })} />
-        </Feld>
+        <Field label="Ausgeführte Leistungen" breite="breit">
+          <TextField mehrzeilig zeilen={5} value={t.leistungen} onChange={(leistungen) => setze({ leistungen })} autoFocus={neu} />
+        </Field>
+        <Field label="Behinderungen, Erschwernisse, Mängel" breite="breit" hint="Ein Eintrag hier ersetzt nicht die schriftliche Behinderungsanzeige des Auftragnehmers (§ 6 Abs. 1 VOB/B).">
+          <TextField mehrzeilig zeilen={3} value={t.behinderungen ?? ''} onChange={(behinderungen) => setze({ behinderungen })} />
+        </Field>
+        <Field label="Anordnungen und Vereinbarungen" breite="breit">
+          <TextField mehrzeilig zeilen={3} value={t.anordnungen ?? ''} onChange={(anordnungen) => setze({ anordnungen })} />
+        </Field>
+        <Field label="Besucher" breite="breit">
+          <TextField value={t.besucher ?? ''} onChange={(besucher) => setze({ besucher })} />
+        </Field>
       </div>
       <h3>Fotos</h3>
       {fotos.length === 0 && !t.fotos.length && <p className="muted small-text">Keine Fotos von diesem Tag im Fotoordner des Projekts.</p>}
@@ -264,7 +267,7 @@ function Bericht({ t, neu }: { t: Tagesbericht; neu: boolean }) {
         {[...new Set([...t.fotos, ...fotos.map((f) => f.pfad)])].map((p) => (
           <li key={p}>
             <label className="toggle">
-              <input type="checkbox" checked={t.fotos.includes(p)} onChange={(e) => { const an = e.target.checked; setze((x) => ({ fotos: an ? [...x.fotos.filter((y) => y !== p), p] : x.fotos.filter((y) => y !== p) })); }} /> {p.split('/').pop()}
+              <input type="checkbox" checked={t.fotos.includes(p)} onChange={(e) => { const an = e.target.checked; setze((x) => ({ fotos: an ? [...x.fotos.filter((y) => y !== p), p] : x.fotos.filter((y) => y !== p) })); }} /> {dateiname(p)}
             </label>
             <button className="small ava-link" onClick={() => void useAva.getState().fs.oeffnen(vollerPfad(projekt.ordner, p))}>
               ansehen
@@ -281,7 +284,7 @@ function Bericht({ t, neu }: { t: Tagesbericht; neu: boolean }) {
         <button
           className="danger"
           onClick={async () => {
-            if (await bestaetigen('Tagesbericht entfernen?', `Bericht vom ${datumKurz(t.datum)} entfernen?`, 'Entfernen', true)) await speichern((a) => ({ ...a, bautagebuch: a.bautagebuch.filter((x) => x.id !== t.id) }));
+            if (await bestaetigen('Tagesbericht entfernen?', `Bericht vom ${datumDE(t.datum)} entfernen?`, 'Entfernen', true)) await speichern((a) => ({ ...a, bautagebuch: a.bautagebuch.filter((x) => x.id !== t.id) }));
           }}
         >
           Entfernen

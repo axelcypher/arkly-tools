@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
 import { SpeicherDateisystem } from './dateisystem';
 import { docxLesen } from './dokumente/docx';
-import { xlsxLesen } from './dokumente/xlsx';
+import { xlsxLesen } from '@core/dokumente/xlsx';
 import { cp1252Schreiben } from './forma/cp1252';
 import { useFormulare } from './store';
 
@@ -72,7 +72,8 @@ afterEach(() => {
 });
 
 const warte = () => act(async () => new Promise((r) => setTimeout(r, 0)));
-const knopf = (host: Element, text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
+/** Knopf oder Zeile eines Baums (Kern-Baum: role="treeitem") */
+const knopf = (host: Element, text: string) => [...host.querySelectorAll('button, [role="treeitem"]')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
 const knopfGenau = (host: Element, text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
 const klick = async (el: HTMLElement) => {
   act(() => el.click());
@@ -125,7 +126,7 @@ describe('Dokumente aus dem Projektordner', () => {
     expect(host.querySelector('[data-zelle="B2"]')!.classList.contains('geaendert')).toBe(true);
     expect(host.textContent).toContain('1 Zelle(n) geändert');
     // Seitenleiste markiert die ungespeicherte Datei
-    expect(knopf(host, 'Flächen.xlsx').textContent).toContain('●');
+    expect(knopf(host, 'Flächen.xlsx').querySelector('.fo-ungespeichert')).not.toBeNull();
 
     await klick(knopfGenau(host, 'Speichern'));
     expect(ds.schreibvorgaenge).toEqual(['dokument Berechnungen/Flächen.xlsx']);
@@ -203,5 +204,28 @@ describe('Dokumente aus dem Projektordner', () => {
     expect(host.querySelector('.wd-blatt')!.textContent).toContain('Bauherrin: Erika Mustermann');
     await klick(knopfGenau(host, 'Speichern'));
     expect(docxLesen(ds.dateien.get(BRIEF)!).texte).toEqual(['Bauherrin: Erika Mustermann']);
+  });
+
+  it('speichert jemand anderes genau zwischen Prüfen und Schreiben, wird nichts überschrieben (doc_replace mit Stand)', async () => {
+    const host = await oeffne('Baubeschreibung.docx');
+    await klick(knopfGenau(host, 'Text bearbeiten'));
+    const lauf = host.querySelector<HTMLElement>('.wd-lauf')!;
+    act(() => {
+      lauf.textContent = 'Bauherrin: Erika Mustermann';
+      lauf.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await warte();
+    const fremd = new Uint8Array([...brief(), 0]);
+    const lesen = ds.projektordner.liesMitStand.bind(ds.projektordner);
+    ds.projektordner.liesMitStand = async (root, pfad) => {
+      const gelesen = await lesen(root, pfad);
+      ds.dateien.set(BRIEF, fremd);
+      return gelesen;
+    };
+    await klick(knopfGenau(host, 'Speichern'));
+    expect(ds.dateien.get(BRIEF)).toBe(fremd);
+    expect(host.textContent).toContain('außerhalb geändert');
+    // die Bearbeitung bleibt
+    expect(host.querySelector('.wd-blatt')!.textContent).toContain('Bauherrin: Erika Mustermann');
   });
 });

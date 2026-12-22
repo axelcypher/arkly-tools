@@ -40,12 +40,6 @@
       "grund": "feiner Rand gegen helle und dunkle Gründe, unabhängig vom Schema"
     },
     {
-      "regel": "toteKlassen",
-      "datei": "ui/base.css",
-      "muster": "^\\.(im-fluss|papier-hell)$",
-      "grund": "neue Bausteine, die Apps stellen gerade um – danach entfernen"
-    },
-    {
       "regel": "speicher",
       "datei": "platform/lokal.ts",
       "muster": ".",

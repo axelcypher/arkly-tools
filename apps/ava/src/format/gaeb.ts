@@ -18,7 +18,8 @@ import type { Absatz, Formattext, Lauf } from './rtf';
 import { ersteZeile } from './rtf';
 import { xmlSauber } from './xmlText';
 import type { Abschnitt, Bieter, Hinweis, Lv, LvElement, Position, PositionsArt } from '../lv/modell';
-import { heuteIso, leeresLv, neueId, ozDubletten, ozFormat, positionen } from '../lv/modell';
+import { heuteIso } from '@core/datum';
+import { leeresLv, neueId, ozDubletten, ozFormat, positionen } from '../lv/modell';
 import { gesamtbetrag } from '../lv/rechnen';
 
 export type GaebPhase = 81 | 83 | 84 | 86;

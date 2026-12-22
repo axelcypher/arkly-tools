@@ -1,25 +1,22 @@
-import { dialogOffen, eingabeAbschliessen } from '@core/platform/eingabe';
+import { eingabeAbschliessen } from '@core/platform/eingabe';
 import { APP_NAMEN } from '@core/appNamen';
-import { useEffect } from 'react';
 import { computeProject } from '@core/calc';
 import { projectToCsv } from '../core/export';
 import { readProjectFile } from '@core/archive';
-import { isTauri, saveTextFile } from '@core/platform/files';
+import { saveTextFile } from '@core/platform/files';
 import { exportDateiname, exportOrdner, projektDateiWaehlen, projektSpeichern, speichernAbwarten } from '@core/platform/projektDatei';
-import { mitVorlage } from '../platform/vorlage';
+import { EXPORT_ZUSATZ, excelExport, vorlage } from '../platform/excelExport';
 import type { Project } from '@core/model';
 import type { Tool } from '../store/store';
-import { restoreIfcModel, rueckgaengig, useEditor } from '../store/store';
+import { restoreIfcModel, rueckgaengig, useEditor, useEinstieg } from '../store/store';
 import { planLaden } from './BackgroundPanel';
 import { IfcImportDialog } from './IfcImportDialog';
 import type { SymbolName } from '@core/ui/Symbol';
 import { Symbol } from '@core/ui/Symbol';
-import type { MenuePunkt } from '@core/ui/Menue';
-import { MenueKnopf } from '@core/ui/Menue';
+import { dateiTeil, speichernTeil, verlaufTeil } from '@core/ui/dateiMenue';
+import { naechsterSchritt, naechsteWiederholung } from '@core/verlauf';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import { DirektExportKnopf, exportUntermenue, useDirektExport } from '@core/ui/DirektExportKnopf';
-import { exportAuftrag } from '../platform/direktExport';
-import { einstellungenPunkt } from '@core/ui/Einstellungen';
 import { logger } from '@core/platform/log';
 import { mitDatei } from '@core/platform/dateiFehler';
 import { aenderungenSpeichern, meldung, oeffnenFehlgeschlagen } from '@core/ui/Rueckfrage';
@@ -32,7 +29,7 @@ export async function projektSpeichernAktion(unter = false): Promise<boolean> {
   await speichernAbwarten(); // Strg+S während eines Speicherns: danach den aktuellen Stand speichern
   const { project: p, basis, datei, dokument } = useEditor.getState();
   try {
-    const r = await projektSpeichern({ project: p, basis, datei, unter, app: `${APP_NAMEN.flaechenrechner.name} ${__APP_VERSION__}`, filterName: 'Flächenprojekt', fuerDatei: mitVorlage });
+    const r = await projektSpeichern({ project: p, basis, datei, unter, app: `${APP_NAMEN.flaechenrechner.name} ${__APP_VERSION__}`, fuerDatei: vorlage.mit });
     // während des Speicherns weitergezeichnet? Dann bleibt der neue Stand ungespeichert (mit den Änderungen aus der Datei).
     if (r) useEditor.getState().markSaved(r.project, r.datei, p, dokument);
     return !!r;
@@ -68,6 +65,13 @@ export async function projektDateiOeffnen() {
   }
 }
 
+/** Neues, leeres Projekt beginnen (Strg+N, Einstieg, Projektübersicht); false, wenn abgebrochen */
+export async function projektNeu(): Promise<boolean> {
+  if (!(await verwerfenOk())) return false;
+  useEditor.getState().newProject();
+  return true;
+}
+
 /** Projekt aus der Projektübersicht übernehmen; false, wenn abgebrochen wurde (ungespeicherte Änderungen) */
 export async function projektUebernehmen(p: Project, datei: string): Promise<boolean> {
   if (!(await verwerfenOk())) return false;
@@ -85,12 +89,36 @@ const TOOLS: { id: Tool; label: string; symbol: SymbolName; title: string }[] = 
   { id: 'measure', label: 'Messen', symbol: 'lineal', title: 'Strecken und Flächen messen – zählt nicht zur Auswertung (M)' },
 ];
 
-export function Toolbar() {
+/** Grund für gesperrte Befehle, solange der Einstieg offen ist */
+export const EINSTIEG_GRUND = 'Erst Projekt öffnen oder neu beginnen';
+
+async function csvExportieren() {
+  const { project: p, datei } = useEditor.getState();
+  try {
+    await saveTextFile({
+      defaultName: exportDateiname({ datei, projektName: p.name, zusatz: EXPORT_ZUSATZ, endung: 'csv' }),
+      defaultDir: exportOrdner(datei),
+      contents: projectToCsv(p, computeProject(p)),
+      filterName: 'CSV (Excel)',
+      extension: 'csv',
+      mime: 'text/csv;charset=utf-8',
+    });
+  } catch (e) {
+    log.error('CSV-Export fehlgeschlagen', e);
+    await meldung('Export fehlgeschlagen', 'Die CSV-Datei ließ sich nicht schreiben.', e);
+  }
+}
+
+/** Kopfleiste. `geaendert`: ungespeicherte Änderungen einschließlich einer begonnenen Eingabe (useProjektApp) */
+export function Toolbar({ geaendert }: { geaendert: boolean }) {
   const tool = useEditor((s) => s.tool);
   const drawKind = useEditor((s) => s.drawKind);
-  const canUndo = useEditor((s) => s.past.length > 0 || (s.entwurf && s.mainView === '2d'));
-  const canRedo = useEditor((s) => s.future.length > 0);
-  const dirty = useEditor((s) => s.dirty);
+  // Entwurf auf der Zeichenfläche: Rückgängig nimmt zuerst den letzten Punkt zurück
+  const entwurf = useEditor((s) => s.entwurf && s.mainView === '2d');
+  const zurueckName = useEditor(naechsterSchritt);
+  const vorName = useEditor(naechsteWiederholung);
+  const einstieg = useEinstieg();
+  const gesperrt = einstieg && EINSTIEG_GRUND;
   // Tooltip des Direktexports nennt den Berechnungsordner – hängt an Projektdatei und Stammdaten
   useEditor((s) => s.datei);
   useEditor((s) => s.project.meta);
@@ -98,74 +126,17 @@ export function Toolbar() {
   const hatPlan = useEditor((s) => !!(s.project.storeys.find((x) => x.id === s.activeStoreyId) ?? s.project.storeys[0]).background);
   const st = useEditor.getState();
   const ifcOpen = useEditor((s) => s.ifcOpen);
-  const setIfcOpen = st.setIfcOpen;
   const aktivesGeschoss = () => {
     const s = useEditor.getState();
     return (s.project.storeys.find((x) => x.id === s.activeStoreyId) ?? s.project.storeys[0]).id;
   };
-
-  const onNew = async () => {
-    if (await verwerfenOk()) st.newProject();
-  };
-
-  const onOpen = () => projektDateiOeffnen();
-
-  const onSave = (unter = false) => projektSpeichernAktion(unter);
-
-  // Strg+S / Strg+Umschalt+S überall (übernimmt ein offenes Feld), Strg+O nicht hinter einem Dialog – wie in den anderen Apps
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
-      const k = e.key.toLowerCase();
-      if (k === 's') {
-        e.preventDefault();
-        void onSave(e.shiftKey);
-      } else if (k === 'o') {
-        e.preventDefault();
-        if (!dialogOffen()) void onOpen();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+  const direktExport = useDirektExport({
+    auftrag: () => excelExport.auftrag(useEditor.getState()),
+    dialogOeffnen: st.setExcelOpen,
+    deaktiviert: einstieg,
+    hinweisDeaktiviert: EINSTIEG_GRUND,
+    hinweisKurz: EINSTIEG_GRUND,
   });
-
-  const onCsv = async () => {
-    const { project: p, datei } = useEditor.getState();
-    try {
-      await saveTextFile({
-        defaultName: exportDateiname({ datei, projektName: p.name, zusatz: 'WoFl+BGF+BRI', endung: 'csv' }),
-        defaultDir: exportOrdner(datei),
-        contents: projectToCsv(p, computeProject(p)),
-        filterName: 'CSV (Excel)',
-        extension: 'csv',
-        mime: 'text/csv;charset=utf-8',
-      });
-    } catch (e) {
-      log.error('CSV-Export fehlgeschlagen', e);
-      await meldung('Export fehlgeschlagen', 'Die CSV-Datei ließ sich nicht schreiben.', e);
-    }
-  };
-
-  // Datei: seltene Dateibefehle und Importe (design.md „Kopf- und Werkzeugleisten“)
-  const dateiPunkte = (): MenuePunkt[] => [
-    { text: 'Neu', symbol: 'datei', aktion: () => void onNew() },
-    { text: 'Öffnen …', symbol: 'ordnerOffen', tasten: 'Strg+O', aktion: () => void onOpen() },
-    ...(isTauri() ? [{ text: 'Speichern unter …', symbol: 'speichern' as const, tasten: 'Strg+Umschalt+S', aktion: () => void onSave(true) }] : []),
-    { trenner: true },
-    {
-      text: hatPlan ? 'Plan ersetzen …' : 'Plan laden …',
-      symbol: 'bild',
-      titel: hatPlan ? 'Plan des Geschosses durch einen anderen ersetzen (PDF, DXF, Bild)' : 'Grundriss als PDF, DXF oder Bild laden – zum Nachzeichnen und Erkennen',
-      aktion: () => void planLaden(aktivesGeschoss()),
-    },
-    { text: 'IFC importieren …', symbol: 'stapel', titel: 'Gebäudemodell als IFC-Datei aus dem CAD-Programm importieren', aktion: () => setIfcOpen(true) },
-    { trenner: true },
-    exportUntermenue({ dialogOeffnen: st.setExcelOpen, csv: () => void onCsv() }),
-    { trenner: true },
-    einstellungenPunkt(),
-  ];
-  const direkt = { auftrag: exportAuftrag, dialogOeffnen: st.setExcelOpen };
-  const direktExport = useDirektExport(direkt);
   const kalibrierenAktiv = tool === 'calibrate' || tool === 'kontrolle';
 
   return (
@@ -173,43 +144,46 @@ export function Toolbar() {
       <Werkzeugleiste
         name="Werkzeugleiste"
         teile={[
-          { id: 'datei', inhalt: <MenueKnopf punkte={dateiPunkte}>Datei</MenueKnopf> },
-          {
-            id: 'speichern',
-            gruppe: true,
-            inhalt: (
-              // ungespeicherte Änderungen als Punkt in der Ecke – ändert die Breite der Leiste nicht
-              <button
-                className={dirty ? 'ungespeichert' : undefined}
-                onClick={() => void onSave()}
-                title={`${isTauri() ? 'Projekt speichern – in die geöffnete Datei (Strg+S)' : 'Projekt als Datei herunterladen (Strg+S)'}${dirty ? ' – ungespeicherte Änderungen' : ''}`}
-                aria-label={dirty ? 'Speichern – ungespeicherte Änderungen' : 'Speichern'}
-              >
-                <Symbol name="speichern" /> <span className="tb-text">Speichern</span>
-              </button>
-            ),
-          },
-          {
-            id: 'bearbeiten',
-            gruppe: true,
-            inhalt: (
-              <>
-                <button className="icon" onClick={rueckgaengig} disabled={!canUndo} title="Rückgängig (Strg+Z) – beim Zeichnen zuerst den letzten Punkt" aria-label="Rückgängig">
-                  <Symbol name="rueckgaengig" />
-                </button>
-                <button className="icon" onClick={st.redo} disabled={!canRedo} title="Wiederholen (Strg+Y)" aria-label="Wiederholen">
-                  <Symbol name="wiederholen" />
-                </button>
-              </>
-            ),
-          },
+          dateiTeil({
+            neu: { aktion: () => void projektNeu(), titel: 'Neues, leeres Projekt (fragt bei ungespeicherten Änderungen nach)' },
+            oeffnen: { aktion: () => void projektDateiOeffnen() },
+            speichernUnter: { aktion: () => void projektSpeichernAktion(true), gesperrt },
+            eigene: [
+              {
+                text: hatPlan ? 'Plan ersetzen …' : 'Plan laden …',
+                symbol: 'bild',
+                titel: hatPlan ? 'Plan des Geschosses durch einen anderen ersetzen (PDF, DXF, Bild)' : 'Grundriss als PDF, DXF oder Bild laden – zum Nachzeichnen und Erkennen',
+                aktion: () => void planLaden(aktivesGeschoss()),
+              },
+              { text: 'IFC importieren …', symbol: 'stapel', titel: 'Gebäudemodell als IFC-Datei aus dem CAD-Programm importieren', aktion: () => st.setIfcOpen(true) },
+            ],
+            exportieren: exportUntermenue({ dialogOeffnen: st.setExcelOpen, csv: () => void csvExportieren(), deaktiviert: einstieg, hinweis: EINSTIEG_GRUND }),
+            drucken: { aktion: () => st.setReportOpen(true), gesperrt, titel: 'Flächenaufstellung zum Prüfen, Drucken und als PDF' },
+          }),
+          speichernTeil({ geaendert, aktion: () => void projektSpeichernAktion(), gesperrt }),
+          verlaufTeil({
+            zurueck: rueckgaengig,
+            vor: st.redo,
+            kannZurueck: entwurf || zurueckName !== null,
+            kannVor: vorName !== null,
+            zurueckName: entwurf ? 'letzter Punkt' : (zurueckName ?? undefined),
+            vorName: vorName ?? undefined,
+          }),
           {
             id: 'werkzeuge',
             gruppe: true,
             inhalt: (
               <div className="tb-werkzeuge" role="group" aria-label="Werkzeuge">
                 {TOOLS.map((t) => (
-                  <button key={t.id} className={tool === t.id ? 'active' : ''} aria-pressed={tool === t.id} aria-label={t.label} onClick={() => st.setTool(t.id)} title={t.title}>
+                  <button
+                    key={t.id}
+                    className={tool === t.id && !einstieg ? 'active' : ''}
+                    aria-pressed={tool === t.id && !einstieg}
+                    aria-label={t.label}
+                    disabled={einstieg}
+                    onClick={() => st.setTool(t.id)}
+                    title={gesperrt || t.title}
+                  >
                     <Symbol name={t.symbol} /> <span className="tb-text">{t.label}</span>
                   </button>
                 ))}
@@ -219,7 +193,7 @@ export function Toolbar() {
                   aria-label="Kalibrieren"
                   disabled={!hatPlan && tool !== 'calibrate'}
                   onClick={() => st.setTool('calibrate')}
-                  title={hatPlan ? 'Plan kalibrieren – zwei Punkte mit bekanntem Abstand (K)' : 'Zuerst einen Plan laden (Datei → Plan laden …)'}
+                  title={hatPlan ? 'Plan kalibrieren – zwei Punkte mit bekanntem Abstand (K)' : 'Erst einen Plan laden (Datei → Plan laden …)'}
                 >
                   <Symbol name="kalibrieren" /> <span className="tb-text">Kalibrieren</span>
                 </button>
@@ -230,16 +204,23 @@ export function Toolbar() {
             id: 'art',
             inhalt: (
               // Haupt-Umschalter: Art der neu gezeichneten Fläche
-              <div className="segment" role="group" aria-label="Neue Flächen zeichnen als" title="Neue Flächen zeichnen als BGF-Umriss oder Raum">
+              <div className="segment" role="group" aria-label="Neue Flächen zeichnen als" title={gesperrt || 'Neue Flächen zeichnen als BGF-Umriss oder Raum'}>
                 <button
                   className={drawKind === 'outline' ? 'active kind-outline' : ''}
                   aria-pressed={drawKind === 'outline'}
+                  disabled={einstieg}
                   onClick={() => st.setDrawKind('outline')}
-                  title="Neue Flächen als BGF-Umriss (B)"
+                  title={gesperrt || 'Neue Flächen als BGF-Umriss (B)'}
                 >
                   BGF-Umriss
                 </button>
-                <button className={drawKind === 'room' ? 'active kind-room' : ''} aria-pressed={drawKind === 'room'} onClick={() => st.setDrawKind('room')} title="Neue Flächen als Raum / NRF (N)">
+                <button
+                  className={drawKind === 'room' ? 'active kind-room' : ''}
+                  aria-pressed={drawKind === 'room'}
+                  disabled={einstieg}
+                  onClick={() => st.setDrawKind('room')}
+                  title={gesperrt || 'Neue Flächen als Raum / NRF (N)'}
+                >
                   Raum
                 </button>
               </div>
@@ -255,14 +236,14 @@ export function Toolbar() {
           {
             id: 'haupt',
             inhalt: (
-              <button className="primary" onClick={() => st.setReportOpen(true)} title="Flächenaufstellung zum Prüfen, Drucken und als PDF">
+              <button className="primary" disabled={einstieg} onClick={() => st.setReportOpen(true)} title={gesperrt || 'Flächenaufstellung zum Prüfen, Drucken und als PDF (Strg+P)'}>
                 <Symbol name="formular" /> Flächenaufstellung …
               </button>
             ),
           },
         ]}
       />
-      {ifcOpen && <IfcImportDialog onClose={() => setIfcOpen(false)} />}
+      {ifcOpen && <IfcImportDialog onClose={() => st.setIfcOpen(false)} />}
     </>
   );
 }

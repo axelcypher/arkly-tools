@@ -1,7 +1,6 @@
 import { useId, useState } from 'react';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { ordnerWaehlen } from '@core/platform/projektordner';
-import { openFileWithPath } from '@core/platform/files';
 import { KonfigNichtErreichbar, konfigNeuLesen } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
 import { modernisieren } from '@core/platzhalter';
@@ -13,12 +12,14 @@ import type { ArtTyp } from '../abrechnung/benennung';
 import { ART_TYPEN, artenAusText, artTyp, mitArtTyp, nameErkennen } from '../abrechnung/benennung';
 import { mailVariablen } from '../platzhalter';
 import type { AvaEinstellungen, MailVorlage } from '../einstellungen';
-import { bueroAngabe, EinstellungenKonflikt, VORGABE } from '../einstellungen';
+import { useBueroAngaben } from '../buero';
+import { EinstellungenKonflikt, VORGABE } from '../einstellungen';
 import type { LvDruckStil } from '../lv/druckStile';
+import { dateiname } from '@core/platform/pfade';
 import { DRUCK_STILE } from '../lv/druckStile';
 import { neueId } from '../lv/modell';
 import { useAva } from '../store';
-import { Feld, TextEingabe, ZahlEingabe } from './eingaben';
+import { Field, NumberField, TextField } from '@core/ui/fields';
 
 /**
  * Seite „FABRIO“ im zentralen Einstellungsdialog (docs/design.md, „Einstellungen“): Rechnungen, Prüfung, Deckblatt,
@@ -40,12 +41,19 @@ const liste = (s: string) =>
 /** Entwurf der Seite; null = nichts geändert (es gilt der gespeicherte Stand) */
 export const useFabrioEntwurf = create<{ entwurf: AvaEinstellungen | null }>(() => ({ entwurf: null }));
 
-/** zentral eingestellte Angaben (Pfade und Benennung): es gilt immer der aktuelle Stand, nie der des Entwurfs */
+/**
+ * zentral eingestellte Angaben (Pfade und Benennung, Allgemein): es gilt immer der aktuelle Stand, nie der des Entwurfs.
+ * Die früheren Büroangaben und die Umsatzsteuer stehen nur noch zum Übernehmen in der Datei – auch „Alles zurücksetzen“
+ * lässt sie stehen, sonst ginge ein noch nicht entschiedener Wert verloren.
+ */
 const mitZentral = (e: AvaEinstellungen, z: AvaEinstellungen): AvaEinstellungen => ({
   ...e,
   ablage: z.ablage,
   rechnungen: { ...e.rechnungen, muster: z.rechnungen.muster },
   lv: { ...e.lv, dateiname: z.lv.dateiname },
+  deckblatt: { ...e.deckblatt, buero: z.deckblatt.buero, briefbogen: z.deckblatt.briefbogen, fusszeile: z.deckblatt.fusszeile },
+  lvDruck: { ...e.lvDruck, logo: z.lvDruck.logo },
+  pruefung: { ...e.pruefung, mwstProzent: z.pruefung.mwstProzent },
 });
 
 export const FABRIO_ENTWURF: SeitenEntwurf = {
@@ -121,6 +129,7 @@ export function FabrioSeite() {
   const entwurf = useFabrioEntwurf((s) => s.entwurf);
   const gesperrt = useEinstellungenGesperrt();
   const e = entwurf ?? gespeichert;
+  const buero = useBueroAngaben(gespeichert);
   const [probe, setProbe] = useState('K62 R021 Musterbau 251024 AB1.pdf');
   const setzeAlles = (neu: AvaEinstellungen) => {
     useFabrioEntwurf.setState({ entwurf: neu });
@@ -132,7 +141,7 @@ export function FabrioSeite() {
   return (
     <>
       <h3>FABRIO</h3>
-      <p className="einst-einleitung">Gilt für das ganze Büro (gemeinsamer Konfigurationsordner). Ablage und Dateinamen stehen auf „Pfade und Benennung“.</p>
+      <p className="einst-einleitung">Gilt für das ganze Büro (gemeinsamer Konfigurationsordner). Ablage und Dateinamen stehen auf „Pfade und Benennung“, Büro, Logo, Briefbogen und Umsatzsteuer auf „Allgemein“.</p>
       {/* im Notbetrieb sperrt das fieldset alle Felder und Knöpfe der Seite auf einmal */}
       <fieldset className="ava-einst-seite" disabled={!!gesperrt} title={gesperrt ?? undefined}>
         <legend className="unsichtbar">Einstellungen von FABRIO</legend>
@@ -147,18 +156,18 @@ export function FabrioSeite() {
           </p>
           <PfadeVerweis fokus="plaene.fabrio.rechnungen" text="Muster der Rechnungen …" />
           <div className="feldraster">
-            <Feld label="Rechnungsarten" hinweis="je Zeile: Kürzel = Name (AB = Abschlagsrechnung …)" breit>
-              <TextEingabe
+            <Field label="Rechnungsarten" hint="je Zeile: Kürzel = Name (AB = Abschlagsrechnung …)" breite="breit">
+              <TextField
                 mehrzeilig
                 zeilen={4}
                 startfokus
                 label="Rechnungsarten"
-                wert={e.rechnungen.arten.map((a) => `${a.kuerzel} = ${a.name}`).join('\n')}
+                value={e.rechnungen.arten.map((a) => `${a.kuerzel} = ${a.name}`).join('\n')}
                 onChange={(s) => setze('rechnungen', { arten: artenAusText(s, e.rechnungen.arten) })}
               />
-            </Feld>
+            </Field>
             {e.rechnungen.arten.map((a) => (
-              <Feld key={a.kuerzel} label={`Typ von „${a.kuerzel}“`} hinweis={a.kuerzel.trim().toUpperCase() === 'TSR' ? 'immer Teilschlussrechnung' : undefined}>
+              <Field key={a.kuerzel} label={`Typ von „${a.kuerzel}“`} hint={a.kuerzel.trim().toUpperCase() === 'TSR' ? 'immer Teilschlussrechnung' : undefined}>
                 <select
                   value={artTyp(a)}
                   disabled={a.kuerzel.trim().toUpperCase() === 'TSR'}
@@ -170,16 +179,16 @@ export function FabrioSeite() {
                     </option>
                   ))}
                 </select>
-              </Feld>
+              </Field>
             ))}
-            <Feld label="Erkennen ausprobieren" breit>
+            <Field label="Erkennen ausprobieren" breite="breit">
               <input value={probe} onChange={(x) => setProbe(x.target.value)} />
               <span className="field-hint">
                 {erkannt
                   ? `erkannt: Nr. ${erkannt.nr ?? '–'}, ${erkannt.art ?? ''}${erkannt.lfd ?? ''}, ${erkannt.firma ?? ''}, ${erkannt.datum ?? ''} (Muster „${erkannt.muster}“)`
                   : 'passt zu keinem Muster'}
               </span>
-            </Feld>
+            </Field>
             <label className="toggle feldraster-breit">
               <input type="checkbox" checked={e.rechnungen.nrAufDeckblatt} onChange={(x) => setze('rechnungen', { nrAufDeckblatt: x.target.checked })} /> Nummer der Rechnungsliste auf dem Deckblatt
             </label>
@@ -190,65 +199,47 @@ export function FabrioSeite() {
           </div>
         </Abschnitt>
 
-        <Abschnitt titel="Prüfung" text="Vorgaben einer neuen Rechnungsprüfung (lassen sich je Rechnung ändern).">
+        <Abschnitt titel="Prüfung" text="Vorgaben einer neuen Rechnungsprüfung (lassen sich je Rechnung ändern). Die Umsatzsteuer steht für alle Apps auf „Allgemein“.">
+          <PfadeVerweis seite="allgemein" text="Umsatzsteuer …" />
           <div className="feldraster">
-            <Feld label="Umsatzsteuer %">
-              <ZahlEingabe wert={e.pruefung.mwstProzent} onChange={(n) => setze('pruefung', { mwstProzent: n ?? 19 })} />
-            </Feld>
-            <Feld label="Gemeinkostenumlage %">
-              <ZahlEingabe wert={e.pruefung.umlageProzent} onChange={(n) => setze('pruefung', { umlageProzent: n ?? 0 })} />
-            </Feld>
-            <Feld label="Sicherheitseinbehalt % (Abschläge)">
-              <ZahlEingabe wert={e.pruefung.einbehaltProzent} onChange={(n) => setze('pruefung', { einbehaltProzent: n ?? 0 })} />
-            </Feld>
-            <Feld label="Sicherheit für Mängelansprüche % (Schlussrechnung)" hinweis="§ 17 VOB/B; leer = je Rechnung nachfragen (Vorrang hat der Wert im LV)">
-              <ZahlEingabe wert={e.pruefung.sicherheitMaengelProzent} onChange={(n) => setze('pruefung', { sicherheitMaengelProzent: n ?? undefined })} />
-            </Feld>
-            <Feld label="Nachlass %">
-              <ZahlEingabe wert={e.pruefung.nachlassProzent} onChange={(n) => setze('pruefung', { nachlassProzent: n ?? 0 })} />
-            </Feld>
-            <Feld label="Skonto %">
-              <ZahlEingabe wert={e.pruefung.skontoProzent} onChange={(n) => setze('pruefung', { skontoProzent: n ?? 0 })} />
-            </Feld>
+            <Field label="Gemeinkostenumlage %">
+              <NumberField allowEmpty digits="frei" value={e.pruefung.umlageProzent} onChange={(n) => setze('pruefung', { umlageProzent: n ?? 0 })} />
+            </Field>
+            <Field label="Sicherheitseinbehalt % (Abschläge)">
+              <NumberField allowEmpty digits="frei" value={e.pruefung.einbehaltProzent} onChange={(n) => setze('pruefung', { einbehaltProzent: n ?? 0 })} />
+            </Field>
+            <Field label="Sicherheit für Mängelansprüche % (Schlussrechnung)" hint="§ 17 VOB/B; leer = je Rechnung nachfragen (Vorrang hat der Wert im LV)">
+              <NumberField allowEmpty digits="frei" value={e.pruefung.sicherheitMaengelProzent} onChange={(n) => setze('pruefung', { sicherheitMaengelProzent: n ?? undefined })} />
+            </Field>
+            <Field label="Nachlass %">
+              <NumberField allowEmpty digits="frei" value={e.pruefung.nachlassProzent} onChange={(n) => setze('pruefung', { nachlassProzent: n ?? 0 })} />
+            </Field>
+            <Field label="Skonto %">
+              <NumberField allowEmpty digits="frei" value={e.pruefung.skontoProzent} onChange={(n) => setze('pruefung', { skontoProzent: n ?? 0 })} />
+            </Field>
           </div>
         </Abschnitt>
 
         <Abschnitt titel="Deckblatt der Rechnungsprüfung">
+          <p className="muted small-text">
+            {buero.briefbogen ? `Briefbogen: ${dateiname(buero.briefbogen)}` : 'Ohne Briefbogen: Büroname oben rechts und Fußzeile'} – Büro, Briefbogen, Fußzeile und Logo gelten für alle Apps.
+          </p>
+          <PfadeVerweis seite="allgemein" text="Büro, Logo und Briefbogen …" />
           <div className="feldraster">
-            <Feld label="Briefbogen (PDF)" hinweis="erste Seite als Hintergrund; leer = Büroname oben rechts und Fußzeile" breit>
-              <div className="ava-reihe">
-                <TextEingabe wert={e.deckblatt.briefbogen} onChange={(briefbogen) => setze('deckblatt', { briefbogen })} />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const d = await openFileWithPath({ filterName: 'PDF', extensions: ['pdf'] });
-                    if (d?.pfad) setze('deckblatt', { briefbogen: d.pfad });
-                  }}
-                >
-                  Datei wählen …
-                </button>
-              </div>
-            </Feld>
-            <Feld label="Büro (mehrzeilig)" hinweis="erste Zeile = Name; steht auch auf dem Deckblatt und in der Fußzeile der LV-PDF" breit>
-              <TextEingabe mehrzeilig zeilen={2} wert={bueroAngabe(e)} onChange={(buero) => setze('deckblatt', { buero })} />
-            </Feld>
-            <Feld label="Unterschrift „i.A. …“" hinweis="leer = Bearbeiter des Projekts">
-              <TextEingabe wert={e.deckblatt.bearbeiter} onChange={(bearbeiter) => setze('deckblatt', { bearbeiter })} />
-            </Feld>
-            <Feld label="Schlusstext" breit>
-              <TextEingabe mehrzeilig zeilen={3} wert={e.deckblatt.schlusstext} onChange={(schlusstext) => setze('deckblatt', { schlusstext })} />
-            </Feld>
-            <Feld label="Fußzeile ohne Briefbogen" hinweis="Spalten mit || trennen, Zeilen mit Zeilenumbruch" breit>
-              <TextEingabe mehrzeilig zeilen={4} wert={e.deckblatt.fusszeile.replace(/\t/g, ' || ')} onChange={(s) => setze('deckblatt', { fusszeile: s.replace(/\s*\|\|\s*/g, '\t') })} />
-            </Feld>
+            <Field label="Unterschrift „i.A.“ ohne Bearbeiter im Projekt" hint="gilt nur, wenn in den Stammdaten des Projekts kein Bearbeiter eingetragen ist – für Freigaben, Protokolle, Bautagebuch und Mängelanzeigen">
+              <TextField value={e.deckblatt.bearbeiter} onChange={(bearbeiter) => setze('deckblatt', { bearbeiter })} />
+            </Field>
+            <Field label="Schlusstext" breite="breit">
+              <TextField mehrzeilig zeilen={3} value={e.deckblatt.schlusstext} onChange={(schlusstext) => setze('deckblatt', { schlusstext })} />
+            </Field>
           </div>
         </Abschnitt>
 
         <Abschnitt titel="Scanordner">
           <div className="feldraster">
-            <Feld label="Scanordner" hinweis="Ordner, in dem der Scanner die Dateien ablegt (z. B. \\server\Scans)" breit>
+            <Field label="Scanordner" hint="Ordner, in dem der Scanner die Dateien ablegt (z. B. \\server\Scans)" breite="breit">
               <div className="ava-reihe">
-                <TextEingabe wert={e.scan.ordner} onChange={(ordner) => setze('scan', { ordner })} />
+                <TextField value={e.scan.ordner} onChange={(ordner) => setze('scan', { ordner })} />
                 <button
                   type="button"
                   onClick={async () => {
@@ -259,10 +250,10 @@ export function FabrioSeite() {
                   Ordner wählen …
                 </button>
               </div>
-            </Feld>
-            <Feld label="Dateiendungen" hinweis="durch Komma getrennt">
-              <TextEingabe wert={e.scan.endungen.join(', ')} onChange={(s) => setze('scan', { endungen: liste(s).map((x) => x.replace(/^\./, '')) })} />
-            </Feld>
+            </Field>
+            <Field label="Dateiendungen" hint="durch Komma getrennt">
+              <TextField value={e.scan.endungen.join(', ')} onChange={(s) => setze('scan', { endungen: liste(s).map((x) => x.replace(/^\./, '')) })} />
+            </Field>
           </div>
         </Abschnitt>
 
@@ -272,12 +263,12 @@ export function FabrioSeite() {
 
         <Abschnitt titel="Leistungsverzeichnisse">
           <div className="feldraster">
-            <Feld label="Format neuer LV-Dateien">
+            <Field label="Format neuer LV-Dateien">
               <select value={e.lv.neuesFormat} onChange={(x) => setze('lv', { neuesFormat: x.target.value as 'aslv' | 'oalv' })}>
                 <option value="aslv">LV-Datei (.aslv) – auch im LV-Programm zu öffnen</option>
                 <option value="oalv">eigenes Format (.oalv) – alle Positionsarten, ohne LV-Programm</option>
               </select>
-            </Feld>
+            </Field>
           </div>
           <p className="muted small-text">
             Name neuer LV-Dateien: <code>{gespeichert.lv.dateiname}</code> – dahinter folgt die Bezeichnung.
@@ -287,10 +278,10 @@ export function FabrioSeite() {
 
         <Abschnitt
           titel="LV als PDF"
-          text="Für Deckblatt und Seiten der LV-PDF (LV-Menü › „Als PDF / Drucken …“). Bauvorhaben, Bauherr, Termine und LV-Nummer gehören zum LV und stehen in der LV-Datei; Büro und Anschrift kommen aus „Deckblatt der Rechnungsprüfung“."
+          text="Für Deckblatt und Seiten der LV-PDF („Datei › Exportieren › PDF …“). Bauvorhaben, Bauherr, Termine und LV-Nummer gehören zum LV und stehen in der LV-Datei; Büro, Anschrift und Logo stehen auf „Allgemein“."
         >
           <div className="feldraster">
-            <Feld label="Stil" hinweis={`${DRUCK_STILE.find((st) => st.id === e.lvDruck.stil)?.text ?? ''} – mit diesem Stil öffnet der Dialog; dort lässt er sich je PDF wechseln`} breit>
+            <Field label="Stil" hint={`${DRUCK_STILE.find((st) => st.id === e.lvDruck.stil)?.text ?? ''} – mit diesem Stil öffnet der Dialog; dort lässt er sich je PDF wechseln`} breite="breit">
               <select value={e.lvDruck.stil} onChange={(x) => setze('lvDruck', { stil: x.target.value as LvDruckStil })}>
                 {DRUCK_STILE.map((st) => (
                   <option key={st.id} value={st.id}>
@@ -298,32 +289,18 @@ export function FabrioSeite() {
                   </option>
                 ))}
               </select>
-            </Feld>
-            <Feld label="Logo (PNG oder JPG)" hinweis="oben rechts auf dem Deckblatt; leer = ohne Logo" breit>
-              <div className="ava-reihe">
-                <TextEingabe wert={e.lvDruck.logo} onChange={(logo) => setze('lvDruck', { logo: logo.trim() })} />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const d = await openFileWithPath({ filterName: 'Bild', extensions: ['png', 'jpg', 'jpeg'] });
-                    if (d?.pfad) setze('lvDruck', { logo: d.pfad });
-                  }}
-                >
-                  Datei wählen …
-                </button>
-              </div>
-            </Feld>
+            </Field>
             <label className="toggle feldraster-breit">
               <input type="checkbox" checked={e.lvDruck.logoInKopf} onChange={(x) => setze('lvDruck', { logoInKopf: x.target.checked })} /> Logo auch in der Kopfzeile jeder Seite
             </label>
-            <Feld label="Fußzeile links" hinweis="leer = Name des Büros; im Stil „Modern“ steht ohne eigenen Text unten links das Datum des LV auf dem Deckblatt" breit>
-              <TextEingabe wert={e.lvDruck.fusszeile} onChange={(fusszeile) => setze('lvDruck', { fusszeile })} />
-            </Feld>
-            <Feld label="Felder für den Bieter" hinweis="je Zeile eine Beschriftung; leere Zeile = weitere Zeile ohne Beschriftung (z. B. zweite Zeile der Anschrift)">
-              <TextEingabe
+            <Field label="Fußzeile links" hint="leer = Name des Büros; im Stil „Modern“ steht ohne eigenen Text unten links das Datum des LV auf dem Deckblatt" breite="breit">
+              <TextField value={e.lvDruck.fusszeile} onChange={(fusszeile) => setze('lvDruck', { fusszeile })} />
+            </Field>
+            <Field label="Felder für den Bieter" hint="je Zeile eine Beschriftung; leere Zeile = weitere Zeile ohne Beschriftung (z. B. zweite Zeile der Anschrift)">
+              <TextField
                 mehrzeilig
                 zeilen={6}
-                wert={e.lvDruck.bieterfelder.join('\n')}
+                value={e.lvDruck.bieterfelder.join('\n')}
                 onChange={(t) =>
                   setze('lvDruck', {
                     bieterfelder: t
@@ -333,14 +310,14 @@ export function FabrioSeite() {
                   })
                 }
               />
-            </Feld>
-            <Feld label="Erklärung des Bieters" hinweis="steht über „Ort, Datum“ und der Unterschrift">
-              <TextEingabe mehrzeilig zeilen={6} wert={e.lvDruck.erklaerung} onChange={(erklaerung) => setze('lvDruck', { erklaerung })} />
-            </Feld>
+            </Field>
+            <Field label="Erklärung des Bieters" hint="steht über „Ort, Datum“ und der Unterschrift">
+              <TextField mehrzeilig zeilen={6} value={e.lvDruck.erklaerung} onChange={(erklaerung) => setze('lvDruck', { erklaerung })} />
+            </Field>
           </div>
         </Abschnitt>
 
-        <Abschnitt titel="Vorgabe" text="Alle Abschnitte dieser Seite auf die Vorgabe zurücksetzen – Ablage und Dateinamen nicht, sie stehen auf „Pfade und Benennung“. Wirksam erst mit „Übernehmen“.">
+        <Abschnitt titel="Vorgabe" text="Alle Abschnitte dieser Seite auf die Vorgabe zurücksetzen – Ablage, Dateinamen, Büroangaben und Umsatzsteuer nicht, sie stehen auf „Pfade und Benennung“ und „Allgemein“. Wirksam erst mit „Übernehmen“.">
           <button
             type="button"
             className="ava-einst-vorgabe"
@@ -348,7 +325,7 @@ export function FabrioSeite() {
               if (
                 await bestaetigen(
                   'Alle Einstellungen von FABRIO zurücksetzen?',
-                  'Alle Abschnitte der Seite FABRIO werden auf die Vorgabe zurückgesetzt – Ablage und Dateinamen nicht. Wirksam erst mit „Übernehmen“.',
+                  'Alle Abschnitte der Seite FABRIO werden auf die Vorgabe zurückgesetzt – Ablage, Dateinamen, Büroangaben und Umsatzsteuer nicht. Wirksam erst mit „Übernehmen“.',
                   'Zurücksetzen',
                   true,
                 )
@@ -415,29 +392,29 @@ function MailVorlagen({ vorlagen, onChange }: { vorlagen: MailVorlage[]; onChang
       </div>
       {v && (
         <div className="feldraster">
-          <Feld label="Name" breit>
-            <TextEingabe wert={v.name} onChange={(name) => setze({ name })} />
-          </Feld>
-          <Feld label="An">
+          <Field label="Name" breite="breit">
+            <TextField value={v.name} onChange={(name) => setze({ name })} />
+          </Field>
+          <Field label="An">
             <span className="ava-mailfeld" onFocus={() => setZiel('an')}>
-              <TextEingabe wert={v.an} onChange={(an) => setze({ an })} />
+              <TextField value={v.an} onChange={(an) => setze({ an })} />
             </span>
-          </Feld>
-          <Feld label="Cc">
+          </Field>
+          <Field label="Cc">
             <span className="ava-mailfeld" onFocus={() => setZiel('cc')}>
-              <TextEingabe wert={v.cc} onChange={(cc) => setze({ cc })} />
+              <TextField value={v.cc} onChange={(cc) => setze({ cc })} />
             </span>
-          </Feld>
-          <Feld label="Betreff" breit>
+          </Field>
+          <Field label="Betreff" breite="breit">
             <span className="ava-mailfeld" onFocus={() => setZiel('betreff')}>
-              <TextEingabe wert={v.betreff} onChange={(betreff) => setze({ betreff })} />
+              <TextField value={v.betreff} onChange={(betreff) => setze({ betreff })} />
             </span>
-          </Feld>
-          <Feld label="Text" breit>
+          </Field>
+          <Field label="Text" breite="breit">
             <span className="ava-mailfeld" onFocus={() => setZiel('text')}>
-              <TextEingabe mehrzeilig zeilen={8} wert={v.text} onChange={(text) => setze({ text })} />
+              <TextField mehrzeilig zeilen={8} value={v.text} onChange={(text) => setze({ text })} />
             </span>
-          </Feld>
+          </Field>
           <div className="feldraster-breit">
             <PlatzhalterHinweise
               vorlage={alle}

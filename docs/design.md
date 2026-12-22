@@ -158,8 +158,8 @@ Nebentext unten bündig; Kacheln ohne Nebentext halten dessen Zeile frei). Sie b
 - Umschalter (Werkzeug, Ansicht) tragen `aria-pressed`; Menüknöpfe `aria-haspopup` und `aria-expanded`.
 - Menüs mit `role="menu"` brauchen die Menübedienung: beim Öffnen Fokus auf den aktuellen Eintrag, ↑/↓ (Pos1/Ende)
   wechseln, Esc schließt und gibt den Fokus an den Knopf zurück. Esc über `useEscSchliessen`, damit Dialoge darunter
-  offen bleiben. Andere Elemente (Kästchen, Text) stehen außerhalb der Menürolle. Vorbild: `ThemeMenu` in
-  `TitleBar.tsx`.
+  offen bleiben. Andere Elemente (Kästchen, Text) stehen außerhalb der Menürolle. Fertig in
+  `Menue.tsx` (`MenueKnopf`, `zeigeMenue`, `zeigeMenueAn`) – keine eigenen Menüs bauen.
 - Text nur für Screenreader (Tabellentitel `caption.unsichtbar`, Beschriftungen ohne sichtbaren Platz, Live-Regionen)
   bekommt `.unsichtbar` aus core (gleichwertig `.nur-vorlesen`) – keine eigenen Regeln je App. Nicht `display: none`,
   `visibility: hidden` oder das Attribut `hidden`: das nähme den Text auch dem Screenreader. Sprunglinks, die beim Fokus
@@ -655,8 +655,8 @@ Zurücksetzen, Sonderfunktionen. Feste Namen, in allen Apps gleich:
   Einstellungen auf einen Dialog der App (Werkzeug, Datenpflege) zählen nicht als doppelter Einstieg (siehe
   „Einstellungen“).
   Bewusste Ausnahme ist auch „Datei → LV öffnen“ in FABRIO: Öffnen steht in jeder App unter „Datei“, die Auswahl im
-  LV-Kopf bleibt als Schnellwahl im Gewerk. Neue LV legt man dagegen nur über „LV ▾“ im Gewerk an – dort ist das Ziel
-  (der Gewerkeordner) klar.
+  LV-Kopf bleibt als Schnellwahl im Gewerk. Neue LV (auch aus einer GAEB-Datei) legt man
+  ebenfalls unter „Datei“ an; Ziel ist der Ordner des geöffneten Gewerks.
   Bewusste Ausnahme ist auch „Datei → Exportieren“: Jede Ausgabe in eine Datei (Excel, PDF, CSV) steht dort, auch wenn
   sie zugleich der Hauptknopf oder der Knopf „Exportieren“ in der Leiste ist – so findet man jede Ausgabe in jeder App
   an derselben Stelle. Der Knopf „Exportieren“ gibt ohne den Exportdialog mit der eingestellten Vorlage aus, der
@@ -1006,7 +1006,8 @@ Baustein erweitert.
 | Wofür                                       | Baustein (`packages/core/src/ui/`)                                                           |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Kopfleiste                                  | `dateiTeil`, `dateiMenue`, `speichernTeil`, `verlaufTeil`, `statusTeil` (`dateiMenue.tsx`)   |
-| Tasten, Fenstertitel, Schutz beim Schließen | `useDateiKuerzel`, `useProjektApp`                                                           |
+| Start der App (main.tsx)                    | `appStarten.tsx`: `appStarten(App, vorher?)`                                                 |
+| Tasten, Fenstertitel, Schutz beim Schließen | `useDateiKuerzel`, `useProjektApp` (Schließschutz ist Vorgabe)                               |
 | nichts da                                   | `Leerzustand` (`aufFlaeche` über einer Zeichenfläche, `klein` in Listen)                     |
 | wählbare Zeile in `.list`                   | `ListenEintrag` (`.list-btn`)                                                                |
 | Ordner, Gliederung                          | `Baum`                                                                                       |
@@ -1136,6 +1137,9 @@ Abstände und Farben, tote Klassen, Regeln, die nur Kernklassen treffen, `localS
 eigene Datei-Menüs, Tasten, Dialog-Abfragen, Druckhüllen, Fenstertitel und Schließschutz. Die Obergrenzen je App stehen
 in `ui/drift/<app>.json` und **sinken nur**: Mehr Funde schlagen fehl, weniger auch – dann die Grenze mitsenken.
 
+- Die Desktop-Hüllen hält `ui/tauriEinheit.test.ts` gleich: Fenster (`dragDropEnabled`), Rechte, CSP, Updater,
+  Befehlsliste, Port und Start. Was nur eine App braucht, steht dort mit Begründung in `ABWEICHUNGEN`. Vite und Tests
+  aller Apps richtet `packages/core/vite.gemeinsam.ts` ein (`viteApp(app, port, zusatz?)`).
 - Alle Fundstellen einer App: `DRIFT_LISTE=grz npx vitest run --project core packages/core/src/ui/drift.test.ts`
 - Grenzen auf den Bestand senken (hebt nie an): dieselbe Zeile mit `DRIFT_SENKEN=1`
 - Was bleiben muss (Papier, Zeichenfläche, Klassen fremder Bibliotheken), steht als Eintrag in `ausnahmen` mit `regel`,

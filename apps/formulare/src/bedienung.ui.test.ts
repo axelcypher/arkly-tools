@@ -95,7 +95,7 @@ describe('Bedienung', () => {
         root.render(createElement(FormularHinzufuegenDialog, { onClose: zu }));
       });
       await warte();
-      const zeile = document.querySelector<HTMLElement>('.fh-zeile')!;
+      const zeile = document.querySelector<HTMLElement>('.fh-liste .list-btn')!;
       for (let i = 0; i < 2; i++) act(() => void zeile.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
       await warte();
       expect(anlegen).toHaveBeenCalledTimes(1);

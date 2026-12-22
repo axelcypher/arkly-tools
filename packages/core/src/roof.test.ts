@@ -68,6 +68,23 @@ describe('Dachformen', () => {
     expect(quer.dachvolumen).toBeCloseTo(((10 * 5) / 2) * 8, 6);
   });
 
+  it('Neigung 0° bzw. gleiche Neigungen: deckungsgleiche Dachflächen zählen einmal', () => {
+    for (const typ of ['sattel', 'walm', 'kruppelwalm', 'zelt'] as const) {
+      const flach = roofStats(d(typ, { neigung: 0, neigungWalm: 0 }), rect);
+      expect(flach.volumen, typ).toBeCloseTo(10 * 8 * 3, 6);
+    }
+    const mansard = roofStats(d('mansard', { neigung: 45, neigungUnten: 45, hoeheUnten: 1 }), rect);
+    expect(mansard.dachvolumen).toBeCloseTo(((8 * 4) / 2) * 10, 6);
+  });
+
+  it('Tonnendach: der Stich endet beim Halbkreis', () => {
+    const halb = roofStats(d('tonne', { stich: 4 }), rect);
+    const zuHoch = d('tonne', { stich: 9 });
+    expect(halb.dachvolumen).toBeCloseTo(((Math.PI * 16) / 2) * 10, 6);
+    expect(roofStats(zuHoch, rect).volumen).toBeCloseTo(halb.volumen, 6);
+    expect(Math.abs(numeric(zuHoch, rect) - halb.volumen) / halb.volumen).toBeLessThan(0.003); // Sehnennäherung
+  });
+
   const lForm = [
     { x: 0, y: 0 },
     { x: 12, y: 0 },

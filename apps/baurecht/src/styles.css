@@ -5,37 +5,11 @@
  * steht nie nur als Farbe da, immer auch als Wort.
  */
 
-.br-app {
-  --br-rot: var(--fehler-text);
-  --br-rot-bg: var(--fehler-bg);
-  --br-rot-rand: var(--fehler-border);
-  --br-gelb: var(--warn-text);
-  --br-gelb-bg: var(--warn-bg);
-  --br-gelb-rand: var(--warn-border);
-  --br-gruen: var(--ok-text);
-  --br-gruen-bg: var(--ok-bg);
-  --br-gruen-rand: var(--ok-border);
-}
-
 .br-leise {
   color: var(--muted);
 }
 .br-warn-text {
   color: var(--warn-text);
-}
-.br-link {
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--accent-text);
-  text-decoration: underline;
-  cursor: pointer;
-  white-space: normal;
-  text-align: left;
-}
-.br-link:hover:not(:disabled) {
-  background: none;
-  color: var(--accent-hover);
 }
 .br-laedt {
   color: var(--muted);
@@ -77,22 +51,13 @@
   font-size: var(--fs-s);
 }
 .br-ampel-rot {
-  color: var(--br-rot);
+  color: var(--fehler-text);
 }
 .br-ampel-gelb {
-  color: var(--br-gelb);
+  color: var(--warn-text);
 }
 .br-ampel-gruen {
-  color: var(--br-gruen);
-}
-.br-balken-rot {
-  background: var(--fehler-punkt);
-}
-.br-balken-gelb {
-  background: var(--warn-punkt);
-}
-.br-balken-gruen {
-  background: var(--ok-punkt);
+  color: var(--ok-text);
 }
 
 /* ---------- Kopf und Bilanz ---------- */
@@ -139,21 +104,6 @@
   color: var(--muted);
   min-width: 0;
 }
-button.br-modul-chip {
-  cursor: pointer;
-  min-height: var(--ctl-h-s);
-  font: inherit;
-  font-size: var(--fs-s);
-  line-height: 1.2;
-}
-button.br-modul-chip.br-modul-fehlt:hover:not(:disabled) {
-  background: var(--warn-bg);
-  text-decoration: underline;
-}
-button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
-  background: var(--fehler-bg);
-  text-decoration: underline;
-}
 /* App-Breite entscheidet (auch in der Rahmen-App) */
 .br-app {
   container: app / inline-size;
@@ -194,24 +144,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
 .br-kopf-marken > * {
   white-space: nowrap;
 }
-.br-modul-widerspruch {
-  background: var(--fehler-bg);
-  color: var(--fehler-text);
-  border: 1px solid var(--fehler-border);
-}
-.br-modul-chip {
-  display: inline-block;
-  padding: var(--s1) var(--s2);
-  border-radius: var(--radius);
-  background: var(--chip-bg);
-  color: var(--text);
-  font-size: var(--fs-s);
-}
-.br-modul-fehlt {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  border: 1px dashed var(--warn-border);
-}
 .br-rechtsstand {
   font-size: var(--fs-s);
   white-space: nowrap;
@@ -221,34 +153,11 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
 }
 /* leer bleibt die Live-Region im Barrierefreiheitsbaum (kein display: none) – sie hat dann ohnehin keine Breite */
 
-.br-chip-rot {
-  background: var(--br-rot-bg);
-  color: var(--br-rot);
-  border-color: var(--br-rot-rand);
-}
-.br-chip-gelb {
-  background: var(--br-gelb-bg);
-  color: var(--br-gelb);
-  border-color: var(--br-gelb-rand);
-}
-.br-chip-gruen {
-  background: var(--br-gruen-bg);
-  color: var(--br-gruen);
-  border-color: var(--br-gruen-rand);
-}
-.br-balken {
-  display: flex;
-  flex: 0 1 260px;
-  min-width: 120px;
-  height: 8px;
-  border-radius: var(--radius-s);
-  overflow: hidden;
-  background: var(--line-soft);
-}
-.br-balken > span {
-  display: block;
-  height: 100%;
-  transition: width 0.25s;
+/* Verteilung der Ampeln neben den Knöpfen */
+.br-verteilung {
+  flex: 1 1 60px;
+  min-width: 60px;
+  max-width: 260px;
 }
 .br-klaeren {
   display: flex;
@@ -265,40 +174,27 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   color: var(--text);
   font-weight: 600;
 }
-.br-chip-knopf {
+/* Sprung zu einer Angabe bzw. einem Paragrafen: Marke, deren Text umbrechen darf */
+button.br-chip-knopf {
+  min-height: var(--ctl-h-s);
+  padding: 0 var(--s2);
   font-size: var(--fs-s);
-  padding: var(--s1) var(--s2);
-  border-radius: var(--radius);
-  background: var(--accent-soft);
-  border-color: transparent;
-  color: var(--accent-text);
   white-space: normal;
   text-align: left;
+}
+/* Marken, die sich anklicken lassen: Zielgröße mindestens 24 px */
+button.br-marke-ziel {
+  min-height: var(--ctl-h-s);
 }
 .br-chip-zahl {
   font-size: var(--fs-xs);
   color: var(--muted);
   white-space: nowrap;
 }
-.br-chip-knopf:hover:not(:disabled) {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
 .br-chips {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s1);
-}
-
-.br-hinweisband {
-  /* Hinweis der Web-Version: auf der Fläche zwischen Werkzeugleiste und Karten, im Spalt der Fläche */
-  margin: 0 var(--spalt);
-  padding: var(--s1) var(--s3);
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  border: 1px solid var(--warn-border);
-  border-radius: var(--radius-s);
-  font-size: var(--fs-s);
 }
 
 /* ---------- Fläche und Karten (Karte.tsx): Layout, Kopf, Rumpf und Fuß kommen aus base.css ---------- */
@@ -410,31 +306,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   margin-top: var(--s1);
   font-size: var(--fs-xs);
 }
-.br-herkunft {
-  padding: 0 var(--s1);
-  border-radius: var(--radius);
-  background: var(--chip-bg);
-}
-.br-herkunft-geodienst {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.br-herkunft-manuell {
-  background: var(--room-bg);
-  color: var(--room-text);
-}
-.br-hinweis-marke {
-  padding: 0 var(--s1);
-  border-radius: var(--radius);
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  border: 1px solid var(--warn-border);
-}
-.br-widerspruch {
-  background: var(--fehler-bg);
-  color: var(--fehler-text);
-  border-color: var(--fehler-border);
-}
 .br-fester-wert {
   font-size: var(--fs-s);
 }
@@ -522,7 +393,7 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   container: vorschriften / inline-size;
 }
 @container vorschriften (max-width: 640px) {
-  .br-filter .br-balken {
+  .br-verteilung {
     display: none;
   }
   .br-filter .br-nur-breit {
@@ -585,10 +456,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   width: 1em;
   text-align: center;
 }
-.br-filter .br-balken {
-  flex: 1 1 60px;
-  min-width: 60px;
-}
 .br-treffer {
   margin-top: var(--s2);
   font-size: var(--fs-s);
@@ -596,11 +463,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
 }
 .br-treffer:empty {
   display: none;
-}
-.br-leer-zustand {
-  padding: var(--s6) var(--s4);
-  text-align: center;
-  color: var(--muted);
 }
 .br-gruppe > h3 {
   margin: var(--s4) 0 var(--s2);
@@ -624,7 +486,7 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
 }
 .br-norm-entfaellt-text {
   font-size: var(--fs-s);
-  color: var(--br-gruen);
+  color: var(--ok-text);
 }
 .br-norm-h {
   margin: 0;
@@ -659,16 +521,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   display: inline-flex;
   gap: var(--s1);
 }
-.br-zahl-chip {
-  min-width: 24px;
-  white-space: nowrap;
-  text-align: center;
-  padding: 0 var(--s2);
-  border-radius: var(--radius);
-  border: 1px solid;
-  font-size: var(--fs-s);
-  font-variant-numeric: tabular-nums;
-}
 .br-norm-inhalt {
   border-top: 1px solid var(--line-soft);
 }
@@ -687,7 +539,7 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   font-size: inherit;
   color: var(--text);
   font-weight: 600;
-  padding: 3px 4px;
+  padding: var(--s1);
   border-top: 1px solid var(--line-soft);
   vertical-align: top;
 }
@@ -767,18 +619,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
 }
 .br-gewaehlt .br-paragraf-grund {
   color: var(--muted);
-}
-.br-marke {
-  font-size: var(--fs-xs);
-  padding: 0 var(--s1);
-  border-radius: var(--radius);
-  background: var(--chip-bg);
-  color: var(--text);
-  white-space: nowrap;
-}
-.br-marke-warn {
-  background: var(--warn-bg);
-  color: var(--warn-text);
 }
 .br-leer {
   padding: var(--s2) var(--s6) var(--s3);
@@ -1048,28 +888,9 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   font-size: var(--fs-m);
   margin: var(--s3) 0 var(--s1);
 }
-/* Aktionen als eigene Leiste im Fluss (nicht über dem Inhalt) */
-.br-protokoll .report-actions.br-protokoll-aktionen {
-  position: sticky;
-  top: -28px;
-  right: auto;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: -28px -36px 14px;
-  padding: 10px 36px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
-  border-radius: var(--radius) var(--radius) 0 0;
-}
 .br-protokoll h2,
 .br-protokoll h3 {
   break-after: avoid;
-}
-.br-protokoll-liste li {
-  margin-bottom: var(--s1);
-  line-height: 1.4;
 }
 .br-entwurf-text {
   font-weight: 600;
@@ -1083,22 +904,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
 }
 .br-zeile-gruen td:nth-child(3) {
   color: var(--ok-text);
-}
-
-@media print {
-  .br-app:not(:has(.br-zh-dialog)) > *:not(.br-protokoll-hintergrund) {
-    display: none !important;
-  }
-  .br-protokoll-hintergrund {
-    position: static;
-    padding: 0;
-    background: none;
-    overflow: visible;
-  }
-  .br-protokoll {
-    padding: 0;
-    max-width: none;
-  }
 }
 
 @container vorschriften (max-width: 900px) {
@@ -1167,15 +972,8 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
 /* Zielgrößen mindestens 24 px */
 .br-gruppe-knopf,
 .br-angaben .small,
-.br-detail .small,
-.br-chip-knopf,
-.br-app .toggle {
+.br-detail .small {
   min-height: var(--ctl-h-s);
-}
-.br-app .toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s1);
 }
 
 /* Einzelheiten: Regel im Einzelnen */
@@ -1204,6 +1002,9 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   color: var(--warn-text);
   max-width: 420px;
 }
+.br-zaehler-zahl {
+  font-variant-numeric: tabular-nums;
+}
 .br-zaehler-von {
   font-size: var(--fs-xs);
   color: var(--muted);
@@ -1211,8 +1012,8 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
 }
 
 /* kleine Ziele: mindestens 24 px hoch */
-.br-verweise .br-link,
-.br-treffer .br-link {
+.br-verweise .link,
+.br-treffer .link {
   display: inline-flex;
   align-items: center;
   min-height: var(--ctl-h-s);
@@ -1297,30 +1098,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   max-width: 220px;
   text-overflow: ellipsis;
 }
-.br-marke-knopf {
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--fs-xs);
-  min-height: var(--ctl-h-s);
-}
-.br-marke-knopf:hover:not(:disabled) {
-  background: var(--warn-bg);
-  text-decoration: underline;
-}
-.br-marke-knopf.br-widerspruch:hover:not(:disabled) {
-  background: var(--fehler-bg);
-}
-/* gegen „button:hover“ der Grund-Styles (spezifischer): Hinweis- und Warnmarken bleiben gelb */
-.br-marke-knopf.br-hinweis-marke:hover:not(:disabled):not(.br-widerspruch),
-.br-marke-knopf.br-marke-warn:hover:not(:disabled) {
-  background: var(--warn-bg);
-}
-/* Marke an einer Antwort, die nur über einen Hinweis bzw. Widerspruch gefragt wurde – in voller und kompakter Zeile gleich */
-.br-ausloeser-marke {
-  white-space: nowrap;
-  padding: 0 var(--s1);
-  border-radius: var(--radius);
-}
 /* Widerspruch bzw. Plausibilität: Satz und „Zum Merkmal“ – der Knopf am Ende, bricht mit Abstand um */
 .br-widerspruch-meldung {
   display: flex;
@@ -1345,13 +1122,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   margin-bottom: var(--s3);
 }
 
-/* Startfokus in Dialogen sichtbar, auch wenn der Dialog über Strg+S kam (dann greift :focus-visible nicht) */
-.modal input[type='checkbox']:focus,
-.modal input[type='radio']:focus {
-  outline: 2px solid var(--fokus);
-  outline-offset: 2px;
-}
-
 /* Angaben: Titel halbfett, Frage und Erläuterung zurückgenommen, lange Erläuterungen einklappbar */
 .br-fakt-titel {
   font-weight: 600;
@@ -1363,7 +1133,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   min-height: var(--ctl-h-s);
 }
 
-
 .br-stand-unsicher {
   color: var(--muted);
   width: 1.8em;
@@ -1372,7 +1141,7 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
 /* Protokoll: Tabellenkopf bleibt beim Bildlauf stehen – unter der klebenden Aktionsleiste (Höhe gemessen) */
 .br-protokoll .report-table thead th {
   position: sticky;
-  top: calc(var(--br-aktionen-h, 46px) - 28px);
+  top: calc(var(--br-aktionen-h, 46px) - var(--report-rand));
   background: var(--panel);
   z-index: 1;
   /* Trennlinie: darunter laufende Zeilen wirken nicht abgeschnitten (box-shadow bleibt beim Kleben sichtbar) */
@@ -1390,13 +1159,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   color: var(--muted);
   padding-top: var(--s2);
 }
-.br-weitere {
-  margin: 0;
-  padding-left: var(--s4);
-}
-.br-weitere li {
-  margin: var(--s1) 0;
-}
 /* lange Wörter und Adressen in Begründungen umbrechen statt abschneiden */
 .br-festlegung-text {
   overflow-wrap: anywhere;
@@ -1407,7 +1169,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   overflow-wrap: break-word;
   hyphens: auto;
 }
-
 
 /* Schmale Leisten (ab 240 px): lange Wörter trennen statt überlaufen, Stand und Zahl brechen um */
 .br-angaben .br-fakt-titel,
@@ -1450,15 +1211,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
 .br-angaben .br-fakt-frage {
   hyphens: manual;
 }
-
-/* Druck: weißes Papier auch hinter dem letzten Blatt (kein grauer Block unter dem Schlussvermerk) */
-@media print {
-  html,
-  body {
-    background: #fff !important;
-  }
-}
-
 
 /* Festlegungen ohne Ortsangabe (ältere Datei): Sammelaktion über der Liste */
 .br-ohne-ort {
@@ -1534,15 +1286,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
     flex-basis: 100%;
   }
 }
-/* Marke am Planungsrecht im selben Info-Stil wie der Hinweis */
-.br-info-marke {
-  font-size: var(--fs-xs);
-  color: var(--accent-text);
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  border-radius: var(--radius);
-  padding: 0 var(--s1);
-  white-space: nowrap;
-}
 /* Stand der Bestätigung des Planungsrechts: eigene Zeile unter dem Titel */
 .br-merkmal-marken {
   display: flex;
@@ -1570,16 +1313,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   margin: 0 0 var(--s1);
   font-size: var(--fs-s);
 }
-.br-rueckfrage-erledigt .br-link {
-  padding: 0 var(--s1);
-  min-height: 0;
-  font-size: var(--fs-s);
-}
-.br-merkmal-marken .br-link {
-  padding: 0 var(--s1);
-  min-height: 0;
-  font-size: var(--fs-s);
-}
 /* Protokoll: die Beschriftungsspalte bricht nicht mitten im Wort („Antragsmerkmal|e“) */
 .br-protokoll .report-table.narrow td:first-child {
   white-space: nowrap;
@@ -1602,22 +1335,13 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   color: var(--muted);
   white-space: nowrap;
 }
-/* Prüfprotokoll in schmalen Fenstern (Zoom): die Aktionsleiste bricht um, nichts wird angeschnitten */
-.br-protokoll-aktionen {
-  flex-wrap: wrap;
-}
-/* „nur Hinweis“ mit Abstand zum Wert davor */
-.br-hinweis-marke {
-  margin-left: var(--s1);
-}
 /* Prüfprotokoll in schmalen Fenstern (Zoom): Kopf zweispaltig, ganz schmal einspaltig; Tabellen brechen um statt über
    den Rand zu laufen; schmaler Rand */
 @media screen and (max-width: 600px) {
-  .report-backdrop {
-    padding: var(--s1);
-  }
-  .br-protokoll.report {
-    padding: var(--s3) var(--s2);
+  .report-backdrop:has(> .br-protokoll) {
+    --report-rand: var(--s1);
+    --report-pad-y: var(--s3);
+    --report-pad-x: var(--s2);
   }
   .br-protokoll .druck-kopf-zeilen {
     grid-template-columns: minmax(0, 1fr);
@@ -1647,14 +1371,9 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
     outline-offset: -2px;
   }
 }
-/* Prüfprotokoll ≤ 600 px: die klebende Leiste passt zum schmalen Rand; Tabellenköpfe brechen um; erste Spalte der
+/* Prüfprotokoll ≤ 600 px: Tabellenköpfe brechen um; erste Spalte der
    Grundlagen umbrechbar; Einheiten („§ 34“) bleiben zusammen */
 @media screen and (max-width: 600px) {
-  .br-protokoll .report-actions.br-protokoll-aktionen {
-    margin: -12px -8px 10px;
-    padding: 8px;
-    top: -12px;
-  }
   .br-protokoll .report-table th {
     white-space: normal;
     hyphens: auto;
@@ -1670,10 +1389,6 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   .br-protokoll-norm .report-table td:first-child {
     white-space: nowrap;
     overflow-wrap: normal;
-  }
-  /* der klebende Tabellenkopf unter der Leiste (die hier bei −12px klebt, nicht bei −28px) */
-  .br-protokoll .report-table thead th {
-    top: calc(var(--br-aktionen-h, 46px) - 12px);
   }
   /* Spalten mit kurzen Wörtern nicht in Bruchstücke zerlegen („A|nz|ah|l“, „BauG|B“) */
   .br-protokoll-offen th:nth-child(2) {
@@ -1695,24 +1410,14 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
   }
 }
 /* sehr niedrige Fenster (400 % Zoom): die Aktionsleiste klebt nicht – sonst nähme sie die halbe Höhe; der Tabellenkopf
-   klebt dann am oberen Rand (gegen den Innenabstand des Hintergrunds: 24px, schmal 4px) */
+   klebt dann am oberen Rand */
 @media screen and (max-height: 420px) {
-  .br-protokoll .report-actions.br-protokoll-aktionen {
+  .br-protokoll > .report-actions {
     position: static;
   }
   .br-protokoll .report-table thead th {
-    top: -24px;
+    top: calc(-1 * var(--report-rand));
   }
-}
-@media screen and (max-height: 420px) and (max-width: 600px) {
-  .br-protokoll .report-table thead th {
-    top: -4px;
-  }
-}
-/* dunkles Thema: ein gesperrter Primärknopf sichtbar anders als ein aktiver */
-:root[data-theme='dunkel'] .br-app button.primary:disabled {
-  filter: grayscale(1);
-  opacity: 0.5;
 }
 /* Gruppenüberschrift während der Suche: aria-disabled (zuklappen gesperrt), aber lesbar – sie beschriftet die Gruppe */
 .br-gruppe-knopf[aria-disabled='true'] {
@@ -1968,28 +1673,7 @@ button.br-modul-chip.br-modul-widerspruch:hover:not(:disabled) {
     background: none;
     display: block !important;
   }
-  /* Papier bleibt hell, auch im dunklen Schema (Werte wie :root bzw. :root[data-app='baurecht'] in base.css) */
   .br-zh-dialog {
-    --bg: #f3f4f6;
-    --panel: #ffffff;
-    --border: #d8dbe0;
-    --text: #1f2328;
-    --muted: #5f6673;
-    --accent: #33607e;
-    --accent-hover: #29506a;
-    --accent-text: #33607e;
-    --on-accent: #ffffff;
-    --accent-soft: #e8eff4;
-    --chip-bg: #eef0f2;
-    --warn-bg: #fff4e5;
-    --warn-border: #f5c26b;
-    --warn-text: #8a5300;
-    --ok-bg: #e9f6ee;
-    --ok-border: #9fd3b3;
-    --ok-text: #1f6b3d;
-    --fehler-bg: #fbe4e1;
-    --fehler-border: #e8a59c;
-    --fehler-text: #a3281d;
     color: var(--text);
     background: var(--panel);
     width: auto;

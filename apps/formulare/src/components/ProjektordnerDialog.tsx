@@ -1,10 +1,11 @@
 import { einstellungenOeffnen } from '@core/ui/Einstellungen';
 import { useState } from 'react';
 import { sichererDateiname } from '@core/projektdatei';
-import { verbinde, waehleOrdner } from '../dateisystem';
+import { waehleOrdner } from '../dateisystem';
 import { useFormulare } from '../store';
 import { Symbol } from '@core/ui/Symbol';
 import { Modal } from '@core/ui/Dialog';
+import { verbinde } from '@core/platform/pfade';
 
 /**
  * Projektordner zuordnen, wenn zum Kürzel keiner gefunden wurde: einen vorhandenen Ordner wählen oder einen neuen im
@@ -76,7 +77,7 @@ export function ProjektordnerDialog({ grund }: { grund: string }) {
           <p className="muted small-text">
             Es ist noch kein Stammordner für Projektordner eingestellt.{' '}
             <button
-              className="es-verweis"
+              className="link"
               onClick={() => {
                 ordnerDialogSchliessen();
                 einstellungenOeffnen('pfade', 'projekt.stammordner');

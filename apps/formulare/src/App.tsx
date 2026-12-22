@@ -9,11 +9,18 @@ import { BreitenLeiste } from '@core/ui/Leiste';
 import { autofillFelder } from './autofill';
 import { ignoriert, ignorierenSetzen, useAktualisieren } from './aktualisieren';
 import { auffrischen } from './dateiAktionen';
+import { formulareKonfigNeuLaden, useFormulareKonfig } from './formulareKonfig';
 import { AktualisierenDialog, UnterlagenDialog } from './components/AktualisierenDialog';
 import { GesetzModal } from './components/GesetzModal';
 import { permioSeiteAnmelden } from './components/Einstellungen';
 import { AdressbuchDialog, adressbuchOeffnen } from './components/AdressbuchDialog';
-import { einstellungenOeffnen, einstellungenPunkt } from '@core/ui/Einstellungen';
+import { einstellungenOeffnen } from '@core/ui/Einstellungen';
+import { dateiTeil, speichernTeil, statusTeil, verlaufTeil } from '@core/ui/dateiMenue';
+import type { DateiMenueOptionen } from '@core/ui/dateiMenue';
+import { useProjektApp } from '@core/ui/useProjektApp';
+import { dialogOffen } from '@core/platform/eingabe';
+import { schliessenSchutz } from '@core/platform/schliessenSchutz';
+import { uhrzeit } from '@core/datum';
 import { ExportDialog, useExportDialog } from './components/ExportDialog';
 import { FormularHinzufuegenDialog, useHinzufuegenDialog } from './components/FormularHinzufuegen';
 import { NeuesDokumentDialog } from './components/NeuesDokument';
@@ -25,6 +32,7 @@ import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import { antragSperre, useAntrag } from './antragStore';
 import { DateiAnsicht } from './components/dokumente/DateiAnsicht';
 import { Symbol } from '@core/ui/Symbol';
+import { ZoomWahl, zoomPunkte } from '@core/ui/ZoomWahl';
 import { FelderAnsicht } from './components/FelderAnsicht';
 import { Gliederung } from './components/Gliederung';
 import { EinrichtenPanel } from './components/Einrichten';
@@ -46,7 +54,7 @@ import { useVorbelegung } from './merkmalAbgleich';
 import type { Ansicht, OffenesFormular } from './store';
 import { ZOOMSTUFEN, bearbeitungGesperrt, dokumenteMitBearbeitung, gezeigtesDokumentBearbeitet, istGeaendert, kannVor, kannZurueck, karteGeaendert, ungespeichertText, useFormulare, ablageVon } from './store';
 import { kannRueckgaengig, kannWiederholen } from './verlauf';
-import { anzahl } from './text';
+import { anzahl } from '@core/format';
 
 const ANSICHTEN: { id: Ansicht; label: string; title: string }[] = [
   { id: 'seite', label: 'Formular', title: 'Die Seiten wie auf Papier – so werden sie gedruckt' },
@@ -62,8 +70,6 @@ function sperrgrund(o: OffenesFormular): string | null {
   return `Nur ansehen: Das Formular ist bei ${wer(s)} geöffnet${s.angemeldet ? ` (seit ${s.angemeldet})` : ''}. ${o.sperre.bewertung.grund}`;
 }
 
-const uhrzeit = (ms: number) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-
 /** Formular drucken (auch als PDF): immer die Formularansicht, in Originalgröße */
 async function drucken() {
   const { ansicht, setAnsicht } = useFormulare.getState();
@@ -74,9 +80,6 @@ async function drucken() {
   window.print();
   if (ansicht !== 'seite') setAnsicht(ansicht);
 }
-
-/** Liegt ein Dialog über der Ansicht? */
-const dialogOffen = () => !!document.querySelector('[aria-modal="true"]');
 
 /** Feld nach Rückgängig/Wiederholen zeigen */
 const zeige = (schluessel: string | null) => schluessel && requestAnimationFrame(() => springeZuFeld(schluessel));
@@ -143,10 +146,28 @@ export function App() {
     if (!offen && einrichten) useEinrichten.getState().setAktiv(false);
   }, [offen, einrichten]);
 
-  useEffect(() => {
-    // ungespeichert auch bei Bearbeitungen in Dokumenten (PDF, Excel, Word) – wie die Titelleiste (dirty)
-    document.title = `${geaendert || dokGeaendert ? '● ' : ''}${name} – ${APP_NAMEN.formulare.name}`;
-  }, [name, geaendert, dokGeaendert]);
+  // Titel, Schließschutz und Kürzel des Kerns; Strg+Z/Y gelten auch im Eingabefeld: der eigene Verlauf kennt die
+  // Feldwechsel, das Rückgängig des Browsers nicht
+  const ungesichert = useProjektApp({
+    app: APP_NAMEN.formulare.name,
+    name,
+    // auch Bearbeitungen in Dokumenten (PDF, Excel, Word) – wie die Titelleiste (dirty)
+    geaendert: geaendert || dokGeaendert,
+    // Formular und Projektkarte sind als Entwurf gesichert; verloren gingen nur die Bearbeitungen in Dokumenten
+    schutz: () => schliessenSchutz(() => dokumenteMitBearbeitung(useFormulare.getState()) > 0),
+    kuerzel: {
+      oeffnen: () => (ds ? useFormulare.getState().setHaupt('projekte') : void dateiOeffnen()),
+      speichern: () => {
+        if (haupt === 'datei') window.dispatchEvent(new Event('formulare:datei-speichern'));
+        else void (haupt === 'projektkarte' ? karteSpeichern() : speichern());
+      },
+      speichernUnter: formularSichtbar && offen.projekt ? () => void useAntrag.getState().speichernUnter(offen.pfad) : undefined,
+      drucken: formularSichtbar ? () => void drucken() : undefined,
+      verlaufImFeld: 'ohneVerlassen',
+      rueckgaengig: haupt === 'projektkarte' && karte ? () => zeigeKarte(karteRueckgaengig()) : formularSichtbar ? () => zeige(rueckgaengig()) : undefined,
+      wiederholen: haupt === 'projektkarte' && karte ? () => zeigeKarte(karteWiederholen()) : formularSichtbar ? () => zeige(wiederholen()) : undefined,
+    },
+  });
 
   // Seite „PERMIO“ im zentralen Einstellungsdialog
   useEffect(() => permioSeiteAnmelden(), []);
@@ -165,6 +186,8 @@ export function App() {
     const zurueck = () => {
       if (!sichtbar()) return;
       void auffrischen(true);
+      // Einstellungen zuletzt nicht lesbar: neuer Versuch, sonst blieben sie gesperrt
+      if (useFormulareKonfig.getState().fehler) void formulareKonfigNeuLaden();
       // das Namensschema des Büros kann in ATLAS (Projektordner) geändert worden sein
       void useFormulare.getState().namensschemaNeuLesen();
     };
@@ -178,7 +201,7 @@ export function App() {
     };
   }, []);
 
-  // Tastenkürzel
+  // eigene Tastenkürzel: F8, Strg+K, Strg+E – die übrigen führt useProjektApp aus
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // F8: zur nächsten offenen Angabe (Prüfliste)
@@ -194,77 +217,60 @@ export function App() {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const s = useFormulare.getState();
       const taste = e.key.toLowerCase();
-      // im Dialog gelten die Kürzel nicht der Ansicht dahinter: Strg+Z/Y gehört dort dem Eingabefeld, die übrigen tun
-      // nichts (auch nicht „Seite speichern“ bzw. „Seite drucken“ des Browsers)
+      // im Dialog gelten die Kürzel nicht der Ansicht dahinter – und lösen auch nichts im Browser aus
       if (dialogOffen()) {
-        if (['s', 'k', 'p', 'e'].includes(taste)) e.preventDefault();
+        if (['k', 'e'].includes(taste)) e.preventDefault();
         return;
       }
-      if (taste === 's') {
-        e.preventDefault();
-        if (s.haupt === 'datei') window.dispatchEvent(new Event('formulare:datei-speichern'));
-        else void (s.haupt === 'projektkarte' ? s.karteSpeichern() : s.speichern());
-      } else if (taste === 'k') {
+      if (taste === 'k') {
         e.preventDefault();
         setDialog('schnellwahl');
-      } else if (taste === 'p' && s.offen && s.haupt === 'formular') {
-        e.preventDefault();
-        void drucken();
       } else if (taste === 'e' && s.offen?.projekt && s.haupt === 'formular') {
         e.preventDefault();
         useExportDialog.getState().oeffnen(s.offen.pfad);
-      } else if (taste === 'z' || taste === 'y') {
-        // eigener Verlauf statt des Rückgängig der Eingabefelder (das kennt die Feldwechsel nicht)
-        const zurueck = taste === 'z' && !e.shiftKey;
-        if (s.haupt === 'projektkarte' && s.karte) {
-          e.preventDefault();
-          zeigeKarte(zurueck ? s.karteRueckgaengig() : s.karteWiederholen());
-        } else if (s.offen && s.haupt === 'formular') {
-          e.preventDefault();
-          zeige(zurueck ? s.rueckgaengig() : s.wiederholen());
-        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const zoomStufe = (richtung: 1 | -1) => {
-    const aktuell = zoom || 1;
-    const i = ZOOMSTUFEN.findIndex((z) => z >= aktuell);
-    const n = Math.max(0, Math.min(ZOOMSTUFEN.length - 1, (i < 0 ? ZOOMSTUFEN.length - 1 : i) + richtung));
-    setZoom(ZOOMSTUFEN[n]);
-  };
-
   // Werkzeugleiste nach design.md „Kopf- und Werkzeugleisten“: sichtbar nur, was man ständig braucht (Datei, Speichern
   // mit Rückgängig/Wiederholen, Umschalter Formular | Felder, Zoom, Hauptknopf PDF); Seltenes in „Ansicht“ und „Mehr“
   const nurAnsehen = grund ? { hinweis: 'nur ansehen', titel: grund } : {};
   const aktualisierbar = !!(formularSichtbar && ds && projekt && zugeordnet > 0);
-  const dateiPunkte = (): MenuePunkt[] => [
-    ...(!ds ? [{ text: 'Formular öffnen …', symbol: 'ordnerOffen' as const, aktion: () => void dateiOeffnen() }] : []),
-    ...(aktualisierbar
+  /** Menü „Datei“: Reihenfolge und Namen aus dem Kern (docs/design.md), hier nur, was PERMIO dazu beiträgt */
+  const datenAktualisieren = (): MenuePunkt[] =>
+    aktualisierbar
       ? [
           {
             text: 'Daten aktualisieren …',
-            symbol: 'neuLaden' as const,
+            symbol: 'neuLaden',
             titel: `${zugeordnet} Felder dieses Formulars kommen aus den Projektdaten (Projektkarte)`,
             deaktiviert: !!grund,
             ...nurAnsehen,
             aktion: () => useAktualisieren.getState().dialogOeffnen(),
           },
         ]
-      : []),
-    ...(formularSichtbar && offen.projekt ? [{ text: 'Speichern unter …', symbol: 'datei' as const, aktion: () => void useAntrag.getState().speichernUnter(offen.pfad) }] : []),
-    // Word- oder Excel-Dokument aus dem Vorlagenordner in den Projektordner (wie „Neues Dokument aus Vorlage“ im Projektordner der Seitenleiste)
-    ...(ds && projekt && mitProjektordner
-      ? [{ text: 'Neues Dokument aus Vorlage …', symbol: 'plus' as const, titel: 'Word oder Excel aus dem Vorlagenordner, mit den Projektdaten gefüllt', aktion: () => useNeuesDokument.getState().oeffnen() }]
-      : []),
-    // Ausgaben mit Dialog stehen in jeder App unter „Datei → Exportieren“ – auch wenn dieselbe Ausgabe der Hauptknopf ist
-    // (bewusste Ausnahme von „Doppelte Einstiege vermeiden“, design.md „Kopf- und Werkzeugleisten“): „PDF …“ öffnet
-    // denselben Dialog wie „Als PDF exportieren …“; Strg+E bleibt am Hauptknopf und steht hier zusätzlich
+      : [];
+  const dateiOptionen = (): DateiMenueOptionen => ({
+    oeffnen: ds
+      ? { titel: 'Zur Projektübersicht – dort Projekt und Formular wählen', aktion: () => useFormulare.getState().setHaupt('projekte') }
+      : { titel: 'Ein Formular (.frmsjf) öffnen', aktion: () => void dateiOeffnen() },
     ...(formularSichtbar && offen.projekt
-      ? [
-          {
+      ? { speichernUnter: { titel: 'Formular unter anderem Namen oder an anderer Stelle speichern', aktion: () => void useAntrag.getState().speichernUnter(offen.pfad) } }
+      : {}),
+    eigene: [
+      ...datenAktualisieren(),
+      // Word- oder Excel-Dokument aus dem Vorlagenordner in den Projektordner (wie „Neues Dokument aus Vorlage“ im Projektordner der Seitenleiste)
+      ...(ds && projekt && mitProjektordner
+        ? [{ text: 'Neues Dokument aus Vorlage …', symbol: 'plus' as const, titel: 'Word oder Excel aus dem Vorlagenordner, mit den Projektdaten gefüllt', aktion: () => useNeuesDokument.getState().oeffnen() }]
+        : []),
+    ],
+    // Ausgaben mit Dialog stehen in jeder App unter „Datei → Exportieren“ – auch wenn dieselbe Ausgabe der Hauptknopf ist
+    // (bewusste Ausnahme von „Doppelte Einstiege vermeiden“, design.md „Kopf- und Werkzeugleisten“)
+    ...(formularSichtbar && offen.projekt
+      ? {
+          exportieren: {
             text: 'Exportieren',
             symbol: 'export' as const,
             unter: [
@@ -277,24 +283,13 @@ export function App() {
               },
             ],
           },
-        ]
-      : []),
-    ...(formularSichtbar ? [{ text: 'Drucken …', symbol: 'drucken' as const, tasten: 'Strg+P', aktion: () => void drucken() }] : []),
-  ];
-  // nur „Formular öffnen …“ (Web-Version ohne Formular): als eigener Knopf sichtbar, nicht zusätzlich im Menü
-  const oeffnenKnopf = !ds && dateiPunkte().length < 2;
-  /** Menü „Datei“: die Dateibefehle, als letzter Punkt die zentralen Einstellungen aller Apps (docs/design.md) */
-  const dateiMenue = (): MenuePunkt[] => {
-    const befehle = oeffnenKnopf ? [] : dateiPunkte();
-    return [...befehle, ...(befehle.length ? [{ trenner: true } as const] : []), einstellungenPunkt()];
-  };
+        }
+      : {}),
+    ...(formularSichtbar ? { drucken: { titel: 'Formular in Originalgröße drucken – auch zum Speichern als PDF', aktion: () => void drucken() } } : {}),
+  });
   const ansichtPunkte = (): MenuePunkt[] => [
     { text: 'Gliederung', haken: gliederungSichtbar, aktion: () => (einrichten ? useEinrichten.getState().setBaumOffen(!einrichtenBaum) : setGliederungOffen(!gliederungOffen)) },
     { text: 'Verlauf der Eingaben', haken: verlaufOffen, aktion: () => setVerlaufOffen(!verlaufOffen) },
-  ];
-  const zoomPunkte = (): MenuePunkt[] => [
-    { text: 'Seitenbreite', gewaehlt: zoom === 0, aktion: () => setZoom(0) },
-    ...ZOOMSTUFEN.map((z) => ({ text: `${Math.round(z * 100)} %`, gewaehlt: zoom === z, aktion: () => setZoom(z) })),
   ];
   const mehrPunkte = (): MenuePunkt[] => [
     ...(formularSichtbar
@@ -334,41 +329,23 @@ export function App() {
         ]
       : []),
   ];
-  const speichernTitel = (text: string) => (geaendert ? `${text} – ungespeicherte Änderungen` : text);
-  const leistenTeile: LeistenTeil[] = [];
-  // „Datei“ links außen (docs/design.md, „Aufbau“), daneben ggf. „Formular öffnen …“
-  leistenTeile.push({ id: 'datei', inhalt: <MenueKnopf punkte={dateiMenue}>Datei</MenueKnopf> });
-  if (oeffnenKnopf) leistenTeile.push({ id: 'oeffnen', inhalt: <button onClick={() => void dateiOeffnen()}>Formular öffnen …</button> });
+  const nichtsGeaendert = !geaendert && 'Alles gespeichert';
+  const leistenTeile: LeistenTeil[] = [dateiTeil(dateiOptionen)];
   if (formularSichtbar)
     leistenTeile.push(
-      {
-        id: 'speichern',
-        gruppe: true,
-        inhalt: (
-          <>
-            <button
-              className={geaendert ? 'ungespeichert' : ''}
-              disabled={!geaendert || !!grund || konflikt}
-              title={speichernTitel(ds ? 'In die Formulardatei speichern (Strg+S)' : 'Als Datei herunterladen (Strg+S)')}
-              aria-label={speichernTitel(ds ? 'Speichern' : 'Herunterladen')}
-              onClick={() => void speichern()}
-            >
-              <Symbol name="speichern" /> {ds ? 'Speichern' : 'Herunterladen'}
-            </button>
-            <button className="icon" disabled={!kannZurueck(offen) || !!grund} title="Rückgängig (Strg+Z)" aria-label="Rückgängig" onClick={() => zeige(rueckgaengig())}>
-              <Symbol name="rueckgaengig" />
-            </button>
-            <button className="icon" disabled={!kannVor(offen) || !!grund} title="Wiederholen (Strg+Y)" aria-label="Wiederholen" onClick={() => zeige(wiederholen())}>
-              <Symbol name="wiederholen" />
-            </button>
-            {konflikt && (
-              <button title="Datei neu einlesen; deine Eingaben werden wieder eingetragen" onClick={() => void neuLaden()}>
-                Neu laden
-              </button>
-            )}
-          </>
+      speichernTeil({
+        geaendert,
+        aktion: () => void speichern(),
+        gegenstand: 'Formular',
+        herunterladen: !ds,
+        gesperrt: grund ?? (konflikt ? 'Die Datei wurde außerhalb geändert – erst neu laden' : nichtsGeaendert),
+        danach: konflikt && (
+          <button title="Datei neu einlesen; deine Eingaben werden wieder eingetragen" onClick={() => void neuLaden()}>
+            Neu laden
+          </button>
         ),
-      },
+      }),
+      verlaufTeil({ zurueck: () => zeige(rueckgaengig()), vor: () => zeige(wiederholen()), kannZurueck: kannZurueck(offen) && !grund, kannVor: kannVor(offen) && !grund }),
       {
         id: 'umschalter',
         gruppe: true,
@@ -388,96 +365,43 @@ export function App() {
               id: 'zoom',
               gruppe: true,
               rang: 2,
-              menue: { text: 'Zoom', unter: zoomPunkte() },
-              inhalt: (
-                <>
-                  <button className="icon" title="Ansicht verkleinern" aria-label="Ansicht verkleinern" onClick={() => zoomStufe(-1)}>
-                    <Symbol name="strich" />
-                  </button>
-                  <select value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="Zoom">
-                    <option value={0}>Seitenbreite</option>
-                    {ZOOMSTUFEN.map((z) => (
-                      <option key={z} value={z}>
-                        {Math.round(z * 100)} %
-                      </option>
-                    ))}
-                  </select>
-                  <button className="icon" title="Ansicht vergrößern" aria-label="Ansicht vergrößern" onClick={() => zoomStufe(1)}>
-                    <Symbol name="plus" />
-                  </button>
-                </>
-              ),
+              menue: { text: 'Zoom', unter: zoomPunkte(zoom, setZoom, ZOOMSTUFEN) },
+              inhalt: <ZoomWahl zoom={zoom} onZoom={setZoom} stufen={ZOOMSTUFEN} />,
             },
           ]
         : []),
       { id: 'ansicht', rang: 1, menue: { text: 'Ansicht', unter: ansichtPunkte() }, inhalt: <MenueKnopf punkte={ansichtPunkte}>Ansicht</MenueKnopf> },
     );
   if (kartenansicht && karte)
-    leistenTeile.push({
-      id: 'karte-speichern',
-      gruppe: true,
-      inhalt: (
-        <>
-          <button
-            className={geaendert ? 'ungespeichert' : ''}
-            disabled={!geaendert}
-            title={speichernTitel('Projektdaten in die Projektkarte des Projekts speichern (Strg+S)')}
-            aria-label={speichernTitel('Projektdaten speichern')}
-            onClick={() => void karteSpeichern()}
-          >
-            <Symbol name="speichern" /> Projektdaten speichern
-          </button>
-          <button className="icon" disabled={!kannRueckgaengig(karte.verlauf)} title="Rückgängig (Strg+Z)" aria-label="Rückgängig" onClick={() => zeigeKarte(karteRueckgaengig())}>
-            <Symbol name="rueckgaengig" />
-          </button>
-          <button className="icon" disabled={!kannWiederholen(karte.verlauf)} title="Wiederholen (Strg+Y)" aria-label="Wiederholen" onClick={() => zeigeKarte(karteWiederholen())}>
-            <Symbol name="wiederholen" />
-          </button>
-        </>
-      ),
-    });
+    leistenTeile.push(
+      speichernTeil({ geaendert, aktion: () => void karteSpeichern(), gegenstand: 'Projektdaten', herunterladen: false, gesperrt: nichtsGeaendert }),
+      verlaufTeil({
+        zurueck: () => zeigeKarte(karteRueckgaengig()),
+        vor: () => zeigeKarte(karteWiederholen()),
+        kannZurueck: kannRueckgaengig(karte.verlauf),
+        kannVor: kannWiederholen(karte.verlauf),
+      }),
+    );
   leistenTeile.push({ abstand: true });
+  // das Wichtigste zuerst: die Änderungen; bei knapper Breite kürzt die Ellipse das Übrige
+  const gesichert = (ms: number | null | undefined) => geaendert && ms && `lokal gesichert ${uhrzeit(ms)}`;
   if (kartenansicht && karte)
-    leistenTeile.push({
-      id: 'status',
-      kuerzbar: true,
-      inhalt: (
-        <span
-          className="muted small-text fo-status"
-          title={[
-            geaendert ? `${anzahl(Object.keys(karte.aenderungen).length, 'Eintrag', 'Einträge')} geändert` : 'Alles gespeichert',
-            geaendert && karte.gesichert && `lokal gesichert ${uhrzeit(karte.gesichert)}`,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        >
-          {geaendert ? `${anzahl(Object.keys(karte.aenderungen).length, 'Eintrag', 'Einträge')} geändert` : 'Alles gespeichert'}
-        </span>
-      ),
-    });
+    leistenTeile.push(
+      ...statusTeil(geaendert ? [`${anzahl(Object.keys(karte.aenderungen).length, 'Eintrag', 'Einträge')} geändert`, gesichert(karte.gesichert)].filter(Boolean).join(' · ') : 'Alles gespeichert'),
+    );
   if (formularSichtbar)
-    leistenTeile.push({
-      id: 'status',
-      kuerzbar: true,
-      inhalt: (
-        <span
-          className="muted small-text fo-status"
-          title={[
-            geaendert && `${anzahl(Object.keys(offen.aenderungen).length, 'Feld', 'Felder')} geändert`,
-            geaendert && offen.gesichert && `lokal gesichert ${uhrzeit(offen.gesichert)}`,
-            kennung(offen.formular),
-            stand(offen.formular) && `Stand ${stand(offen.formular)}`,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        >
-          {/* das Wichtigste zuerst: die Änderungen; bei knapper Breite kürzt die Ellipse Kennung und Stand */}
-          {[geaendert && `${anzahl(Object.keys(offen.aenderungen).length, 'Feld', 'Felder')} geändert`, kennung(offen.formular), stand(offen.formular) && `Stand ${stand(offen.formular)}`]
-            .filter(Boolean)
-            .join(' · ')}
-        </span>
+    leistenTeile.push(
+      ...statusTeil(
+        [
+          geaendert && `${anzahl(Object.keys(offen.aenderungen).length, 'Feld', 'Felder')} geändert`,
+          kennung(offen.formular),
+          stand(offen.formular) && `Stand ${stand(offen.formular)}`,
+          gesichert(offen.gesichert),
+        ]
+          .filter(Boolean)
+          .join(' · '),
       ),
-    });
+    );
   if (ds)
     leistenTeile.push({
       id: 'suchen',
@@ -509,7 +433,7 @@ export function App() {
       <TitleBar
         app={APP_NAMEN.formulare.name}
         name={name}
-        dirty={geaendert || dokGeaendert}
+        dirty={ungesichert}
         // derselbe Satz wie in den eigenen Rückfragen: was ungespeichert ist (Formular bzw. Projektdaten, das gezeigte, ein Dokument bzw. die Dokumente)
         ungespeichert={ungespeichertText({ formular: geaendert && !kartenansicht, projektdaten: geaendert && kartenansicht, dokumente: dokEntwuerfe, dokumentSichtbar })}
         onOpenLog={() => setDialog('log')}
@@ -531,7 +455,7 @@ export function App() {
           {meldung && (
             // Fehler werden sofort angesagt (alert), Hinweise höflich (status) – je Meldung ein eigenes Element, denn ein
             // Rollenwechsel am selben Element wird nicht zuverlässig angesagt
-            <div key={`${meldung.art}|${meldung.text}`} className={`fo-meldung ${meldung.art === 'fehler' ? 'fehler' : 'info'}`} role={meldung.art === 'fehler' ? 'alert' : 'status'}>
+            <div key={`${meldung.art}|${meldung.text}`} className={`meldung fo-meldung ${meldung.art === 'fehler' ? 'fehler' : 'info'}`} role={meldung.art === 'fehler' ? 'alert' : 'status'}>
               <span>{meldung.text}</span>
               <button className="icon" title="Meldung schließen" aria-label="Meldung schließen" onClick={() => setMeldung(null)}>
                 <Symbol name="schliessen" />
@@ -539,24 +463,24 @@ export function App() {
             </div>
           )}
           {formularSichtbar && grund && (
-            <div className="fo-meldung warnung" role="status">
+            <div className="meldung fo-meldung warnung" role="status">
               <span>
                 {offen.sperre.art === 'fremd' && <ZustandMarke art={offen.sperre.bewertung.art} />} {grund}
               </span>
               {offen.sperre.art !== 'fremd' && antragGesperrt && (
                 <span className="fo-meldung-knoepfe">
-                  <button className="fo-klein" title="Status des Antrags ansehen oder zum Nachreichen ändern, Nachtrag anlegen" onClick={() => useFormulare.getState().setHaupt('antrag')}>
+                  <button className="small" title="Status des Antrags ansehen oder zum Nachreichen ändern, Nachtrag anlegen" onClick={() => useFormulare.getState().setHaupt('antrag')}>
                     Antragsdaten
                   </button>
                 </span>
               )}
               {offen.sperre.art === 'fremd' && (
                 <span className="fo-meldung-knoepfe">
-                  <button className="fo-klein" title="Sperrdatei erneut prüfen; ist sie weg, wird das Formular zum Bearbeiten geöffnet" onClick={() => void sperreNeuPruefen()}>
+                  <button className="small" title="Sperrdatei erneut prüfen; ist sie weg, wird das Formular zum Bearbeiten geöffnet" onClick={() => void sperreNeuPruefen()}>
                     Erneut prüfen
                   </button>
                   {offen.sperre.bewertung.aufhebbar && (
-                    <button className="fo-klein" onClick={() => setDialog('aufheben')}>
+                    <button className="small" onClick={() => setDialog('aufheben')}>
                       Sperre aufheben …
                     </button>
                   )}

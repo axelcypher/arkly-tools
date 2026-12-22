@@ -19,9 +19,10 @@ Grundsätze:
   allen Apps; die Angaben der App zum Projekt stehen im Abschnitt `ava`.
 - **Ohne Programmnamen:** Die Oberfläche nennt kein anderes Programm („LV-Datei (.aslv)“; Dateiformate wie PDF, Excel,
   Word ausgenommen, siehe [design.md](design.md) „Begriffe“).
-- **Alles einstellbar:** Ablagestruktur, Dateinamen der Rechnungen, Prüfvorgaben, Deckblatt, Scanordner,
-  Mailvorlagen und LV-PDF (Logo, Bieterfelder) gelten für das ganze Büro (gemeinsamer Konfigurationsordner, Bereich `ava`) – die App funktioniert
-  nicht nur mit der Struktur eines Büros.
+- **Alles einstellbar:** Ablagestruktur, Dateinamen der Rechnungen, Prüfvorgaben, Schlusstext, Scanordner,
+  Mailvorlagen und LV-PDF (Stil, Bieterfelder) gelten für das ganze Büro (gemeinsamer Konfigurationsordner, Bereich `ava`) – die App
+  funktioniert nicht nur mit der Struktur eines Büros. Büro, Anschrift, Logo, Briefbogen, Fußzeile und Umsatzsteuer kommen aus
+  „Allgemein“ und gelten für alle Apps.
 
 ## Ablage im Projektordner
 
@@ -42,7 +43,8 @@ Gewerk – in Ordnern, Blattnamen und der Rechnungsliste. Auftrags- und Mailordn
 
 ## Bedienung
 
-- **Projektwahl** wie in allen Apps (Projektübersicht aus den Stammordnern, zuletzt geöffnet). In Arkly öffnet auch ein Doppelklick auf eine
+- **Projektwahl** wie in allen Apps (Projektübersicht aus den Stammordnern, zuletzt geöffnet); sie liegt über der App, das
+  offene Projekt bleibt dahinter stehen. In Arkly öffnet auch ein Doppelklick auf eine
   LV-Datei (`.aslv`, `.oalv`) im Projektbrowser von ATLAS das LV hier: FABRIO öffnet dazu das Projekt (bei
   ungespeicherten Änderungen mit Rückfrage) und wechselt zum Gewerk; LV-Dateien außerhalb der Gewerkeordner meldet es. Gelesen werden
   nur die Ordnerliste, die Kostenkontrolle und die Projektdatei; LV-Dateien erst beim Öffnen. „Datei → Aktualisieren“
@@ -53,7 +55,7 @@ Gewerk – in Ordnern, Blattnamen und der Rechnungsliste. Auftrags- und Mailordn
   5 s; `schreibend` und `ausstehendesSchreibenAbwarten` in `schreiben.ts`). Es wird dabei nichts doppelt geschrieben.
   Scheitert dabei ein Speichern, meldet FABRIO „nicht gespeichert“ (Grund im Protokoll) und Arkly fragt nach, statt
   still zu schließen. Ungespeicherte LV-Änderungen sind kein Schreibfehler: FABRIO meldet sie über die Titelleiste als
-  geändert (●), Arkly fragt vorher „Änderungen an ‚FABRIO – …‘ speichern?“ und lässt auf *Speichern* das LV speichern
+  geändert (•), Arkly fragt vorher „Änderungen an ‚FABRIO – …‘ speichern?“ und lässt auf *Speichern* das LV speichern
   (bei .aslv mit der Nachfrage, welche Angaben verloren gingen). Bei offenem LV zählt schon eine begonnene Eingabe als
   Änderung (Zahl- und Textfelder, Langtext), auch wenn der Cursor noch darin steht; *Speichern* übernimmt sie mit. Das
   gilt dann auch für Felder außerhalb des LV (Stammdaten, Bauleitung): Arkly fragt nach, obwohl diese Felder sich beim
@@ -86,7 +88,7 @@ Gewerk – in Ordnern, Blattnamen und der Rechnungsliste. Auftrags- und Mailordn
   - **Voranschlag** (Kostenvoranschlag) – Kostenansatz der Positionen, die in die Summe zählen (ohne Bedarfs- und
     Wahlpositionen, ohne Nachtragspositionen).
   - **Anschlag** (Kostenanschlag) – Auftragswert des beauftragten Bieters nach Nachlass, dazu beauftragte Nachträge
-    wie auf dem Tab „Auftrag & Nachträge“: ohne Nachlass, ein von Hand eingetragener Nachtragsbetrag geht der Summe seiner
+    wie auf dem Tab „Auftrag und Nachträge“: ohne Nachlass, ein von Hand eingetragener Nachtragsbetrag geht der Summe seiner
     Positionen vor (ein Nachtrag nur mit Betrag zählt zur Kostengruppe des Gewerks). Ob der Nachlass auch für Nachtragspreise gilt,
     regelt der Vertrag; die App rechnet einheitlich ohne. Ist eine verhandelte
     Auftragssumme vermerkt, werden die Positionen des Hauptauftrags im Verhältnis zur gerechneten Summe angepasst.
@@ -104,7 +106,7 @@ Gewerk – in Ordnern, Blattnamen und der Rechnungsliste. Auftrags- und Mailordn
   - **Abweichung** – Prognose minus Vergleichswert in Euro und Prozent; die Summe im Fuß vergleicht die ganze
     Prognose (mit den fortgeschriebenen Gruppen) mit dem ganzen Stand.
 
-  Die Kostengruppe kommt von der Position, sonst vom Gewerk (Feld „Kostengruppe (DIN 276)“ auf dem Tab „Auftrag & Nachträge“, mit
+  Die Kostengruppe kommt von der Position, sonst vom Gewerk (Feld „Kostengruppe (DIN 276)“ auf dem Tab „Auftrag und Nachträge“, mit
   Vorschlagsliste und Fehlermeldung bei ungültiger Angabe); gelesen werden die ersten drei Ziffern („345
   Innenwandbekleidungen“, „330.1“). Positionen ohne Kostengruppe stehen in einer eigenen Zeile, darüber ein Hinweis,
   wo sie einzutragen ist; gibt es zugleich fortgeschriebene Gruppen, heißt die Abweichung im Fuß „unsicher“ (die
@@ -116,9 +118,8 @@ Gewerk – in Ordnern, Blattnamen und der Rechnungsliste. Auftrags- und Mailordn
 Eine Karte je Tab: im Kartenkopf Kennung und Bezeichnung, darunter die Tabs mit Auftragnehmer und Ordner, darunter
 die Werkzeugleiste des Tabs. Auf den Tabs Leistungsverzeichnis, Angebote, Auftrag und Aufmaß rechts im Kartenkopf der
 **LV-Kopf**: die LV-Dateien des Gewerks (aktuelle zuerst, Archiv gekennzeichnet; Format im Tooltip),
-ein Menü „LV ▾“ (neues leeres LV, neues LV aus einer GAEB-Datei X81–X86; bei offenem LV dahinter die Befehle für
-das ganze LV: LV-Eigenschaften, Neu nummerieren, Als PDF / Drucken, GAEB-Export – ein Menü für alles zum LV, auch wenn
-ohne offenes LV nur die zwei Punkte zum Anlegen darin stehen). „Speichern“ steht wie in allen Apps links oben neben
+ein Menü „LV ▾“ mit den Befehlen für das ganze offene LV (LV-Eigenschaften, Neu nummerieren, Vorlagetexte). Neue LV (leer oder
+aus einer GAEB-Datei X81–X86), Exportieren und Drucken stehen unter „Datei“. „Speichern“ steht wie in allen Apps links oben neben
 „Datei“ (Strg+S; übernimmt auch die gerade laufende Eingabe; bei ungespeicherten Änderungen mit Punkt am Knopf und im
 Namen „Speichern – ungespeicherte Änderungen“; ohne offenes LV gesperrt – alles andere speichert FABRIO beim Verlassen
 des Felds). Beim Betreten öffnet sich das aktuellste LV. Wer mit ungespeicherten Änderungen das Gewerk
@@ -162,18 +163,17 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
   Kopieren, Einfügen (Strg+X/C/V; die Ablage bleibt beim Wechsel des LV erhalten, eingefügt wird mit der nächsten
   freien OZ, der Inhalt eines Abschnitts nach der OZ-Maske dieses LV neu nummeriert, von den Preisen nur der
   Kostenansatz, ohne Nachtrag), Duplizieren, Nach oben/unten, Aus-/Einrücken, „LV“
-  (Eigenschaften, Neu nummerieren, Als PDF / Drucken, GAEB-Export) und zuletzt Entfernen. In einem Feld bleibt das
+  (Eigenschaften, Neu nummerieren, Vorlagetexte) und zuletzt Entfernen. In einem Feld bleibt das
   Kontextmenü des Systems; gesperrte Punkte nennen den Grund. Mit der Kontextmenütaste erscheint das Menü an der
   gewählten Zeile. „Unterabschnitt“ legt im gewählten Abschnitt einen Abschnitt eine Ebene tiefer an,
   sofern die OZ-Maske diese Ebene hat.
 - Werkzeugleiste in einer Zeile (design.md „Kopf- und Werkzeugleisten“): Position mit Plus-Symbol (im gewählten
   Abschnitt bzw. hinter der gewählten Position), „Hinzufügen ▾“ (Abschnitt, Unterabschnitt, Hinweis, Vorbemerkung, „Aus
   Vorlage …“), Nach oben/Nach unten und Ausrücken/Einrücken (aus dem Abschnitt heraus bzw. in den Abschnitt davor;
-  Symbole), Kopieren, Einfügen und Duplizieren (Symbole; Strg+C/V/D), das Menü „OZ ▾“ (siehe unten),
-  Rückgängig/Wiederholen (Strg+Z/Y), rechts die Suche und zuletzt „Mehr“ (Symbol ⋯) mit Ausschneiden (Strg+X)
+  Symbole), Kopieren, Einfügen und Duplizieren (Symbole; Strg+C/V/D), das Menü „OZ ▾“ (siehe unten), rechts die Suche und zuletzt „Mehr“ (Symbol ⋯) mit Ausschneiden (Strg+X)
   und, hinter einem Trenner, Entfernen (Entf). Bei schmalem Fenster wandern erst „Hinzufügen“, dann „OZ“,
-  Kopieren/Einfügen/Duplizieren, die Gliederungsknöpfe und zuletzt Rückgängig/Wiederholen ins Menü „Mehr“, und die
-  Suche wird kürzer. Die Suche findet OZ und Kurztext (Treffer mit ihren Abschnitten; ohne
+  Kopieren/Einfügen/Duplizieren und zuletzt die Gliederungsknöpfe ins Menü „Mehr“, und die Suche wird kürzer.
+  Rückgängig/Wiederholen (Strg+Z/Y) steht wie in allen Apps links oben neben „Speichern“ und nennt den Schritt. Die Suche findet OZ und Kurztext (Treffer mit ihren Abschnitten; ohne
   Treffer eine Meldung mit „Suche leeren“, Esc leert). Tastatur in der Tabelle (Fokus sichtbar): ↑/↓ wählen, Enter
   springt in den Kurztext der Karte „Eigenschaften“, Esc dort zurück, F2 in den Kurztext der Zeile, Einfg neue
   Position, Strg+X/C/V ausschneiden, kopieren, einfügen. Die Summen stehen fest
@@ -185,12 +185,12 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
   gewählter Abschnitt nimmt seinen Inhalt mit. Die Karte „Eigenschaften“ zeigt dann die Anzahl sowie Kostengruppe und
   Art der Position für alle gewählten Positionen (verschiedene Werte bleiben leer). Nach oben/unten und Ein-/Ausrücken
   gelten nur für ein Element; mehrere werden gezogen.
-- **Ziehen & Ablegen:** Zeilen (bzw. die Mehrfachauswahl) lassen sich mit der Maus verschieben – auf eine Position
+- **Ziehen und Ablegen:** Zeilen (bzw. die Mehrfachauswahl) lassen sich mit der Maus verschieben – auf eine Position
   obere Hälfte davor, untere dahinter, auf einen Abschnitt oberes Drittel davor, sonst ans Ende hinein (Linie bzw.
   gestrichelter Rahmen zeigt das Ziel). Ziele, die die Gliederung verletzen (Position hinter einem Abschnitt derselben
   Ebene, mehr Abschnittsebenen als die OZ-Maske, in sich selbst), nehmen nichts an. Aus einem Feld heraus wird Text
   markiert, nicht gezogen. Die OZ werden wie beim Verschieben nachgeführt, wenn eingeschaltet.
-- **Suchen & Ersetzen** („Mehr“ › „Suchen & Ersetzen …“, Strg+H in der Tabelle; Strg+F springt in die Suche der
+- **Suchen und Ersetzen** („Mehr“ › „Suchen und Ersetzen …“, Strg+H in der Tabelle; Strg+F springt in die Suche der
   Leiste): in Kurz- und Langtexten des ganzen LV, mit Groß-/Kleinschreibung und „Nur ganze Wörter“. Die Treffer stehen
   je Element mit Ausschnitt und Anzahl; „Zeigen“ wählt das Element, „Ersetzen“ ersetzt nur dort, „Alle ersetzen“
   überall – ein Schritt im Verlauf. Ersetzt wird je Formatlauf, die Formatierung bleibt; eine Fundstelle, die über eine
@@ -261,7 +261,7 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
 - **LV-Eigenschaften** (Abbrechen, Esc oder ein Klick daneben verwerfen Änderungen nur nach Rückfrage): Bezeichnung, LV-Nummer, Datum, Vergabeart (Vorschläge nach VOB/A: Öffentliche Ausschreibung, Beschränkte Ausschreibung mit/ohne Teilnahmewettbewerb, Freihändige Vergabe, Direktauftrag, EU-Verfahren, Angebotsanfrage für private Auftraggeber; freie Eingabe bleibt möglich), Angebotsabgabe (Datum, Uhrzeit), Bindefrist,
   Ausführung von/bis, Projekt, Auftraggeber, Aufgestellt von, Ort der Angebotsabgabe, Umsatzsteuer, Währung,
   Preisanteile und die **OZ-Maske** (Ebenen mit Name, Stellen, Schritt, aktiv; Stellen und Schritt der Positionen).
-- **Als PDF / Drucken** (`lv/lvPdf.ts`, Dialog `LvPdfDialog`): echtes PDF (pdf-lib, A4 hoch) mit Vorschau, wie es
+- **PDF und Drucken** („Datei → Exportieren → PDF …“ bzw. „Datei → Drucken …“, Strg+P; `lv/lvPdf.ts`, Dialog `LvPdfDialog`): echtes PDF (pdf-lib, A4 hoch) mit Vorschau, wie es
   AVA-Programme drucken. Drei Arten:
   - **Langtext-LV** (Leistungsbeschreibung mit Leistungsverzeichnis): OZ, Kurztext fett, formatierter Langtext (fett,
     kursiv, unterstrichen, Farbe, Einzug, Listen; leere Textergänzungen des Bieters als Punktlinie), Menge, Einheit
@@ -283,11 +283,11 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
   Die Deckblatt-Angaben stehen im Dialog zum Bearbeiten und gehören zum **LV-Kopf** (dieselben Felder wie in den
   LV-Eigenschaften, rückgängig zu machen, in der .aslv als LVNr, LVDate, LVPrName, LVPrBez, LVAGAdr, LVErsteller,
   LVVergabeArt, LVDateOffen, LVAdrOffen, LVDateFrist, LVDateBegin/Ende); leere Felder füllt das Projekt
-  (Vorhaben, Anschrift, Bauherr, Büro). Büro und Anschrift (Abschnitt „Deckblatt der Rechnungsprüfung“), Logo
-  (PNG/JPG), Logo in der Kopfzeile, Fußzeile, Bieterfelder und Erklärung des Bieters stehen in den Einstellungen
-  (Seite FABRIO, „LV als PDF“) und gelten für das ganze Büro. Die Druckeinstellungen des LV-Programms (`BQRPRT`)
+  (Vorhaben, Anschrift, Bauherr, Büro). Büro, Anschrift und Logo
+  (PNG/JPG) kommen aus „Einstellungen → Allgemein“ (für alle Apps); Stil, Logo in der Kopfzeile, Fußzeile links, Bieterfelder
+  und Erklärung des Bieters stehen auf der Seite FABRIO, „LV als PDF“, und gelten für das ganze Büro. Die Druckeinstellungen des LV-Programms (`BQRPRT`)
   bleiben unberührt. „Als PDF speichern …“ schlägt `<LV-Datei> <Art>[ <Bieter>].pdf` im Ordner des LV vor,
-  „Öffnen und drucken“ öffnet das PDF im PDF-Programm.
+  „Öffnen und drucken …“ öffnet das PDF im PDF-Programm.
 
   **Vorbemerkungen** (alle Hinweise vor dem ersten Abschnitt bzw. der ersten Position) stehen auf eigenen Seiten ohne Spaltenköpfe; das eigentliche LV
   beginnt danach auf einer neuen Seite (nicht, wenn das LV nur aus Vorbemerkungen besteht). Zwei **Stile**, im
@@ -298,13 +298,14 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
   dem Text mit Einheitspreis und Gesamtbetrag rechts, jeder Titel der obersten Ebene auf einer neuen Seite, Summen
   zwischen zwei Linien („Summe 01“), Fußzeile „Seite x / y“ (auf dem Deckblatt mit dem Datum des LV). Das Deckblatt
   im Stil „Modern“ nennt Projekt, Bauherr, ein optionales **Bild** (z. B. Foto des Gebäudes; im Dialog je Projekt
-  gewählt und auf dem Rechner gemerkt, nicht in der LV-Datei), Gewerk, LV-Nummer, Unternehmen (Bieter), Planung
+  gewählt und in der Projektdatei gemerkt, `ava.lvTitelbild`, im Projektordner relativ – nicht in der LV-Datei; ein früher nur auf dem
+  Rechner gemerktes Bild wird übernommen), Gewerk, LV-Nummer, Unternehmen (Bieter), Planung
   (Büro), Termine und Ausführungsbeginn / -ende; die Summen stehen dann in der Zusammenstellung. Kopf, Deckblatt mit
   seinen Überschriften und Seitenzahl sind in Poppins gesetzt (SIL Open Font License, `apps/ava/src/lv/schriften/OFL.txt`, eingebettet nur im
   Stil „Modern“), der Text des LV in Helvetica. Zwischen Positionen, Absätzen eines Langtexts, Abschnitten und Summen
   liegen in beiden Stilen deutliche Abstände (im Stil „Modern“ etwas größere).
 
-**Angebote & Preisspiegel**
+**Angebote und Preisspiegel**
 
 - Bieter: Name, Angebotsdatum, Nachlass in %, gewertet (ausgeschlossene zählen weder im Preisspiegel noch in der
   Rangfolge), Summe netto, nach Nachlass, brutto, Rang, Abstand zum Ersten, Anzahl der Preise. Der Kostenansatz
@@ -345,7 +346,7 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
     ein gespeicherter Vorschlag für ein Angebot ohne Rang fällt auf die Vorgabe zurück), mit Datum und Begründung.
     „Begründung vorschlagen“ setzt eine Vorlage ein, die nur die rechnerische Prüfung als erledigt nennt und Lücken
     für Eignung (Fachkunde, Leistungsfähigkeit, Zuverlässigkeit), technische und wirtschaftliche Prüfung,
-    Angemessenheit und Zuschlagskriterien lässt. „Vergabe an … vermerken“ trägt den Bieter wie auf dem Tab „Auftrag &
+    Angemessenheit und Zuschlagskriterien lässt. „Vergabe an … vermerken“ trägt den Bieter wie auf dem Tab „Auftrag und
     Nachträge“ ein (bei verspätetem, unvollständigem oder nicht gewertetem Angebot nach Rückfrage).
   - **Drucken** (A4 hoch): „Vergabevorschlag drucken …“ mit rechnerischer Prüfung, Vergleich zum Kostenansatz,
     Begründung und Unterschriften; „Niederschrift über die Öffnung drucken …“ (in „Mehr“) mit den Angaben des
@@ -358,7 +359,7 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
   Originalprogramm unverändert, und die Angaben gelten für beide Formate. Die Bieter werden über ihre Nummer im LV
   zugeordnet.
 
-**Auftrag & Nachträge**
+**Auftrag und Nachträge**
 
 - Vergabe an einen Bieter vermerken (Spalte „Vergabe“ in der Rangfolge; den Auftrag erteilt der Auftraggeber), Auftragsdatum, Auftragssumme netto (leer = Angebot nach
   Nachlass), brutto. **„In die Kostenkontrolle übernehmen …“** trägt den Auftrag als neue Zeile in den
@@ -386,10 +387,10 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
   sind nach der Vergabe gesperrt.
 - Stand der Kostenkontrolle für das Gewerk (Aufträge A1 …, Kostenanschlag) mit Hinweis, wenn er von der
   Auftragssumme im LV abweicht.
-- Auftragnehmer & Zahlung: Firma, Ansprechpartner, E-Mail, Telefon, und wer die Rechnungen zahlt (für die
+- Auftragnehmer und Zahlung: Firma, Ansprechpartner, E-Mail, Telefon, und wer die Rechnungen zahlt (für die
   Mailentwürfe; leer = Vorgabe des Projekts, sonst der Bauherr). Dokumente im Auftragsordner mit Knopf „Öffnen“.
 
-**Aufmaß & Abrechnung** (`abrechnung/aufmass.ts`, `components/abrechnung/Aufmass.tsx`): Mengenermittlung und Aufmaß
+**Aufmaß und Abrechnung** (`abrechnung/aufmass.ts`, `components/abrechnung/Aufmass.tsx`): Mengenermittlung und Aufmaß
 je LV. In der Leiste der **Stand** – „Mengenermittlung fürs LV“ (vor der Vergabe) oder ein Abrechnungsstand
 („+ Abrechnungsstand“ legt die nächste Abschlagsrechnung an; Datum daneben, Umbenennen, „Schlussrechnung“ – nur an
 einem Stand – und Löschen im Menü „Mehr“). Links alle Positionen mit Abschnitten als Gruppenzeilen: LV-Menge, bisher (Stände davor), dieser Stand,
@@ -419,7 +420,7 @@ Netto-Freigabesumme vor (Abschlagsrechnung Nr. n → Stand n, Schlussrechnung �
 sonst der letzte), mit dem Nachlass aus dem Angebot („Übernehmen“) und mit dem, was darin steckt oder fehlt: Bedarfs-
 und Wahlpositionen, Positionen ohne Preis, Abweichungen über 10 %, Pauschalen, fehlendes Kennzeichen „Schlussrechnung“.
 
-**Rechnungen** und **Dateien & Korrespondenz:** siehe unten bzw. alle Dateien des Gewerks (Auftrag,
+**Rechnungen** und **Dateien und Korrespondenz:** siehe unten bzw. alle Dateien des Gewerks (Auftrag,
 Rechnungen, LV-Dateien, Mails mit Vorschau, weitere; feste Spalten Datei, Unterordner, Größe, geändert; Archiv
 ein- und ausblendbar; ist der Ordner leer, ein Hinweis mit „Ordner öffnen“).
 
@@ -474,7 +475,7 @@ Deckblatt scannen, im Auftragsordner ablegen, an den Zahler weiterleiten – in 
      Schlussrechnung gelten ebenso.)
    - **Rechnung** (z. B. Stundenlohn): kein Abzug; Einzelrechnungen zählen auch nicht zu den bisherigen Zahlungen.
      Gutschriften (negative Beträge) zählen mit.
-   **„Erfassen & Nr. … vergeben“** liest die Kostenkontrolle frisch (keine doppelte Nummer, auch wenn ein Kollege
+   **„Erfassen und Nr. … vergeben“** liest die Kostenkontrolle frisch (keine doppelte Nummer, auch wenn ein Kollege
    gerade eingetragen hat), trägt die Rechnung in die nächste freie Zeile der Rechnungsliste (die Nummer kommt aus
    deren Formel) und in die Kostenfeststellung des Gewerkblatts ein, speichert die Prüfung in der Projektdatei
    und bietet das **Deckblatt** zum Drucken an. Ist die Mappe in Excel geöffnet oder inzwischen von jemand anderem
@@ -483,11 +484,12 @@ Deckblatt scannen, im Auftragsordner ablegen, an den Zahler weiterleiten – in 
    speichern“ an – nicht neu erfassen, sonst stünde die Rechnung doppelt in der Mappe.
 2. **Rechnungseingang:** links die Scans aus dem Scanordner (neueste zuerst, alle 10 s neu gelesen), in der Mitte
    die Vorschau, rechts die erfassten Rechnungen ohne Scan (Listen mit ↑/↓ und Enter bedienbar). Die Rechnung wird
-   ausdrücklich gewählt – nur bei genau einer offenen ist sie vorbelegt. **„Zuordnen & ablegen …“** benennt den Scan
+   ausdrücklich gewählt – nur bei genau einer offenen ist sie vorbelegt. **„Zuordnen und ablegen …“** benennt den Scan
    nach dem Muster (unzulässige Zeichen wie `/ : ?` fallen weg) und verschiebt ihn in den Auftragsordner des Gewerks
    (nie überschreibend; der Scan verschwindet erst, wenn die Datei vollständig im Projekt liegt, vorher eine
    Sicherungskopie) – auf Wunsch mit dem Deckblatt digital als erster Seite. Liegt die Datei im Projekt, lässt sich
-   aber der Scan nicht löschen, gilt sie trotzdem als abgelegt (mit Hinweis). Danach: **Mailentwurf an den Zahler**
+   aber der Scan nicht löschen, gilt sie trotzdem als abgelegt; eine Warnung, die stehen bleibt, nennt
+   den Scan und öffnet auf Wunsch den Scanordner (sonst würde er noch einmal zugeordnet). Danach: **Mailentwurf an den Zahler**
    mit der Rechnung als Anhang; die App bestätigt den Entwurf bzw. meldet eine fehlende Vorlage. Unter etwa 1100 px
    rückt die rechte Spalte unter die Vorschau.
 
@@ -523,21 +525,24 @@ an einem Dateinamen aus.
 Bauherr als Empfänger, Projektnummer, Vorhaben und Adresse, Gewerk, Firma, Zahlungsfreigabe (AB 1), Freigabe-
 datum, Rechnungsart, Rechnungsdatum, Netto-Forderung, die Rechnung mit allen Schritten (USt; „vereinbarungsgemäß“
 nur vor Sätzen über 0 %, bei Skonto mit Frist), bisher freigegebene Zahlungen (was nicht auf die Seite passt,
-meist ab fünf: die ältesten in einer Sammelzeile, alle einzeln auf einer Folgeseite), Überweisungsbetrag, Schlusstext, Gruß, Büro und „i.A. …“. Mit einem **Briefbogen** (PDF, erste Seite als
-Hintergrund) sieht es aus wie bisher; ohne steht der Büroname oben rechts und die Fußzeile aus den
-Einstellungen unten. Die Nummer der Rechnungsliste lässt sich zusätzlich aufdrucken. Das Deckblatt öffnet sich
+meist ab fünf: die ältesten in einer Sammelzeile, alle einzeln auf einer Folgeseite), Überweisungsbetrag, Schlusstext, Gruß, Büro und „i.A. …“. Unter „i.A.“ steht hier wie in
+Protokollen, Bautagebuch und Mängelanzeigen der **Bearbeiter des Projekts** (Stammdaten); der büroweite Eintrag auf der Seite FABRIO
+gilt nur, wenn im Projekt niemand eingetragen ist (`bearbeiterVon` in `platzhalter.ts`). Mit einem **Briefbogen** (PDF, erste Seite als
+Hintergrund) sieht es aus wie bisher; ohne steht der Büroname oben rechts und die Fußzeile unten – alles aus
+„Einstellungen → Allgemein“. Die Nummer der Rechnungsliste lässt sich zusätzlich aufdrucken. Das Deckblatt öffnet sich
 zum Drucken im PDF-Programm (Temp-Ordner) und lässt sich jederzeit aus der Rechnungsliste neu erzeugen. Zeichen,
 die die PDF-Standardschrift nicht kennt (Łukasz, ş), werden durch den Grundbuchstaben ersetzt. Lange Anmerkungen und Schlusstexte laufen auf der Folgeseite weiter; beim
-Ablegen mit Deckblatt stehen alle Deckblattseiten vor der Rechnung. Ist kein Büro für das Deckblatt eingetragen, gilt der
-Büroname der gemeinsamen Einstellungen.
+Ablegen mit Deckblatt stehen alle Deckblattseiten vor der Rechnung. Frühere eigene Angaben von FABRIO
+(Büro, Logo, Briefbogen, Fußzeile) werden beim Start nach „Allgemein“ übernommen; steht dort schon etwas anderes, gelten sie in FABRIO
+weiter, bis auf „Allgemein“ entschieden ist (`buero.ts`).
 
 ### Mailentwürfe
 
 Mails entstehen als `.eml` mit `X-Unsent: 1` und eingebettetem Anhang (`abrechnung/mail.ts`) und öffnen sich im
 Mailprogramm – Outlook zeigt sie als neue, ungesendete Nachricht mit Empfänger, Betreff, Text und Anhang: nur
 noch „Senden“. Vorlagen (Einstellungen › FABRIO › Mailvorlagen) mit den globalen Platzhaltern
-(`{PROJEKT_KUERZEL}`, `{PROJEKT_VORHABEN}` – ohne Vorhaben der Projektname –, `{BEARBEITER}` – zuerst die Angabe des
-Deckblatts – …, siehe [platzhalter.md](platzhalter.md)) und lokal `{Gewerk} {Firma} {FirmaMail} {Rechnung} {Nr}
+(`{PROJEKT_KUERZEL}`, `{PROJEKT_VORHABEN}` – ohne Vorhaben der Projektname –, `{BEARBEITER}` – der Bearbeiter des Projekts,
+sonst der büroweite Eintrag – …, siehe [platzhalter.md](platzhalter.md)) und lokal `{Gewerk} {Firma} {FirmaMail} {Rechnung} {Nr}
 {Betrag} {Rechnungsdatum} {Zahler}`, in der Protokollvorlage `{Nr} {Protokolldatum} {Teilnehmer}`. Die Chips unter
 der Vorlage fügen in das zuletzt bearbeitete Feld ein. Alte Namen (`{Kürzel}`, `{Projekt}`, `{Datum}`, `{Firma-Mail}`,
 `{Bearbeiter}`) gelten weiter; „Auf neue Namen umstellen“ stellt um. Mitgeliefert: geprüfte Rechnung an den Zahler, Auftrag
@@ -575,7 +580,7 @@ Bauaufsicht).
   am Ort des Vorhabens – gesendet werden nur die Koordinaten aus den Stammdaten und das Datum, erst auf Knopfdruck),
   Firmen auf der Baustelle (aus Kostenkontrolle und Gewerken, mit Personen und Tätigkeit; ein neuer Bericht
   übernimmt die Firmen des letzten), ausgeführte Leistungen, Behinderungen, Anordnungen, Besucher und **Fotos des
-  Tages** (aus dem Fotoordner der gemeinsamen Einstellungen, nach Aufnahmetag in Ortszeit). PDF ansehen bzw. im
+  Tages** (aus dem Fotoordner unter „Pfade und Benennung“, nach Aufnahmetag in Ortszeit). PDF ansehen bzw. im
   Projekt ablegen. Ein Eintrag unter „Behinderungen“ ersetzt nicht die schriftliche Behinderungsanzeige des
   Auftragnehmers (§ 6 Abs. 1 VOB/B); das Formular weist darauf hin.
 - **Protokolle:** Art (Baubesprechung, Jour fixe, Baustellenbegehung, Abnahmebegehung, Planungsbesprechung),
@@ -616,10 +621,11 @@ Bauaufsicht).
 
 Seite **FABRIO** im zentralen Einstellungsdialog („Datei → Einstellungen …“, Strg+,; siehe
 „Zentrale Einstellungen“ unten) mit den Abschnitten Ablage (Verweis), Rechnungen (Muster als Verweis, Erkennen
-ausprobieren, Rechnungsarten, Nummer und Deckblatt), Prüfung (Vorgaben für USt, Umlage, Einbehalt der Abschläge,
-Sicherheit für Mängelansprüche bei Schlussrechnungen, Nachlass, Skonto), Deckblatt der Rechnungsprüfung (Briefbogen,
-Büro – auch für die LV-PDF –, Unterschrift, Schlusstext, Fußzeile), Scanordner (Pfad, Endungen), Mailvorlagen,
-Leistungsverzeichnisse (Format neuer LV-Dateien; der Dateiname als Verweis), LV als PDF (Stil, Logo als PNG/JPG, Logo in der
+ausprobieren, Rechnungsarten, Nummer und Deckblatt), Prüfung (Vorgaben für Umlage, Einbehalt der Abschläge,
+Sicherheit für Mängelansprüche bei Schlussrechnungen, Nachlass, Skonto; die Umsatzsteuer steht auf „Allgemein“ und gilt nur beim Anlegen – erfasste
+Rechnungen behalten ihren Satz), Deckblatt der Rechnungsprüfung (Verweis auf Büro, Logo und Briefbogen in „Allgemein“, Unterschrift ohne
+Bearbeiter im Projekt, Schlusstext), Scanordner (Pfad, Endungen), Mailvorlagen,
+Leistungsverzeichnisse (Format neuer LV-Dateien; der Dateiname als Verweis), LV als PDF (Stil, Logo in der
 Kopfzeile, Fußzeile links, Felder für den Bieter, Erklärung des Bieters; ein fehlendes oder unbrauchbares Logo meldet
 der Dialog, das PDF entsteht dann ohne) und Vorgabe („Alles auf die Vorgabe …“ nach Rückfrage). Gespeichert wie bisher im
 gemeinsamen Konfigurationsordner (`ava.json`), also für das ganze Büro – erst mit „Übernehmen“; Esc, „Abbrechen“
@@ -679,7 +685,7 @@ Unbekannte Felder späterer Versionen bleiben beim Speichern erhalten.
 
 ### Excel-Export (`.xlsx`)
 
-„LV ▾ → Excel-Export …“ (auch „Datei → Exportieren → Excel …“) schreibt eine neue Mappe (`format/excel.ts`, `format/xlsxSchreiben.ts`): Blatt „LV“ mit OZ,
+„Datei → Exportieren → Excel …“ schreibt eine neue Mappe (`format/excel.ts`, `format/xlsxSchreiben.ts`): Blatt „LV“ mit OZ,
 Kurztext, wahlweise Langtext, Menge, Einheit, Einheitspreis, Gesamtbetrag und Art (Bedarfs-, Wahl-, Grundposition,
 Zulage, Nachtrag, Stundenlohn) mit den Preisen eines Bieters bzw. des Kostenansatzes, darunter Summe, Nachlass, netto,
 Umsatzsteuer, brutto; wahlweise Blatt „Preisspiegel“ mit Einheitspreis und Gesamtbetrag aller gewerteten Bieter und
@@ -759,7 +765,8 @@ Betrag, Datei, Status, Versand), `beteiligte`, `bautagebuch`, `protokolle`, `mae
 Abrechnungsstände mit Nummer, Bezeichnung, Datum, Schlussrechnung und die Aufmaßzeilen mit OZ, Stand, Ort und
 Rechenansatz), `vergaben` (je Gewerk und LV-Datei Öffnungstermin, je Bieter Eingang, Endbetrag laut Angebot,
 Nebenangebote, Anschrift, Kontakt, Bemerkung sowie der Vergabevorschlag), `nachtraege` (je Gewerk und LV-Datei im
-Format `.aslv` die Nachträge mit Nummer, Bezeichnung, Datum, Status und Betrag). Geändert wird
+Format `.aslv` die Nachträge mit Nummer, Bezeichnung, Datum, Status und Betrag), `lvTitelbild` (Bild auf dem Deckblatt der LV-PDF;
+leer = bewusst ohne). Geändert wird
 immer auf dem frisch gelesenen Stand der Datei (`avaDaten.ts`), damit Änderungen anderer Apps erhalten bleiben;
 Schlüssel, die diese Version nicht kennt (etwa aus einer neueren Version eines Kollegen), bleiben erhalten.
 
@@ -778,7 +785,11 @@ Schlüssel, die diese Version nicht kennt (etwa aus einer neueren Version eines 
 | `abrechnung/kostenkontrolle.ts`, `aggregat.ts`, `ablauf.ts`, `pruefung.ts`, `benennung.ts`, `deckblatt.ts`, `mail.ts` | Kostenkontrolle, Zusammenführung, Prüfablauf, Rechnung, Dateinamen, Deckblatt (pdf-lib), .eml |
 | `bauleitung/mails.ts`, `berichte.ts`, `pdfDokument.ts`, `wetter.ts` | .eml/.msg lesen, PDFs der Bauleitung, Wetter |
 | `projekt.ts`, `avaDaten.ts`, `einstellungen.ts`, `dateien.ts`, `store.ts` | Projektstruktur, Abschnitt `ava`, Einstellungen, Dateizugriff, Zustand |
-| `components/…` | Oberfläche |
+| `buero.ts` | Büroangaben aus „Allgemein“, Übernahme der früheren eigenen Angaben und der Umsatzsteuer |
+| `platzhalter.ts` | globale Platzhalter und „i.A.“ (`bearbeiterVon`) |
+| `lv/titelbild.ts` | Bild auf dem Deckblatt der LV-PDF, je Projekt in der Projektdatei |
+| `lvBefehle.ts` | Dateibefehle zum LV (öffnen, neu, aus GAEB, speichern) für Datei-Menü, LV-Kopf und Kontextmenü |
+| `components/…` | Oberfläche (Felder, Druckansicht, Kopfleiste aus `packages/core`) |
 | `demo.ts` | erfundenes Projekt im Speicher, nur in der Entwicklung (`npm run dev:ava`, Adresse mit `?demo`) |
 
 Gemeinsam mit den anderen Apps (`packages/core`): die Excel-Bausteine `dokumente/xml.ts`, `zip.ts`, `xlsx.ts` (von
@@ -844,9 +855,9 @@ KOSTENKONTROLLE_REF=/pfad/zur/kostenkontrolle.xlsx npx vitest run --project core
 
 „Datei“ (Werkzeugleiste oben links, wie in allen Apps; steht auch während der Projektwahl): „Projekt öffnen …“ (Strg+O),
 „LV öffnen“ (im Gewerk dessen LV-Dateien, sonst je Gewerk ein Untermenü; bei ungespeicherten Änderungen mit Rückfrage,
-danach zeigt FABRIO das LV; neue LV legt man über „LV ▾“ im Gewerk an; während der Projektwahl gesperrt),
-„Aktualisieren“ (Ordner, Kostenkontrolle und Projektdatei neu einlesen), „Exportieren“ mit „GAEB DA XML …“ (das offene
-LV; derselbe Dialog wie „LV ▾ → GAEB-Export …“, ohne offenes LV gesperrt), dahinter „Einstellungen …“ (Strg+,).
+danach zeigt FABRIO das LV; während der Projektwahl gesperrt), „Neues LV …“ und „Neues LV aus GAEB-Datei …“ (im gewählten Gewerk),
+„Aktualisieren“ (Ordner, Kostenkontrolle und Projektdatei neu einlesen), „Exportieren“ mit „PDF …“, „GAEB …“ und
+„Excel …“ und „Drucken …“ (Strg+P) für das offene LV (ohne offenes LV gesperrt), dahinter „Einstellungen …“ (Strg+,).
 „Einstellungen …“ öffnet die Einstellungen aller Apps auf der Seite FABRIO; der frühere eigene Dialog („Einstellungen
 von FABRIO …“) ist entfallen, seine Inhalte stehen auf der Seite FABRIO. Ablage (Gewerke, Aufträge, Korrespondenz,
 Archiv, Bauleitung, Mailordner, Kostenkontrolle), Muster der Rechnungsdateien und Name neuer LV-Dateien stehen dort auf

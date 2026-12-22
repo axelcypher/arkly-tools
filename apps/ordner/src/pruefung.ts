@@ -1,3 +1,4 @@
+import { datumText } from '@core/datum';
 import { alleKuerzel, wirksamesNamensschema } from '@core/namensschema';
 import { PHASE_FEHLT } from '@core/planphase';
 import { nutztPhase } from '@core/platzhalter';
@@ -123,8 +124,7 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
   const da = new Set(ordner.map((e) => e.pfad.toLowerCase()));
 
   /* Projektdatei und Stammdaten */
-  const beschreibung = (p: ProjektAngaben) =>
-    `${p.nummer} ${p.kurzname}${p.angelegt ? `, angelegt am ${new Date(p.angelegt).toLocaleDateString('de-DE')}` : ''}${p.struktur ? `, Struktur „${p.struktur}“` : ''}`;
+  const beschreibung = (p: ProjektAngaben) => `${p.nummer} ${p.kurzname}${p.angelegt ? `, angelegt am ${datumText(p.angelegt)}` : ''}${p.struktur ? `, Struktur „${p.struktur}“` : ''}`;
   if (quelle.fehler) befunde.push({ art: 'fehler', titel: 'Die Projektdatei (.oap) ist nicht lesbar', text: quelle.fehler, ...(quelle.pfad ? { pfade: [quelle.pfad] } : {}) });
   else if (projekt && quelle.pfad) befunde.push({ art: 'ok', titel: 'Projektdatei vorhanden', text: `${quelle.pfad} – ${beschreibung(projekt)}` });
   else if (projekt && quelle.alteProjektJson)
@@ -133,7 +133,12 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
       titel: 'Projektdatei (.oap) fehlt – Stammdaten aus der alten projekt.json',
       text: `${beschreibung(projekt)}. Der „Abgleich“ legt die Projektdatei mit diesen Stammdaten an; die ${PROJEKT_DATEI} bleibt liegen.`,
     });
-  else befunde.push({ art: 'warnung', titel: 'Projektdatei (.oap) fehlt', text: 'Jedes Projekt hat eine Projektdatei mit den Stammdaten. Der „Abgleich“ legt sie an. Geprüft wird gegen die vollständige Struktur.' });
+  else
+    befunde.push({
+      art: 'warnung',
+      titel: 'Projektdatei (.oap) fehlt',
+      text: 'Jedes Projekt hat eine Projektdatei mit den Stammdaten. Der „Abgleich“ legt sie an. Geprüft wird gegen die vollständige Struktur.',
+    });
   if (quelle.alteProjektJsonDefekt)
     befunde.push({
       art: 'hinweis',
@@ -151,7 +156,11 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
     const vollstaendig = projekt.nummer && (projekt.kurzname || !/kurzname/i.test(struktur.ordnername));
     if (vollstaendig && brauchtJahr(struktur.ordnername, werte)) befunde.push({ art: 'hinweis', titel: 'Ordnername nicht beurteilbar', text: ohneAnlagedatum });
     else if (soll && vollstaendig && soll.toLowerCase() !== ordnerName.toLowerCase())
-      befunde.push({ art: 'warnung', titel: 'Der Ordnername weicht vom Schema ab', text: `Der Ordner heißt „${ordnerName}“, nach dem Schema „${struktur.ordnername}“ und den Stammdaten wäre es „${soll}“.` });
+      befunde.push({
+        art: 'warnung',
+        titel: 'Der Ordnername weicht vom Schema ab',
+        text: `Der Ordner heißt „${ordnerName}“, nach dem Schema „${struktur.ordnername}“ und den Stammdaten wäre es „${soll}“.`,
+      });
   }
 
   /* Ordner der Struktur */
@@ -180,10 +189,22 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
 
   // Ordner außerhalb der Struktur und lose Dateien im Stamm
   const { fremd, lose } = ausserhalbDerStruktur(struktur, eintraege, werte);
-  if (fremd.length) befunde.push({ art: 'hinweis', titel: `${fremd.length} Ordner ${fremd.length === 1 ? 'steht' : 'stehen'} nicht in der Struktur`, text: 'Auf Ebenen, die die Struktur vorgibt, liegen zusätzliche Ordner.', pfade: fremd });
+  if (fremd.length)
+    befunde.push({
+      art: 'hinweis',
+      titel: `${fremd.length} Ordner ${fremd.length === 1 ? 'steht' : 'stehen'} nicht in der Struktur`,
+      text: 'Auf Ebenen, die die Struktur vorgibt, liegen zusätzliche Ordner.',
+      pfade: fremd,
+    });
 
   /* lose Dateien im Stamm */
-  if (lose.length) befunde.push({ art: 'hinweis', titel: `${lose.length} ${lose.length === 1 ? 'Datei liegt' : 'Dateien liegen'} lose im Projektordner`, text: 'Dateien gehören in einen Ordner der Struktur.', pfade: lose });
+  if (lose.length)
+    befunde.push({
+      art: 'hinweis',
+      titel: `${lose.length} ${lose.length === 1 ? 'Datei liegt' : 'Dateien liegen'} lose im Projektordner`,
+      text: 'Dateien gehören in einen Ordner der Struktur.',
+      pfade: lose,
+    });
 
   /* Mails nach dem Schema „<Projektcode> von|an <Name> <JJMMTT> <Thema>.msg“ – nur am Namen; lesen und umbenennen in „Mails“ */
   const mails = dateien.filter((e) => /\.msg$/i.test(e.pfad));
@@ -234,7 +255,13 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
 
   /* lange Pfade */
   const lang = eintraege.map((e) => e.pfad).filter((p) => ordnerName.length + 1 + p.length > PFAD_LANG);
-  if (lang.length) befunde.push({ art: 'warnung', titel: `${lang.length} ${lang.length === 1 ? 'Pfad ist' : 'Pfade sind'} sehr lang`, text: `Mehr als ${PFAD_LANG} Zeichen ab dem Projektordner – mit Laufwerk und Stammordner kann die Windows-Grenze von 260 Zeichen überschritten werden.`, pfade: lang });
+  if (lang.length)
+    befunde.push({
+      art: 'warnung',
+      titel: `${lang.length} ${lang.length === 1 ? 'Pfad ist' : 'Pfade sind'} sehr lang`,
+      text: `Mehr als ${PFAD_LANG} Zeichen ab dem Projektordner – mit Laufwerk und Stammordner kann die Windows-Grenze von 260 Zeichen überschritten werden.`,
+      pfade: lang,
+    });
 
   const rang: Record<BefundArt, number> = { fehler: 0, warnung: 1, hinweis: 2, ok: 3 };
   befunde.sort((a, b) => rang[a.art] - rang[b.art]);

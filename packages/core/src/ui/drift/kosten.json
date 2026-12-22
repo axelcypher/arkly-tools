@@ -1,18 +1,18 @@
 {
   "grenzen": {
-    "schriftgrade": 8,
-    "abstaende": 29,
+    "schriftgrade": 0,
+    "abstaende": 0,
     "farben": 0,
     "farbenCode": 0,
     "toteKlassen": 0,
-    "baseUeberschreibungen": 1,
-    "speicher": 5,
-    "dateiMenues": 1,
-    "dateiKuerzel": 8,
+    "baseUeberschreibungen": 0,
+    "speicher": 0,
+    "dateiMenues": 0,
+    "dateiKuerzel": 0,
     "dialogSelektoren": 0,
-    "druckHuellen": 1,
-    "titel": 1,
-    "schliessen": 2
+    "druckHuellen": 0,
+    "titel": 0,
+    "schliessen": 0
   },
   "ausnahmen": []
 }

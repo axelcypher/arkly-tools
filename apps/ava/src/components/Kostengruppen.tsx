@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
+import { prozentText } from '@core/format';
 import type { KostenStand } from '@core/model';
 import { KOSTEN_STUFEN } from '@core/model';
 import { projektdateiRoh } from '@core/projektdatei';
 import { Karte } from '@core/ui/Karte';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
-import { euro, datumDE } from '../abrechnung/pruefung';
+import { euro, datumDE } from '../anzeige';
 import { aufmassVon } from '../abrechnung/aufmass';
 import type { KgZeile, LvQuelle } from '../abrechnung/kostengruppen';
 import { kbStaende, kostenVerfolgung } from '../abrechnung/kostengruppen';
@@ -16,7 +17,7 @@ import { useAva } from '../store';
 
 type Ebene = 1 | 2 | 3;
 
-const prozent = (a: number | null, b: number | null) => (a === null || !b ? '' : `${a > 0 ? '+' : ''}${((a / b) * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`);
+const prozent = (a: number | null, b: number | null) => (a === null || !b ? '' : prozentText(a / b, { anteil: true, vorzeichen: true }));
 const abwText = (x: number) => `${x > 0 ? '+' : ''}${euro(x)}`;
 const betrag = (x: number | null) => (x === null ? '' : x ? euro(x) : '–');
 
@@ -216,7 +217,7 @@ export function Kostengruppen() {
           {v.ohneKg.positionen > 0 && (
             <div className="meldung warnung ava-kosten-hinweis" role="status">
               {v.ohneKg.positionen === 1 ? '1 Position hat' : `${v.ohneKg.positionen} Positionen haben`} keine Kostengruppe. Kostengruppe an der Position eintragen oder für das ganze Gewerk unter
-              „Auftrag & Nachträge“ › Auftragnehmer & Zahlung.
+              „Auftrag und Nachträge“ › Auftragnehmer und Zahlung.
               {v.summe.unsicher && ' Gehören sie zu einer Gruppe ohne LV, zählen Prognose und Abweichung in der Summe doppelt.'}
             </div>
           )}

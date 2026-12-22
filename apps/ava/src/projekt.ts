@@ -5,6 +5,7 @@
  * falls vorhanden. Gelesen wird nur die Ordnerliste – die Dateien selbst erst, wenn sie gebraucht werden.
  */
 
+import { dateiname } from '@core/platform/pfade';
 import type { OrdnerEintrag } from '@core/projektdatei';
 import type { RechnungsName } from './abrechnung/benennung';
 import { dateinameSicher, datumAusJJMMTT, nameErkennen } from './abrechnung/benennung';
@@ -80,7 +81,7 @@ const MAIL_ENDUNG = /\.(eml|msg)$/i;
 
 const datei = (e: OrdnerEintrag, praefix: string, archive: string[]): Datei => {
   const pfad = praefix ? `${praefix}/${e.pfad}` : e.pfad;
-  return { pfad, name: e.pfad.split('/').pop()!, groesse: e.groesse, geaendert: e.geaendert ?? 0, archiv: imArchiv(e.pfad, archive) };
+  return { pfad, name: dateiname(e.pfad), groesse: e.groesse, geaendert: e.geaendert ?? 0, archiv: imArchiv(e.pfad, archive) };
 };
 
 /** Gewerkeordner „G08 Fenster“ → Kennung und Name */
@@ -156,7 +157,7 @@ export async function projektLesen(fs: AvaDateien, ordner: string, e: AvaEinstel
       const inhalt = eintraege.filter((x) => x.pfad.startsWith(`${name}/`) && !x.ordner).map((x) => ({ ...x, pfad: x.pfad.slice(name.length + 1) }));
       const gw: Gewerk = { kennung: g.kennung, ordner: name, pfad: praefix, name: g.name, lvs: [], auftrag: [], rechnungen: [], korrespondenz: [], sonstige: [] };
       for (const x of inhalt) {
-        if (x.pfad.split('/').pop()!.startsWith('~$')) continue;
+        if (dateiname(x.pfad).startsWith('~$')) continue;
         const d = datei(x, praefix, archive);
         const ordnerDatei = x.pfad.toLowerCase().split('/').slice(0, -1);
         const liegtIn = (o: string[]) => o.length > 0 && o.every((t, i) => ordnerDatei[i] === t);

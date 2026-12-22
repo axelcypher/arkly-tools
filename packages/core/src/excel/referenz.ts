@@ -3,6 +3,7 @@ import type { HinweisArt } from './pruefung';
 import { HINWEISARTEN } from './pruefung';
 import type { Art, Beispiel, PlatzhalterSchema, Sammlung } from './schema';
 import { ARTEN, NUTZBAR, ORTE } from './schema';
+import { colLetter } from './template';
 
 /**
  * Erzeugt die Abschnitte von docs/excel-vorlagen.md aus Kern-Syntax und App-Schema. Die Datei enthält sie zwischen
@@ -19,11 +20,9 @@ function tabelle(kopf: string[], zeilen: string[][]): string {
   return [zeile(kopf), zeile(kopf.map(() => '---')), ...zeilen.map(zeile)].join('\n');
 }
 
-const spalte = (i: number) => String.fromCharCode(65 + i);
-
 function beispielMd(b: Beispiel): string {
   const breite = Math.max(1, ...b.vorlage.map((z) => z.length), ...b.ergebnis.map((z) => z.length));
-  const kopf = ['', ...Array.from({ length: breite }, (_, i) => spalte(i))];
+  const kopf = ['', ...Array.from({ length: breite }, (_, i) => colLetter(i + 1))];
   const vorlage = b.vorlage.map((z, r) => [String(r + 1), ...Array.from({ length: breite }, (_, i) => (z[i] ? `\`${z[i]}\`` : ''))]);
   const ergebnis = b.ergebnis.map((z, r) => [
     String(r + 1),

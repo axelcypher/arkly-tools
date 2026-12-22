@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import ExcelJS from 'exceljs';
+import { writeFormulaResults } from './fill';
 import { evaluateFormula, evaluateSheet } from './formulaEval';
 
 const grid: Record<string, number | string | null> = { C2: 3, C3: 18, C4: null, D4: 21, D7: 6, B1: 'x' };
@@ -41,5 +43,41 @@ describe('Formelrechner', () => {
     expect(r.get('A3')).toBe(30);
     expect(r.has('A4')).toBe(false);
     expect(r.has('A6')).toBe(false);
+  });
+
+  it('rechnet Vorzeichen, Potenz, Rundung und Vergleiche wie Excel', () => {
+    expect(evaluateFormula('-2^2', get)).toBe(4);
+    expect(evaluateFormula('2^3^2', get)).toBe(64);
+    expect(evaluateFormula('2^-1', get)).toBe(0.5);
+    expect(evaluateFormula('ROUND(1.005,2)', get)).toBe(1.01);
+    expect(evaluateFormula('ROUND(-2.5,0)', get)).toBe(-3);
+    expect(Object.is(evaluateFormula('ROUND(-0.4,0)', get), 0)).toBe(true);
+    // Zahl ist nie gleich einem Text, Texte sind größer als Zahlen
+    expect(evaluateFormula('5="5"', get)).toBe(false);
+    expect(evaluateFormula('"a">9', get)).toBe(true);
+    expect(evaluateFormula('ZZ99=""', get)).toBe(true);
+    expect(evaluateFormula('ZZ99=0', get)).toBe(true);
+    expect(evaluateFormula('IF(C2>1,)', get)).toBe(0);
+  });
+
+  it('Texte in einzelnen Zellbezügen zählen in SUM & Co. nicht, Zahlen im Text mit Komma', () => {
+    expect(evaluateFormula('SUM(B1,C2)', get)).toBe(3);
+    expect(evaluateFormula('COUNT(B1,C2,C4)', get)).toBe(1);
+    expect(evaluateFormula('"Fläche "&C2/2&" m²"', get)).toBe('Fläche 1,5 m²');
+    expect(() => evaluateFormula('IF(B1,1,2)', get)).toThrow('#WERT!');
+    expect(() => evaluateFormula('SUM(A1:Z100000)', get)).toThrow('zu groß');
+  });
+
+  it('Export: Datum, formatierter Text und Verweise zählen als Wert, TODAY bleibt offen', () => {
+    const ws = new ExcelJS.Workbook().addWorksheet('Blatt');
+    ws.getCell('A1').value = new Date(Date.UTC(2026, 0, 1));
+    ws.getCell('A2').value = { richText: [{ text: 'Roh' }, { font: { bold: true }, text: 'bau' }] };
+    ws.getCell('B1').value = { formula: 'A1+14' } as never;
+    ws.getCell('B2').value = { formula: 'IF(A2="Rohbau",1,2)' } as never;
+    ws.getCell('B3').value = { formula: 'TODAY()' } as never;
+    writeFormulaResults(ws);
+    expect(ws.getCell('B1').result).toBe(46023 + 14);
+    expect(ws.getCell('B2').result).toBe(1);
+    expect(ws.getCell('B3').result).toBeUndefined();
   });
 });

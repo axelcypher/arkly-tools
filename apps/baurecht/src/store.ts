@@ -28,10 +28,18 @@ export const PLANUNGSRECHT = 'merkmal:Planungsrecht';
 export type Projektquelle =
   /** Projektdatei im Projektordner (Desktop): wird gezielt ersetzt */
   | { art: 'ordner'; root: string; pfad: string; datei: string }
-  /** Datei aus dem Dateidialog (Web): Speichern lädt die geänderte Datei herunter */
+  /** noch ohne Ort: Datei aus dem Dateidialog (Web, Speichern lädt sie herunter) bzw. neues Projekt */
   | { art: 'datei'; name: string; bytes: Uint8Array };
 
 export const heute = () => heuteIso();
+
+/** ungespeicherte Arbeit samt dem Stand der Datei, von dem sie ausgeht (für das Zusammenführen beim Speichern) */
+export interface Zwischenstand extends Pick<Zustand, 'antrag' | 'merkmale' | 'merkmaleDatei' | 'pruefung' | 'pruefungDatei'> {
+  quelle: Projektquelle;
+  project: Project;
+  roh: Record<string, unknown>;
+  zeit: number;
+}
 
 export interface Zustand {
   quelle: Projektquelle | null;
@@ -68,6 +76,10 @@ export interface Zustand {
   ueberstimmen: Record<string, boolean>;
   /** Rückmeldung nach dem Speichern (Kopf, Live-Region): Zeitpunkt und Text */
   gespeichertMeldung: { am: number; text: string } | null;
+  /** Zeitpunkt des Zwischenstands, der beim Start wiederhergestellt wurde – bis zum Speichern, Verwerfen oder Öffnen */
+  wiederhergestellt: number | null;
+  /** geholte Gesetzestexte, die sich nicht ablegen ließen (gelten nur in dieser Sitzung), mit dem ersten Grund */
+  ablageFehler: { anzahl: number; grund: string } | null;
 
   projektSetzen: (q: Projektquelle, project: Project, roh: Record<string, unknown>) => void;
   /**
@@ -77,6 +89,8 @@ export interface Zustand {
   /** `project`: das Projekt, frisch aus der gespeicherten Datei gelesen (Projektordner) */
   gespeichert: (roh: Record<string, unknown>, quelle?: Projektquelle, seit?: { pruefung: BaurechtPruefung; merkmale: Record<string, string> }, project?: Project) => void;
   schliessen: () => void;
+  /** ungespeicherte Arbeit aus dem Zwischenstand übernehmen */
+  wiederherstellen: (z: Zwischenstand) => void;
   antragWaehlen: (antrag: string) => void;
   merkmalSetzen: (name: string, wert: string) => void;
   /** Planungsrecht gilt unverändert auch am jetzigen Ort (nach einem Adresswechsel) */
@@ -126,12 +140,14 @@ export interface Zustand {
 const kopie = <T>(x: T): T => structuredClone(x);
 
 /** Auswahl, Sprungziele und Aufgeklapptes gehören zu einem Projekt und Antrag – beim Wechsel neu */
-const ANSICHT_LEER = { auswahl: null, zusammenhang: null, fokus: null, merkmaleAuf: null, vorfragenAuf: {}, vorfragenUnklar: {}, vorfragenStill: [], ueberstimmen: {} } satisfies Partial<Zustand>;
+const ANSICHT_LEER = { auswahl: null, zusammenhang: null, fokus: null, merkmaleAuf: null, vorfragenAuf: {}, vorfragenUnklar: {}, vorfragenStill: [], ueberstimmen: {}, wiederhergestellt: null } satisfies Partial<Zustand>;
 
 function antraegeAus(roh: Record<string, unknown>): string[] {
   const f = (roh.formulare ?? (roh.erweiterungen as Record<string, unknown> | undefined)?.formulare) as { antraege?: Record<string, unknown> } | undefined;
   return Object.keys(f?.antraege ?? {}).sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
 }
+
+const mitAntrag = (antraege: string[], antrag: string) => (antraege.includes(antrag) ? antraege : [...antraege, antrag]);
 
 export const useBaurecht = create<Zustand>((set, get) => ({
   quelle: null,
@@ -157,6 +173,8 @@ export const useBaurecht = create<Zustand>((set, get) => ({
   vorfragenStill: [],
   ueberstimmen: {},
   gespeichertMeldung: null,
+  wiederhergestellt: null,
+  ablageFehler: null,
   ansage: '',
   // derselbe Text noch einmal: unsichtbar verändert, damit der Screenreader ihn erneut vorliest
   ansagen: (text) => set((s) => ({ ansage: s.ansage === text ? `${text}\u200b` : text })),
@@ -166,7 +184,7 @@ export const useBaurecht = create<Zustand>((set, get) => ({
     const antraege = antraegeAus(roh);
     const merkmale = merkmaleAusRoh(roh, antrag);
     const pruefung = baurechtAusRoh(roh).pruefungen[antrag] ?? leerePruefung();
-    set({ quelle, project, roh, antrag, antraege: antraege.includes(antrag) ? antraege : [...antraege, antrag], merkmale, merkmaleDatei: { ...merkmale }, pruefung: kopie(pruefung), pruefungDatei: kopie(pruefung), ...ANSICHT_LEER });
+    set({ quelle, project, roh, antrag, antraege: mitAntrag(antraege, antrag), merkmale, merkmaleDatei: { ...merkmale }, pruefung: kopie(pruefung), pruefungDatei: kopie(pruefung), ...ANSICHT_LEER });
   },
   gespeichert: (roh, quelle, seit, project) => {
     const s = get();
@@ -203,9 +221,10 @@ export const useBaurecht = create<Zustand>((set, get) => ({
     }
     // das Projekt neu aus der Datei, wenn sie frisch gelesen wurde – sonst blieben Änderungen anderer Apps (Adresse,
     // Koordinaten) für die Ortsbindung unsichtbar
-    set({ roh, quelle: quelle ?? s.quelle, merkmale, merkmaleDatei, pruefung, pruefungDatei: kopie(pruefungDatei), ...(project ? { project } : {}) });
+    set({ roh, quelle: quelle ?? s.quelle, merkmale, merkmaleDatei, pruefung, pruefungDatei: kopie(pruefungDatei), wiederhergestellt: null, ...(project ? { project } : {}) });
   },
   schliessen: () => set({ quelle: null, project: null, roh: null, antrag: 'Projekt', antraege: [], merkmale: {}, merkmaleDatei: {}, pruefung: leerePruefung(), pruefungDatei: leerePruefung(), ...ANSICHT_LEER }),
+  wiederherstellen: ({ zeit, ...z }) => set({ ...z, antraege: mitAntrag(antraegeAus(z.roh), z.antrag), ...ANSICHT_LEER, wiederhergestellt: zeit }),
   antragWaehlen: (antrag) => {
     const roh = get().roh;
     if (!roh) return;

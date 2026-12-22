@@ -16,7 +16,7 @@ describe('Formeln nachrechnen', () => {
   it('verschiebt geteilte Formeln nur in relativen Bezügen', () => {
     expect(formelVerschieben('B10+1', 1, 0)).toBe('B11+1');
     expect(formelVerschieben('$B$10+B$10+$B10', 2, 1)).toBe('$B$10+C$10+$B12');
-    expect(formelVerschieben("'G 8'!E15+\"A1\"", 3, 0)).toBe("'G 8'!E18+\"A1\"");
+    expect(formelVerschieben('\'G 8\'!E15+"A1"', 3, 0)).toBe('\'G 8\'!E18+"A1"');
     expect(formelVerschieben('SUM(D16:D25)', 15, 0)).toBe('SUM(D31:D40)');
   });
 
@@ -70,6 +70,44 @@ describe('Formeln nachrechnen', () => {
   });
 });
 
+describe('SUMIF und IFERROR', () => {
+  const blatt = (zellen: Record<string, string | number | null | { f: string }>) =>
+    new Map([['A', new Map(Object.entries(zellen).map(([k, v]) => [k, v !== null && typeof v === 'object' ? { wert: null, formel: v.f } : { wert: v, formel: null }]))]]);
+
+  it('SUMIF ordnet ganze Spalten zeilenweise zu, auch mit Lücken; Platzhalter und Zahlkriterien', () => {
+    const e = mappeBerechnen(
+      blatt({
+        '1:1': 'Gewerk',
+        '2:1': 'Rohbau',
+        '4:1': 'Dach',
+        '5:1': 'Rohbau Keller',
+        '1:2': 'Betrag',
+        '2:2': 100,
+        '3:2': 999, // Zeile ohne Gewerk: verschöbe sonst alle folgenden
+        '4:2': 20,
+        '5:2': 5,
+        '1:4': { f: 'SUMIF(A:A,"Rohbau",B:B)' },
+        '2:4': { f: 'SUMIF(A:A,"Rohbau*",B:B)' },
+        '3:4': { f: 'SUMIF(A2:A5,"Dach",B2)' },
+        '4:4': { f: 'SUMIF(B:B,">20")' },
+        '5:4': { f: 'SUMIF(A1:A5,"<>Rohbau",B1:B5)' },
+      }),
+    ).get('A')!;
+    expect(e.get('1:4')).toBe(100);
+    expect(e.get('2:4')).toBe(105);
+    expect(e.get('3:4')).toBe(20);
+    expect(e.get('4:4')).toBe(1099);
+    expect(e.get('5:4')).toBe(1024);
+  });
+
+  it('IFERROR fängt den Fehler einer Zelle auch beim zweiten Bezug', () => {
+    const e = mappeBerechnen(blatt({ '1:1': { f: '1/0' }, '2:1': { f: 'IFERROR(A1,0)' }, '3:1': { f: 'IFERROR(A1,"–")' } })).get('A')!;
+    expect(e.has('1:1')).toBe(false);
+    expect(e.get('2:1')).toBe(0);
+    expect(e.get('3:1')).toBe('–');
+  });
+});
+
 describe('Zellen mit Typ schreiben', () => {
   it('schreibt Datum, Zahl und Text, frischt Summen auf und bewahrt den Stil', async () => {
     const bytes = await mappe((wb) => {
@@ -84,15 +122,20 @@ describe('Zellen mit Typ schreiben', () => {
       ws.getCell('D3').numFmt = '#,##0.00';
       ws.getCell('D10').value = { formula: 'SUM(D2:D9)', result: 100 };
       const g = wb.addWorksheet('G 8');
-      g.getCell('E15').value = { formula: "Liste!D10*2", result: 200 };
+      g.getCell('E15').value = { formula: 'Liste!D10*2', result: 200 };
     });
     const neu = xlsxAendern(
       bytes,
-      new Map([[0, new Map<string, string | ZellInhalt>([
-        ['C3', { datum: '2025-10-27' }],
-        ['D3', { zahl: 5418.8 }],
-        ['E3', { text: 'Musterbau, AB2' }],
-      ])]]),
+      new Map([
+        [
+          0,
+          new Map<string, string | ZellInhalt>([
+            ['C3', { datum: '2025-10-27' }],
+            ['D3', { zahl: 5418.8 }],
+            ['E3', { text: 'Musterbau, AB2' }],
+          ]),
+        ],
+      ]),
       { ergebnisseAuffrischen: true },
     );
     const m = xlsxLesen(neu);
@@ -111,7 +154,8 @@ describe('Zellen mit Typ schreiben', () => {
 
   it('Wahrheitswerte von Formeln stehen mit ihrem Typ in der Datei (sonst zeigt Excel 1 statt WAHR)', () => {
     const blatt = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="B1"><v>1</v></c></row><row r="2"><c r="B2" t="b"><f t="shared" ref="B2:B3" si="0">B1&gt;0</f><v>1</v></c></row><row r="3"><c r="B3" t="b"><f t="shared" si="0"/><v>1</v></c></row></sheetData></worksheet>`;
-    const xml = (o?: { ergebnisseAuffrischen: boolean }) => strFromU8(unzipSync(xlsxAendern(minimaleMappe(blatt), new Map([[0, new Map<string, string | ZellInhalt>([['B2', { formel: 'B1>5' }]])]]), o))['xl/worksheets/sheet1.xml']);
+    const xml = (o?: { ergebnisseAuffrischen: boolean }) =>
+      strFromU8(unzipSync(xlsxAendern(minimaleMappe(blatt), new Map([[0, new Map<string, string | ZellInhalt>([['B2', { formel: 'B1>5' }]])]]), o))['xl/worksheets/sheet1.xml']);
     expect(xml({ ergebnisseAuffrischen: true })).toContain('<c r="B2" t="b"><f>B1&gt;5</f><v>0</v></c>');
     // ausgeschriebene geteilte Formel ohne Nachrechnen: das bisherige Ergebnis bleibt WAHR
     expect(xml()).toContain('<c r="B3" t="b"><f>B2&gt;0</f><v>1</v></c>');

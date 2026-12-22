@@ -5,9 +5,9 @@
  * Dokument ersetzt – Formatierung, Kopf- und Fußzeilen, Bilder, Felder bleiben unverändert.
  */
 
-import type { XmlElement } from './xml';
-import { alleKinder, ersetzen, kind, verschluesseln, wurzelVon, xmlLesen } from './xml';
-import { archivLesen, archivSchreiben, beziehungen, teilText, textTeil } from './zip';
+import type { XmlElement } from '@core/dokumente/xml';
+import { alleKinder, ersetzen, kind, verschluesseln, wurzelVon, xmlLesen } from '@core/dokumente/xml';
+import { archivLesen, archivSchreiben, beziehungen, teilText, textTeil } from '@core/dokumente/zip';
 
 export interface Lauf {
   /** Nummer des Textstücks (w:t) im Dokument – zum Bearbeiten; null bei Tab, Umbruch, Bild */

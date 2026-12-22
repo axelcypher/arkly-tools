@@ -1,40 +1,8 @@
 /* NUMIO (Grund-Styles: @core/ui/base.css) */
 
-/* Hauptbereich: Meldungen oben, darunter die Fläche mit den Karten (docs/design.md „Fläche und Karten“) */
-.ko-main {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  background: var(--bg);
-}
-/* Leisten über der Fläche (Zwischenstand, IFC-Bericht): Farben aus .meldung, hier nur Lage und Innenabstand */
-.ko-bericht {
-  flex: none;
-  margin: var(--spalt) var(--spalt) 0;
-  padding: var(--s2) var(--s3);
-}
-.ko-bericht ul {
-  margin: var(--s1) 0 var(--s2);
-  padding-left: 18px;
-}
-/* IFC-Bericht: nur Warnzeilen hervorgehoben */
-.ko-bericht li.warnung {
-  color: var(--warn-text, var(--text));
-  font-weight: 600;
-}
-.ko-bericht p {
-  margin: 0 0 var(--s2);
-}
 .ko-hint {
   margin: 0 0 var(--s2);
 }
-.toggle.block {
-  display: flex;
-  margin: var(--s1) 0 var(--s2);
-}
-
 /* Tabellen: gemeinsame Zahlentabelle .summary-table (base.css); hier nur, was NUMIO zusätzlich braucht */
 .summary-table td.ko-menge {
   width: 96px;
@@ -49,16 +17,16 @@
   border-color: var(--accent);
 }
 .summary-table tr.festgelegt td:first-child strong {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .ko-fest {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .summary-table td.ko-einheit {
   white-space: nowrap;
 }
 .ko-zurueck {
-  margin-left: 4px;
+  margin-left: var(--s1);
   min-width: 24px;
   min-height: 24px;
 }
@@ -72,10 +40,7 @@
 }
 
 /* Positionen */
-/* Beträge und Spannen bleiben einzeilig, die Tabelle rollt in der Karte */
-.ko-pos td.num {
-  white-space: nowrap;
-}
+/* die Tabelle rollt in der Karte */
 .ko-pos {
   min-width: 860px;
 }
@@ -105,16 +70,16 @@
 }
 .ko-pos .warning {
   display: inline-block;
-  padding: 0 5px;
+  padding: 0 var(--s1);
   margin-top: 2px;
   white-space: normal;
 }
 .ko-basis {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--s1);
   margin-top: 3px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -133,7 +98,7 @@
   padding-right: 0;
 }
 .summary-table tr.ko-kg2 td.ko-kgname {
-  padding-left: 16px;
+  padding-left: var(--s4);
 }
 .summary-table td.mehr {
   color: var(--danger);
@@ -141,18 +106,10 @@
 .summary-table td.weniger {
   color: var(--ok-text);
 }
-.ko-hinweise {
-  padding-left: 18px;
-  margin: 0 0 8px;
-  font-size: 12px;
-}
-.ko-hinweise li {
-  margin-bottom: 4px;
-}
 .ko-stand-neu {
   display: flex;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
 }
 
 /* ---------- Mengen prüfen ---------- */
@@ -162,13 +119,6 @@
   .mv-liste .mv-menge-name {
     display: none;
   }
-}
-.mv-liste tbody tr {
-  cursor: pointer;
-}
-/* Überfahren tönt nur nicht gewählte Mengen – die gewählte behält die Auswahl aus core (tr.selected) */
-.mv-liste tbody tr:not(.selected):hover td {
-  background: var(--hover);
 }
 /* je Menge eine Zeile: Kürzel und Name | Wert; mit Handwert oder geänderter Auswahl eine zweite Zeile darunter */
 .mv-liste table,
@@ -192,7 +142,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 6px;
+  gap: 2px var(--s1);
 }
 .summary-table td.mv-menge-zusatz {
   padding-top: 0;
@@ -215,13 +165,13 @@
   cursor: pointer;
 }
 .mv-menge-knopf:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--fokus);
   outline-offset: 2px;
 }
 .mv-handwert {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--s2);
 }
 .mv-handwert span {
   flex: 1;
@@ -266,28 +216,15 @@
 .mv-auswahl {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
 }
 .mv-auswahl span {
   margin-right: auto;
 }
-/* Legende in der Fußzeile der Karte: ohne Außenabstand; bricht sie um, behalten die Zeilen Luft zum Rand */
+/* Legende (.legende aus base.css) in der Fußzeile der Karte: bricht sie um, behalten die Zeilen Luft zum Rand */
 .mv-legende {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s1) var(--s4);
-  margin: 0;
   padding: var(--s1) 0;
-}
-.mv-legende i {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  margin-right: var(--s1);
-  vertical-align: -2px;
-  border: 1px solid var(--muted);
-  border-radius: 2px;
 }
 /* Muster auf dem Grund des Bildes: in den Grundrissen gehören sie zur Zeichenfläche (.canvas, dort hell) */
 .mv-legende i.zaehlt {
@@ -306,14 +243,14 @@
   background: var(--panel);
 }
 .mp-hilfe {
-  margin: 6px 0 0;
+  margin: var(--s2) 0 0;
 }
 
 /* Grundrisse je Geschoss */
 .mp-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 10px;
+  gap: var(--s2);
 }
 .mp-geschoss {
   margin: 0;
@@ -324,9 +261,9 @@
 .mp-geschoss figcaption {
   display: flex;
   justify-content: space-between;
-  gap: 8px;
-  padding: 4px 8px;
-  font-size: 12px;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
+  font-size: var(--fs-s);
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
@@ -406,6 +343,7 @@
   stroke-dasharray: none;
 }
 .mp-teil:focus-visible path {
+  stroke: var(--fokus);
   stroke-width: 3.2;
 }
 .mp-wert {
@@ -432,49 +370,18 @@
   border-radius: var(--radius-s);
   overflow: hidden;
 }
-.m3d-canvas {
-  position: absolute;
-  inset: 0;
-}
-.m3d-canvas canvas {
-  display: block;
-}
-.m3d-controls {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  background: var(--overlay-bg);
-  border: 1px solid var(--border);
-  /* enthält den Knopf „Alles“ (--radius-s): dieselbe Stufe wie .m3d, sonst rundete der Knopf stärker als sein Kasten */
-  border-radius: var(--radius-s);
-  font-size: 12px;
-}
-.m3d-hilfe {
-  position: absolute;
-  left: 8px;
-  bottom: 6px;
-  margin: 0;
-  right: 8px;
-  width: fit-content;
-  padding: 2px 6px;
-  background: var(--overlay-bg);
-  border-radius: var(--radius-xs);
-}
 /* Teil unter dem Mauszeiger: Bezeichnung und Wert */
 .m3d-etikett {
   position: absolute;
-  top: 44px;
-  left: 8px;
-  max-width: calc(100% - 16px);
-  padding: 4px 8px;
+  top: var(--s2);
+  left: var(--s2);
+  /* die Bedienleiste steht rechts oben */
+  max-width: 45%;
+  padding: var(--s1) var(--s2);
   background: var(--overlay-bg);
   border: 1px solid var(--sel);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-s);
   pointer-events: none;
 }
 
@@ -484,9 +391,6 @@
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
-}
-.ko-katalog tbody tr {
-  cursor: pointer;
 }
 .ko-katalog thead th {
   position: sticky;
@@ -512,35 +416,9 @@
   margin: 0;
 }
 .ko-report .report-keyfigures {
-  margin: 8px 0 0;
+  margin: var(--s2) 0 0;
 }
-.ko-report-hinweise {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-}
-.ko-report-unterschrift {
-  display: flex;
-  gap: 48px;
-  margin-top: 36px;
-  font-size: 11px;
-  color: var(--muted);
-}
-.ko-report-unterschrift div {
-  flex: 1;
-  max-width: 260px;
-}
-.ko-report-unterschrift span {
-  display: block;
-  border-bottom: 1px solid var(--text);
-  height: 28px;
-  margin-bottom: 4px;
-}
-
 @media print {
-  @page {
-    size: A4 portrait;
-  }
   .ko-report h2 {
     break-after: avoid;
   }
@@ -552,17 +430,17 @@
 /* Kennwertkatalog: Suche, Dateiformat, Auswahlhinweis */
 .ko-katalog-suche {
   width: 100%;
-  margin: 0 0 6px;
+  margin: 0 0 var(--s2);
 }
 .ko-format {
-  margin: 0 0 8px;
+  margin: 0 0 var(--s2);
 }
 .ko-format summary {
   cursor: pointer;
   color: var(--muted);
 }
 .ko-format code {
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .dialog-buttons .ko-katalog-info {
   margin-right: auto;

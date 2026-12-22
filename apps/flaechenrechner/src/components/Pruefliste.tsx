@@ -6,7 +6,7 @@ import type { Project } from '@core/model';
 import { useEditor } from '../store/store';
 import { useKatalog } from '../core/katalog';
 import { fehlendeAngaben } from '../core/bericht';
-import { anzahl } from '../core/text';
+import { anzahl } from '@core/format';
 
 /** Eintrag der Anzeige: eine Meldung oder mehrere gleichartige eines Geschosses zusammengefasst */
 export interface PruefZeile {
@@ -88,7 +88,7 @@ export function Pruefliste() {
   return (
     <div className="pruefliste">
       <button className={`small pruef-knopf ${warnungen ? 'pruef-warnung' : zeilen.length ? 'pruef-hinweis' : 'pruef-ok'}`} onClick={() => setOffen(!offen)} aria-expanded={offen}>
-        <span className="ampel" aria-hidden />
+        <span className={`statuspunkt ${warnungen ? 'fehler' : zeilen.length ? 'warnung' : 'ok'}`} aria-hidden />
         {zeilen.length ? `Prüfen: ${teile.join(', ')}` : 'Prüfen: keine Auffälligkeiten'}
         {zeilen.length > 0 && <Symbol name={offen ? 'pfeilUnten' : 'pfeilRechts'} />}
       </button>

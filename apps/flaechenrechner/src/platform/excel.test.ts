@@ -4,7 +4,8 @@ import { computeProject } from '@core/calc';
 import { rectPoints } from '@core/geometry';
 import { createOutline, createProject, createRoom, createStorey } from '@core/model';
 import { defaultDach } from '@core/roof';
-import { buildSampleTemplate, exportDefault, exportWithTemplate } from './excel';
+import { buildSampleTemplate, exportDefault } from './excel';
+import { exportWithTemplate } from './__fixtures__/vorlage';
 
 function project() {
   const p = createProject('Sanierung EFH Beispiel');
@@ -228,7 +229,7 @@ describe('Excel-Export mit Vorlage', () => {
 
   it('erzeugt das Standardlayout inkl. BRI-Rechenweg', async () => {
     const p = project();
-    const wb = await load(await exportDefault(p, computeProject(p)));
+    const wb = await load(await exportDefault(p));
     expect(wb.worksheets.map((w) => w.name)).toEqual(['DIN 277', 'BGF-Teilflächen', 'NRF Nutzungsgruppen', 'Rechenweg Räume', 'Raumliste', 'Wohnflächen', 'BRI-Rechenweg']);
     // Rechenweg je Raum mit Formeln (F-13)
     const rw = wb.getWorksheet('Rechenweg Räume')!;

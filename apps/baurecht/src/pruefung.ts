@@ -310,6 +310,9 @@ export async function texteLaden(module: Modul[], stichtag: string, o: { aktuali
   const normen = module.flatMap((m) => Object.entries(m.normen).map(([norm, def]) => ({ key: `${m.id}/${norm}`, norm: { id: `${m.id}/${norm}`, kurz: def.kurz, titel: def.titel, quelle: def.quelle } })));
   const offen = new Set(normen.filter((n) => n.norm.quelle.art !== 'verweis').map((n) => n.key));
   st.laedtSetzen([...offen]);
+  useBaurecht.setState({ ablageFehler: null });
+  // je Lauf neu: ließ sich etwas nicht ablegen, steht es in der Kopfleiste (die Texte gelten trotzdem)
+  let nichtAbgelegt = 0;
   const schlange = [...normen];
   // eingetroffen, aber noch nicht im Store; ein überholter Lauf schreibt nichts mehr
   let neu: Record<string, TextStand> = {};
@@ -338,6 +341,7 @@ export async function texteLaden(module: Modul[], stichtag: string, o: { aktuali
         const r = await rs(st.paket).fuer(n.norm, stichtag, { aktualisieren: o.aktualisieren, offline: !isTauri(), regelStand });
         if (r.ablageFehler) log.warn('Gesetzestext nicht abgelegt – gilt nur in dieser Sitzung', { norm: n.key, fehler: r.ablageFehler });
         if (nr !== lauf) return;
+        if (r.ablageFehler) useBaurecht.setState({ ablageFehler: { anzahl: ++nichtAbgelegt, grund: useBaurecht.getState().ablageFehler?.grund ?? r.ablageFehler } });
         eingetroffen(n.key, { fassung: r.fassung, ...(r.vorige ? { vorige: r.vorige } : {}), ...(r.fehler ? { fehler: r.fehler } : {}), ...(r.kuenftige ? { kuenftige: r.kuenftige } : {}), ...(r.geprueft ? { geprueft: r.geprueft } : {}), ...(r.ueberholtAb ? { ueberholtAb: r.ueberholtAb } : {}), stichtag });
       } catch (e) {
         log.warn('Text nicht geholt', { norm: n.key, fehler: String(e) });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { computeProject } from '@core/calc';
-import { fmt2 } from '@core/format';
+import { anzahl, fmt2 } from '@core/format';
 import type { IfcExtract } from '@core/ifcData';
 import type { IfcImportOptions } from '@core/ifcImport';
 import { buildFromIfc } from '@core/ifcImport';
@@ -15,7 +15,6 @@ import { NumberField } from '@core/ui/fields';
 import { logger } from '@core/platform/log';
 import { verwerfenOk } from './Toolbar';
 import { Modal } from '@core/ui/Dialog';
-import { anzahl } from '../core/text';
 
 const log = logger('ifc');
 
@@ -88,9 +87,7 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
       if (opts.modus === 'aktualisieren') {
         // Abgleich über die IFC-GlobalIds: Änderungen von Hand bleiben, das Modell wird ersetzt
         const a = ifcAbgleichen(st.project, r, { raeume: opts.rooms, umrisse: opts.outlines, modelle: opts.roof, lageplan: true, plaene: !!opts.planSchnitthoehe, wohnflaeche: opts.wohnflaeche });
-        st.update(() => {
-          return original.current ? ifcDateiErsetzen(a.project, file, original.current) : a.project;
-        });
+        st.update(() => (original.current ? ifcDateiErsetzen(a.project, file, original.current) : a.project), 'IFC aktualisieren');
         st.setIfcModel(ifcReference(x, file));
         log.info('IFC abgeglichen', { datei: file, ...a.zaehler });
         setStep({ kind: 'done', report: [...a.bericht, ...r.report.filter((z) => !/übernommen\.$/.test(z))] });
@@ -108,7 +105,7 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
         st.update((p) => {
           const next = ifcHinzufuegen(p, r);
           return original.current ? addDatei(next, file, 'ifc', original.current).project : next;
-        });
+        }, 'IFC hinzufügen');
       }
       st.setIfcModel(ifcReference(x, file));
       const res = computeProject(useEditor.getState().project);

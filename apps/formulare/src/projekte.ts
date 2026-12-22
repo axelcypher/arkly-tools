@@ -7,9 +7,9 @@
 import { fassungAus, gleicheFassung } from '@core/fassung';
 import type { Kuerzel } from '@core/namensschema';
 import type { Dateisystem, Eintrag } from './dateisystem';
-import { verbinde } from './dateisystem';
 import { cp1252Lesen, iniLesen } from './forma/cp1252';
 import { sperrPfad } from './forma/sperre';
+import { verbinde } from '@core/platform/pfade';
 
 export interface Projekt {
   /** Projektordner, in dem das Projekt liegt */

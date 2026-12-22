@@ -5,10 +5,12 @@ import { versiegelungInfo } from '@core/lageplan';
 import type { Project } from '@core/model';
 import { storeyElevations } from '@core/model';
 import { useTheme } from '@core/platform/theme';
+import { Ansicht3D, Legende } from '@core/ui/Ansicht3D';
 import { disposeGroup, facesToGeometry, fitCamera, outlineFaces, prismaGeometrie, unterbauKoerper } from '@core/ui/three3d';
 import type { Nachweis } from '../massNutzung';
 import { flaechenDerVariante } from '../massNutzung';
 import { flaechenStufen, STUFE_M } from '../flaechen3d';
+import { GELAENDE, GELAENDE_MITTEL, KEIN_VOLLGESCHOSS, VOLLGESCHOSS } from '../planFarben';
 import { useGrz } from '../store';
 
 /**
@@ -90,6 +92,8 @@ export default function Gelaende3D({ project, n }: { project: Project; n: Nachwe
       ro.disconnect();
       controls.dispose();
       disposeGroup(content);
+      // WebGL-Kontext sofort freigeben (der Browser erlaubt nur wenige gleichzeitig)
+      renderer.forceContextLoss();
       renderer.dispose();
       renderer.domElement.remove();
       three.current = null;
@@ -113,7 +117,7 @@ export default function Gelaende3D({ project, n }: { project: Project; n: Nachwe
       project.storeys.forEach((st, i) => {
         const g = vg.get(st.id);
         if (!g) return;
-        const farbe = g.vollgeschoss ? 0x2e9d58 : 0x8a8f99;
+        const farbe = g.vollgeschoss ? VOLLGESCHOSS : KEIN_VOLLGESCHOSS;
         for (const s of st.shapes) {
           if (s.kind !== 'outline' || s.points.length < 3) continue;
           const geo = facesToGeometry(outlineFaces(s, project, elev[i], st.hoehe, st), elev[i]);
@@ -156,7 +160,7 @@ export default function Gelaende3D({ project, n }: { project: Project; n: Nachwe
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.computeVertexNormals();
-      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x9cbf7a, side: THREE.DoubleSide, transparent: true, opacity: 0.75, roughness: 1 }));
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: GELAENDE, side: THREE.DoubleSide, transparent: true, opacity: 0.75, roughness: 1 }));
       mesh.renderOrder = 1;
       t.content.add(mesh);
     }
@@ -196,9 +200,9 @@ export default function Gelaende3D({ project, n }: { project: Project; n: Nachwe
         const geo = new THREE.PlaneGeometry(s, s);
         geo.rotateX(-Math.PI / 2);
         geo.translate(center.x, h, center.z);
-        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x2a5bd7, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false }));
+        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: GELAENDE_MITTEL, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false }));
         t.content.add(mesh);
-        const rand = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0x2a5bd7, transparent: true, opacity: 0.4 }));
+        const rand = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: GELAENDE_MITTEL, transparent: true, opacity: 0.4 }));
         t.content.add(rand);
       }
     }
@@ -211,56 +215,42 @@ export default function Gelaende3D({ project, n }: { project: Project; n: Nachwe
     t.neu();
   }, [project, n, ebene, gebaeude, selectedIds]);
 
-  if (fehler) {
-    return (
-      <div className="grz-3d">
-        <p className="muted grz-3d-fehler">3D-Ansicht nicht verfügbar: Dieser Rechner bzw. Browser unterstützt WebGL nicht ({fehler}). Der Nachweis ist davon nicht betroffen.</p>
-      </div>
-    );
-  }
+  const einpassen = () => {
+    const t = three.current;
+    if (!t) return;
+    const box = new THREE.Box3().setFromObject(t.content);
+    if (!box.isEmpty()) fitCamera(t.camera, t.controls, box);
+    t.neu();
+  };
 
   return (
-    <div className="grz-3d">
-      <div ref={hostRef} className="grz-3d-canvas" />
-      <div className="canvas-controls grz-3d-controls">
-        <label className="toggle">
-          <input type="checkbox" checked={gebaeude} onChange={(e) => setGebaeude(e.target.checked)} />
-          Gebäude
-        </label>
-        <label className="toggle" title="gemittelte Geländeoberfläche entlang der Außenwände je Geschoss – Bezug für „Deckenoberkante im Mittel über Gelände“">
-          <input type="checkbox" checked={ebene} onChange={(e) => setEbene(e.target.checked)} />
-          Gelände im Mittel
-        </label>
-        <button
-          className="small"
-          title="Ansicht auf Gebäude und Gelände einpassen"
-          onClick={() => {
-            const t = three.current;
-            if (!t) return;
-            const box = new THREE.Box3().setFromObject(t.content);
-            if (!box.isEmpty()) fitCamera(t.camera, t.controls, box);
-            t.neu();
-          }}
-        >
-          Einpassen
-        </button>
-      </div>
-      <div className="grz-3d-legende small-text">
-        <span>
-          <i style={{ background: '#2e9d58' }} /> Vollgeschoss
-        </span>
-        <span>
-          <i style={{ background: '#8a8f99' }} /> kein Vollgeschoss
-        </span>
-        {project.gelaendeModell && (
-          <span>
-            <i style={{ background: '#9cbf7a' }} /> Gelände (IFC)
-          </span>
-        )}
-        <span>
-          <i style={{ background: 'rgba(42, 91, 215, 0.35)' }} /> Gelände im Mittel
-        </span>
-      </div>
-    </div>
+    <Ansicht3D
+      flaeche={hostRef}
+      name="3D-Ansicht von Gebäude, Gelände und Lageplan-Flächen"
+      onEinpassen={einpassen}
+      fehler={fehler ? `3D-Ansicht nicht verfügbar: Dieser Rechner bzw. Browser unterstützt WebGL nicht (${fehler}). Der Nachweis ist davon nicht betroffen.` : null}
+      steuerung={
+        <>
+          <label className="toggle">
+            <input type="checkbox" checked={gebaeude} onChange={(e) => setGebaeude(e.target.checked)} />
+            Gebäude
+          </label>
+          <label className="toggle" title="gemittelte Geländeoberfläche entlang der Außenwände je Geschoss – Bezug für „Deckenoberkante im Mittel über Gelände“">
+            <input type="checkbox" checked={ebene} onChange={(e) => setEbene(e.target.checked)} />
+            Gelände im Mittel
+          </label>
+        </>
+      }
+      legende={
+        <Legende
+          eintraege={[
+            { farbe: VOLLGESCHOSS, text: 'Vollgeschoss' },
+            { farbe: KEIN_VOLLGESCHOSS, text: 'kein Vollgeschoss' },
+            ...(project.gelaendeModell ? [{ farbe: GELAENDE, text: 'Gelände (IFC)' }] : []),
+            { farbe: `color-mix(in srgb, ${GELAENDE_MITTEL} 35%, transparent)`, text: 'Gelände im Mittel' },
+          ]}
+        />
+      }
+    />
   );
 }

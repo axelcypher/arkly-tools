@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rectPoints } from '@core/geometry';
 import { createOutline, createProject, createRoom } from '@core/model';
-import { mapShape, projektLeer, useEditor, zwischenstandUebernehmen } from './store';
+import { mapShape, projektLeer, useEditor } from './store';
 
 function laden() {
   const p = createProject('Test');
@@ -334,23 +334,5 @@ describe('Zwischenstand nach Neustart', () => {
     expect(projektLeer(leer)).toBe(true);
     useEditor.getState().wiederherstellen(leer, null, null);
     expect(useEditor.getState().dirty).toBe(false);
-  });
-
-  it('wird nicht übernommen, wenn inzwischen ein Projekt geöffnet wurde', () => {
-    const { p } = laden();
-    const vorher = useEditor.getState().project;
-    const anderes = createProject('Anderes');
-    expect(zwischenstandUebernehmen({ project: anderes, basis: null })).toBe(false);
-    expect(useEditor.getState().project).toBe(vorher);
-    expect(useEditor.getState().project.name).toBe(p.name);
-  });
-
-  it('beim Start übernommen und als ungespeichert markiert', () => {
-    useEditor.setState({ dokument: 0, past: [], dirty: false });
-    const p = createProject('Zwischenstand');
-    p.storeys[0].shapes.push(createRoom(rectPoints({ x: 0, y: 0 }, { x: 3, y: 3 }), '1', 'Wohnen'));
-    expect(zwischenstandUebernehmen({ project: JSON.parse(JSON.stringify(p)), basis: null, datei: null })).toBe(true);
-    expect(useEditor.getState().project.name).toBe('Zwischenstand');
-    expect(useEditor.getState().dirty).toBe(true);
   });
 });

@@ -17,6 +17,13 @@ async function extract(file: string): Promise<IfcExtract> {
   return extractIfc(api, W as never, new Uint8Array(fs.readFileSync(file)));
 }
 
+/** Testhaus mit geändertem Inhalt */
+async function extractText(aendern: (text: string) => string): Promise<IfcExtract> {
+  const api = new W.IfcAPI();
+  await api.Init();
+  return extractIfc(api, W as never, new TextEncoder().encode(aendern(fs.readFileSync(FIXTURE, 'utf8'))));
+}
+
 describe('IFC-Import (Testhaus, Millimeter)', () => {
   let x: IfcExtract;
   beforeAll(async () => {
@@ -65,6 +72,47 @@ describe('IFC-Import (Testhaus, Millimeter)', () => {
     expect(og.kind === 'outline' && og.dach?.traufhoehe).toBeCloseTo(3.3, 2);
     expect(computeProject(p).storeys[1].bri.total).toBeCloseTo(264, 1);
     expect(r.report.some((z) => z.includes('Flachdach'))).toBe(true);
+  });
+});
+
+describe('IFC-Import: georeferenzierte Modelle und Einheiten', () => {
+  /** Gebäude an UTM-Koordinaten setzen (Rechtswert 372 345,678 m, Hochwert 5 654 321,234 m) */
+  const utm = (t: string) =>
+    t.replace('#31= IFCLOCALPLACEMENT($,#21);', '#31= IFCLOCALPLACEMENT($,#9001);\n#9001= IFCAXIS2PLACEMENT3D(#9002,$,$);\n#9002= IFCCARTESIANPOINT((372345678.,5654321234.,0.));');
+
+  it('UTM-Koordinaten: Maße bleiben auf den Millimeter erhalten, der Versatz wird gemerkt', async () => {
+    const nah = await extractText((t) => t);
+    const fern = await extractText(utm);
+    expect(fern.offset.x).toBe(372345);
+    expect(Math.abs(fern.offset.y)).toBeGreaterThan(5_654_300);
+    // gleiche Geometrie, nur verschoben (x um 0,678 m, y um einen festen Betrag)
+    const d = (k: number) => fern.elements.flatMap((e, i) => [...e.tris].map((v, j) => (j % 3 === k ? v - nah.elements[i].tris[j] : null)).filter((v) => v !== null));
+    for (const k of [0, 1, 2]) {
+      const werte = d(k);
+      const [min, max] = werte.reduce(([a, b], v) => [Math.min(a, v), Math.max(b, v)], [Infinity, -Infinity]);
+      expect(max - min, `Achse ${k}`).toBeLessThan(0.001);
+    }
+  });
+
+  it('Modell nur mit Räumen: kein Versatz ins Unendliche', async () => {
+    const x = await extractText((t) => utm(t).replace(/^#\d+= ?IFC(WALL|WALLSTANDARDCASE|SLAB|ROOF|COLUMN|WINDOW|DOOR)\(.*$/gm, ''));
+    expect(x.elements).toHaveLength(0);
+    expect(x.spaces.length).toBeGreaterThan(0);
+    expect(x.offset.x).toBe(372345);
+    expect([...x.spaces[0].tris].every((v) => Math.abs(v) < 100)).toBe(true);
+  });
+
+  it('Umrechnungseinheit mit Vorsatz (Fuß = 304,8 mm) und Flächen in mm²', async () => {
+    const x = await extractText((t) =>
+      t
+        .replace('((#11,#12))', '((#9101,#9102))')
+        .replace(
+          '#12= IFCSIUNIT',
+          "#9101= IFCCONVERSIONBASEDUNIT(#9103,.LENGTHUNIT.,'FOOT',#9104);\n#9102= IFCSIUNIT(*,.AREAUNIT.,.MILLI.,.SQUARE_METRE.);\n#9103= IFCDIMENSIONALEXPONENTS(1,0,0,0,0,0,0);\n#9104= IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(304.8),#11);\n#12= IFCSIUNIT",
+        ),
+    );
+    expect(x.storeys[1].elevation).toBeCloseTo(3000 * 0.3048, 6);
+    expect(x.spaces[0].netFloorArea).toBeCloseTo(67.4732e-6, 10);
   });
 });
 

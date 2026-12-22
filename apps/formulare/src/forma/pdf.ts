@@ -13,20 +13,20 @@
 import { unzlibSync, zlibSync } from 'fflate';
 import type { Objekt } from './dfm';
 import { bezeichner, eigenschaft, text, zahl } from './dfm';
-import { bild, blatt, drehung, farbe, lage, seitenMasse } from './darstellung';
+import { PAPIERWEISS, bild, blatt, drehung, farbe, lage, seitenMasse } from './darstellung';
 import type { Ersatzschrift, Ersatzschriften } from './ersatzschrift';
 import type { Feld, Kasten } from './felder';
 import { kaesten, ohneKuerzel } from './felder';
 import type { Formular } from './formular';
-import { BREITEN } from './schriftbreiten';
+import type { Schriftfamilie } from '@core/dokumente/pdfText';
+import { pdfSchriftname, pdfText, winAnsi, winAnsiByte, zeilenUmbrechen } from '@core/dokumente/pdfText';
+import { BREITEN } from '@core/dokumente/schriftbreiten';
 
 /** Pixel → Punkt */
 const PT = 0.75;
 
-type Familie = 'Helvetica' | 'Courier' | 'Times';
-
 interface Schrift {
-  familie: Familie;
+  familie: Schriftfamilie;
   fett: boolean;
   kursiv: boolean;
   unterstrichen: boolean;
@@ -38,42 +38,9 @@ interface Schrift {
   farbe: [number, number, number];
 }
 
-/** Name der Standardschrift im PDF */
-function pdfSchrift(s: Pick<Schrift, 'familie' | 'fett' | 'kursiv'>): string {
-  if (s.familie === 'Times') return s.fett && s.kursiv ? 'Times-BoldItalic' : s.fett ? 'Times-Bold' : s.kursiv ? 'Times-Italic' : 'Times-Roman';
-  const zusatz = s.fett && s.kursiv ? '-BoldOblique' : s.fett ? '-Bold' : s.kursiv ? '-Oblique' : '';
-  return s.familie + zusatz;
-}
-
 /** Abstand der Grundlinie vom oberen Rand einer Zeile mit Zeilenhöhe 1,15 (nach den Maßen der Windows-Schriften) */
-const GRUNDLINIE: Record<Familie, number> = { Helvetica: 0.9215, Courier: 0.841, Times: 0.9125 };
+const GRUNDLINIE: Record<Schriftfamilie, number> = { Helvetica: 0.9215, Courier: 0.841, Times: 0.9125 };
 const ZEILE = 1.15;
-
-/** Windows-1252 für die PDF (WinAnsiEncoding); Unbekanntes wird zu „?“ */
-const SONDER: Record<string, number> = {
-  '€': 0x80, '‚': 0x82, 'ƒ': 0x83, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87, 'ˆ': 0x88, '‰': 0x89, 'Š': 0x8a, '‹': 0x8b, 'Œ': 0x8c, 'Ž': 0x8e,
-  '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '˜': 0x98, '™': 0x99, 'š': 0x9a, '›': 0x9b, 'œ': 0x9c, 'ž': 0x9e, 'Ÿ': 0x9f,
-};
-/** Byte in Windows-1252; undefined, wenn es das Zeichen dort nicht gibt */
-function winAnsiByte(c: string): number | undefined {
-  if (SONDER[c] !== undefined) return SONDER[c];
-  if (c === '\t') return 0x20;
-  const k = c.codePointAt(0)!;
-  return k >= 0x20 && k < 0x100 && !(k >= 0x7f && k < 0xa0) ? k : undefined;
-}
-export const winAnsi = (s: string): number[] => [...s].map((c) => winAnsiByte(c) ?? 0x3f);
-
-/**
- * Text, wie er in die PDF kommt: zusammengesetzte Zeichen (c + Hatschek → č); Striche und Leerzeichen, die nur in der
- * Schreibweise anders sind (geschützter Bindestrich, schmales Leerzeichen aus Word), in der üblichen; Unsichtbares weg
- */
-export const pdfText = (s: string) =>
-  s
-    .normalize('NFC')
-    .replace(/[\u2010\u2011]/g, '-')
-    .replace(/\u2212/g, '–')
-    .replace(/[\u2000-\u200a\u202f\u205f]/g, ' ')
-    .replace(/[\u200b-\u200d\u2060\ufeff]/g, '');
 
 type Schnitt = Pick<Schrift, 'familie' | 'fett' | 'kursiv' | 'groesse' | 'ersatz'>;
 
@@ -86,7 +53,7 @@ const ersatzGlyphe = (c: string, schrift: Pick<Schrift, 'ersatz'>) => (winAnsiBy
 /** Breite eines Zeichens in Tausendstel – eines der Ersatzschrift so breit wie sein Grundbuchstabe in der Standardschrift */
 function zeichenBreite(c: string, schrift: Schnitt): number {
   if (schrift.familie === 'Courier') return 600;
-  const tabelle = BREITEN[pdfSchrift(schrift)];
+  const tabelle = BREITEN[pdfSchriftname(schrift)];
   const von = (z: string) => {
     const b = winAnsiByte(z);
     return b === undefined ? undefined : tabelle[b - 32];
@@ -96,7 +63,7 @@ function zeichenBreite(c: string, schrift: Schnitt): number {
   return von(GRUND[c] ?? c.normalize('NFD')[0]) ?? schrift.ersatz!.breite(g);
 }
 
-/** Breite eines Textes in Pixeln */
+/** Breite eines Textes in Pixeln – mit den Zeichen der Ersatzschrift (sonst `textBreite` des Kerns) */
 export function textBreite(s: string, schrift: Schnitt): number {
   let summe = 0;
   for (const c of s) summe += zeichenBreite(c, schrift);
@@ -104,34 +71,7 @@ export function textBreite(s: string, schrift: Schnitt): number {
 }
 
 /** Zeilen umbrechen wie der Browser: an Leerzeichen, zu lange Wörter an beliebiger Stelle */
-export function umbrechen(s: string, breite: number, schrift: Schnitt): string[] {
-  const out: string[] = [];
-  for (const absatz of s.split(/\r\n|\r|\n/)) {
-    if (!absatz) {
-      out.push('');
-      continue;
-    }
-    let zeile = '';
-    for (const wort of absatz.split(/(?<= )/)) {
-      const versuch = zeile + wort;
-      if (!zeile || textBreite(versuch.trimEnd(), schrift) <= breite + 0.01) {
-        zeile = versuch;
-        // ein einzelnes Wort, das nicht in die Zeile passt: zeichenweise teilen
-        while (textBreite(zeile.trimEnd(), schrift) > breite + 0.01 && zeile.trimEnd().length > 1) {
-          let n = zeile.length - 1;
-          while (n > 1 && textBreite(zeile.slice(0, n), schrift) > breite + 0.01) n--;
-          out.push(zeile.slice(0, n));
-          zeile = zeile.slice(n);
-        }
-      } else {
-        out.push(zeile.trimEnd());
-        zeile = wort;
-      }
-    }
-    out.push(zeile.trimEnd());
-  }
-  return out;
-}
+export const umbrechen = (s: string, breite: number, schrift: Schnitt): string[] => zeilenUmbrechen(s, breite, (t) => textBreite(t, schrift));
 
 const rgb = (hex: string | undefined, vorgabe: [number, number, number]): [number, number, number] => {
   if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return vorgabe;
@@ -144,7 +84,7 @@ function schriftVon(o: Objekt, ersatz?: Ersatzschriften): Schrift {
   const stil = eigenschaft(o, 'Font.Style')?.wert;
   const stile = stil?.art === 'menge' ? stil.elemente : [];
   const name = (text(o, 'Font.Name') ?? 'Arial').toLowerCase();
-  const familie: Familie = /courier|consol|lucida console|mono/.test(name) ? 'Courier' : /times|roman|georgia|garamond|book antiqua|serif/.test(name) && !/sans/.test(name) ? 'Times' : 'Helvetica';
+  const familie: Schriftfamilie = /courier|consol|lucida console|mono/.test(name) ? 'Courier' : /times|roman|georgia|garamond|book antiqua|serif/.test(name) && !/sans/.test(name) ? 'Times' : 'Helvetica';
   return {
     familie,
     fett: stile.includes('fsBold'),
@@ -406,7 +346,7 @@ class Seite {
    */
   text(s: string, x: number, y: number, schrift: Schrift, winkel = 0, stauchung = 1) {
     if (!s) return;
-    const name = pdfSchrift(schrift);
+    const name = pdfSchriftname(schrift);
     this.schriften.add(name);
     const rad = (winkel * Math.PI) / 180;
     const [c, si] = [Math.cos(rad), Math.sin(rad)];
@@ -480,7 +420,7 @@ function beschriftung(seite: Seite, k: Kasten) {
   const l = lage(k);
   const schrift = schriftVon(k.o, seite.ersatz);
   const hintergrund = farbe(k.o, 'Color');
-  if (bezeichner(k.o, 'Transparent') !== 'True' && hintergrund && hintergrund !== '#ffffff') seite.rechteck(l.x, l.y, l.b, l.h, 'f', rgb(hintergrund, [1, 1, 1]));
+  if (bezeichner(k.o, 'Transparent') !== 'True' && hintergrund && hintergrund !== PAPIERWEISS) seite.rechteck(l.x, l.y, l.b, l.h, 'f', rgb(hintergrund, [1, 1, 1]));
   if (!inhalt.trim()) return;
   const ausrichtung = AUSRICHTUNG[bezeichner(k.o, 'Alignment') ?? ''] ?? 'links';
   const d = k.o.klasse === 'TExtendedLabel' ? drehung(k.o) : 0;
@@ -544,7 +484,7 @@ function element(seite: Seite, k: Kasten, feld: Feld | undefined, wert: (f: Feld
   switch (k.o.klasse) {
     case 'TPanel': {
       const hintergrund = farbe(k.o, 'Color');
-      if (hintergrund && hintergrund !== '#ffffff') seite.rechteck(k.x, k.y, k.b, k.h, 'f', rgb(hintergrund, [1, 1, 1]));
+      if (hintergrund && hintergrund !== PAPIERWEISS) seite.rechteck(k.x, k.y, k.b, k.h, 'f', rgb(hintergrund, [1, 1, 1]));
       const ohneRand = bezeichner(k.o, 'BevelOuter') === 'bvNone' && bezeichner(k.o, 'BorderStyle') !== 'bsSingle';
       if (!ohneRand) seite.rechteck(k.x + 0.5, k.y + 0.5, k.b - 1, k.h - 1, 'S');
       return;

@@ -8,14 +8,20 @@
  */
 
 import { create } from 'zustand';
+import { APP_NAMEN } from '@core/appNamen';
+import { datumText } from '@core/datum';
+import { lokaleUebernahmeAnmelden, lokaleUebernahmeEntscheiden, lokaleUebernahmeErledigt, lokaleUebernahmenAusfuehren } from '@core/einstellungen/lokaleUebernahme';
 import { pfadText, pfadWerteLaden } from '@core/einstellungen/pfade';
 import { phaseQuelle, projektPlanphase } from '@core/planphase';
 import { artDerFassung } from '@core/fassung';
 import { openFileWithPath } from '@core/platform/files';
-import { konfigAendern, konfigBeobachten, konfigLesen, konfigNeuLesen } from '@core/platform/konfig';
+import { konfigAendern, konfigBeobachten, konfigLesen, konfigNeuLesen, rechnerAendern, rechnerLaden } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
+import { lokalText } from '@core/platform/lokal';
+import { dateiname } from '@core/platform/pfade';
 import type { GeladeneProjektdatei, ProjektordnerZugriff } from '@core/platform/projektordner';
 import { projektdateiDateiSetzen, projektdateiLaden, tauriProjektordner, verbinde } from '@core/platform/projektordner';
+import { projektAblageVon } from '@core/projektAblage';
 import { fragen } from '@core/ui/Rueckfrage';
 import type { KatasterEinstellungen, KatasterPlan, PlanArt, VorlageInfo } from './kataster';
 import {
@@ -40,7 +46,7 @@ const log = logger('kataster');
 
 /** Bereich im gemeinsamen Konfigurationsordner */
 export const KATASTER_BEREICH = 'kataster';
-/** Pfad zu qgis_process: je Rechner (nicht gemeinsam – die Installation unterscheidet sich) */
+/** Pfad zu qgis_process: bis 0.44 im Browser-Speicher, jetzt bei den Angaben zu diesem Rechner (Bereich „rechner“) */
 const PROGRAMM = 'projektordner:qgis-programm';
 /** früher in PERMIO */
 const PROGRAMM_ALT = 'formulare:qgis-programm';
@@ -52,26 +58,25 @@ const ANTRAGSORDNER_VORGABE = 'TÖB';
 /**
  * Ordner der Anträge im Projektordner – aus der zentralen Einstellung (Vorgabe „TÖB“), als relativer Pfad mit „/“:
  * Rückstriche werden zu „/“, leere Teile, „.“ und „..“ sowie ein Laufwerk („C:“) entfallen – der Ordner bleibt im
- * Projektordner. Die Abweichung je Projekt, die PERMIO kennt (lokal in PERMIO), gilt hier nicht.
+ * Projektordner. `abweichend` ist der Antragsordner, den PERMIO für dieses Projekt in der Projektdatei führt; er geht
+ * der Einstellung des Büros vor.
  */
-export function antragsordner(wert: string = pfadText(ANTRAGSORDNER_EINSTELLUNG)): string {
-  const teile = wert
-    .split(/[\\/]+/)
-    .map((t) => t.trim())
-    .filter((t, i) => t && t !== '.' && t !== '..' && !(i === 0 && /^[a-z]:$/i.test(t)));
-  return teile.join('/') || ANTRAGSORDNER_VORGABE;
+export function antragsordner(wert: string = pfadText(ANTRAGSORDNER_EINSTELLUNG), abweichend?: string): string {
+  const relativ = (pfad: string) =>
+    pfad
+      .split(/[\\/]+/)
+      .map((t) => t.trim())
+      .filter((t, i) => t && t !== '.' && t !== '..' && !(i === 0 && /^[a-z]:$/i.test(t)))
+      .join('/');
+  return relativ(abweichend ?? '') || relativ(wert) || ANTRAGSORDNER_VORGABE;
 }
 
-function programmLesen(): string {
-  try {
-    return localStorage.getItem(PROGRAMM) ?? localStorage.getItem(PROGRAMM_ALT) ?? '';
-  } catch {
-    return '';
-  }
-}
+/** früher im Browser-Speicher hinterlegter Pfad (bleibt dort stehen) */
+const programmAlt = () => lokalText(PROGRAMM, { alt: [PROGRAMM_ALT] })?.trim() || undefined;
+const UEBERNAHME = 'qgis-programm';
+lokaleUebernahmeAnmelden<string>({ id: UEBERNAHME, titel: `QGIS-Pfad von ${APP_NAMEN.ordner.name}`, bereich: 'rechner', feld: ['qgis'], alt: programmAlt });
 
 const fehlertext = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const heute = () => new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
 /** Ergebnis je Plan nach dem Export */
 export interface PlanAusgang {
@@ -110,6 +115,7 @@ export interface KatasterState {
   ladeFehler: string | null;
   /** die letzte Änderung wurde nicht gespeichert: der Grund – angezeigt wird wieder der gespeicherte Stand */
   speicherFehler: string | null;
+  /** Pfad zu qgis_process auf diesem Rechner */
   programm: string;
   /** globale Vorlage, ausgelesen (Layouts, Themen) */
   vorlageInfo: { pfad: string; info: VorlageInfo | null; fehler: string | null } | null;
@@ -127,6 +133,8 @@ export interface KatasterState {
   planEntfernen: (id: string) => Promise<void>;
   planVerschieben: (id: string, richtung: -1 | 1) => Promise<void>;
   vorgabenWiederherstellen: () => Promise<void>;
+  /** Pfad zu qgis_process frisch lesen (Angaben zu diesem Rechner; einen früher hinterlegten übernehmen) */
+  programmLaden: () => Promise<void>;
   programmSetzen: (pfad: string) => void;
   programmSuchen: () => Promise<string[]>;
   vorlageWaehlen: () => Promise<void>;
@@ -156,6 +164,9 @@ export const useKataster = create<KatasterState>()((set, get) => {
   let projektLauf = 0;
   /** Änderung als Funktion: liefert nur die geänderten Felder zum jeweils gültigen Stand (ohne Nebenwirkungen) */
   type Aenderung = (e: KatasterEinstellungen) => Partial<KatasterEinstellungen>;
+  /** zählt Änderungen des Pfads zu qgis_process; ein Lesen, das davor begann, ist überholt */
+  let programmNr = 0;
+  let programmSchreiben: Promise<void> = Promise.resolve();
   /** gespeicherter Stand und die Änderungen, deren Schreiben noch läuft – angezeigt wird beides zusammen */
   let gespeichert: KatasterEinstellungen | null = null;
   const laufend: Aenderung[] = [];
@@ -206,11 +217,11 @@ export const useKataster = create<KatasterState>()((set, get) => {
     const meta = oap.projekt.meta;
     if (!meta.koordinaten) return fehlschlag('Für das Projekt sind keine Koordinaten gespeichert – bitte die Projektadresse in den Stammdaten speichern (die Koordinaten werden dabei abgefragt).');
     const programm = get().programm;
-    if (!programm) return fehlschlag('Pfad zu qgis_process fehlt – bitte unter „Einrichtung“ → „Katasterpläne“ wählen oder suchen lassen.');
+    if (!programm) return fehlschlag('Pfad zu qgis_process fehlt – bitte unter „Einrichtung → Katasterpläne“ wählen oder suchen lassen.');
     const plaene = get().einstellungen.plaene.filter((p) => ids.includes(p.id));
     if (!plaene.length) return fehlschlag('Bitte mindestens einen Plan wählen.');
     const ordner = get().zielOrdner();
-    if (ordner === null) return fehlschlag('In der Projektdatei steht kein aktiver Antrag – bitte unter „Einrichtung“ → „Katasterpläne“ einen festen Ordner für die Ablage wählen.');
+    if (ordner === null) return fehlschlag('In der Projektdatei steht kein aktiver Antrag – bitte unter „Einrichtung → Katasterpläne“ einen festen Ordner für die Ablage wählen.');
 
     // Vorlage: die der Projektdatei; beim ersten Export die globale übernehmen
     if (!get().projektVorlage() && !(await get().projektVorlageAktualisieren())) return [];
@@ -313,7 +324,7 @@ export const useKataster = create<KatasterState>()((set, get) => {
     geladen: false,
     ladeFehler: null,
     speicherFehler: null,
-    programm: programmLesen(),
+    programm: '',
     vorlageInfo: null,
     projekt: null,
     laeuft: false,
@@ -349,7 +360,7 @@ export const useKataster = create<KatasterState>()((set, get) => {
         log.warn(`Einstellungen der Katasterpläne nicht lesbar: ${fehlertext(e)}`);
         set({ ladeFehler: `Einstellungen nicht lesbar: ${fehlertext(e)}` });
       }
-      await get().vorlageInfoLaden();
+      await Promise.all([get().vorlageInfoLaden(), get().programmLaden()]);
     },
     aendern: async (patch) => {
       await speichern(() => patch);
@@ -386,13 +397,33 @@ export const useKataster = create<KatasterState>()((set, get) => {
         return neu;
       }),
     vorgabenWiederherstellen: () => plaeneSetzen(() => structuredClone(VORGABE_KATASTER.plaene)),
-    programmSetzen: (pfad) => {
-      set({ programm: pfad.trim() });
+    programmLaden: async () => {
+      const nr = programmNr;
+      await programmSchreiben;
       try {
-        localStorage.setItem(PROGRAMM, pfad.trim());
-      } catch {
-        /* ohne Speicher: gilt bis zum Schließen */
+        await lokaleUebernahmenAusfuehren();
+        const { qgis } = await rechnerLaden();
+        // im Notbetrieb ruht die Übernahme: bis dahin gilt der früher hinterlegte Pfad
+        const programm = qgis || (lokaleUebernahmeErledigt(UEBERNAHME) ? '' : (programmAlt() ?? ''));
+        // inzwischen hier geändert: das Gelesene ist überholt
+        if (nr === programmNr) set({ programm });
+      } catch (e) {
+        log.warn(`Pfad zu qgis_process nicht lesbar: ${fehlertext(e)}`);
       }
+    },
+    programmSetzen: (pfad) => {
+      const qgis = pfad.trim();
+      programmNr++;
+      set({ programm: qgis });
+      programmSchreiben = programmSchreiben.then(async () => {
+        try {
+          await rechnerAendern({ qgis });
+          // bewusst gewählt bzw. geleert: der früher hinterlegte Pfad meldet sich nicht mehr
+          await lokaleUebernahmeEntscheiden(UEBERNAHME, 'gemeinsam');
+        } catch (e) {
+          set({ speicherFehler: `Pfad zu qgis_process nicht gespeichert: ${fehlertext(e)}` });
+        }
+      });
     },
     programmSuchen: async () => {
       const gefunden = await get().qgis.suchen();
@@ -434,7 +465,7 @@ export const useKataster = create<KatasterState>()((set, get) => {
       }
       // inzwischen geschlossen oder ein anderes Projekt gewählt: dieses Ergebnis ist überholt
       if (kennung !== projektLauf) return;
-      set({ projekt: { basis, name: name ?? basis.split(/[\\/]/).pop() ?? basis, oap }, ausgang: null });
+      set({ projekt: { basis, name: name ?? dateiname(basis), oap }, ausgang: null });
     },
 
     projektVorlage: () => {
@@ -462,15 +493,15 @@ export const useKataster = create<KatasterState>()((set, get) => {
         return false;
       }
       if (!pfad) {
-        fehlschlag('Keine QGIS-Vorlage gewählt – bitte unter „Einrichtung“ → „Katasterpläne“ festlegen.');
+        fehlschlag('Keine QGIS-Vorlage gewählt – bitte unter „Einrichtung → Katasterpläne“ festlegen.');
         return false;
       }
       try {
         const daten = await get().qgis.dateiLesen(pfad);
         if (!daten) throw new Error(`${pfad}: Datei nicht gefunden`);
         vorlageLesen(daten); // ist es ein QGIS-Projekt?
-        const name = pfad.split(/[\\/]/).pop() || 'Vorlage.qgz';
-        await projektdateiDateiSetzen(get().fs, p.basis, p.oap.pfad, { id: `qgis-${Date.now().toString(36)}`, name, art: 'qgis', datum: heute() }, daten);
+        const name = dateiname(pfad);
+        await projektdateiDateiSetzen(get().fs, p.basis, p.oap.pfad, { id: `qgis-${Date.now().toString(36)}`, name, art: 'qgis', datum: datumText(new Date()) }, daten);
         log.info(`${p.oap.pfad}: QGIS-Vorlage ${pfad} übernommen`);
         await get().projektWaehlen(p.basis, p.name);
         return true;
@@ -502,7 +533,7 @@ export const useKataster = create<KatasterState>()((set, get) => {
       if (e.ziel === 'antrag' || !e.zielpfad.trim()) {
         // der Name aus der .oap wird wie ein Platzhalter gesäubert: kein „/“, kein „..“, keine unzulässigen Zeichen
         const ordner = antrag ? katasterZielpfad('{Antrag}', antrag, get().namensteile()) : null;
-        return ordner ? `${antragsordner()}/${ordner}` : null;
+        return ordner ? `${antragsordner(undefined, projektAblageVon(get().projekt?.oap?.projekt)?.antragsordner)}/${ordner}` : null;
       }
       return katasterZielpfad(e.zielpfad, antrag, get().namensteile());
     },
@@ -530,3 +561,4 @@ export const useKataster = create<KatasterState>()((set, get) => {
 konfigNeuLesen(() => void useKataster.getState().laden());
 // Ordner und Dateiname stellen die zentralen Einstellungen ein (Pfade und Benennung) – nach einer Änderung neu lesen
 konfigBeobachten('kataster', () => void useKataster.getState().laden());
+konfigBeobachten('rechner', () => void useKataster.getState().programmLaden());

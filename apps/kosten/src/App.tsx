@@ -1,14 +1,12 @@
-import { Symbol } from '@core/ui/Symbol';
-import type { MenuePunkt } from '@core/ui/Menue';
-import { MenueKnopf } from '@core/ui/Menue';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import { DirektExportKnopf, exportUntermenue, useDirektExport } from '@core/ui/DirektExportKnopf';
 import type { ExportDialogStart } from '@core/excel/direktExport';
-import { exportAuftrag } from './export/direktExport';
-import { einstellungenPunkt } from '@core/ui/Einstellungen';
+import { excel } from './export/anbindung';
 import { speichernAbwarten } from '@core/platform/projektDatei';
 import { APP_NAMEN, appMitWas } from '@core/appNamen';
-import { dialogOffen, eingabeAbschliessen, istEingabeZiel } from '@core/platform/eingabe';
+import { Symbol } from '@core/ui/Symbol';
+import { eingabeAbschliessen } from '@core/platform/eingabe';
+import { ifcAktualisierenAblauf } from '@core/platform/ifcAktualisieren';
 import { useEffect, useState } from 'react';
 import { isTauri } from '@core/platform/files';
 import { logger } from '@core/platform/log';
@@ -17,18 +15,20 @@ import { TitleBar } from '@core/ui/TitleBar';
 import type { GewaehltesProjekt } from '@core/ui/ProjektWahl';
 import { ProjektEinstieg, ProjektWahl } from '@core/ui/ProjektWahl';
 import { useProjektdateiAusAtlas } from '@core/ui/dateiAusAtlas';
-import { createProject } from '@core/model';
-import { aenderungenSpeichern, bestaetigen, meldung, oeffnenFehlgeschlagen } from '@core/ui/Rueckfrage';
-import { datumText } from '@core/ui/DruckKopf';
-import { ExcelDialog } from './components/ExcelDialog';
+import { aenderungenSpeichern, meldung, oeffnenFehlgeschlagen } from '@core/ui/Rueckfrage';
+import { Bericht, ZwischenstandHinweis } from '@core/ui/Bericht';
+import { dateiTeil, speichernTeil, statusTeil, verlaufTeil } from '@core/ui/dateiMenue';
+import { useProjektApp } from '@core/ui/useProjektApp';
+import { ExcelDialog } from '@core/ui/ExcelDialog';
 import { KatalogDialog } from './components/KatalogDialog';
 import { KostenDruck } from './components/KostenDruck';
 import { KostenView } from './components/KostenView';
 import { MengenView } from './components/MengenView';
 import { bauteileAusModell, bauteileLaden } from './bauteile';
-import { ifcAktualisierenWaehlen, oeffnen, speichern } from './datei';
+import { IFC_OPTIONEN, oeffnen, speichern } from './datei';
 import type { MengenBezug } from './mengen';
-import { useKosten } from './store';
+import { katalogUebernehmen } from './katalogSpeicher';
+import { neuesProjekt, useKosten } from './store';
 
 const log = logger('app');
 
@@ -42,14 +42,23 @@ export function App() {
   const hatPositionen = useKosten((s) => (s.project.kosten?.positionen.length ?? 0) > 0);
   const canUndo = useKosten((s) => s.past.length > 0);
   const canRedo = useKosten((s) => s.future.length > 0);
+  const undoName = useKosten((s) => s.pastAktionen[s.pastAktionen.length - 1]);
+  const redoName = useKosten((s) => s.futureAktionen[0]);
   const dateien = useKosten((s) => s.project.dateien);
   const [logOpen, setLogOpen] = useState(false);
   const datei = useKosten((s) => s.datei);
   const wiederhergestellt = useKosten((s) => s.wiederhergestellt);
+  const hatBasis = useKosten((s) => !!s.basis);
   // Desktop: beim Start die Projektübersicht (das zuletzt bearbeitete Projekt bleibt über „Zurück zu …“ erreichbar)
   const [projekteOffen, setProjekteOffen] = useState(() => isTauri());
   const [excelOpen, setExcelOpen] = useState<ExportDialogStart | null>(null);
-  const direktExport = useDirektExport({ auftrag: exportAuftrag, dialogOeffnen: setExcelOpen, deaktiviert: !hatPositionen, hinweisDeaktiviert: 'Erst Positionen anlegen', hinweisKurz: 'erst Positionen anlegen' });
+  const direktExport = useDirektExport({
+    auftrag: () => excel.auftrag(useKosten.getState()),
+    dialogOeffnen: setExcelOpen,
+    deaktiviert: !hatPositionen,
+    hinweisDeaktiviert: 'Erst Positionen anlegen',
+    hinweisKurz: 'Erst Positionen anlegen',
+  });
   // Tooltip des Direktexports nennt den Berechnungsordner – hängt an den Stammdaten
   useKosten((s) => s.project.meta);
   const [druckOpen, setDruckOpen] = useState(false);
@@ -61,14 +70,13 @@ export function App() {
   // Name der gelesenen IFC-Datei (die zuletzt dem Projekt hinzugefügte), nicht der Projektdatei
   const berichtDatei = useKosten((s) => (bericht.length ? (s.project.dateien?.filter((d) => d.art === 'ifc').pop()?.name ?? null) : null));
 
+  // Kennwertkatalog, der früher nur auf diesem Rechner lag, ins Büro übernehmen
+  useEffect(() => void katalogUebernehmen(), []);
+
   // Wände des mitgespeicherten IFC-Modells für die Innenwandfläche
   useEffect(() => {
     void bauteileLaden(useKosten.getState().project);
   }, [dateien]);
-
-  useEffect(() => {
-    document.title = `${dirty ? '• ' : ''}${name} – ${APP_NAMEN.kosten.name}`;
-  }, [name, dirty]);
 
   /** vor Öffnen/Neu: ungespeicherte Änderungen speichern, verwerfen oder abbrechen */
   const weiterNachRueckfrage = async () => {
@@ -90,7 +98,7 @@ export function App() {
   useProjektdateiAusAtlas(APP_NAMEN.kosten.name, projektGewaehlt);
   const onNeu = async () => {
     if (!(await weiterNachRueckfrage())) return;
-    useKosten.getState().load(createProject());
+    useKosten.getState().load(neuesProjekt());
     setBericht([]);
     setBegonnen(true);
     setProjekteOffen(false);
@@ -120,30 +128,17 @@ export function App() {
     }
   };
 
-  const onIfcAktualisieren = async () => {
-    eingabeAbschliessen();
-    try {
-      const { project, datei, dokument } = useKosten.getState();
-      const r = await ifcAktualisierenWaehlen(project, datei, setBusy);
-      if (r) {
-        // während des Lesens weitergearbeitet oder ein anderes Projekt geöffnet: nichts überschreiben
-        const jetzt = useKosten.getState();
-        if (jetzt.dokument !== dokument || jetzt.project !== project) {
-          log.info('IFC-Aktualisierung verworfen – Projekt wurde währenddessen geändert');
-          await meldung('IFC nicht übernommen', 'Das Projekt wurde geändert, während das IFC-Modell gelesen wurde. Bitte „IFC aktualisieren …“ erneut aufrufen.');
-          return;
-        }
-        jetzt.update(() => r.project);
+  const onIfcAktualisieren = () =>
+    ifcAktualisierenAblauf({
+      optionen: IFC_OPTIONEN,
+      stand: useKosten.getState,
+      uebernehmen: (r) => {
+        useKosten.getState().update(() => r.project, 'IFC aktualisieren');
         bauteileAusModell(r.project, r.extract);
         setBericht(r.bericht);
-      }
-    } catch (e) {
-      log.error('IFC-Aktualisierung fehlgeschlagen', e);
-      await oeffnenFehlgeschlagen(e, undefined, 'Das Projekt bleibt unverändert.');
-    } finally {
-      setBusy(null);
-    }
-  };
+      },
+      fortschritt: setBusy,
+    });
 
   /** liefert true, wenn gespeichert wurde */
   const onSave = async (unter = false): Promise<boolean> => {
@@ -162,116 +157,57 @@ export function App() {
     }
   };
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
-      const k = e.key.toLowerCase();
-      if (k === 's') {
-        e.preventDefault();
-        // auf dem Startbildschirm gibt es nichts zu speichern (wie der gesperrte Knopf)
-        if (!einstieg) void onSave(e.shiftKey);
-      } else if (k === 'o') {
-        e.preventDefault();
-        if (!dialogOffen() && !busy) void onOpen();
-      } else if (k === 'p') {
-        e.preventDefault();
-        if (hatPositionen && !dialogOffen()) {
-          eingabeAbschliessen();
-          setDruckOpen(true);
-        }
-      } else if ((istEingabeZiel(e.target) || dialogOffen()) && (k === 'z' || k === 'y')) {
-        // im Feld: Rückgängig des Browsers für den Text; hinter einem Dialog nichts am Projekt ändern
-      } else if (k === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        useKosten.getState().undo();
-      } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
-        e.preventDefault();
-        useKosten.getState().redo();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+  const geaendert = useProjektApp({
+    app: APP_NAMEN.kosten.name,
+    name,
+    geaendert: dirty,
+    kuerzel: {
+      neu: busy ? undefined : () => void onNeu(),
+      oeffnen: busy ? undefined : () => void onOpen(),
+      // auf dem Startbildschirm gibt es nichts zu speichern (wie der gesperrte Knopf)
+      speichern: einstieg ? undefined : () => void onSave(),
+      speichernUnter: einstieg ? undefined : () => void onSave(true),
+      drucken: hatPositionen ? () => setDruckOpen(true) : undefined,
+      rueckgaengig: () => useKosten.getState().undo(),
+      wiederholen: () => useKosten.getState().redo(),
+    },
   });
 
-  useEffect(() => {
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (useKosten.getState().dirty) e.preventDefault();
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, []);
-
-  // Hauptbereich: auf dem Startbildschirm der Bereich selbst, sonst die Mitte der Fläche (als="main", docs/design.md).
-  // Die Meldungen (Zwischenstand, IFC-Bericht) stehen über der ganzen Fläche, weil sie das Projekt betreffen, nicht eine
-  // Karte; sie liegen damit außerhalb von main, werden aber über role="status" angesagt.
-  const Haupt = einstieg ? 'main' : 'div';
   const kostenAktiv = !einstieg && (ansicht === 'kosten' || !hatGebaeude);
   const mengenAktiv = ansicht === 'mengen' && hatGebaeude;
-  // Menü „Datei“ (docs/design.md, „Kopf- und Werkzeugleisten“): Neu, Öffnen, Speichern unter, IFC aktualisieren
-  const laeuft = busy ? 'läuft gerade' : undefined;
-  const speichernUnter: MenuePunkt[] = isTauri()
-    ? [{ text: 'Speichern unter …', symbol: 'speichern', tasten: 'Strg+Umschalt+S', aktion: () => void onSave(true), deaktiviert: einstieg, hinweis: einstieg ? 'erst Projekt öffnen oder neu beginnen' : undefined, titel: 'Projekt unter neuem Namen oder an anderem Ort speichern' }]
-    : [];
-  const dateiPunkte = (): MenuePunkt[] => [
-    { text: 'Neu', symbol: 'datei', aktion: () => void onNeu(), deaktiviert: !!busy, hinweis: laeuft, titel: 'Neues, leeres Projekt (fragt bei ungespeicherten Änderungen nach)' },
-    { text: 'Öffnen …', symbol: 'ordnerOffen', tasten: 'Strg+O', aktion: () => void onOpen(), deaktiviert: !!busy, hinweis: laeuft, titel: 'Projekt (.oap) oder IFC-Modell öffnen' },
-    ...speichernUnter,
-    { trenner: true },
-    {
-      text: 'IFC aktualisieren …',
-      symbol: 'neuLaden',
-      aktion: () => void onIfcAktualisieren(),
-      deaktiviert: !hatGebaeude || !!busy,
-      hinweis: !hatGebaeude ? 'erst Projekt mit Gebäude oder IFC-Modell öffnen' : laeuft,
-      titel: 'Neuen Export desselben IFC-Modells übernehmen: Räume über die IFC-GlobalId abgleichen, Änderungen von Hand bleiben',
-    },
-    { trenner: true },
-    exportUntermenue({ dialogOeffnen: setExcelOpen, deaktiviert: !hatPositionen, hinweis: 'erst Positionen anlegen' }),
-    { trenner: true },
-    einstellungenPunkt(),
-  ];
-
   return (
     <div className="app">
-      <TitleBar app={APP_NAMEN.kosten.name} name={name} dirty={dirty} onOpenLog={() => setLogOpen(true)} regeln="kosten" onProjekte={() => setProjekteOffen(true)} onSpeichern={() => onSave()} />
+      <TitleBar app={APP_NAMEN.kosten.name} name={name} dirty={geaendert} onOpenLog={() => setLogOpen(true)} regeln="kosten" onProjekte={() => setProjekteOffen(true)} onSpeichern={() => onSave()} />
       <Werkzeugleiste
         name="Werkzeugleiste"
         teile={[
-          { id: 'datei', inhalt: <MenueKnopf punkte={dateiPunkte}>Datei</MenueKnopf> },
-          {
-            id: 'speichern',
-            gruppe: true,
-            inhalt: (
-              // ungespeicherte Änderungen als Punkt in der Ecke – ändert die Breite der Leiste nicht
-              <button
-                className={dirty ? 'ungespeichert' : undefined}
-                aria-label={dirty ? 'Speichern – ungespeicherte Änderungen' : 'Speichern'}
-                onClick={() => void onSave()}
-                disabled={einstieg}
-                title={
-                  einstieg
-                    ? 'Erst ein Projekt öffnen oder neu beginnen'
-                    : `${isTauri() ? 'Projekt speichern – in die geöffnete Datei (Strg+S)' : 'Projekt als Datei herunterladen (Strg+S)'}${dirty ? ' – ungespeicherte Änderungen' : ''}`
-                }
-              >
-                <Symbol name="speichern" /> Speichern
-              </button>
-            ),
-          },
-          {
-            id: 'verlauf',
-            gruppe: true,
-            inhalt: (
-              <>
-                <button className="icon" onClick={() => useKosten.getState().undo()} disabled={!canUndo} title="Rückgängig (Strg+Z)" aria-label="Rückgängig">
-                  <Symbol name="rueckgaengig" />
-                </button>
-                <button className="icon" onClick={() => useKosten.getState().redo()} disabled={!canRedo} title="Wiederholen (Strg+Y)" aria-label="Wiederholen">
-                  <Symbol name="wiederholen" />
-                </button>
-              </>
-            ),
-          },
+          dateiTeil({
+            neu: { aktion: () => void onNeu(), titel: 'Neues, leeres Projekt (fragt bei ungespeicherten Änderungen nach)' },
+            oeffnen: { aktion: () => void onOpen(), titel: 'Projekt (.oap) oder IFC-Modell öffnen' },
+            speichernUnter: { aktion: () => void onSave(true), gesperrt: einstieg && 'Erst Projekt öffnen oder neu beginnen' },
+            eigene: [
+              {
+                text: 'IFC aktualisieren …',
+                symbol: 'neuLaden',
+                aktion: () => void onIfcAktualisieren(),
+                deaktiviert: !hatGebaeude || !!busy,
+                hinweis: !hatGebaeude ? 'Erst Gebäude öffnen' : busy ? 'Vorgang läuft' : undefined,
+                titel: 'Neuen Export desselben IFC-Modells übernehmen: Räume über die IFC-GlobalId abgleichen, Änderungen von Hand bleiben',
+              },
+            ],
+            exportieren: exportUntermenue({ dialogOeffnen: setExcelOpen, deaktiviert: !hatPositionen, hinweis: 'Erst Positionen anlegen' }),
+            drucken: { aktion: () => setDruckOpen(true), gesperrt: !hatPositionen && 'Erst Positionen anlegen', titel: 'Druckbare Kostenermittlung – über den Druckdialog auch als PDF' },
+            beschaeftigt: !!busy,
+          }),
+          speichernTeil({ geaendert, aktion: () => void onSave(), gesperrt: einstieg && 'Erst Projekt öffnen oder neu beginnen' }),
+          verlaufTeil({
+            zurueck: () => useKosten.getState().undo(),
+            vor: () => useKosten.getState().redo(),
+            kannZurueck: canUndo,
+            kannVor: canRedo,
+            zurueckName: undoName,
+            vorName: redoName,
+          }),
           {
             // Haupt-Umschalter der App: bleibt immer sichtbar
             id: 'ansicht',
@@ -291,7 +227,7 @@ export function App() {
               </div>
             ),
           },
-          ...(busy ? [{ id: 'busy', inhalt: <span className="busy">{busy}</span> }] : []),
+          ...statusTeil(busy),
           { abstand: true },
           {
             id: 'export',
@@ -315,69 +251,46 @@ export function App() {
           },
         ]}
       />
-      <Haupt className="ko-main">
-        {wiederhergestellt !== null && dirty && (
-          <div className="ko-bericht meldung warnung" role="status">
-            Ungespeicherter Stand vom {datumText(new Date(wiederhergestellt))}{' '}
-            {new Date(wiederhergestellt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} wiederhergestellt –{' '}
-            <button className="small" onClick={() => void onSave()}>
-              Speichern
-            </button>{' '}
-            <button
-              className="small"
-              onClick={async () => {
-                const st = useKosten.getState();
-                const ziel = st.basis ? `der Stand der Datei „${st.datei ?? ''}“` : 'ein leeres Projekt';
-                if (await bestaetigen('Zwischenstand verwerfen?', `Die wiederhergestellten Änderungen gehen verloren; geöffnet bleibt ${ziel}.`, 'Verwerfen', true)) useKosten.getState().verwerfen();
-              }}
-            >
-              Verwerfen
-            </button>
-          </div>
-        )}
-        {bericht.length > 0 && (
-          <div className="ko-bericht meldung" role="status">
-            <strong>IFC-Import{berichtDatei ? ` „${berichtDatei}“` : ''}:</strong>
-            <ul>
-              {bericht.map((z, i) => (
-                <li key={i} className={istWarnung(z) ? 'warnung' : 'muted'}>
-                  {z}
-                </li>
-              ))}
-            </ul>
-            <p className="muted small-text">Flächen, Geschosse und Dächer werden in QUADRIO (Flächenrechner) bearbeitet; NUMIO übernimmt sie beim nächsten Öffnen.</p>
-            <button className="small" onClick={() => setBericht([])}>
-              Schließen
-            </button>
-          </div>
-        )}
-        {einstieg ? (
-          <ProjektEinstieg
-            app="kosten"
-            text={`Kosten nach DIN 276 aus einem Projekt von ${appMitWas('flaechenrechner')} oder einem IFC-Modell – oder mit Mengen von Hand („Neues Projekt“).`}
-            onProjekte={isTauri() ? () => setProjekteOffen(true) : undefined}
-            onDateiOeffnen={() => void onOpen()}
-            dateiHinweis="Projektdatei (.oap) oder IFC-Modell"
-            onNeu={() => void onNeu()}
-          />
-        ) : ansicht === 'mengen' && hatGebaeude ? (
-          <MengenView bezug={menge} onBezug={setMenge} />
-        ) : (
-          <KostenView
-            onKatalog={() => setKatalogOpen(true)}
-            onMenge={
-              hatGebaeude
-                ? (b) => {
-                    setMenge(b);
-                    setAnsicht('mengen');
-                  }
-                : undefined
-            }
-          />
-        )}
-      </Haupt>
+      {wiederhergestellt !== null && dirty && (
+        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void onSave()} onVerwerfen={() => useKosten.getState().verwerfen()} />
+      )}
+      {bericht.length > 0 && (
+        <Bericht
+          titel={`IFC-Import${berichtDatei ? ` „${berichtDatei}“` : ''}`}
+          zeilen={bericht.map((z) => ({ text: z, art: istWarnung(z) ? 'warnung' : 'muted' }))}
+          warnung={bericht.some(istWarnung)}
+          onSchliessen={() => setBericht([])}
+        >
+          <p className="muted small-text">Flächen, Geschosse und Dächer werden in QUADRIO (Flächenrechner) bearbeitet; NUMIO übernimmt sie beim nächsten Öffnen.</p>
+        </Bericht>
+      )}
+      {einstieg ? (
+        <ProjektEinstieg
+          app="kosten"
+          als="main"
+          text={`Kosten nach DIN 276 aus einem Projekt von ${appMitWas('flaechenrechner')} oder einem IFC-Modell – oder mit Mengen von Hand („Neues Projekt“).`}
+          onProjekte={isTauri() ? () => setProjekteOffen(true) : undefined}
+          onDateiOeffnen={() => void onOpen()}
+          dateiHinweis="Projektdatei (.oap) oder IFC-Modell"
+          onNeu={() => void onNeu()}
+        />
+      ) : ansicht === 'mengen' && hatGebaeude ? (
+        <MengenView bezug={menge} onBezug={setMenge} />
+      ) : (
+        <KostenView
+          onKatalog={() => setKatalogOpen(true)}
+          onMenge={
+            hatGebaeude
+              ? (b) => {
+                  setMenge(b);
+                  setAnsicht('mengen');
+                }
+              : undefined
+          }
+        />
+      )}
       {druckOpen && <KostenDruck onClose={() => setDruckOpen(false)} />}
-      {excelOpen && <ExcelDialog start={excelOpen} onClose={() => setExcelOpen(null)} />}
+      {excelOpen && <Export start={excelOpen} onClose={() => setExcelOpen(null)} />}
       {katalogOpen && <KatalogDialog onClose={() => setKatalogOpen(false)} />}
       {projekteOffen && (
         <ProjektWahl
@@ -396,4 +309,11 @@ export function App() {
       {logOpen && <LogDialog onClose={() => setLogOpen(false)} />}
     </div>
   );
+}
+
+/** Export-Dialog (Excel bzw. PDF): Standardlayout oder eigene Vorlage (.xlsx mit Platzhaltern) */
+function Export({ start, onClose }: { start: ExportDialogStart; onClose: () => void }) {
+  const project = useKosten((s) => s.project);
+  const datei = useKosten((s) => s.datei);
+  return <ExcelDialog {...excel.dialog({ project, datei, start, onClose, update: (fn) => useKosten.getState().update(fn, 'Excel-Vorlage ändern') })} />;
 }

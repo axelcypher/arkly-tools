@@ -1,13 +1,15 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
-import { pdfFelder, pdfjs, pdfOeffnen, pdfSchliessen, textEntfernen, textGroesse, textVormerken } from '../../dokumente/pdf';
-import { frageText } from '../Rueckfrage';
+import { pdfjs, pdfOeffnen, pdfSchliessen } from '@core/platform/pdfjs';
+import { pdfFelder, textEntfernen, textGroesse, textVormerken } from '../../dokumente/pdf';
+import { frageText } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
+import { ZoomWahl } from '@core/ui/ZoomWahl';
 import type { OffeneDatei } from '../../store';
 import { PDF_ENTWURF, pdfAnbindung, useFormulare } from '../../store';
 import { pdfSpeichern } from '../../dokumente/pdfSpeichern';
-import { anzahl } from '../../text';
+import { anzahl } from '@core/format';
 import { DateiKopf, useSpeichernTaste } from './DateiAnsicht';
 
 /** Verweise in der PDF: externe im Browser, interne werden ignoriert (kein Blättern über Links) */
@@ -307,14 +309,7 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
             <button className={werkzeug === 'kreuz' ? 'active' : ''} aria-pressed={werkzeug === 'kreuz'} disabled={!doc || speichert} title="Kreuz setzen (z. B. in ein Kästchen): Werkzeug wählen, dann auf die Stelle klicken" onClick={() => setWerkzeug(werkzeug === 'kreuz' ? null : 'kreuz')}>
               <Symbol name="kreuz" /> Kreuz
             </button>
-            <select value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="Zoom">
-              <option value={0}>Seitenbreite</option>
-              {ZOOM.map((z) => (
-                <option key={z} value={z}>
-                  {Math.round(z * 100)} %
-                </option>
-              ))}
-            </select>
+            <ZoomWahl zoom={zoom} onZoom={setZoom} stufen={ZOOM} ist={massstab} />
           </>
         }
       />

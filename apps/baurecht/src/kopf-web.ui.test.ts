@@ -37,6 +37,10 @@ function render(vorher?: () => void): HTMLElement {
     root.render(
       createElement(Kopf, {
         stand,
+        geaendert: false,
+        onNeu: () => undefined,
+        onOeffnen: () => undefined,
+        onSpeichernUnter: () => undefined,
         onRechtsstand: () => undefined,
         onVerbindung: () => undefined,
         onLage: () => undefined,

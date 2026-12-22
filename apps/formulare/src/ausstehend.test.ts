@@ -187,7 +187,7 @@ describe('laufende Schreibvorgänge vor dem Schließen', () => {
     try {
       const roh = new SpeicherDateisystem();
       const ds = mitVerfolgung(roh);
-      const speichern = () => standSpeichern('C:/P', 'liste.xlsx', ds.dokumentErsetzen('C:/P', 'liste.xlsx', new Uint8Array([1])));
+      const speichern = () => standSpeichern('C:/P', 'liste.xlsx', ds.dokumentErsetzen('C:/P', 'liste.xlsx', new Uint8Array([1]), { groesse: 1, geaendert: 0 }));
       await expect(speichern()).rejects.toThrow();
       await tick();
       expect(await schliessenVorbereiten(2000)).toBe('fehler');
@@ -204,7 +204,7 @@ describe('laufende Schreibvorgänge vor dem Schließen', () => {
   it('einmalige Aktionen (PDF-Export ersetzt eine Datei, anlegen) zählen nur, solange sie abgewartet werden – kein bleibender Fehler', async () => {
     const ds = mitVerfolgung(new SpeicherDateisystem());
     // Export: dokumentErsetzen ohne standSpeichern (z. B. PDF im Reader gesperrt bzw. nicht vorhanden)
-    await expect(ds.dokumentErsetzen('C:/P', 'Export.pdf', new Uint8Array([1]))).rejects.toThrow();
+    await expect(ds.dokumentErsetzen('C:/P', 'Export.pdf', new Uint8Array([1]), { groesse: 1, geaendert: 0 })).rejects.toThrow();
     await ds.dokumentAnlegen('C:/P', 'a.pdf', new Uint8Array([1]));
     await expect(ds.dokumentAnlegen('C:/P', 'a.pdf', new Uint8Array([2]))).rejects.toThrow();
     await tick();
@@ -221,7 +221,7 @@ describe('laufende Schreibvorgänge vor dem Schließen', () => {
     await tick();
     expect(await ausstehendAbwarten()).toBe(false);
     // unter dem neuen Namen gespeichert: erledigt (der alte Name hängt nicht mehr)
-    await standSpeichern('C:/F', 'neu.pdf', ds.dokumentErsetzen('C:/F', 'neu.pdf', new Uint8Array([1])));
+    await standSpeichern('C:/F', 'neu.pdf', ds.dokumentErsetzen('C:/F', 'neu.pdf', new Uint8Array([1]), { groesse: 1, geaendert: 0 }));
     await tick();
     expect(await ausstehendAbwarten()).toBe(true);
     // gelöscht: nichts mehr zu speichern

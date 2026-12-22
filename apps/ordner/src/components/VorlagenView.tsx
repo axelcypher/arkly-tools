@@ -6,6 +6,8 @@ import { Field, TextField } from '@core/ui/fields';
 import { bestaetigen } from '@core/ui/Rueckfrage';
 import { Flaeche, Karte } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { ListenEintrag } from '@core/ui/ListenEintrag';
 import { Symbol } from '@core/ui/Symbol';
 import { hatDateisystem, SpeicherDateisystem, tauriDateisystem, waehleOrdner } from '../dateisystem';
 import { nummerAus, PLATZHALTER_VORLAGE } from '../nummer';
@@ -205,17 +207,15 @@ export function VorlagenView() {
           </p>
           <ul className="list po-presets" aria-label="Presets">
             {presets.map((p, i) => (
-              <li key={`${i}:${p.name}`} className={i === index ? 'active' : ''}>
-                <button className="po-preset-knopf" aria-current={i === index ? 'true' : undefined} onClick={() => waehle(i)}>
-                  <span>{p.name}</span>
-                  <span className="muted small-text">
-                    {p.standard ? 'Standard · ' : ''}
-                    {p.eintraege.length} {p.eintraege.length === 1 ? 'Zuordnung' : 'Zuordnungen'}
-                  </span>
-                </button>
-              </li>
+              <ListenEintrag
+                key={`${i}:${p.name}`}
+                aktiv={i === index}
+                onWahl={() => waehle(i)}
+                zusatz={`${p.standard ? 'Standard · ' : ''}${p.eintraege.length} ${p.eintraege.length === 1 ? 'Zuordnung' : 'Zuordnungen'}`}
+              >
+                {p.name}
+              </ListenEintrag>
             ))}
-            {!presets.length && <li className="muted">Noch keine Presets.</li>}
           </ul>
           <div className="button-row">
             <button className="small" disabled={gesperrt} title={grund} onClick={neuesPreset}>
@@ -281,9 +281,17 @@ export function VorlagenView() {
       {/* unlesbare Struktur: das gewählte Preset nur lesen – Felder und Knöpfe gesperrt, Vorschau und Suche bleiben */}
       <Karte als="main" titel={preset ? `Preset „${preset.name}“` : 'Preset'} className="po-preset">
         {!preset && (
-          <>
-            <p className="muted small-text">Mit dem Knopf „Preset“ (links, mit Plus) ein Preset anlegen und ihm Vorlagen aus dem Vorlagenordner zuordnen.</p>
-          </>
+          <Leerzustand
+            titel="Noch keine Presets"
+            symbol="ordner"
+            knoepfe={
+              <button className="primary" disabled={gesperrt} title={grund} onClick={neuesPreset}>
+                <Symbol name="plus" /> Preset
+              </button>
+            }
+          >
+            Ein Preset ordnet Vorlagen aus dem Vorlagenordner ihren Stellen im Projekt zu.
+          </Leerzustand>
         )}
         {preset && (
           <>

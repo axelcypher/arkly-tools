@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import type { DateiStand } from '@core/platform/projektordner';
+import { leererVerlauf, verlauf, weichtAb } from '@core/verlauf';
+import type { Schritt, VerlaufStand } from '@core/verlauf';
 import type { Pt } from './geo/mat';
 import { neueEbene, neuesFoto } from './model';
 import type { Dokument, Ebene, Foto } from './model';
@@ -35,8 +37,10 @@ export interface Auswahl {
   index?: number;
 }
 
-interface Zustand {
+interface Zustand extends VerlaufStand<Dokument> {
   doc: Dokument;
+  /** Stand der Datei, von dem `dirty` abhängt; null = unbekannt (wiederhergestellter, ungespeicherter Zwischenstand) */
+  basis: Dokument | null;
   /** Originaldaten der Fotos (nicht im Rückgängig-Verlauf) */
   bilder: Record<string, Uint8Array>;
   dateiname: string | null;
@@ -55,8 +59,8 @@ interface Zustand {
   entwurf: Pt[];
   /** Fotoansicht mit korrigierter Verzeichnung */
   korrigiert: boolean;
-  vergangenheit: Dokument[];
-  zukunft: Dokument[];
+  /** Zeitpunkt eines nach dem Start wiederhergestellten, ungespeicherten Stands (Hinweis über der Fläche); null = keiner */
+  wiederhergestellt: string | null;
   /** Projekt (Nummer · Vorhaben) aus der Projektwahl, für den Plankopf im PDF; nicht in der .entz */
   projekt: string | null;
   /** Id eines eben gesetzten Passpunkts bzw. Maßes, dessen Eingabefeld den Fokus bekommen soll */
@@ -64,24 +68,26 @@ interface Zustand {
   /** „Datei → Exportieren“: Exportdialog mit diesem Format öffnen (die Karte „Bild“ greift das auf) */
   exportWunsch: Format | null;
 
-  /** Dokument ändern; `verlauf: false` für Zwischenschritte beim Ziehen (vorher `merken()`) */
-  aendern: (f: (d: Dokument) => Dokument, verlauf?: boolean) => void;
-  merken: () => void;
+  /** Dokument ändern; `aktion` benennt den Schritt für Rückgängig („Ecke gesetzt“); `schritt: false` für Zwischenschritte beim Ziehen (vorher `merken()`) */
+  aendern: (f: (d: Dokument) => Dokument, o?: { aktion?: string; schritt?: boolean }) => void;
+  merken: (aktion?: string) => void;
   rueckgaengig: () => void;
   wiederholen: () => void;
   setze: (p: Partial<Pick<Zustand, 'ansicht' | 'werkzeug' | 'auswahl' | 'entwurf' | 'korrigiert' | 'projekt' | 'fokus' | 'exportWunsch'>>) => void;
   waehleFoto: (id: string | null) => void;
   waehleEbene: (id: string) => void;
   fotoHinzufuegen: (id: string, name: string, mime: string, breite: number, hoehe: number, daten: Uint8Array) => void;
-  laden: (doc: Dokument, bilder: Record<string, Uint8Array>, dateiname: string | null, dirty?: boolean, dateiStand?: DateiStand | null) => void;
+  laden: (doc: Dokument, bilder: Record<string, Uint8Array>, dateiname: string | null, dirty?: boolean, dateiStand?: DateiStand | null, zwischenstand?: { basis?: Dokument | null; zeit?: string }) => void;
   /** nach dem Speichern: `doc` = der gespeicherte Stand; hat er sich inzwischen geändert, bleibt `dirty` */
   gespeichert: (dateiname: string, doc?: Dokument, dateiStand?: DateiStand | null) => void;
 }
 
-const MAX_VERLAUF = 100;
+const v = verlauf<Dokument>({ grenze: 100 });
+const LEER: Dokument = { fotos: [] };
 
 export const useEntz = create<Zustand>((set, get) => ({
-  doc: { fotos: [] },
+  doc: LEER,
+  basis: LEER,
   bilder: {},
   dateiname: null,
   dirty: false,
@@ -93,32 +99,21 @@ export const useEntz = create<Zustand>((set, get) => ({
   entwurf: [],
   exportWunsch: null,
   korrigiert: true,
-  vergangenheit: [],
-  zukunft: [],
+  ...leererVerlauf<Dokument>(),
+  wiederhergestellt: null,
   projekt: null,
   fokus: null,
 
-  aendern: (f, verlauf = true) =>
+  aendern: (f, { aktion, schritt = true } = {}) =>
     set((s) => {
       const doc = f(s.doc);
-      if (doc === s.doc) return {};
-      return verlauf
-        ? { doc, dirty: true, vergangenheit: [...s.vergangenheit, s.doc].slice(-MAX_VERLAUF), zukunft: [] }
-        : { doc, dirty: true };
+      if (!schritt) return doc === s.doc ? {} : { doc, dirty: true };
+      const r = v.aendern(s, s.doc, doc, { aktion });
+      return r ? { ...r.verlauf, doc: r.wert, dirty: true } : {};
     }),
-  merken: () => set((s) => ({ vergangenheit: [...s.vergangenheit, s.doc].slice(-MAX_VERLAUF), zukunft: [] })),
-  rueckgaengig: () =>
-    set((s) => {
-      const vorher = s.vergangenheit[s.vergangenheit.length - 1];
-      if (!vorher) return {};
-      return { doc: vorher, vergangenheit: s.vergangenheit.slice(0, -1), zukunft: [s.doc, ...s.zukunft], dirty: true, ...gueltigeAuswahl(vorher, s) };
-    }),
-  wiederholen: () =>
-    set((s) => {
-      const nach = s.zukunft[0];
-      if (!nach) return {};
-      return { doc: nach, zukunft: s.zukunft.slice(1), vergangenheit: [...s.vergangenheit, s.doc], dirty: true, ...gueltigeAuswahl(nach, s) };
-    }),
+  merken: (aktion) => set((s) => v.festhalten(s, s.doc, aktion)),
+  rueckgaengig: () => set((s) => nachSchritt(s, v.rueckgaengig(s, s.doc))),
+  wiederholen: () => set((s) => nachSchritt(s, v.wiederholen(s, s.doc))),
   setze: (p) => set(p),
   waehleFoto: (id) => {
     const f = get().doc.fotos.find((x) => x.id === id);
@@ -134,15 +129,25 @@ export const useEntz = create<Zustand>((set, get) => ({
   fotoHinzufuegen: (id, name, mime, breite, hoehe, daten) => {
     const foto = neuesFoto(id, name, mime, breite, hoehe);
     set((s) => ({ bilder: { ...s.bilder, [id]: daten } }));
-    get().aendern((d) => ({ fotos: [...d.fotos, foto] }));
+    get().aendern((d) => ({ fotos: [...d.fotos, foto] }), { aktion: 'Foto hinzugefügt' });
     get().waehleFoto(id);
   },
-  laden: (doc, bilder, dateiname, dirty = false, dateiStand) => {
-    set({ doc, bilder, dateiname, dateiStand, dirty, vergangenheit: [], zukunft: [] });
+  laden: (doc, bilder, dateiname, dirty = false, dateiStand, zwischenstand) => {
+    const wiederhergestellt = (dirty && zwischenstand?.zeit) || null;
+    set({ doc, basis: dirty ? (zwischenstand?.basis ?? null) : doc, wiederhergestellt, bilder, dateiname, dateiStand, dirty, ...leererVerlauf<Dokument>() });
     get().waehleFoto(doc.fotos[0]?.id ?? null);
   },
-  gespeichert: (dateiname, doc, dateiStand) => set((s) => ({ dateiname, dateiStand, dirty: doc !== undefined && s.doc !== doc })),
+  gespeichert: (dateiname, doc, dateiStand) =>
+    set((s) => {
+      const basis = doc ?? s.doc;
+      return { dateiname, dateiStand, basis, wiederhergestellt: null, dirty: weichtAb(s.doc, basis) };
+    }),
 }));
+
+/** Rückgängig bzw. Wiederholen übernehmen; „wieder wie gespeichert“ ist keine Änderung */
+function nachSchritt(s: Zustand, r: Schritt<Dokument> | null): Partial<Zustand> {
+  return r ? { ...r.verlauf, doc: r.wert, dirty: weichtAb(r.wert, s.basis), ...gueltigeAuswahl(r.wert, s) } : {};
+}
 
 /** nach Rückgängig: Auswahl von Foto und Ebene gültig halten */
 function gueltigeAuswahl(doc: Dokument, s: Zustand): Partial<Zustand> {
@@ -172,7 +177,7 @@ export function ebeneHinzufuegen(fotoId: string) {
   const foto = s.doc.fotos.find((f) => f.id === fotoId);
   if (!foto) return;
   const e = neueEbene(foto.ebenen.length + 1);
-  s.aendern(mitFoto(fotoId, (f) => ({ ...f, ebenen: [...f.ebenen, e] })));
+  s.aendern(mitFoto(fotoId, (f) => ({ ...f, ebenen: [...f.ebenen, e] })), { aktion: 'Ebene hinzugefügt' });
   s.waehleEbene(e.id);
   s.setze({ ansicht: 'foto', werkzeug: 'ecken' });
 }

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { computeProject } from '@core/calc';
 import { rectPoints } from '@core/geometry';
 import { createProject, createRoom } from '@core/model';
-import { exportWithTemplate } from './excel';
+import { exportWithTemplate } from './__fixtures__/vorlage';
 
 // 1×1-PNG
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));

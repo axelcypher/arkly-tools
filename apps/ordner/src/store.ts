@@ -16,6 +16,7 @@ import {
   VORGABE_ALLGEMEIN,
 } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
+import { lokalLesen, lokalSchreiben } from '@core/platform/lokal';
 import { hatDateisystem, tauriDateisystem } from './dateisystem';
 import type { Vorlage } from './plan';
 import { ladeVorlagen } from './plan';
@@ -151,13 +152,10 @@ interface OrdnerState {
 }
 
 function ladeLokal(): Lokal {
-  try {
-    const raw = localStorage.getItem(KEY);
-    const o = raw ? (JSON.parse(raw) as Partial<Lokal>) : {};
+  return lokalLesen(KEY, (roh) => {
+    const o = alsObjekt(roh) as Partial<Lokal>;
     return { ...o, stamm: { ...leereStammdaten(), ...(o.stamm ?? {}) } };
-  } catch {
-    return { stamm: leereStammdaten() };
-  }
+  });
 }
 
 /** Rohinhalt als Objekt (sonst leer) */
@@ -598,11 +596,6 @@ konfigOrtBeobachten((o) => {
 // nur das angefangene Formular bleibt lokal
 useOrdner.subscribe((s, vorher) => {
   if (s.stamm === vorher.stamm) return;
-  try {
-    const roh = localStorage.getItem(KEY);
-    const alt = roh ? (JSON.parse(roh) as Record<string, unknown>) : {};
-    localStorage.setItem(KEY, JSON.stringify({ ...alt, stamm: s.stamm }));
-  } catch {
-    // ohne Speicher gilt das Formular nur bis zum Schließen
-  }
+  // ohne Speicher gilt das Formular nur bis zum Schließen
+  lokalSchreiben(KEY, { ...lokalLesen(KEY, alsObjekt), stamm: s.stamm });
 });

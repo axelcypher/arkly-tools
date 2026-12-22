@@ -4,7 +4,7 @@
  * nicht nur mit der Struktur eines Büros funktioniert.
  */
 
-import { bueroName, konfigLesen, konfigSchreibenWennUnveraendert, konfigStand } from '@core/platform/konfig';
+import { konfigLesen, konfigSchreibenWennUnveraendert, konfigStand } from '@core/platform/konfig';
 import type { Rechnungsart } from './abrechnung/benennung';
 import { VORGABE_ARTEN, VORGABE_MUSTER } from './abrechnung/benennung';
 import type { PruefVorgaben } from './abrechnung/pruefung';
@@ -57,23 +57,21 @@ export interface AvaEinstellungen {
     endungen: string[];
   };
   deckblatt: {
-    /** Briefbogen als PDF (vollständiger Pfad) – erste Seite als Hintergrund */
+    /** früher eigene Angaben zu Briefbogen, Büro und Fußzeile – jetzt auf „Allgemein“, wirksam über `bueroAngaben` (buero.ts) */
     briefbogen: string;
-    /** Büro (mehrzeilig) unter dem Gruß und oben rechts ohne Briefbogen */
     buero: string;
-    /** „i.A. …“ – Vorgabe: Bearbeiter des Projekts */
-    bearbeiter: string;
-    /** Fußzeile ohne Briefbogen: Spalten durch Tab, Zeilen durch Zeilenumbruch */
     fusszeile: string;
+    /** „i.A. …“, wenn im Projekt kein Bearbeiter steht (`bearbeiterVon`) */
+    bearbeiter: string;
     schlusstext: string;
   };
   mail: { vorlagen: MailVorlage[] };
   lvDruck: {
-    /** Logo des Büros (PNG oder JPG, vollständiger Pfad) – oben rechts auf dem Deckblatt */
+    /** früher eigenes Logo – jetzt auf „Allgemein“, wirksam über `bueroAngaben` (buero.ts) */
     logo: string;
     /** Logo auch klein in der Kopfzeile jeder Seite */
     logoInKopf: boolean;
-    /** Fußzeile links; leer = erste Zeile des Büros (Abschnitt „Deckblatt der Rechnungsprüfung“) */
+    /** Fußzeile links; leer = Name des Büros */
     fusszeile: string;
     /** Beschriftungen der Felder für den Bieter auf dem Deckblatt; leere Zeile = weitere Zeile ohne Beschriftung */
     bieterfelder: string[];
@@ -141,9 +139,6 @@ export const VORGABE: AvaEinstellungen = {
   lvDruck: { logo: '', logoInKopf: true, fusszeile: '', bieterfelder: VORGABE_BIETERFELDER, erklaerung: VORGABE_ERKLAERUNG, stil: 'klassisch' },
   lv: { neuesFormat: 'aslv', dateiname: '{PROJEKT_KUERZEL} {DATUM} LV {Gewerk}' },
 };
-
-/** Büro für Deckblatt, LV-PDF und Berichte: eigene Angabe, sonst der Büroname aus den gemeinsamen Einstellungen */
-export const bueroAngabe = (e: AvaEinstellungen): string => (e.deckblatt.buero.trim() ? e.deckblatt.buero : bueroName());
 
 const istObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 const istText = (x: unknown): x is string => typeof x === 'string';

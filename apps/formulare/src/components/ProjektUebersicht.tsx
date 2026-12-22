@@ -6,7 +6,7 @@ import { ProjektUebersicht as Uebersicht, quellenName, wann } from '@core/ui/Pro
 import type { ProjektStatus } from '../antrag';
 import { STATUS_TEXT, schlimmsterStatus, statusGesamt } from '../antrag';
 import { useAntrag } from '../antragStore';
-import { oeffnePfad, verbinde } from '../dateisystem';
+import { oeffnePfad } from '../dateisystem';
 import type { Projekt } from '../projekte';
 import { projektSchluessel } from '../projekte';
 import { ablageVon, projektHatEntwuerfe, useFormulare } from '../store';
@@ -14,6 +14,7 @@ import type { MenuePunkt } from '@core/ui/Menue';
 import { zeigeMenue } from '@core/ui/Menue';
 import { ProjektEinstieg } from '@core/ui/ProjektWahl';
 import { projektAnlegenMoeglich, projektAnlegenStarten } from '@core/platform/rahmen';
+import { verbinde } from '@core/platform/pfade';
 
 export { useAufgeklappt } from '@core/ui/ProjektUebersicht';
 

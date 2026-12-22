@@ -6,8 +6,8 @@ import { fmt2 } from '@core/format';
 import type { Background, DateiArt, Storey } from '@core/model';
 import { addDatei } from '@core/model';
 import { imageSize, pickFile, readAsDataUrl } from '@core/platform/files';
-import type { PdfDocumentHandle } from '../platform/pdf';
-import { openPdf } from '../platform/pdf';
+import type { PDFDocumentProxy } from '@core/platform/pdfjs';
+import { pdfOeffnen, pdfSchliessen, pdfSeiteAlsBild } from '@core/platform/pdfjs';
 import { mapStorey, useEditor } from '../store/store';
 import { Field, NumberField } from '@core/ui/fields';
 import { logger } from '@core/platform/log';
@@ -16,15 +16,18 @@ import { Modal } from '@core/ui/Dialog';
 
 const log = logger('plan');
 
+/** längste Bildseite eines PDF-Plans in Bildpunkten */
+const PDF_MAX_PIXEL = 7000;
+
 const ACCEPT = '.pdf,.dxf,image/png,image/jpeg,image/webp,image/gif,image/bmp';
 
 /** Laden eines Plans: Wartezustand und PDF-Seitenwahl – geteilt von Werkzeugleiste, Zeichenfläche und Geschoss-Eigenschaften */
-const usePlanLaden = create<{ busy: string | null; pdf: { doc: PdfDocumentHandle; name: string; bytes: Uint8Array; storeyId: string } | null }>(() => ({ busy: null, pdf: null }));
+const usePlanLaden = create<{ busy: string | null; pdf: { doc: PDFDocumentProxy; name: string; bytes: Uint8Array; storeyId: string } | null }>(() => ({ busy: null, pdf: null }));
 const setBusy = (busy: string | null) => usePlanLaden.setState({ busy });
 
 /** Plan ersetzen oder entfernen: das Kontrollmaß des alten Plans entfällt */
 function setBg(storeyId: string, b: Background | undefined) {
-  useEditor.getState().update((p) => mapStorey(ohneKontrollmass(p, storeyId), storeyId, (s) => ({ ...s, background: b })));
+  useEditor.getState().update((p) => mapStorey(ohneKontrollmass(p, storeyId), storeyId, (s) => ({ ...s, background: b })), b ? 'Plan laden' : 'Plan entfernen');
 }
 
 /** Plan setzen und die Originaldatei fürs Projektarchiv mitnehmen */
@@ -32,7 +35,7 @@ function setBgMitQuelle(storeyId: string, b: Background, name: string, art: Date
   useEditor.getState().update((p) => {
     const { project, id } = addDatei(ohneKontrollmass(p, storeyId), name, art, bytes);
     return mapStorey(project, storeyId, (s) => ({ ...s, background: { ...b, quelle: id } }));
-  });
+  }, 'Plan laden');
 }
 
 function afterLoad(calibrate: boolean) {
@@ -51,8 +54,7 @@ export async function planLaden(storeyId: string) {
     if (ext === 'pdf') {
       setBusy('PDF wird geöffnet …');
       const bytes = new Uint8Array(await f.arrayBuffer());
-      // pdf.js übergibt den Puffer an den Worker – Kopie für das Archiv behalten
-      const doc = await openPdf(bytes.slice().buffer);
+      const doc = await pdfOeffnen(bytes);
       usePlanLaden.setState({ pdf: { doc, name: f.name, bytes, storeyId } });
     } else if (ext === 'dxf') {
       setBusy('DXF wird gelesen …');
@@ -90,28 +92,28 @@ async function importPdfPage(page: number, massstab: number | null) {
   if (!pdf || usePlanLaden.getState().busy) return;
   setBusy(`Seite ${page} wird gerendert …`);
   try {
-    const r = await pdf.doc.render(page);
-    const mpp = massstab ? r.metersPerPixelAt1 * massstab : 20 / r.width;
+    const r = await pdfSeiteAlsBild(pdf.doc, page, { maxPixel: PDF_MAX_PIXEL });
+    const mpp = massstab ? r.meterJePixel * massstab : 20 / r.breite;
     setBgMitQuelle(
       pdf.storeyId,
       {
         type: 'raster',
         name: pdf.doc.numPages > 1 ? `${pdf.name} (S. ${page})` : pdf.name,
         dataUrl: r.dataUrl,
-        widthPx: r.width,
-        heightPx: r.height,
+        widthPx: r.breite,
+        heightPx: r.hoehe,
         x: 0,
         y: 0,
         metersPerPixel: mpp,
         opacity: 0.6,
         visible: true,
-        pdf: { page, metersPerPixelAt1: r.metersPerPixelAt1 },
+        pdf: { page, metersPerPixelAt1: r.meterJePixel },
       },
       pdf.name,
       'pdf',
       pdf.bytes,
     );
-    pdf.doc.destroy();
+    void pdfSchliessen(pdf.doc);
     usePlanLaden.setState({ pdf: null });
     afterLoad(!massstab);
   } catch (e) {
@@ -134,7 +136,7 @@ export function PlanLadenHost() {
       busy={busy}
       onImport={(page, m) => void importPdfPage(page, m)}
       onCancel={() => {
-        pdf.doc.destroy();
+        void pdfSchliessen(pdf.doc);
         usePlanLaden.setState({ pdf: null });
       }}
     />
@@ -148,7 +150,7 @@ export function BackgroundPanel({ storey }: { storey: Storey }) {
   const busy = usePlanLaden((s) => s.busy);
 
   /** Plan ändern (Maßstab, Lage, Layer …): ein Kontrollmaß mit anderem Maßstab gilt dann nicht mehr (gueltigesKontrollmass) */
-  const patchBg = (patch: Partial<Background>) => bg && st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, background: { ...bg, ...patch } as Background })));
+  const patchBg = (patch: Partial<Background>) => bg && st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, background: { ...bg, ...patch } as Background })), 'Plan ändern');
   const load = () => planLaden(storey.id);
 
   return (
@@ -291,7 +293,7 @@ function PdfImportDialog({
   onImport,
   onCancel,
 }: {
-  doc: PdfDocumentHandle;
+  doc: PDFDocumentProxy;
   name: string;
   /** die Seite wird gerade aufbereitet: weder erneut importieren noch das Dokument schließen */
   busy: string | null;

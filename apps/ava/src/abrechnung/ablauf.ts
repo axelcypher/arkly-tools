@@ -10,20 +10,21 @@
  *    verschieben (auf Wunsch mit digital vorangestelltem Deckblatt), danach den Mailentwurf an den Zahler öffnen.
  */
 
+import { dateiname } from '@core/platform/pfade';
 import type { ProjectMeta } from '@core/model';
 import { xlsxAendern } from '@core/dokumente/xlsx';
 import type { AvaProjekt, RechnungsDatensatz } from '../avaDaten';
 import { avaAendern } from '../avaDaten';
 import type { AvaDateien, DateiStand } from '../dateien';
 import { liesVollstaendig } from '../dateien';
-import { bueroAngabe } from '../einstellungen';
+import { bueroAngaben } from '../buero';
 import type { AvaEinstellungen, MailVorlage } from '../einstellungen';
 import { neueId } from '../lv/modell';
 import type { Gewerk } from '../projekt';
 import { unterGewerk } from '../projekt';
 import { dateinameSicher, nameBilden } from './benennung';
 import type { Wert } from '@core/platzhalter';
-import { globaleAva } from '../platzhalter';
+import { bearbeiterVon, globaleAva } from '../platzhalter';
 import type { DeckblattDaten } from './deckblatt';
 import { deckblattPdf, deckblattVoranstellen } from './deckblatt';
 import { gewerkZweistellig } from './gewerk';
@@ -31,7 +32,8 @@ import type { Kostenkontrolle } from './kostenkontrolle';
 import { kostenkontrolleLesen, rechnungEintragen } from './kostenkontrolle';
 import { emlBauen, vorlageFuellen } from './mail';
 import type { Pruefung } from './pruefung';
-import { datumDE, euro, pruefen } from './pruefung';
+import { pruefen } from './pruefung';
+import { datumDE, euro } from '../anzeige';
 
 export interface Kontext {
   fs: AvaDateien;
@@ -184,6 +186,7 @@ export async function rechnungErfassen(k: Kontext, kkPfad: string | null, er: Er
 
 /** Daten fürs Deckblatt aus Projekt, Einstellungen und Datensatz */
 export function deckblattDaten(k: Kontext, d: RechnungsDatensatz): DeckblattDaten {
+  const buero = bueroAngaben(k.e);
   const m = k.meta;
   const bauherr = [`${m.bauherr.vorname ?? ''} ${m.bauherr.name}`.trim(), m.bauherr.adresse.strasse, `${m.bauherr.adresse.plz} ${m.bauherr.adresse.ort}`.trim()].filter(Boolean).join('\n');
   const adresse = [m.adresse.strasse, `${m.adresse.plz} ${m.adresse.ort}`.trim()].filter(Boolean).join(', ');
@@ -210,16 +213,17 @@ export function deckblattDaten(k: Kontext, d: RechnungsDatensatz): DeckblattDate
     rechnungsDatum: d.rechnungsdatum,
     ...(k.e.rechnungen.nrAufDeckblatt ? { nr: d.nr } : {}),
     pruefung,
-    buero: bueroAngabe(k.e),
-    bearbeiter: `i.A. ${k.e.deckblatt.bearbeiter || m.bearbeiter || ''}`.trim(),
-    fusszeile: k.e.deckblatt.fusszeile,
+    buero: buero.buero,
+    bearbeiter: `i.A. ${bearbeiterVon(m, k.e.deckblatt.bearbeiter)}`.trim(),
+    fusszeile: buero.fusszeile,
     schlusstext: k.e.deckblatt.schlusstext,
   };
 }
 
 /** Briefbogen lesen (vollständiger Pfad), falls eingestellt */
 export async function briefbogenLesen(k: Kontext): Promise<Uint8Array | null> {
-  return k.e.deckblatt.briefbogen.trim() ? liesVollstaendig(k.fs, k.e.deckblatt.briefbogen) : null;
+  const { briefbogen } = bueroAngaben(k.e);
+  return briefbogen ? liesVollstaendig(k.fs, briefbogen) : null;
 }
 
 export async function deckblattErzeugen(k: Kontext, d: RechnungsDatensatz): Promise<Uint8Array> {
@@ -322,7 +326,7 @@ export async function mailEntwurf(k: Kontext, d: RechnungsDatensatz, ava: AvaPro
   const w = mailWerte(k, d, ava);
   const liste = (s: string) => empfaengerListe(vorlageFuellen(s, w));
   const an = liste(vorlage.an);
-  const name = d.datei.split('/').pop()!;
+  const name = dateiname(d.datei);
   const eml = emlBauen({ an, cc: liste(vorlage.cc), betreff: vorlageFuellen(vorlage.betreff, w), text: vorlageFuellen(vorlage.text, w), anhaenge: [{ name, daten: pdf.daten }] }, jetzt);
   await k.fs.mailEntwurf(name.replace(/\.pdf$/i, ''), eml);
   return avaAendern(k.fs.projektordner, k.ordner, k.oap, (a) => ({

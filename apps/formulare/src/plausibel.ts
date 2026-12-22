@@ -4,8 +4,8 @@
  * Abschnitt in der Gliederung und am Feld.
  */
 
-import type { BedingungKontext, Quelle } from './bedingung';
-import { auswerten } from './bedingung';
+import type { BedingungKontext, Quelle } from '@core/bedingung';
+import { auswerten } from '@core/bedingung';
 import type { Feld } from './forma/felder';
 import { abschnitte } from './forma/felder';
 import type { FormularProfil } from './profil';

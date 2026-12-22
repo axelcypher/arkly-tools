@@ -1,13 +1,21 @@
+import { sichererName } from '@core/platform/pfade';
 import { meldung } from '@core/ui/Rueckfrage';
 import type { BerichtKopf } from '../../bauleitung/berichte';
 import { emlBauen } from '../../abrechnung/mail';
-import { bueroAngabe } from '../../einstellungen';
+import { bueroAngaben } from '../../buero';
+import { bearbeiterVon } from '../../platzhalter';
 import { ordnerPfad } from '../../projekt';
 import { schreibend, useAva } from '../../store';
 
 export function berichtKopf(): BerichtKopf {
   const { projekt, einstellungen } = useAva.getState();
-  return { meta: projekt!.meta, projektName: projekt!.name, buero: bueroAngabe(einstellungen) };
+  return { meta: projekt!.meta, projektName: projekt!.name, buero: bueroAngaben(einstellungen).buero };
+}
+
+/** „i.A.“ bzw. Verfasser neuer Berichte: der Bearbeiter des Projekts (siehe `bearbeiterVon`) */
+export function verfasserNeu(): string {
+  const { projekt, einstellungen } = useAva.getState();
+  return bearbeiterVon(projekt!.meta, einstellungen.deckblatt.bearbeiter);
 }
 
 /**
@@ -21,7 +29,7 @@ export function berichtAblegen(name: string, pdf: Uint8Array, unterordner?: stri
 async function ablegen(name: string, pdf: Uint8Array, unterordner?: string): Promise<string> {
   const { projekt, einstellungen, fs } = useAva.getState();
   const ordner = ordnerPfad(einstellungen.ablage.bauleitung, unterordner);
-  const basis = name.replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  const basis = sichererName(name.replace(/\.pdf$/i, ''), { ersatz: ' ' });
   for (let i = 1; i < 50; i++) {
     const pfad = ordnerPfad(ordner, `${basis}${i > 1 ? ` (${i})` : ''}.pdf`);
     if (await fs.anlegen(projekt!.ordner, pfad, pdf)) return pfad;

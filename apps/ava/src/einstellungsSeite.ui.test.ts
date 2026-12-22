@@ -102,4 +102,31 @@ describe('Seite FABRIO in den Einstellungen', () => {
     await warten();
     expect(roh()!.rechnungen.arten.find((a) => a.kuerzel === 'R')).toMatchObject({ abschlag: true });
   });
+
+  it('Büro, Logo, Briefbogen und Umsatzsteuer stehen nur auf „Allgemein“; der Bearbeiter ist als Rückfall beschriftet', async () => {
+    const seite = document.querySelector('.ava-einst-seite')!;
+    const beschriftungen = [...seite.querySelectorAll('.field-label')].map((l) => l.textContent ?? '');
+    expect(beschriftungen.filter((t) => /^(Büro|Logo|Briefbogen|Umsatzsteuer|Fußzeile ohne)/.test(t))).toEqual([]);
+    expect(beschriftungen).toContain('Unterschrift „i.A.“ ohne Bearbeiter im Projekt');
+    await act(async () => [...seite.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Büro, Logo und Briefbogen'))!.click());
+    expect(useEinstellungen.getState().seite).toBe('allgemein');
+  });
+
+  it('„Alles zurücksetzen …“ verwirft keine alten Büroangaben, über die noch nicht entschieden ist', async () => {
+    const alt = structuredClone(VORGABE);
+    alt.deckblatt = { ...alt.deckblatt, buero: 'Musterbüro', briefbogen: 'Z:/Brief.pdf', schlusstext: 'eigener Text' };
+    alt.lvDruck = { ...alt.lvDruck, logo: 'Z:/logo.png' };
+    alt.pruefung = { ...alt.pruefung, mwstProzent: 7 };
+    useAva.setState({ einstellungen: alt });
+    await warten();
+    await act(async () => knopf('Alles zurücksetzen …').click());
+    await warten();
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.modal button')].find((b) => b.textContent?.trim() === 'Zurücksetzen')!.click());
+    await warten();
+    expect(useFabrioEntwurf.getState().entwurf).toMatchObject({
+      deckblatt: { buero: 'Musterbüro', briefbogen: 'Z:/Brief.pdf', schlusstext: VORGABE.deckblatt.schlusstext },
+      lvDruck: { logo: 'Z:/logo.png' },
+      pruefung: { mwstProzent: 7 },
+    });
+  });
 });

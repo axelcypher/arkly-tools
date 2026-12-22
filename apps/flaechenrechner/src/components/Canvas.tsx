@@ -1,5 +1,6 @@
 import { Symbol } from '@core/ui/Symbol';
 import { zeichenKuerzelErlaubt } from '@core/platform/eingabe';
+import { useLokal } from '@core/platform/lokal';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ZeichenFussInhalt } from '@core/ui/Karte';
 import type { Point } from '@core/geometry';
@@ -14,9 +15,11 @@ import {
   snapToGrid,
   translate,
 } from '@core/geometry';
-import { fmt2, parseNum } from '@core/format';
+import { fmt2, parseNum, zahlText } from '@core/format';
 import { NumberField } from '@core/ui/fields';
 import { Modal } from '@core/ui/Dialog';
+import { EinpassenKnopf } from '@core/ui/Ansicht3D';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import type { MenuePunkt } from '@core/ui/Menue';
 import { zeigeMenue } from '@core/ui/Menue';
 import type { Hilfslinie } from '@core/fang';
@@ -44,10 +47,10 @@ import {
   flaechenDuplizieren,
   flaechenKopieren,
   flaechenLoeschen,
+  flaechenText,
   mapShape,
   mapStorey,
   nextRoomNumber,
-  rueckgaengig,
   setShapePoints,
   useActiveStorey,
   useEditor,
@@ -120,22 +123,7 @@ export function Canvas() {
   const [calib, setCalib] = useState<[Point, Point] | null>(null);
   const [kontrolle, setKontrolle] = useState<[Point, Point] | null>(null);
   // Bedienhinweise unten: einmal eingeklappt, bleiben sie eingeklappt (F-24)
-  const [hinweisZu, setHinweisZu] = useState(() => {
-    try {
-      return localStorage.getItem(HINWEIS_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const hinweisUmschalten = (zu: boolean) => {
-    setHinweisZu(zu);
-    try {
-      if (zu) localStorage.setItem(HINWEIS_KEY, '1');
-      else localStorage.removeItem(HINWEIS_KEY);
-    } catch {
-      // ohne Speicher gilt es nur bis zum Schließen
-    }
-  };
+  const [hinweisZu, setHinweisZu] = useLokal<1 | null>(HINWEIS_KEY, (roh) => (roh === 1 ? 1 : null));
   const [spaceDown, setSpaceDown] = useState(false);
   const [kuerzelOffen, setKuerzelOffen] = useState(false);
   /** Rückmeldung während des Ziehens (Statuszeile): Versatz bzw. Punktverschiebung */
@@ -360,7 +348,7 @@ export function Canvas() {
         drawKind === 'outline'
           ? { ...createOutline(clean, st.shapes.some((s) => s.kind === 'outline') ? 'BGF-Teilfläche' : 'BGF'), ...extra }
           : { ...createRoom(clean, nextRoomNumber(project, st)), ...neuerRaumVorgabe(project, st) };
-      update((p) => mapStorey(p, st.id, (s) => ({ ...s, shapes: [...s.shapes, shape] })));
+      update((p) => mapStorey(p, st.id, (s) => ({ ...s, shapes: [...s.shapes, shape] })), shape.kind === 'outline' ? 'BGF-Umriss anlegen' : 'Raum anlegen');
       select(shape.id);
       // kleiner Umriss außen am Gebäude: Balkon/Loggia → Umschließung S vorschlagen (F-15)
       if (shape.kind === 'outline' && sVorschlagen(clean, st)) melde('Kleiner Umriss außen am Gebäude – Balkon oder Loggia? Dann rechts die Raumumschließung „S – Sonderfall“ wählen.');
@@ -425,17 +413,6 @@ export function Canvas() {
       if (!zeichenKuerzelErlaubt(e, svgRef.current)) return;
       const st = useEditor.getState();
       const ctrl = e.ctrlKey || e.metaKey;
-      if (ctrl && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        // zuerst den Entwurf (letzter Punkt), erst dann die letzte fertige Fläche
-        rueckgaengig();
-        return;
-      }
-      if (ctrl && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
-        e.preventDefault();
-        st.redo();
-        return;
-      }
       if (ctrl && e.key.toLowerCase() === 'a' && tool === 'select') {
         // alle sichtbaren Flächen des Geschosses
         e.preventDefault();
@@ -567,6 +544,12 @@ export function Canvas() {
           break;
         case 'f':
         case 'F':
+          fitRef.current();
+          break;
+        case 'Home':
+          // Pos1 gehört in Listen der Zeilenwahl
+          if (e.target !== document.body && e.target !== svgRef.current) return;
+          e.preventDefault();
           fitRef.current();
           break;
       }
@@ -745,7 +728,7 @@ export function Canvas() {
         refineEdge = rasterEdgeRefiner(bg, img);
       }
       if (!grids.length && !rasterMask) {
-        melde('Keine Linien vorhanden: zuerst einen Plan laden oder einen BGF-Umriss zeichnen.', 'warnung');
+        melde('Keine Linien vorhanden: erst einen Plan laden oder einen BGF-Umriss zeichnen.', 'warnung');
         return;
       }
       // dem Browser einen Frame für die Anzeige des Wartezustands lassen
@@ -810,7 +793,7 @@ export function Canvas() {
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const pts = [...shape.points];
     pts.splice(index + 1, 0, mid);
-    update((p) => setShapePoints(p, storey.id, shape.id, pts));
+    update((p) => setShapePoints(p, storey.id, shape.id, pts), 'Punkt einfügen');
     const { sx, sy } = localPos(e);
     // Einfügen ist bereits ein Undo-Schritt, das anschließende Ziehen gehört dazu
     ziehenBeginnen({ kind: 'vertex', shapeId: shape.id, index: index + 1, orig: pts, started: true, sx, sy }, e);
@@ -838,7 +821,7 @@ export function Canvas() {
               const aktuell = p.storeys.find((s) => s.id === storey.id)?.shapes.find((s) => s.id === shape.id);
               if (!aktuell || aktuell.points.length <= 3 || index >= aktuell.points.length) return p;
               return setShapePoints(p, storey.id, shape.id, aktuell.points.filter((_, i) => i !== index));
-            }),
+            }, 'Punkt löschen'),
         },
       ],
       'Eckpunkt',
@@ -874,7 +857,7 @@ export function Canvas() {
       e,
       [
         einfuegenPunkt(),
-        { text: 'Alles zeigen', symbol: 'einpassen', tasten: 'F', aktion: () => useEditor.getState().requestFit() },
+        { text: 'Einpassen', symbol: 'einpassen', tasten: 'F', aktion: () => useEditor.getState().requestFit() },
       ],
       'Zeichenfläche',
     );
@@ -896,7 +879,7 @@ export function Canvas() {
       if (!d.started) {
         if (Math.hypot(sx - d.sx, sy - d.sy) < ZIEH_SCHWELLE_PUNKT) return;
         d.started = true;
-        checkpoint();
+        checkpoint('Punkt verschieben');
       }
       const shape = storey.shapes.find((s) => s.id === d.shapeId);
       if (!shape) return;
@@ -915,7 +898,7 @@ export function Canvas() {
       if (!d.started) {
         if (Math.hypot(sx - d.sx, sy - d.sy) < ZIEH_SCHWELLE_FLAECHE) return;
         d.started = true;
-        checkpoint();
+        checkpoint(flaechenText(d.orig.size, 'verschieben'));
       }
       let dx = raw.x - d.start.x;
       let dy = raw.y - d.start.y;
@@ -948,7 +931,7 @@ export function Canvas() {
       if (!d.started) {
         if (Math.hypot(sx - d.sx, sy - d.sy) < ZIEH_SCHWELLE_PUNKT) return;
         d.started = true;
-        checkpoint();
+        checkpoint('Beschriftung verschieben');
       }
       // der Griff sitzt unter dem Stempel: Stempel folgt dem Mauszeiger mit diesem Versatz
       const p = toWorld(sx, sy - 17);
@@ -989,7 +972,7 @@ export function Canvas() {
     const [a, b] = calib;
     const measured = distance(a, b);
     if (measured < 1e-9 || !(realLength > 0)) return;
-    update((p) => mapStorey(ohneKontrollmass(p, storey.id), storey.id, (s) => ({ ...s, background: scaleAround(bg, realLength / measured, a) })));
+    update((p) => mapStorey(ohneKontrollmass(p, storey.id), storey.id, (s) => ({ ...s, background: scaleAround(bg, realLength / measured, a) })), 'Plan kalibrieren');
     setCalib(null);
     // gleich danach ein Kontrollmaß messen (F-16): zweite bekannte Strecke, möglichst quer zur ersten
     setTool('kontrolle');
@@ -1002,10 +985,10 @@ export function Canvas() {
     const ist = distance(kontrolle[0], kontrolle[1]);
     const abweichung = kontrollAbweichung(ist, soll);
     const massstab = storey.background ? bgScale(storey.background) : undefined;
-    update((p) => ({ ...p, settings: { ...p.settings, kontrollmasse: { ...(p.settings.kontrollmasse ?? {}), [storey.id]: { soll, ist, abweichung, ...(massstab ? { massstab } : {}) } } } }));
+    update((p) => ({ ...p, settings: { ...p.settings, kontrollmasse: { ...(p.settings.kontrollmasse ?? {}), [storey.id]: { soll, ist, abweichung, ...(massstab ? { massstab } : {}) } } } }), 'Kontrollmaß');
     setKontrolle(null);
     setTool('select');
-    const pct = (abweichung * 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const pct = zahlText(abweichung * 100);
     const zuGross = Math.abs(abweichung) > 0.005;
     melde(
       `Kontrollmaß ${fmt2(soll)} m: Abweichung ${abweichung > 0 ? '+' : ''}${pct} % – ${zuGross ? 'größer als 0,5 %, Kalibrierung wiederholen.' : 'Kalibrierung in Ordnung.'}`,
@@ -1068,13 +1051,13 @@ export function Canvas() {
   const shapeStyle = (s: Shape): React.SVGProps<SVGPathElement> => {
     const isSel = selectedIds.includes(s.id);
     if (s.subtract) {
-      return { fill: 'url(#hatch-subtract)', stroke: isSel ? 'var(--sel)' : '#c0392b', strokeWidth: isSel ? 2.5 : 1.5, strokeDasharray: '6 3' };
+      return { fill: 'url(#hatch-subtract)', stroke: isSel ? 'var(--sel)' : 'var(--qu-abzug)', strokeWidth: isSel ? 2.5 : 1.5, strokeDasharray: '6 3' };
     }
     if (s.kind === 'outline') {
       return {
-        fill: s.umschliessung === 'S' ? 'url(#hatch-s)' : 'rgba(42, 91, 215, 0.08)',
+        fill: s.umschliessung === 'S' ? 'url(#hatch-s)' : 'var(--qu-bgf-flaeche)',
         // erkannt und noch nicht bearbeitet: gestrichelt in Orange, bis der Umriss geprüft (bearbeitet) ist
-        stroke: isSel ? 'var(--sel)' : s.pruefen ? '#b35900' : '#2a5bd7',
+        stroke: isSel ? 'var(--sel)' : s.pruefen ? 'var(--qu-mass)' : 'var(--qu-bgf)',
         strokeWidth: isSel ? 3 : 2,
         strokeDasharray: s.pruefen && !isSel ? '7 4' : undefined,
       };
@@ -1083,7 +1066,7 @@ export function Canvas() {
     return {
       fill: f.farbe,
       fillOpacity: f.deckung,
-      stroke: isSel ? 'var(--sel)' : '#444',
+      stroke: isSel ? 'var(--sel)' : 'var(--qu-raum)',
       strokeWidth: isSel ? 2.5 : 1,
       strokeDasharray: s.umschliessung === 'S' ? '5 3' : undefined,
     };
@@ -1202,7 +1185,7 @@ export function Canvas() {
       break;
     case 'calibrate':
       hint = !bg
-        ? 'Zuerst einen Plan laden (Datei → Plan laden …)'
+        ? 'Erst einen Plan laden (Datei → Plan laden …)'
         : bg.type === 'vector'
           ? 'Zwei Punkte mit bekanntem Abstand anklicken (Fang auf Plankanten und Eckpunkte; Alt: ohne Fang)'
           : 'Zwei Punkte mit bekanntem Abstand anklicken – nah heranzoomen (Mausrad) für Genauigkeit';
@@ -1236,12 +1219,12 @@ export function Canvas() {
       >
         <defs>
           <pattern id="hatch-s" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width="8" height="8" fill="rgba(42, 91, 215, 0.05)" />
-            <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(42, 91, 215, 0.35)" strokeWidth="1.5" />
+            <rect width="8" height="8" fill="var(--qu-bgf)" fillOpacity="0.05" />
+            <line x1="0" y1="0" x2="0" y2="8" stroke="var(--qu-bgf)" strokeOpacity="0.35" strokeWidth="1.5" />
           </pattern>
           <pattern id="hatch-subtract" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-            <rect width="7" height="7" fill="rgba(255,255,255,0.6)" />
-            <line x1="0" y1="0" x2="0" y2="7" stroke="rgba(192, 57, 43, 0.6)" strokeWidth="1.5" />
+            <rect width="7" height="7" fill="var(--qu-saum)" fillOpacity="0.6" />
+            <line x1="0" y1="0" x2="0" y2="7" stroke="var(--qu-abzug)" strokeOpacity="0.6" strokeWidth="1.5" />
           </pattern>
         </defs>
 
@@ -1420,7 +1403,7 @@ export function Canvas() {
         <ZeichenFussInhalt>
           <div className="hud-zeile">
             {hinweisZu || !hint ? (
-              <button className="hud-hint-knopf" onClick={() => (hint ? hinweisUmschalten(false) : setKuerzelOffen(true))} title={hint ? 'Bedienhinweise einblenden' : 'Tastenkürzel anzeigen … (?)'}>
+              <button className="hud-hint-knopf" onClick={() => (hint ? setHinweisZu(null) : setKuerzelOffen(true))} title={hint ? 'Bedienhinweise einblenden' : 'Tastenkürzel anzeigen … (?)'}>
                 {hint ? '? Hinweise' : '? Tastenkürzel …'}
               </button>
             ) : (
@@ -1429,7 +1412,7 @@ export function Canvas() {
                 <button className="hud-hint-knopf" onClick={() => setKuerzelOffen(true)} title="Alle Tastenkürzel … (?)" aria-label="Alle Tastenkürzel …">
                   ?
                 </button>
-                <button className="hud-hint-knopf" onClick={() => hinweisUmschalten(true)} title="Bedienhinweise ausblenden (bleibt so)" aria-label="Bedienhinweise ausblenden">
+                <button className="hud-hint-knopf" onClick={() => setHinweisZu(1)} title="Bedienhinweise ausblenden (bleibt so)" aria-label="Bedienhinweise ausblenden">
                   <Symbol name="schliessen" />
                 </button>
               </span>
@@ -1449,16 +1432,20 @@ export function Canvas() {
         </ZeichenFussInhalt>
       )}
       {einstieg && (
-        <div className="canvas-leer">
-          <p className="canvas-leer-titel">Wie soll es losgehen?</p>
-          <button className="primary" onClick={() => void planLaden(storey.id)}>
-            Plan laden (PDF, DXF, Bild) …
-          </button>
-          <button onClick={() => useEditor.getState().setIfcOpen(true)}>IFC importieren …</button>
-          <p className="muted small-text">
-            oder direkt zeichnen: <kbd>R</kbd> Rechteck · <kbd>P</kbd> Polygon
-          </p>
-        </div>
+        <Leerzustand
+          aufFlaeche
+          titel="Wie soll es losgehen?"
+          knoepfe={
+            <>
+              <button className="primary" onClick={() => void planLaden(storey.id)}>
+                Plan laden (PDF, DXF, Bild) …
+              </button>
+              <button onClick={() => useEditor.getState().setIfcOpen(true)}>IFC importieren …</button>
+            </>
+          }
+        >
+          Direkt zeichnen (R: Rechteck, P: Polygon) oder mit einem Plan bzw. Gebäudemodell beginnen.
+        </Leerzustand>
       )}
       {kuerzelOffen && <KuerzelDialog onClose={() => setKuerzelOffen(false)} />}
       {/* Ansichtsoptionen, Werkzeugoptionen und Meldung untereinander rechts oben – brechen in schmalen Fenstern um,
@@ -1477,9 +1464,7 @@ export function Canvas() {
             <input type="checkbox" checked={view.snapGuides} onChange={(e) => useEditor.getState().setView({ snapGuides: e.target.checked })} />
             Hilfslinien
           </label>
-          <button className="small" onClick={() => fitRef.current()} title="Alles zeigen (F)" aria-label="Alles zeigen (F)">
-            ⤢<span className="nur-breit"> Alles</span>
-          </button>
+          <EinpassenKnopf onClick={() => fitRef.current()} />
         </div>
         {tool === 'detect' && (
           <div className="canvas-controls detect-controls">
@@ -1515,7 +1500,7 @@ export function Canvas() {
           </div>
         )}
         {message && (
-          <div className={`canvas-message ${message.art}`} role="status" aria-live="polite" title="Klicken zum Ausblenden" onClick={() => setMessage(null)}>
+          <div className={`canvas-message im-fluss klickbar ${message.art}`} role="status" aria-live="polite" title="Klicken zum Ausblenden" onClick={() => setMessage(null)}>
             {message.text}
           </div>
         )}
@@ -1531,7 +1516,7 @@ export function Canvas() {
 const KUERZEL: [string, string][] = [
   ['V · P · R · E · M · K', 'Auswählen · Polygon · Rechteck · Erkennen · Messen · Kalibrieren'],
   ['B · N', 'neue Fläche als BGF-Umriss · als Raum'],
-  ['F', 'alles zeigen'],
+  ['F · Pos1', 'einpassen: alles zeigen'],
   ['Mausrad · Leertaste/mittlere Maustaste + Ziehen', 'zoomen · Ansicht verschieben'],
   ['Strg+Z · Strg+Y', 'rückgängig (beim Zeichnen zuerst der letzte Punkt) · wiederholen'],
   ['Esc', 'Eingabe, Entwurf, Messung bzw. Werkzeug verwerfen; zuletzt Auswahl aufheben'],
@@ -1605,7 +1590,7 @@ function CalibrationDialog({ measured, onApply, onCancel, kontrolle = false }: {
         </label>
         {v ? (
           <p className="muted small-text">
-            = {fmt2(v)} m{kontrolle ? ` · Abweichung ${((kontrollAbweichung(measured, v) * 100) || 0).toLocaleString('de-DE', { maximumFractionDigits: 2 })} %` : ''}
+            = {fmt2(v)} m{kontrolle ? ` · Abweichung ${zahlText(kontrollAbweichung(measured, v) * 100 || 0, 2, 0)} %` : ''}
           </p>
         ) : null}
         <div className="dialog-buttons">
@@ -1735,7 +1720,7 @@ function MessAnzeige({
       })}
       {letzter &&
         (() => {
-          const info = `${m.abschnitte.length > 1 ? `Σ ${fmt2(m.summe)} m · ` : ''}dx ${fmt2(letzter.dx)} · dy ${fmt2(letzter.dy)} · ${letzter.winkel.toLocaleString('de-DE', { maximumFractionDigits: 1 })}°${m.flaeche !== undefined ? ` · Fläche ${fmt2(m.flaeche)} m²` : ''}`;
+          const info = `${m.abschnitte.length > 1 ? `Σ ${fmt2(m.summe)} m · ` : ''}dx ${fmt2(letzter.dx)} · dy ${fmt2(letzter.dy)} · ${zahlText(letzter.winkel, 1, 0)}°${m.flaeche !== undefined ? ` · Fläche ${fmt2(m.flaeche)} m²` : ''}`;
           // rechts unter dem Endpunkt; reicht der Platz nicht, links davon
           const links = ende.x + 12 + textBreite(info, 13) > breite - 8;
           return (
@@ -1757,7 +1742,7 @@ function menueName(s: Shape): string {
 /** „Einfügen“ – gesperrt mit sichtbarem Grund, solange nichts kopiert ist */
 function einfuegenPunkt(): MenuePunkt {
   const leer = ablageStatus().leer;
-  return { text: 'Einfügen', symbol: 'einfuegen', hinweis: leer ? 'Nichts kopiert' : undefined, tasten: leer ? undefined : 'Strg+V', deaktiviert: leer, titel: leer ? 'Zuerst Flächen kopieren (Strg+C)' : undefined, aktion: () => void einfuegenAktion() };
+  return { text: 'Einfügen', symbol: 'einfuegen', hinweis: leer ? 'Nichts kopiert' : undefined, tasten: leer ? undefined : 'Strg+V', deaktiviert: leer, titel: leer ? 'Erst Flächen kopieren (Strg+C)' : undefined, aktion: () => void einfuegenAktion() };
 }
 
 /** Kopieren und Duplizieren der gewählten Flächen – ungefährlich, daher vorn im Menü */

@@ -11,8 +11,8 @@
  * Abweichung berechnet: `wirksam(V, abweichung(V, P))` ergibt P.
  */
 
-import type { Bedingung } from './bedingung';
-import { bedingungAus } from './bedingung';
+import type { Bedingung } from '@core/bedingung';
+import { bedingungAus } from '@core/bedingung';
 import type { AbschnittProfil, FormularProfil, Gruppe } from './profil';
 import { bereinigt, leeresProfil } from './profil';
 import { VORGABEN } from './vorgaben';
@@ -190,6 +190,21 @@ export function abweichungAus(roh: unknown): Abweichung | null {
     if (ohne.length) e.ohneGruppen = [...new Set(ohne)];
   }
   return e;
+}
+
+/** gespeicherte eigene Einstellungen aller Formulare prüfen; Leeres und Unlesbares entfällt */
+export function abweichungenAus(roh: unknown): Record<string, Abweichung> {
+  const out: Record<string, Abweichung> = {};
+  if (!istObjekt(roh)) return out;
+  for (const [k, v] of Object.entries(roh)) {
+    try {
+      const e = abweichungAus(v);
+      if (e && !istLeer(e)) out[k] = e;
+    } catch {
+      // unlesbar: weglassen
+    }
+  }
+  return out;
 }
 
 /** Woher eine Einstellung kommt: eigene Änderung, Vorgabe der App oder keine */

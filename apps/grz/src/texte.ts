@@ -1,7 +1,7 @@
 import type { Anrechnung, GelaendeQuelle, Kennzahl, Nachweis, Status } from './massNutzung';
 import type { BauNVOFassung, LageplanNutzung } from '@core/model';
 import { nutzungLabel } from '@core/lageplan';
-import { fmt2 } from '@core/format';
+import { fmt2, zahlText } from '@core/format';
 
 /** Bezeichnungen für Ansicht, Druck und Excel */
 
@@ -65,10 +65,8 @@ export function roemisch(n: number): string {
   return n >= 0 && n <= 10 ? r[n] || '0' : String(n);
 }
 
-const fix = (v: number, d: number) => v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
-
 /** Festsetzung (GRZ/GFZ zulässig) wie eingetragen: mindestens zwei, höchstens vier Nachkommastellen */
-export const zahl = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+export const zahl = (v: number) => zahlText(v, 4, 2);
 
 /**
  * Nachkommastellen einer Kennzahl: mindestens drei; liegt sie näher als 0,005 am Grenzwert, vier – und so viele mehr,
@@ -77,12 +75,12 @@ export const zahl = (v: number) => v.toLocaleString('de-DE', { minimumFractionDi
 export function kennzahlStellen(v: number, grenze?: number): number {
   if (grenze === undefined || Math.abs(v - grenze) < 1e-12) return 3;
   let d = Math.abs(v - grenze) < 0.005 ? 4 : 3;
-  while (d < 8 && fix(v, d) === fix(grenze, d)) d++;
+  while (d < 8 && zahlText(v, d) === zahlText(grenze, d)) d++;
   return d;
 }
 
 /** Kennzahl (GRZ/GFZ) mit den Stellen nach kennzahlStellen – gleich in Kachel, Druck und Excel */
-export const kennzahlText = (v: number, grenze?: number) => fix(v, kennzahlStellen(v, grenze));
+export const kennzahlText = (v: number, grenze?: number) => zahlText(v, kennzahlStellen(v, grenze));
 
 /** Stellen für Wert und Spanne einer Kennzahl gemeinsam (beide gegen den zulässigen Wert) */
 export function kennzahlStellenVon(k: Kennzahl): number {
@@ -91,9 +89,9 @@ export function kennzahlStellenVon(k: Kennzahl): number {
 }
 
 /** Wert einer Kennzahl als Text, „–“ ohne Grundstücksfläche */
-export const kennzahlWert = (k: Kennzahl, v: number | undefined = k.wert) => (v === undefined ? '–' : fix(v, kennzahlStellenVon(k)));
+export const kennzahlWert = (k: Kennzahl, v: number | undefined = k.wert) => (v === undefined ? '–' : zahlText(v, kennzahlStellenVon(k)));
 
-const m2 = (v: number) => `${fix(v, 2)} m²`;
+const m2 = (v: number) => `${zahlText(v, 2)} m²`;
 
 /**
  * Begründung der Ampel in m², z. B. „GF 307,28 m² > 306,25 m² zulässig“ – die Flächen sind ehrlicher als gerundete
@@ -105,7 +103,7 @@ export function flaechenVergleich(kurz: string, k: Kennzahl): string | undefined
   const op = (a: number) => (a > z + 1e-9 ? '>' : a < z - 1e-9 ? '<' : '=');
   const zl = `${m2(z)} zulässig`;
   let t = `${kurz} ${m2(k.flaeche)} ${op(k.flaeche)} ${zl}`;
-  if (fix(k.flaeche, 2) === fix(z, 2) && k.flaeche !== z) t = `${kurz} ${fix(k.flaeche, 4)} m² ${op(k.flaeche)} ${fix(z, 4)} m² zulässig`;
+  if (zahlText(k.flaeche, 2) === zahlText(z, 2) && k.flaeche !== z) t = `${kurz} ${zahlText(k.flaeche, 4)} m² ${op(k.flaeche)} ${zahlText(z, 4)} m² zulässig`;
   if (k.flaecheMitOffenen !== undefined) t += `; mit ungeklärten Flächen („prüfen“) ${m2(k.flaecheMitOffenen)}`;
   return t;
 }

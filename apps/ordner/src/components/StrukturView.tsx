@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { heuteIso } from '@core/datum';
 import { openTextFile, saveTextFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
 import { Field, TextField } from '@core/ui/fields';
@@ -27,7 +28,7 @@ const musterWerte = (nummer: string) => {
     jahr: d.getFullYear(),
     jj: String(d.getFullYear() % 100).padStart(2, '0'),
     bearbeiter: 'TP',
-    datum: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+    datum: heuteIso(d),
   };
 };
 

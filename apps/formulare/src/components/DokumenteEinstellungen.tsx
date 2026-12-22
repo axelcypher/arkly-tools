@@ -3,13 +3,14 @@ import { useEffect, useId, useState } from 'react';
 import { bestaetigen } from '@core/ui/Rueckfrage';
 import type { AntragsVorlage, KatalogEintrag } from '../antrag';
 import { PLANSATZ_QUELLE, VORGABE_KATALOG, VORGABE_VORLAGEN, verschieben, vorlagenAus } from '../antrag';
-import { bedingungText, hatBedingung } from '../bedingung';
+import { bedingungText, hatBedingung } from '@core/bedingung';
 import { useAntrag } from '../antragStore';
 import { entwurfSetzen, entwurfWert, useEntwurfWert } from '../einstellungsEntwurf';
 import { BedingungEditor } from './BedingungEditor';
 import { Karte } from './EinstellungsKarte';
 import { Griff, useSortieren } from './Sortieren';
 import type { SymbolName } from '@core/ui/Symbol';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { Symbol } from '@core/ui/Symbol';
 
 /** Art eines Dokuments: Bezeichnung und Erklärung (Auswahl im Editor) */
@@ -294,19 +295,21 @@ export function DokumenteEinstellungen() {
                         <Symbol name={art.symbol} />
                       </span>
                       <span className="es-dok-text">
-                        <strong title={k.titel}>{k.titel}</strong>
-                        <span className="es-dok-unter" title={herkunft(k)}>
+                        <strong className="kuerzen" title={k.titel}>
+                          {k.titel}
+                        </strong>
+                        <span className="es-dok-unter kuerzen" title={herkunft(k)}>
                           {herkunft(k)}
                         </span>
                       </span>
                       <span className="es-dok-chips" aria-hidden="true">
                         {inVorlagen.map((v) => (
-                          <span key={v.id} className="es-chip" title={v.name}>
+                          <span key={v.id} className="marke pille es-chip" title={v.name}>
                             {v.name}
                           </span>
                         ))}
                         {hatBedingung(k.bedingung) && (
-                          <span className="es-chip bedingt" title={`Nur erforderlich, wenn ${bedingungText(k.bedingung)}`}>
+                          <span className="marke pille es-chip bedingt" title={`Nur erforderlich, wenn ${bedingungText(k.bedingung)}`}>
                             nur wenn …
                           </span>
                         )}
@@ -407,7 +410,7 @@ export function DokumenteEinstellungen() {
             })}
           </ul>
         ) : (
-          <p className="muted small-text es-dok-leer">Noch keine Dokumente – „Dokument hinzufügen“ legt eins an.</p>
+          <Leerzustand klein>Noch keine Dokumente – „Dokument hinzufügen“ legt eins an.</Leerzustand>
         )}
         <div className="es-zeile">
           <button type="button" id={hinzufuegenId} onClick={hinzufuegen}>

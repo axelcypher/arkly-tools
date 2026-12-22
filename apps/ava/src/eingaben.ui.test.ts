@@ -2,7 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Angabe, TextEingabe, ZahlEingabe } from './components/eingaben';
+import { Angabe, NumberField, TextField } from '@core/ui/fields';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -33,16 +33,19 @@ function tippen(input: HTMLInputElement, text: string) {
   });
 }
 
+/** Esc im Feld; liefert, ob das Feld die Taste für sich behält – sonst erreicht sie das Fenster und schließt den Dialog */
 function esc(input: HTMLInputElement) {
-  const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-  act(() => void input.dispatchEvent(e));
-  return e.defaultPrevented;
+  const amFenster = vi.fn();
+  window.addEventListener('keydown', amFenster);
+  act(() => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  window.removeEventListener('keydown', amFenster);
+  return amFenster.mock.calls.length === 0;
 }
 
 describe('Esc in Eingabefeldern', () => {
-  it('ZahlEingabe: geändertes Feld fängt Esc ab (Dialog bleibt offen), unverändertes nicht', () => {
+  it('NumberField: geändertes Feld fängt Esc ab (Dialog bleibt offen), unverändertes nicht', () => {
     const onChange = vi.fn();
-    const input = zeige(createElement(ZahlEingabe, { wert: 5, onChange }));
+    const input = zeige(createElement(NumberField, { value: 5, digits: 'frei', onChange }));
     act(() => input.focus());
     tippen(input, '7');
     expect(esc(input)).toBe(true);
@@ -53,9 +56,9 @@ describe('Esc in Eingabefeldern', () => {
     expect(esc(input)).toBe(false);
   });
 
-  it('TextEingabe: geändertes Feld fängt Esc ab, unverändertes nicht', () => {
+  it('TextField: geändertes Feld fängt Esc ab, unverändertes nicht', () => {
     const onChange = vi.fn();
-    const input = zeige(createElement(TextEingabe, { wert: 'alt', onChange }));
+    const input = zeige(createElement(TextField, { value: 'alt', onChange }));
     act(() => input.focus());
     tippen(input, 'neu');
     expect(esc(input)).toBe(true);

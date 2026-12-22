@@ -89,6 +89,7 @@ export function pruefen(p: Pruefung): PruefErgebnis {
 }
 
 export interface PruefVorgaben {
+  /** neue Prüfungen nehmen die Vorgabe des Büros (`umsatzsteuerVorgabe`); dieser Wert gilt nur für alte Einträge ohne Prüfung */
   mwstProzent: number;
   umlageProzent: number;
   einbehaltProzent: number;
@@ -147,11 +148,3 @@ export function neuePruefung(v: PruefVorgaben, o: { vorschlag?: PruefVorschlag; 
     bereits: o.vorschlag?.bereits ?? [],
   };
 }
-
-/** Euro wie im Deckblatt: „27.824,22 €“ */
-export const euro = (n: number | null | undefined) =>
-  n === null || n === undefined || !Number.isFinite(n) ? '' : `${n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-
-export const prozent = (n: number) => `${n.toLocaleString('de-DE', { maximumFractionDigits: 2 })} %`;
-
-export const datumDE = (iso: string | undefined) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');

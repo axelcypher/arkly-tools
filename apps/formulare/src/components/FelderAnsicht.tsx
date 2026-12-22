@@ -21,7 +21,7 @@ import { HinweisSymbol, hinweiseJeFeld, usePlausibel } from './Hinweise';
 import type { Plausi } from '../plausibel';
 import { useVorbelegt } from '../merkmalAbgleich';
 import { springeZuFeld } from '../navigation';
-import { anzahl } from '../text';
+import { anzahl } from '@core/format';
 import { kennung } from '../forma/formular';
 import { herkunft, IM_VORDRUCK_GESPERRT, rechne, summenVon } from '../summen';
 import { Karte, useRollendKopf } from '@core/ui/Karte';

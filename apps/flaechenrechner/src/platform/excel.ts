@@ -1,36 +1,24 @@
 import type { Workbook, Worksheet } from 'exceljs';
-import type { ProjectResult } from '@core/calc';
+import { computeProject } from '@core/calc';
 import { buildExportContext } from '../core/exportData';
 import { QUADRIO_SCHEMA } from '../core/platzhalterSchema';
-import { colLetter, excel, fuelleVorlage, NUM, platzhalterBlattAusSchema, pruefeVorlage, styleHeader, styleSum, titel as title, toCellValue, writeFormulaResults } from '@core/excel/fill';
+import { colLetter, excel, NUM, platzhalterBlattAusSchema, styleHeader, styleSum, titel as title, toCellValue, writeFormulaResults } from '@core/excel/fill';
+import { runden } from '@core/format';
 import type { Project } from '@core/model';
 import { NUF_IDS, nutzungInfo, ZWEITE_BV_KURZ } from '@core/norms';
 import { raumRechenweg } from '../core/raumRechenweg';
 import { APP_NAMEN } from '@core/appNamen';
 
-const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
-
 /**
- * Excel-Export (.xlsx) mit ExcelJS – entweder im Standardlayout oder auf Basis einer
- * vom Benutzer vorgegebenen Vorlage mit Platzhaltern (siehe core/exportData.ts).
- * ExcelJS wird erst beim Export geladen.
+ * Standardlayout und Mustervorlage des Excel-Exports (.xlsx) mit ExcelJS – erst beim Export geladen. Das Füllen einer
+ * Vorlage übernimmt der Kern (excel/anbindung.ts) mit den Werten aus core/exportData.ts.
  */
 
 
-/* ---------- Vorlage füllen ---------- */
-
-export async function exportWithTemplate(template: Uint8Array, project: Project, result: ProjectResult, date = new Date()): Promise<Uint8Array> {
-  return fuelleVorlage(template, buildExportContext(project, result, date));
-}
-
-/** Vorlagenprüfung: mögliche Tippfehler der Vorlage (Blatt, Zelle) */
-export async function pruefeMitVorlage(template: Uint8Array, project: Project, result: ProjectResult) {
-  return pruefeVorlage(template, buildExportContext(project, result), QUADRIO_SCHEMA);
-}
-
 /* ---------- Standardlayout ---------- */
 
-export async function exportDefault(project: Project, result: ProjectResult): Promise<Uint8Array> {
+export async function exportDefault(project: Project): Promise<Uint8Array> {
+  const result = computeProject(project);
   const ExcelJS = await excel();
   const wb = new ExcelJS.Workbook();
   wb.creator = APP_NAMEN.flaechenrechner.name;
@@ -111,7 +99,7 @@ export async function exportDefault(project: Project, result: ProjectResult): Pr
     const h = ws.addRow(head).number;
     styleHeader(ws, h);
     for (const s of result.storeys) {
-      const vals = [...NUF_IDS.map((id) => s.nutzung[id]), s.nutzung.TF, s.nutzung.VF, s.nrf.total].map((v) => Math.round(v * 100) / 100);
+      const vals = [...NUF_IDS.map((id) => s.nutzung[id]), s.nutzung.TF, s.nutzung.VF, s.nrf.total].map((v) => runden(v));
       ws.addRow([s.name, ...vals]);
     }
     const first = h + 1;
@@ -147,19 +135,19 @@ export async function exportDefault(project: Project, result: ProjectResult): Pr
         for (const z of w.zeilen) {
           if (z.art === 'teil') {
             const n = ws.rowCount + 1;
-            teilZeilen.push(zeile(z.text, round(z.laenge!, 3), round(z.breite!, 3), z.faktor!, { formula: `ROUND(E${n}*F${n}*G${n},4)`, result: z.flaeche }));
-          } else if (z.art === 'gauss') teilZeilen.push(zeile(z.text, null, null, null, round(z.flaeche, 4)));
+            teilZeilen.push(zeile(z.text, runden(z.laenge!, 3), runden(z.breite!, 3), z.faktor!, { formula: `ROUND(E${n}*F${n}*G${n},4)`, result: z.flaeche }));
+          } else if (z.art === 'gauss') teilZeilen.push(zeile(z.text, null, null, null, runden(z.flaeche, 4)));
           else if (z.art === 'putz') {
             const n = ws.rowCount + 1;
             putzZeile = zeile(z.text, null, null, -z.faktor! / 100, { formula: `ROUND(SUM(${teilZeilen.map((t) => `H${t}`).join(',')})*G${n},4)`, result: z.flaeche });
-          } else if (z.art === 'abzug') abzugZeilen.push({ zeile: zeile(z.text, null, null, null, round(z.flaeche, 4)), nrf: !!z.nrf });
+          } else if (z.art === 'abzug') abzugZeilen.push({ zeile: zeile(z.text, null, null, null, runden(z.flaeche, 4)), nrf: !!z.nrf });
         }
         const flaecheTeile = [...teilZeilen, ...(putzZeile ? [putzZeile] : [])].map((t) => `H${t}`);
         const nrfTeile = [...flaecheTeile, ...abzugZeilen.filter((a) => a.nrf).map((a) => `H${a.zeile}`)];
         // außerhalb der BGF (ebenerdige Terrasse): keine NRF – nur die Wohnfläche folgt
         const nrf = r.ausserhalbBgf
           ? zeile('NRF: keine (außerhalb der BGF)', null, null, null, 0)
-          : zeile('NRF des Raums', null, null, null, { formula: `ROUND(SUM(${nrfTeile.join(',')}),2)`, result: round(w.nrf, 2) });
+          : zeile('NRF des Raums', null, null, null, { formula: `ROUND(SUM(${nrfTeile.join(',')}),2)`, result: runden(w.nrf, 2) });
         ws.getRow(nrf).font = { bold: true };
         if (r.wofl.kategorie !== 'keine') {
           const woflTeile = [...flaecheTeile, ...w.zeilen.filter((z) => z.art === 'abzug').flatMap((z, i) => (z.wofl ? [`H${abzugZeilen[i].zeile}`] : []))];
@@ -168,11 +156,11 @@ export async function exportDefault(project: Project, result: ProjectResult): Pr
           if (gleich && r.wofl.kategorie === 'hoehen' && r.wofl.anteile) {
             const n = ws.rowCount + 1;
             const a = r.wofl.anteile;
-            zeile('Wohnfläche (Raumteile ≥ 2 m × 1 + 1–2 m × 0,5)', null, null, round(a.h2 + 0.5 * a.h12, 6), { formula: `ROUND(SUM(${woflTeile.join(',')})*G${n},2)`, result: round(w.wofl, 2) });
+            zeile('Wohnfläche (Raumteile ≥ 2 m × 1 + 1–2 m × 0,5)', null, null, runden(a.h2 + 0.5 * a.h12, 6), { formula: `ROUND(SUM(${woflTeile.join(',')})*G${n},2)`, result: runden(w.wofl, 2) });
           } else if (gleich) {
             const n = ws.rowCount + 1;
-            zeile('Wohnfläche', null, null, round(wz[0].faktor ?? 0, 6), { formula: `ROUND(SUM(${woflTeile.join(',')})*G${n},2)`, result: round(w.wofl, 2) });
-          } else zeile('Wohnfläche', null, null, null, round(w.wofl, 2));
+            zeile('Wohnfläche', null, null, runden(wz[0].faktor ?? 0, 6), { formula: `ROUND(SUM(${woflTeile.join(',')})*G${n},2)`, result: runden(w.wofl, 2) });
+          } else zeile('Wohnfläche', null, null, null, runden(w.wofl, 2));
         }
         ws.addRow([]);
       }

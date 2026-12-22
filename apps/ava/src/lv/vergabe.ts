@@ -12,7 +12,7 @@
  */
 
 import type { Lv } from './modell';
-import { heuteIso } from './modell';
+import { heuteIso } from '@core/datum';
 import type { Rang, Summen } from './rechnen';
 import { rangfolge, rund2, summen as summenVon } from './rechnen';
 

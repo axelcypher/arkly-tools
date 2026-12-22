@@ -25,6 +25,8 @@ datei('packages/core/src/typen.d.ts', '');
 datei('packages/core/tauri/commands.rs', '');
 datei('packages/core/tauri/qgis.rs', '');
 datei('packages/core/package.json', '{}');
+datei('packages/core/vite.gemeinsam.ts', '');
+datei('packages/core/src/vite.test.ts', "import '../vite.gemeinsam';");
 datei('packages/core/src/e.ts', 'export const e = 1;');
 datei('packages/core/src/f.ts', 'export const f = 1;');
 datei('packages/core/src/g.ts', 'export const g = 1;');
@@ -66,6 +68,7 @@ test('nur von Tests genutzt: keine App (außer denen mit nicht verfolgbaren Must
 
 test('im Zweifel alle: Konfiguration, Typdeklarationen, gelöschte Dateien', () => {
   assert.deepEqual(nutzer('packages/core/package.json'), ALLE);
+  assert.deepEqual(nutzer('packages/core/vite.gemeinsam.ts'), ALLE, 'gemeinsame Vite-Konfiguration, auch wenn ein Test sie einbindet');
   assert.deepEqual(nutzer('packages/core/src/typen.d.ts'), ALLE);
   assert.deepEqual(nutzer('packages/core/src/weg.ts'), ALLE);
 });

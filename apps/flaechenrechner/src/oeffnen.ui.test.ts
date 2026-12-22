@@ -16,12 +16,10 @@ vi.mock('@core/platform/files', async (original) => ({
   ...(await original<typeof import('@core/platform/files')>()),
   pickFile: async () => new File([new Uint8Array([1])], 'Grundriss.pdf'),
 }));
-vi.mock('./platform/pdf', () => ({
-  openPdf: async () => ({
-    numPages: 1,
-    render: () => (pdf.gerendert++, new Promise((r) => (pdf.fertig = () => r({ dataUrl: 'data:,', width: 100, height: 50, metersPerPixelAt1: 0.0001 })))),
-    destroy: () => void pdf.geschlossen++,
-  }),
+vi.mock('@core/platform/pdfjs', () => ({
+  pdfOeffnen: async () => ({ numPages: 1 }),
+  pdfSeiteAlsBild: () => (pdf.gerendert++, new Promise((r) => (pdf.fertig = () => r({ dataUrl: 'data:,', breite: 100, hoehe: 50, meterJePixel: 0.0001 })))),
+  pdfSchliessen: async () => void pdf.geschlossen++,
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -110,7 +108,9 @@ describe('PDF-Plan importieren', () => {
     expect([...form.querySelectorAll<HTMLButtonElement>('.dialog-buttons button')].map((b) => b.disabled)).toEqual([true, true]);
     await act(async () => pdf.fertig());
     expect(useEditor.getState().past.length).toBe(schritte + 1);
-    expect(useEditor.getState().project.storeys[0].background?.name).toBe('Grundriss.pdf');
+    // Maßstab 1:100: 0,1 mm auf dem Blatt sind 1 cm; die Angabe der Projektdatei heißt wie bisher
+    expect(useEditor.getState().project.storeys[0].background).toMatchObject({ name: 'Grundriss.pdf', widthPx: 100, heightPx: 50, pdf: { metersPerPixelAt1: 0.0001 } });
+    expect(useEditor.getState().pastAktionen.at(-1)).toBe('Plan laden');
     expect(pdf.geschlossen).toBe(1);
   });
 });

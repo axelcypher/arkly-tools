@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { pdfAusfuellen, pdfFelder, pdfjs, pdfMitText, pdfOeffnen, pdfSchliessen } from './pdf';
+import { pdfjs, pdfOeffnen, pdfSchliessen } from '@core/platform/pdfjs';
+import { pdfAusfuellen, pdfFelder, pdfMitText } from './pdf';
 
 /** Kleine PDF mit AcroForm: ein Textfeld „Bauherr“ und ein Kästchen „Neubau“ (Querverweise korrekt berechnet) */
 function formularPdf(): Uint8Array {

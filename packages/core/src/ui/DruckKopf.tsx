@@ -1,3 +1,4 @@
+import { datumText } from '../datum';
 import type { Project, ProjectMeta } from '../model';
 import { anschriftEinzeilig, bebauungsplanText, flurText } from '../model';
 import { useAllgemein } from '../platform/konfigHooks';
@@ -13,11 +14,8 @@ export interface KopfZeile {
   wert: string;
 }
 
-/** Datum TT.MM.JJJJ (zweistellig) */
-export const datumText = (d: Date | string): string => {
-  const x = typeof d === 'string' ? new Date(d) : d;
-  return Number.isNaN(x.getTime()) ? String(d) : x.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
-};
+/** Datum TT.MM.JJJJ – der gemeinsame Helfer aus `datum.ts`, hier für Ausdrucke weitergereicht */
+export { datumText };
 
 /** Zeilen des Kopfs (leere Angaben entfallen) – gleich für Druck und Excel */
 export function kopfZeilen(project: Pick<Project, 'name' | 'meta'>, o: { buero?: string; stand?: Date | string } = {}): KopfZeile[] {

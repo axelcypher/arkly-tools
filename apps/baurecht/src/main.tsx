@@ -1,21 +1,8 @@
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import { isTauri } from '@core/platform/files';
-import { installLogging } from '@core/platform/log';
-import { themeAnwenden } from '@core/platform/theme';
 import { App } from './App';
-import { ErrorBoundary } from '@core/ui/Absturz';
-import '@core/ui/base.css';
+import { zwischenstandEinrichten } from './zwischenstand';
+import { appStarten } from '@core/ui/appStarten';
 import './styles.css';
 
-installLogging({ version: __APP_VERSION__, desktop: isTauri(), userAgent: navigator.userAgent });
-// Farbschema vor dem ersten Zeichnen setzen (kein helles Aufblitzen)
-themeAnwenden();
-
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </StrictMode>,
-);
+// ungespeicherte Arbeit der letzten Sitzung wiederherstellen, ab dann laufend sichern
+zwischenstandEinrichten();
+appStarten(App);

@@ -22,13 +22,15 @@
  * (Projektkürzel, Titel), das Deckblatt mit seinen Überschriften und die Seitenzahl.
  */
 
+import { zahlText } from '@core/format';
 import type { PDFFont, PDFImage, PDFPage, RGB } from 'pdf-lib';
 import { PDFDocument, rgb, setCharacterSpacing, StandardFonts } from 'pdf-lib';
 import { APP_NAMEN } from '@core/appNamen';
+import { sichererName } from '@core/platform/pfade';
 import type { Absatz, Formattext } from '../format/rtf';
 import { alsText, FARBEN } from '../format/rtf';
 import { pdfText } from '../abrechnung/pdfText';
-import { datumDE } from '../abrechnung/pruefung';
+import { datumDE } from '../anzeige';
 import type { Abschnitt, Lv, LvElement, Position } from './modell';
 import { ozFormat, zaehltInSumme } from './modell';
 import { summen } from './rechnen';
@@ -101,10 +103,7 @@ export function pdfName(basis: string, o: LvDruckOptionen, lv: Lv): string {
   const w = wirksam(o);
   const art = DRUCK_ARTEN.find((a) => a.id === w.art)!.name;
   const preise = typeof w.preise === 'number' ? ` ${w.preise === 0 ? 'Kostenansatz' : (lv.bieter.find((b) => b.id === w.preise)?.name ?? `Bieter ${w.preise}`)}` : '';
-  return `${basis} ${art}${preise}`
-    .replace(/[\\/:*?"<>|]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return sichererName(`${basis} ${art}${preise}`, { ersatz: ' ' }).replace(/\s+/g, ' ');
 }
 
 /* ---------- Eingaben ---------- */
@@ -308,9 +307,9 @@ async function poppinsEinbetten(doc: PDFDocument): Promise<Poppins> {
   return { fett: await einbetten(fett.default), normal: await einbetten(normal.default), leicht: await einbetten(leicht.default) };
 }
 
-const zahl = (n: number, stellen: number) => n.toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: stellen });
+const zahl = (n: number, stellen: number) => zahlText(n, stellen);
 /** Menge ohne Nullen am Ende („36“, „14,15“) */
-const mengeKurz = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+const mengeKurz = (n: number) => zahlText(n, 3, 0);
 const hexRgb = (hex: string) => rgb(parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255);
 const FARBE = new Map(FARBEN.map((f) => [f.index, hexRgb(f.rgb)]));
 

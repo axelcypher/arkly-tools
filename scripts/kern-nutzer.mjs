@@ -4,7 +4,7 @@
 //   - TypeScript/JavaScript/CSS: Importe (`from '…'`, `import '…'`, `import('…')`, CSS `@import`) über den Alias `@core/`
 //     und relative Pfade, ausgehend von apps/<app>/src (ohne Tests).
 //   - Rust: `include!("…")` in apps/<app>/src-tauri/src/*.rs (die Befehle des Kerns stecken per include! in den Hüllen).
-//   - Alles andere im Kern (package.json, tsconfig, Konfiguration, Typdeklarationen *.d.ts, unbekannte Endungen) und
+//   - Alles andere im Kern (package.json, tsconfig, Konfiguration wie vite.gemeinsam.ts, Typdeklarationen *.d.ts, unbekannte Endungen) und
 //     Dateien, die es im Arbeitsbaum nicht (mehr) gibt: alle Apps.
 //   - Muster, die sich nicht sicher verfolgen lassen (`import.meta.glob` in den Kern oder als Liste, `new URL(…)`,
 //     dynamische Importe mit Template, Rust `#[path]`, `include_str!`/`include_bytes!`, `mod x;` in einer Kerndatei):
@@ -184,7 +184,9 @@ export function kernNutzer(wurzel, apps) {
   let tests;
   return (pfad) => {
     const p = posix(relative(wurzel, join(wurzel, pfad)));
-    const zuordenbar = (QUELLE.test(p) || p.endsWith('.rs')) && !p.endsWith('.d.ts') && existsSync(join(wurzel, p));
+    // die gemeinsame Vite-Konfiguration baut jede App (apps/<app>/vite.config.ts liegt außerhalb von src)
+    const konfiguration = /^packages\/core\/[^/]*$/.test(p);
+    const zuordenbar = !konfiguration && (QUELLE.test(p) || p.endsWith('.rs')) && !p.endsWith('.d.ts') && existsSync(join(wurzel, p));
     if (!zuordenbar) return [...apps];
     const nutzer = apps.filter((a) => jeApp.get(a) === null || jeApp.get(a).has(p));
     if (nutzer.length) return nutzer;

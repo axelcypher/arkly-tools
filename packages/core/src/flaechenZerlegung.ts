@@ -175,7 +175,9 @@ export function flaecheZerlegen(polygone: readonly FlaechenPolygon[], o: { maxTe
   const ringe = polygone.flatMap((p) => [p.aussen, ...(p.loecher ?? [])]).filter((r) => r.length >= 3);
   if (!ringe.length || flaeche < 1e-9) return { teile: [], flaeche, zerlegt: false };
   const rechtecke = rechteckeZerlegen(ringe);
-  if (rechtecke && rechtecke.length <= maxTeile) return { teile: rechtecke, flaeche, zerlegt: true };
+  // Teile müssen die Fläche ergeben: überlappende oder überschlagene Ringe heben sich beim Streifenverfahren auf
+  const summe = (t: readonly Teilflaeche[]) => t.reduce((s, x) => s + x.flaeche, 0);
+  if (rechtecke && rechtecke.length <= maxTeile && Math.abs(summe(rechtecke) - flaeche) < 1e-3) return { teile: rechtecke, flaeche, zerlegt: true };
   if (!polygone.some((p) => p.loecher?.length)) {
     const dreiecke: Teilflaeche[] = [];
     for (const p of polygone) {
@@ -183,7 +185,7 @@ export function flaecheZerlegen(polygone: readonly FlaechenPolygon[], o: { maxTe
       if (!d) return { teile: [], flaeche, zerlegt: false };
       dreiecke.push(...d);
     }
-    if (dreiecke.length <= maxTeile && Math.abs(dreiecke.reduce((s, t) => s + t.flaeche, 0) - flaeche) < 1e-6) return { teile: dreiecke, flaeche, zerlegt: true };
+    if (dreiecke.length <= maxTeile && Math.abs(summe(dreiecke) - flaeche) < 1e-6) return { teile: dreiecke, flaeche, zerlegt: true };
   }
   return { teile: [], flaeche, zerlegt: false };
 }

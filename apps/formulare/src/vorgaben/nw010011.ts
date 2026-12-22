@@ -13,7 +13,7 @@
  *   der Baubeschreibung (Anlage I/7) mit.
  */
 
-import type { Bedingung, Teilbedingung } from '../bedingung';
+import type { Bedingung, Teilbedingung } from '@core/bedingung';
 import type { FormularProfil } from '../profil';
 import { zusammen } from './antrag';
 import { angekreuzt, fuer, gruppeV, s, und, zaehltNicht } from './hilfen';

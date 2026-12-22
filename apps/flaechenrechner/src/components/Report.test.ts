@@ -18,7 +18,8 @@ function bericht(): string {
     root = createRoot(host);
     root.render(createElement(Report));
   });
-  return host.innerHTML;
+  // die Druckansicht hängt direkt unter der App (Portal)
+  return document.body.innerHTML;
 }
 afterEach(() => {
   act(() => root?.unmount());

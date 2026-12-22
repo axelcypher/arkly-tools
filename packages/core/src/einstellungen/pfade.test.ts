@@ -42,6 +42,28 @@ describe('pfade', () => {
     expect(roh('allgemein')!.pfade).toEqual({});
   });
 
+  it('scheitert der Spiegel, gilt der gespeicherte Wert trotzdem – und der Fehler kommt an', async () => {
+    setze('projektordner', { struktur: { ordnername: '{PROJEKT_KUERZEL}', ordner: [] } });
+    const p = await import('./pfade');
+    await p.pfadWertLesen('projekt.ordnername');
+    const echt = localStorage;
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => echt.getItem(k),
+      removeItem: (k: string) => echt.removeItem(k),
+      setItem: (k: string, w: string) => {
+        if (k.endsWith(':allgemein')) throw new Error('voll');
+        echt.setItem(k, w);
+      },
+    });
+    try {
+      await expect(p.pfadSpeichern('projekt.ordnername', '{PROJEKT_KUERZEL}_neu')).rejects.toThrow('nicht speichern');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(roh('projektordner')).toMatchObject({ struktur: { ordnername: '{PROJEKT_KUERZEL}_neu' } });
+    expect(p.pfadWert('projekt.ordnername')).toBe('{PROJEKT_KUERZEL}_neu');
+  });
+
   it('Export: Einstellungen je App, Berechnungsordner und Dateiname aus den Vorlagen', async () => {
     setze('allgemein', { pfade: { 'export.berechnungsordner.grz': '03 Berechnungen/{PROJEKT_KUERZEL} GRZ', 'export.pdfMitspeichern': false } });
     const p = await import('./pfade');

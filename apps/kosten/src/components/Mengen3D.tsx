@@ -1,4 +1,5 @@
-import { Symbol } from '@core/ui/Symbol';
+import { Ansicht3D } from '@core/ui/Ansicht3D';
+import { disposeGroup, fitCamera } from '@core/ui/three3d';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -174,10 +175,7 @@ export default function Mengen3D({
     // Bezug: alle Körper, blass
     const bezug = flaechenGeometrie(nachweis.koerper, dz, 0);
     t.content.add(
-      new THREE.Mesh(
-        bezug,
-        new THREE.MeshStandardMaterial({ color: dunkel ? 0x9aa1ad : 0x8a93a3, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, roughness: 0.9 }),
-      ),
+      new THREE.Mesh(bezug, new THREE.MeshStandardMaterial({ color: dunkel ? 0x9aa1ad : 0x8a93a3, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, roughness: 0.9 })),
     );
     t.content.add(new THREE.LineSegments(new THREE.EdgesGeometry(bezug, 25), new THREE.LineBasicMaterial({ color: dunkel ? 0x6f7785 : 0x9aa0a6 })));
 
@@ -233,30 +231,30 @@ export default function Mengen3D({
     if (!box.isEmpty()) fitCamera(t.camera, t.controls, box);
   };
 
-  if (fehler) return <p className="warning">Die 3D-Ansicht steht auf diesem Gerät nicht zur Verfügung (WebGL fehlt). Die Grundrisse und der Rechenweg zeigen dieselben Teile.</p>;
-
   const teil = aktiv ? menge.teile.find((x) => x.id === aktiv) : undefined;
   const etikett = teil && `${teil.bezeichnung}: ${teil.wert < 0 ? `Abzug ${format(-teil.wert)}` : format(teil.wert)} ${einheit}${teil.zaehlt === false ? ' – zählt nicht' : ''}`.trim();
 
   return (
-    <div className="m3d">
-      <div ref={hostRef} className="m3d-canvas" role="img" aria-label={`3D-Modell der Menge mit ${menge.teile.length} ${menge.teile.length === 1 ? 'Teil' : 'Teilen'} (Maus: drehen, Mausrad: zoomen; an- und abwählen im Rechenweg)`} />
-      <div className="m3d-controls">
+    <Ansicht3D
+      className="m3d"
+      flaeche={hostRef}
+      name={`3D-Modell der Menge mit ${menge.teile.length} ${menge.teile.length === 1 ? 'Teil' : 'Teilen'}, an- und abwählen im Rechenweg`}
+      onEinpassen={fit}
+      fehler={fehler ? 'Die 3D-Ansicht steht auf diesem Gerät nicht zur Verfügung (WebGL fehlt). Die Grundrisse und der Rechenweg zeigen dieselben Teile.' : null}
+      steuerung={
         <label className="toggle">
           <input type="checkbox" checked={explode} onChange={(e) => setExplode(e.target.checked)} />
           Geschosse auseinanderziehen
         </label>
-        <button className="small" onClick={fit} title="Ganzes Modell zeigen">
-          <Symbol name="einpassen" /> Alles
-        </button>
-      </div>
+      }
+      legende={<span className="muted">Klick auf ein Teil: an- oder abwählen · Linke Maus: drehen · rechte Maus: verschieben · Rad: zoomen · ±0,00 liegt auf dem Raster</span>}
+    >
       {etikett && (
         <div className="m3d-etikett" aria-live="polite">
           {etikett}
         </div>
       )}
-      <p className="m3d-hilfe muted small-text">Klick auf ein Teil: an- oder abwählen · Linke Maus: drehen · rechte Maus: verschieben · Rad: zoomen · ±0,00 liegt auf dem Raster</p>
-    </div>
+    </Ansicht3D>
   );
 }
 
@@ -293,10 +291,18 @@ function flaechenGeometrie(flaechen: Flaeche3[], dz: (geschoss: number) => numbe
     const ay = Math.abs(n.y);
     const az = Math.abs(n.z);
     if (ax + ay + az < 1e-12) continue;
-    const proj = az >= ax && az >= ay ? (p: { x: number; y: number; z: number }) => new THREE.Vector2(p.x, p.y) : ax >= ay ? (p: { x: number; y: number; z: number }) => new THREE.Vector2(p.y, p.z) : (p: { x: number; y: number; z: number }) => new THREE.Vector2(p.x, p.z);
+    const proj =
+      az >= ax && az >= ay
+        ? (p: { x: number; y: number; z: number }) => new THREE.Vector2(p.x, p.y)
+        : ax >= ay
+          ? (p: { x: number; y: number; z: number }) => new THREE.Vector2(p.y, p.z)
+          : (p: { x: number; y: number; z: number }) => new THREE.Vector2(p.x, p.z);
     const loecher = f.loecher ?? [];
     const alle = [...f.aussen, ...loecher.flat()];
-    const tris = THREE.ShapeUtils.triangulateShape(f.aussen.map(proj), loecher.map((l) => l.map(proj)));
+    const tris = THREE.ShapeUtils.triangulateShape(
+      f.aussen.map(proj),
+      loecher.map((l) => l.map(proj)),
+    );
     const z0 = dz(f.geschoss) + anheben;
     for (const tri of tris) for (const k of tri) pos.push(alle[k].x, alle[k].z + z0, alle[k].y);
   }
@@ -318,31 +324,4 @@ function normale(poly: { x: number; y: number; z: number }[]) {
     z += (a.x - b.x) * (a.y + b.y);
   }
   return { x, y, z };
-}
-
-function fitCamera(camera: THREE.PerspectiveCamera, controls: OrbitControls, box: THREE.Box3) {
-  const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-  const r = Math.max(size.length() / 2, 2);
-  const dist = (r / Math.sin((camera.fov * Math.PI) / 360)) * 1.1;
-  const dir = new THREE.Vector3(1, 0.75, 1.2).normalize();
-  camera.position.copy(center.clone().add(dir.multiplyScalar(dist)));
-  camera.near = dist / 100;
-  camera.far = dist * 20;
-  camera.updateProjectionMatrix();
-  controls.target.copy(center);
-  controls.update();
-}
-
-function disposeGroup(g: THREE.Group) {
-  for (const o of [...g.children]) {
-    g.remove(o);
-    o.traverse((c) => {
-      const m = c as THREE.Mesh;
-      m.geometry?.dispose();
-      const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
-      else mat?.dispose();
-    });
-  }
 }

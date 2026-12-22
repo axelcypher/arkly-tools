@@ -313,17 +313,19 @@ export function dachAusModell(m: DachModell, pts: Point[], floorZ: number, waend
           const p = cellPt(q);
           return { ...loc(p.x, p.y), q };
         });
-        let amin = Math.min(...as.map((x) => x.a)) - res / 2;
-        let amax = Math.max(...as.map((x) => x.a)) + res / 2;
-        let smin = Math.max(0, Math.min(...as.map((x) => x.s)) - res / 2);
-        const smax = Math.max(...as.map((x) => x.s)) + res / 2;
+        const bereich = grenzen(as);
+        let amin = bereich.a0 - res / 2;
+        let amax = bereich.a1 + res / 2;
+        let smin = Math.max(0, bereich.s0 - res / 2);
+        const smax = bereich.s1 + res / 2;
         // Gaubenwände: Außenkanten statt Dachüberstand
         const wv = wandPunkte(waende, loc, floorZ, hp, amin - 0.8, amax + 0.8, smin - 0.8, smax + 0.8);
         let ausWaenden = false;
-        if (wv.length >= 3 && Math.max(...wv.map((p) => p.a)) - Math.min(...wv.map((p) => p.a)) > 0.3) {
-          amin = Math.max(amin, Math.min(...wv.map((p) => p.a)));
-          amax = Math.min(amax, Math.max(...wv.map((p) => p.a)));
-          smin = Math.max(smin, Math.max(0, Math.min(...wv.map((p) => p.s))));
+        const wandBereich = grenzen(wv);
+        if (wv.length >= 3 && wandBereich.a1 - wandBereich.a0 > 0.3) {
+          amin = Math.max(amin, wandBereich.a0);
+          amax = Math.min(amax, wandBereich.a1);
+          smin = Math.max(smin, 0, wandBereich.s0);
           ausWaenden = true;
         }
         // Ebenen des Gaubendachs
@@ -374,6 +376,18 @@ export function dachAusModell(m: DachModell, pts: Point[], floorZ: number, waend
       return { dach, abweichung: Math.abs(v - vModell) / vModell, text: `${label} ${fmtDeg(dach.neigung)}, Traufe ${fmtM(dach.traufhoehe)}${gText}` };
     }
   }
+}
+
+/** kleinste und größte Werte – als Schleife: ein Bereich kann Hunderttausende Rasterzellen haben (Math.min(...) bräche ab) */
+function grenzen(punkte: readonly { a: number; s: number }[]): { a0: number; a1: number; s0: number; s1: number } {
+  const g = { a0: Infinity, a1: -Infinity, s0: Infinity, s1: -Infinity };
+  for (const { a, s } of punkte) {
+    g.a0 = Math.min(g.a0, a);
+    g.a1 = Math.max(g.a1, a);
+    g.s0 = Math.min(g.s0, s);
+    g.s1 = Math.max(g.s1, s);
+  }
+  return g;
 }
 
 /** Punkte von Wänden/Fenstern, die über der Hauptdachfläche liegen, im Bereich einer Gaube – im örtlichen System (a, s) */

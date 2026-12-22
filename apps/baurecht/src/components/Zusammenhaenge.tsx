@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Modal } from '@core/ui/Dialog';
 import { Symbol } from '@core/ui/Symbol';
 import { offenText } from '@core/baurecht/kurz';
@@ -184,6 +184,19 @@ export function ZusammenhaengeDialog({ stand }: { stand: Pruefstand }) {
   const kontext = useMemo(() => kontextFuer(stand.auswertung.kontext, paket), [stand.auswertung.kontext, paket]);
   // nur bei offenem Dialog werten – der Dialog hängt mit jedem Projekt im Baum
   const baum = useMemo(() => (offen !== null && gewaehlt ? zusammenhangBaum(gewaehlt.z, kontext) : undefined), [offen, gewaehlt, kontext]);
+  // Papier bleibt hell, auch im dunklen Schema: die hellen Farben des Kerns nur für den Druck
+  const istOffen = offen !== null;
+  useEffect(() => {
+    if (!istOffen) return;
+    const hell = (an: boolean) => () => document.querySelector('.br-zh-dialog')?.classList.toggle('papier-hell', an);
+    const [vorher, nachher] = [hell(true), hell(false)];
+    window.addEventListener('beforeprint', vorher);
+    window.addEventListener('afterprint', nachher);
+    return () => {
+      window.removeEventListener('beforeprint', vorher);
+      window.removeEventListener('afterprint', nachher);
+    };
+  }, [istOffen]);
   if (offen === null) return null;
   const schliessen = () => useBaurecht.getState().zusammenhangZeigen(null);
   const u: Umfeld = {

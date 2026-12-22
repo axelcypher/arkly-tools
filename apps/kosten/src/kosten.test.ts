@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readProjectFile, writeArchive } from '@core/archive';
 import type { KostenPosition, Project } from '@core/model';
-import { KG_RISIKO, istRisiko, kgEbene, kgInBasis, kgName, kgUnter, standardBezug } from './din276';
+import { KG_RISIKO, istRisiko, kgEbene, kgInBasis, kgName, kgUnter, standardBezug } from '@core/din276';
 import { berechne, bezugLabel, euro, euroSpanne, faktorVon, spanneVon, standAus, vergleiche } from './kosten';
 import { mengen, mengenAbgeleitet } from './mengen';
 import { addPositionen, mapPosition, removePosition, setKosten } from './store';

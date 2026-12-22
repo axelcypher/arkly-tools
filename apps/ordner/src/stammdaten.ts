@@ -1,3 +1,4 @@
+import { heuteIso } from '@core/datum';
 import type { Namensschema } from '@core/namensschema';
 import { namensschemaAus, VORGABE_NAMENSSCHEMA } from '@core/namensschema';
 import type { ExportContext } from '@core/excel/context';
@@ -54,8 +55,6 @@ export function leereStammdaten(): Stammdaten {
   };
 }
 
-export const isoDatum = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
 /** Angaben zu einem vorhandenen Projekt: Stammdaten und was dieses Tool dazu vermerkt hat */
 export interface ProjektAngaben extends Stammdaten {
   /** JJJJ-MM-TT, leer wenn unbekannt */
@@ -78,7 +77,12 @@ export function bereinigt(s: Stammdaten): Stammdaten {
     bezeichnung: t(s.bezeichnung),
     ...(s.aktenzeichen?.trim() ? { aktenzeichen: s.aktenzeichen.trim() } : {}),
     adresse: a(s.adresse),
-    grundstueck: { gemarkung: t(s.grundstueck.gemarkung), flur: t(s.grundstueck.flur), flurstueck: t(s.grundstueck.flurstueck), ...(s.grundstueck.flaeche !== undefined ? { flaeche: s.grundstueck.flaeche } : {}) },
+    grundstueck: {
+      gemarkung: t(s.grundstueck.gemarkung),
+      flur: t(s.grundstueck.flur),
+      flurstueck: t(s.grundstueck.flurstueck),
+      ...(s.grundstueck.flaeche !== undefined ? { flaeche: s.grundstueck.flaeche } : {}),
+    },
     ...(bplan ? { bebauungsplan: bplan } : {}),
     bauherr: {
       name: t(s.bauherr.name),
@@ -123,7 +127,15 @@ export function metaAus(stamm: Stammdaten): ProjectMeta {
 
 /** Stammdaten als `meta` für die Eingabefelder – unbereinigt (auch leere Zeilen, die gerade angelegt werden) */
 export function formularMeta(s: Stammdaten): ProjectMeta {
-  const m: ProjectMeta = { projektcode: s.nummer, adresse: s.adresse, grundstueck: s.grundstueck, bauherr: s.bauherr, bearbeiter: s.bearbeiter, leistungsphasen: s.leistungsphasen, beteiligte: s.beteiligte };
+  const m: ProjectMeta = {
+    projektcode: s.nummer,
+    adresse: s.adresse,
+    grundstueck: s.grundstueck,
+    bauherr: s.bauherr,
+    bearbeiter: s.bearbeiter,
+    leistungsphasen: s.leistungsphasen,
+    beteiligte: s.beteiligte,
+  };
   if (s.kurzname) m.kurzname = s.kurzname;
   if (s.bezeichnung) m.vorhaben = s.bezeichnung;
   if (s.aktenzeichen) m.aktenzeichen = s.aktenzeichen;
@@ -168,7 +180,7 @@ export function angabenAusProjekt(p: Project): ProjektAngaben {
 export function alsProject(stamm: Stammdaten, o: { struktur?: { name: string; dateischema: string }; presets?: string[]; date?: Date; namensschema?: Namensschema } = {}): Project {
   const s = bereinigt(stamm);
   const p = createProject(s.bezeichnung || s.kurzname || s.nummer || 'Neues Projekt');
-  p.meta = { ...metaAus(s), angelegt: isoDatum(o.date ?? new Date()) };
+  p.meta = { ...metaAus(s), angelegt: heuteIso(o.date) };
   if (o.struktur || o.presets) {
     p.projektordner = {
       ...(o.struktur ? { struktur: o.struktur.name, ...(o.struktur.dateischema ? { dateischema: o.struktur.dateischema } : {}) } : {}),

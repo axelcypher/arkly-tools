@@ -252,7 +252,7 @@ export function KatasterEinstellungen() {
           }
         >
           <div className="ka-zeile">
-            <span className="ka-pfad" title={e.vorlage}>
+            <span className="ka-pfad kuerzen" title={e.vorlage}>
               {e.vorlage || <span className="muted">Keine Vorlage gewählt</span>}
             </span>
             <button className="small" disabled={!desktop} onClick={() => void vorlageWaehlen()}>

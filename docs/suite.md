@@ -127,7 +127,7 @@ Konfigurationsordner) und Projektdateien sind dieselben.
   Fenster während des Speicherns zugeht oder der Tab neu lädt; Beenden bleibt danach möglich. Was ein Umzug aus Änderungen macht, steht je App in
   `BEIM_UMZUG` (`rahmen.ts`), die Rückfrage in `ui/umzug.ts`: zuerst die Folge („Beim Herauslösen startet die App
   neu.“), dann ein kurzer Satz. Apps, die die Änderungen verlieren, nennen ihren Satz `ungespeichert` und bieten
-  *Speichern* an; können sie gerade nicht speichern (LEXIO ohne Projektdatei), kommt „Änderungen an ‚…‘ verwerfen?“
+  *Speichern* an; können sie gerade nicht speichern (`kannSpeichern: false`), kommt „Änderungen an ‚…‘ verwerfen?“
   mit „Verwerfen und …“ als Gefahrknopf. Die übrigen fragen „<App> herauslösen?“ bzw. „… andocken?“ mit
   „Ungespeicherte Änderungen bleiben als Zwischenstand erhalten.“ (PERMIO mit eigenem Text zu Entwurf und Dokumenten).
   Ob eine App speichern kann, meldet die Titelleiste mit dem Status (`kannSpeichern: false`, wenn sie keine
@@ -192,15 +192,10 @@ am Tab bzw. in der Titelleiste ● erscheint.
    Rückfrage.
 6. **Herauslösen mit Änderungen:** FABRIO als Tab im LV ändern, „In eigenem Fenster öffnen“ (Kontextmenü des Tabs).
    Erwartet: Frage mit *Speichern* und „Beim Herauslösen startet die App neu. Das LV hat ungespeicherte Änderungen.“; bei RECTIO nur „RECTIO herauslösen?“ mit
-   „… Ungespeicherte Änderungen bleiben als Zwischenstand erhalten.“ Gegenprobe ohne Speichermöglichkeit: LEXIO ohne
-   Projektdatei herauslösen, ändern, „Andocken“. Erwartet: „Änderungen an ‚LEXIO – …‘ verwerfen?“ mit „Beim Andocken
-   startet die App neu, die Änderungen gehen verloren.“ und *Verwerfen und andocken* (Gefahr); *Abbrechen* lässt das
-   Fenster stehen. Bei ATLAS mit geänderten Stammdaten im Assistenten (Ergänzen): Frage mit *Speichern*;
+   „… Ungespeicherte Änderungen bleiben als Zwischenstand erhalten.“ LEXIO verhält
+   sich seit dem eigenen Zwischenstand wie RECTIO. Bei ATLAS mit geänderten Stammdaten im Assistenten (Ergänzen): Frage mit *Speichern*;
    *Speichern* legt nichts an, ATLAS bleibt als Tab und meldet „Nicht alles gespeichert“. Mit geändertem Text der
    Ordnerliste (Struktur, Textansicht) übernimmt *Speichern* ihn, danach wird herausgelöst.
-   Ohne Speichermöglichkeit im Hauptfenster: LEXIO ohne Projektdatei als Tab öffnen, ändern, Tab ×. Erwartet:
-   „Änderungen an ‚LEXIO – …‘ verwerfen?“ mit „Die Änderungen gehen beim Schließen verloren.“ und *Verwerfen und
-   schließen* (Gefahr); danach LEXIO erneut öffnen, ändern und Alt+F4 im Hauptfenster: *Verwerfen und beenden*.
 7. **Update mit Änderungen:** Liegt ein Update vor, in einem Tab und einem herausgelösten Fenster ändern, Update-Knopf
    → „Jetzt installieren“. Erwartet: erst die Fragen je App, *Abbrechen* bricht das Update ab; erst nach den Fragen
    wird geladen und neu gestartet.

@@ -1,5 +1,5 @@
-import type { Bedingung, BedingungGruppe, BedingungKontext, BedingungTeil, FeldPruefung, Merkmal, Teilbedingung, Verknuepfung } from '../bedingung';
-import { auswerten, bedingungText, blaetter, gruppe, hatBedingung } from '../bedingung';
+import type { Bedingung, BedingungGruppe, BedingungKontext, BedingungTeil, FeldPruefung, Merkmal, Teilbedingung, Verknuepfung } from '@core/bedingung';
+import { auswerten, bedingungText, blaetter, gruppe, hatBedingung } from '@core/bedingung';
 import type { Feld } from '../forma/felder';
 import { Symbol } from '@core/ui/Symbol';
 
@@ -146,11 +146,11 @@ function GruppeEditor({ g, tiefe, onChange, onEntfernen, merkmale, wahl, felder,
     <div className={`bd-gruppe tiefe-${tiefe} ${g.op}`} role="group" aria-label={tiefe ? 'Gruppe' : 'Bedingungen'}>
       {(g.teile.length > 1 || tiefe > 0) && (
         <div className="bd-gruppe-kopf">
-          <div className="bd-op" role="radiogroup" aria-label="Verknüpfung">
-            <button type="button" role="radio" aria-checked={g.op === 'und'} className={g.op === 'und' ? 'an' : ''} onClick={() => onChange({ ...g, op: 'und' })}>
+          <div className="segment" role="radiogroup" aria-label="Verknüpfung">
+            <button type="button" role="radio" aria-checked={g.op === 'und'} className={g.op === 'und' ? 'active' : ''} onClick={() => onChange({ ...g, op: 'und' })}>
               Alle
             </button>
-            <button type="button" role="radio" aria-checked={g.op === 'oder'} className={g.op === 'oder' ? 'an' : ''} onClick={() => onChange({ ...g, op: 'oder' })}>
+            <button type="button" role="radio" aria-checked={g.op === 'oder'} className={g.op === 'oder' ? 'active' : ''} onClick={() => onChange({ ...g, op: 'oder' })}>
               Mindestens eine
             </button>
           </div>

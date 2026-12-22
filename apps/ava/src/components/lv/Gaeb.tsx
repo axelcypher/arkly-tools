@@ -36,7 +36,7 @@ export const gaebDateiLesen = (bytes: Uint8Array) => (istGaeb90(bytes) ? gaeb90L
 const lvSchluessel = (lv: { gewerk: string; datei: { pfad: string } } | null) => (lv ? `${lv.gewerk}|${lv.datei.pfad}` : null);
 
 /**
- * GAEB-Export offen? – zwei Einstiege (LV-Menü und „Datei → Exportieren“), ein Dialog (in App.tsx eingehängt).
+ * GAEB-Export offen? – geöffnet über „Datei → Exportieren“, eingehängt in App.tsx.
  * `fuer` ist die Kennung des LV, für das er geöffnet wurde: wird das LV geschlossen oder gewechselt (auch beim
  * Projektwechsel), schließt der Dialog, statt beim nächsten LV wieder aufzuspringen.
  */
@@ -194,7 +194,7 @@ export async function angebotEinlesen(): Promise<number | null> {
       if (await bestaetigen('Bieter schon vorhanden', `„${vorhanden.name}“ steht schon im LV. Seine Einheitspreise durch die aus ${r.name} ersetzen? (Sonst wird ein weiterer Bieter angelegt.)`, 'Preise ersetzen')) ersetzen = vorhanden.id;
     }
     const u = angebotUebernehmen(lv.lv, r.g, ersetzen);
-    useAva.getState().lvAendern(() => u.lv);
+    useAva.getState().lvAendern(() => u.lv, 'Angebot eingelesen');
     await meldung(
       'Angebot übernommen',
       `${r.g.bieter?.name ?? 'Bieter'}: ${u.zugeordnet} Einheitspreis(e) übernommen.${u.ohneZuordnung.length ? `\n\nOhne passende Position im LV (OZ): ${u.ohneZuordnung.slice(0, 20).join(', ')}${u.ohneZuordnung.length > 20 ? ' …' : ''}` : ''}`,

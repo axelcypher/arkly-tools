@@ -3,11 +3,15 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { schliessenVorbereiten } from '@core/platform/rahmen';
-import { TextEingabe, useEntwurf } from './components/eingaben';
+import { TextField } from '@core/ui/fields';
+import { useEntwurf } from '@core/ui/entwurf';
 import { Langtext } from './components/lv/Langtext';
 import { ausstehendesSchreibenAbwarten, schreibend, useAva } from './store';
 import { berichtAblegen } from './components/bauleitung/gemeinsam';
 import { App } from './App';
+
+/** leerer Verlauf eines offenen LV */
+const VERLAUF = { past: [], future: [], pastAktionen: [], futureAktionen: [] };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -74,7 +78,7 @@ describe('Vor dem Schließen: laufendes Schreiben abwarten (Arkly vorDemSchliess
     document.body.appendChild(host);
     act(() => {
       root = createRoot(host);
-      root.render(createElement(TextEingabe, { wert: 'alt', onChange }));
+      root.render(createElement(TextField, { value: 'alt', onChange }));
     });
     const input = host.querySelector('input')!;
     act(() => {
@@ -95,7 +99,7 @@ describe('Vor dem Schließen: laufendes Schreiben abwarten (Arkly vorDemSchliess
     document.body.appendChild(host);
     act(() => {
       root = createRoot(host);
-      root.render(createElement(TextEingabe, { wert: 'alt', onChange }));
+      root.render(createElement(TextField, { value: 'alt', onChange }));
     });
     const input = host.querySelector('input')!;
     act(() => {
@@ -161,7 +165,7 @@ describe('Vor dem Schließen: laufendes Schreiben abwarten (Arkly vorDemSchliess
     // geändertes LV ist kein Schreibfehler: das fragt Arkly vorher als „Änderungen speichern?“ (dirty) – hier „fertig“
     const vorher = useAva.getState();
     try {
-      useAva.setState({ lv: { lv: { positionen: [1] }, basis: { positionen: [] }, datei: { name: 'LV 1.x83', pfad: 'G8/LV 1.x83' } } as never });
+      useAva.setState({ lv: { lv: { positionen: [1] }, basis: { positionen: [] }, datei: { name: 'LV 1.x83', pfad: 'G8/LV 1.x83' }, ...VERLAUF } as never });
       await act(async () => void (await expect(schliessenVorbereiten(1000)).resolves.toBe('fertig')));
     } finally {
       useAva.setState(vorher, true);
@@ -194,7 +198,7 @@ describe('Vor dem Schließen: laufendes Schreiben abwarten (Arkly vorDemSchliess
       // Gegenprobe: ohne Änderung nicht dirty
       expect(status().at(-1)?.dirty).toBe(false);
       const basis = { positionen: [] };
-      act(() => useAva.setState({ lv: { lv: { positionen: [1] }, basis, format: 'x83', datei: { name: 'LV 1.x83', pfad: 'G8/LV 1.x83' } } as never, lvSpeichern }));
+      act(() => useAva.setState({ lv: { lv: { positionen: [1] }, basis, format: 'x83', datei: { name: 'LV 1.x83', pfad: 'G8/LV 1.x83' }, ...VERLAUF } as never, lvSpeichern }));
       expect(status().at(-1)?.dirty).toBe(true);
       // Arkly fragt „Änderungen speichern?“ → Speichern: Anfrage an den Tab, FABRIO speichert das LV
       await act(async () => {
@@ -205,10 +209,10 @@ describe('Vor dem Schließen: laufendes Schreiben abwarten (Arkly vorDemSchliess
       expect(rahmen.postMessage).toHaveBeenCalledWith({ typ: 'arch-tools:gespeichert', anfrage: 'a1', ok: true }, window.location.origin);
 
       // begonnene Eingabe im LV-Feld (Cursor noch im Feld): schon dirty, damit Arkly fragt; Speichern übernimmt sie
-      act(() => useAva.setState({ lv: { lv: basis, basis, format: 'x83', datei: { name: 'LV 1.x83', pfad: 'G8/LV 1.x83' } } as never }));
+      act(() => useAva.setState({ lv: { lv: basis, basis, format: 'x83', datei: { name: 'LV 1.x83', pfad: 'G8/LV 1.x83' }, ...VERLAUF } as never }));
       expect(status().at(-1)?.dirty).toBe(false);
       const menge = vi.fn(() => useAva.setState({ lv: { ...useAva.getState().lv!, lv: { positionen: [3] } } as never }));
-      const feld = zeigen(createElement(TextEingabe, { wert: '1', onChange: menge })).querySelector('input')!;
+      const feld = zeigen(createElement(TextField, { value: '1', onChange: menge })).querySelector('input')!;
       act(() => {
         feld.focus();
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(feld, '12');
@@ -225,7 +229,7 @@ describe('Vor dem Schließen: laufendes Schreiben abwarten (Arkly vorDemSchliess
       expect(rahmen.postMessage).toHaveBeenCalledWith({ typ: 'arch-tools:gespeichert', anfrage: 'a2', ok: true }, window.location.origin);
 
       // Langtext (contentEditable) ebenso: Tippen macht dirty, Speichern übernimmt ihn
-      act(() => useAva.setState({ lv: { lv: basis, basis, format: 'x83', datei: { name: 'LV 1.x83', pfad: 'G8/LV 1.x83' } } as never }));
+      act(() => useAva.setState({ lv: { lv: basis, basis, format: 'x83', datei: { name: 'LV 1.x83', pfad: 'G8/LV 1.x83' }, ...VERLAUF } as never }));
       expect(status().at(-1)?.dirty).toBe(false);
       const langtext = vi.fn(() => useAva.setState({ lv: { ...useAva.getState().lv!, lv: { positionen: [4] } } as never }));
       const flaeche = zeigen(createElement(Langtext, { wert: [{ laeufe: [{ text: 'Mauerwerk' }] }] as never, onChange: langtext })).querySelector<HTMLElement>('[role="textbox"]')!;
@@ -245,7 +249,7 @@ describe('Vor dem Schließen: laufendes Schreiben abwarten (Arkly vorDemSchliess
 
       // Gegenprobe: ohne offenes LV macht eine begonnene Eingabe (z. B. Stammdaten, speichern beim Verlassen) nicht dirty
       act(() => useAva.setState({ lv: null }));
-      const zweit = zeigen(createElement(TextEingabe, { wert: 'a', onChange: () => {} })).querySelector('input')!;
+      const zweit = zeigen(createElement(TextField, { value: 'a', onChange: () => {} })).querySelector('input')!;
       act(() => {
         zweit.focus();
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(zweit, 'ab');

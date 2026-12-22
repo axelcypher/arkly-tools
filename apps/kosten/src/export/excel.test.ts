@@ -5,7 +5,8 @@ import { addDatei } from '@core/model';
 import { berechne, standAus } from '../kosten';
 import { setKosten } from '../store';
 import { projekt, projektMitKosten } from '../testdaten';
-import { buildSampleTemplate, exportDefault, exportWithTemplate } from './excel';
+import { excel } from './anbindung';
+import { buildSampleTemplate, exportDefault } from './excel';
 import { buildKostenContext } from './exportData';
 
 async function lesen(data: Uint8Array) {
@@ -41,7 +42,7 @@ describe('Kosten-Excel', () => {
     const ctx = buildKostenContext(p, new Date(2026, 9, 1));
     expect(ctx.scalars.stufe).toBe('Kostenschätzung');
     expect(ctx.scalars['stufe.lph']).toBe('LPh 2');
-    expect(ctx.scalars.preisstand).toBe('1.7.2026');
+    expect(ctx.scalars.preisstand).toBe('01.07.2026');
     expect(ctx.scalars.katalog).toBe('Büro (eigene Projekte), Stand 1/2026');
     expect(ctx.scalars['gesamt.netto']).toBe(1642500);
     expect(ctx.scalars['gesamt.brutto.von']).toBe(Math.round(1425420 * 1.19));
@@ -107,7 +108,7 @@ describe('Kosten-Excel', () => {
     const ws = (await lesen(await exportDefault(p))).getWorksheet('Kosten')!;
     expect(texte(ws)).not.toContain('Carport');
     const st = zeileMit(ws, 'Bemerkung');
-    expect([2, 3, 4, 7].map((c) => ws.getCell(st + 1, c).value)).toEqual(['Kostenrahmen', '2.5.2026', 'erste Annahme', Math.round(1642500 * 1.19)]);
+    expect([2, 3, 4, 7].map((c) => ws.getCell(st + 1, c).value)).toEqual(['Kostenrahmen', '02.05.2026', 'erste Annahme', Math.round(1642500 * 1.19)]);
   });
 
   it('Projekt ohne Positionen: Export ohne stehengebliebene Platzhalter', async () => {
@@ -130,7 +131,7 @@ describe('Kosten-Excel', () => {
     ws.getCell('C3').value = '{{position[aktiv].kosten}}';
     ws.getCell('A4').value = '{{/kg}}';
     ws.getCell('A5').value = '{{position[kg=540].bezeichnung}}';
-    const out = await lesen(await exportWithTemplate(new Uint8Array(await wb.xlsx.writeBuffer()), projektMitKosten()));
+    const out = await lesen(await excel.exportWithTemplate(new Uint8Array(await wb.xlsx.writeBuffer()), projektMitKosten()));
     const e = out.getWorksheet('Eigen')!;
     expect(e.getCell('A1').value).toBe('Kostenschätzung: 1.954.575 € brutto, Bauwerk 972.000 + 324.000 €');
     const spalteA = texte(e).filter((x) => /^\d{3} /.test(x));

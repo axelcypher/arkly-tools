@@ -1,13 +1,14 @@
 import type { Kosten, KostenBezug, KostenPosition, KostenStufe } from '@core/model';
 import { KOSTEN_BEZUEGE, newId } from '@core/model';
-import { istRisiko, kgName, standardBezug } from './din276';
+import { istRisiko, kgName, standardBezug } from '@core/din276';
+import { zahlText } from '@core/format';
 import { mwstPruefen } from './kosten';
 import { MENGEN_INFO } from './mengen';
 
 /**
  * Kennwertkatalog: eigene, austauschbare Datei (JSON oder CSV) mit Quelle und Stand. Die Werte sind
  * Eingaben des Büros (eigene Projekte, Kennwertsammlungen, Literatur) – das Tool rechnet nur transparent damit.
- * Der zuletzt geladene Katalog bleibt im Browser hinterlegt; übernommene Kennwerte stehen im Projekt.
+ * Der zuletzt geladene Katalog ist fürs ganze Büro hinterlegt (`katalogSpeicher.ts`); übernommene Kennwerte stehen im Projekt.
  */
 
 export interface KatalogEintrag {
@@ -34,27 +35,6 @@ export interface Katalog {
   /** in den Kennwerten enthaltener Umsatzsteuersatz [%], nur bei brutto */
   mwst?: number;
   eintraege: KatalogEintrag[];
-}
-
-const KEY = 'kostenermittlung:katalog';
-
-export function gespeicherterKatalog(): Katalog | null {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? leseJson(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function katalogSpeichern(k: Katalog | null): boolean {
-  try {
-    if (k) localStorage.setItem(KEY, JSON.stringify(k));
-    else localStorage.removeItem(KEY);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /* ---------- Lesen ---------- */
@@ -141,6 +121,11 @@ function leseJson(text: string): Katalog {
     throw new Error(`${KEIN_KATALOG}: ${err instanceof Error ? err.message : String(err)}`);
   }
   if (!roh || typeof roh !== 'object') throw new Error(`${KEIN_KATALOG} – erwartet wird ein Objekt mit „eintraege“ oder eine Liste von Einträgen.`);
+  return katalogAus(roh);
+}
+
+/** Katalog aus eingelesenem JSON bzw. dem Einstellungsspeicher; unbrauchbare Einträge entfallen */
+export function katalogAus(roh: object): Katalog {
   const o = roh as Record<string, unknown>;
   const index = zahl(o.index);
   const list = Array.isArray(o) ? o : Array.isArray(o.eintraege) ? o.eintraege : [];
@@ -297,7 +282,7 @@ export interface Uebernahme {
 }
 
 const gueltig = (v: number | undefined): v is number => v !== undefined && Number.isFinite(v) && v > 0;
-const text = (v: number) => v.toLocaleString('de-DE', { maximumFractionDigits: 4 });
+const text = (v: number) => zahlText(v, 4, 0);
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
 
 /**

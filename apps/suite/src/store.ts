@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { lokalLesen, lokalSchreiben } from '@core/platform/lokal';
 import { appInfo } from './apps';
 
 /**
@@ -40,16 +41,12 @@ interface RahmenState {
   fensterZu: (id: string) => void;
 }
 
-function lade(): Pick<RahmenState, 'tabs' | 'aktiv'> {
-  try {
-    const o = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { tabs?: unknown; aktiv?: unknown };
-    const tabs = Array.isArray(o.tabs) ? o.tabs.filter((x): x is string => typeof x === 'string' && !!appInfo(x)) : [];
-    const aktiv = typeof o.aktiv === 'string' && tabs.includes(o.aktiv) ? o.aktiv : (tabs[0] ?? null);
-    return { tabs: [...new Set(tabs)], aktiv };
-  } catch {
-    return { tabs: [], aktiv: null };
-  }
-}
+const lade = () =>
+  lokalLesen(KEY, (roh): Pick<RahmenState, 'tabs' | 'aktiv'> => {
+    const o = (roh ?? {}) as { tabs?: unknown; aktiv?: unknown };
+    const tabs = Array.isArray(o.tabs) ? [...new Set(o.tabs.filter((x): x is string => typeof x === 'string' && !!appInfo(x)))] : [];
+    return { tabs, aktiv: typeof o.aktiv === 'string' && tabs.includes(o.aktiv) ? o.aktiv : (tabs[0] ?? null) };
+  });
 
 /** Nachbar eines geschlossenen Tabs: rechts davon, sonst links */
 const nachbar = (tabs: string[], id: string) => {
@@ -93,9 +90,6 @@ export const useRahmen = create<RahmenState>()((set, get) => ({
 
 useRahmen.subscribe((s, vorher) => {
   if (s.tabs === vorher.tabs && s.aktiv === vorher.aktiv && s.fenster === vorher.fenster) return;
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ tabs: [...s.tabs, ...s.fenster.filter((f) => !s.tabs.includes(f))], aktiv: s.aktiv }));
-  } catch {
-    // ohne Speicher beginnt der nächste Start leer
-  }
+  // ohne Speicher beginnt der nächste Start leer
+  lokalSchreiben(KEY, { tabs: [...s.tabs, ...s.fenster.filter((f) => !s.tabs.includes(f))], aktiv: s.aktiv });
 });

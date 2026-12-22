@@ -4,6 +4,7 @@
  * (Bereich „ava-texte“) und lässt sich aus jedem LV füllen.
  */
 
+import { lokalText, lokalTextSchreiben } from '@core/platform/lokal';
 import { konfigAendern, konfigLesen } from '@core/platform/konfig';
 import type { Formattext } from '../format/rtf';
 import { alsText } from '../format/rtf';
@@ -206,20 +207,8 @@ export function gruppeVorwahl(gruppen: readonly string[], vorschlag: string, zul
 }
 
 const ZULETZT = 'ava:vorlagen:gruppe';
-export function zuletztGruppe(): string | null {
-  try {
-    return localStorage.getItem(ZULETZT);
-  } catch {
-    return null;
-  }
-}
-export function zuletztGruppeMerken(g: string) {
-  try {
-    localStorage.setItem(ZULETZT, g);
-  } catch {
-    /* ohne Speicher: kein Vorschlag beim nächsten Mal */
-  }
-}
+export const zuletztGruppe = (): string | null => lokalText(ZULETZT);
+export const zuletztGruppeMerken = (g: string): void => void lokalTextSchreiben(ZULETZT, g);
 
 /** Suche in Kurztext, Langtext, Gruppe und Kostengruppe (alle Wörter müssen vorkommen); `gruppe` auch „“ (ohne Gruppe) */
 export function vorlagenSuchen(liste: Vorlagetext[], suche: string, gruppe?: string, arten?: readonly VorlagenArt[]): Vorlagetext[] {

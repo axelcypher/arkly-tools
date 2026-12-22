@@ -22,13 +22,14 @@ import type { Ausnahme, Ausnahmen } from './ausnahmen';
 import { ausnahmenAus, TAG } from './ausnahmen';
 import type { Zustaende } from './autofill';
 import { zustaendeAus } from './autofill';
-import type { Bedingung } from './bedingung';
-import { bedingungAus, erfuellt, hatBedingung, nurMerkmale } from './bedingung';
+import type { Bedingung } from '@core/bedingung';
+import { bedingungAus, erfuellt, hatBedingung, nurMerkmale } from '@core/bedingung';
 import type { Eintrag } from './dateisystem';
 import type { Feld } from './forma/felder';
 import { abschnitte } from './forma/felder';
 import type { FormularProfil } from './profil';
 import { abschnittErforderlich, abschnittId, ausgefuellt, einheiten, formularKontext, zaehltMit } from './profil';
+import { heuteIso, jjmmtt } from '@core/datum';
 
 /* ---------- Einstellungen ---------- */
 
@@ -185,9 +186,6 @@ export interface NamensAngaben {
   kennung?: string;
   stand?: string;
 }
-
-const zweistellig = (n: number) => String(n).padStart(2, '0');
-export const jjmmtt = (d: Date) => `${zweistellig(d.getFullYear() % 100)}${zweistellig(d.getMonth() + 1)}${zweistellig(d.getDate())}`;
 
 /** globale Variablen; {Projekt} hieß hier früher das Projektkürzel, Quelle ist der Name des Projektordners */
 /** Variablen der Namensvorlage und des Zielordners – eine Quelle in core (zentrale Einstellungen) */
@@ -495,7 +493,7 @@ export interface AntragStand {
 
 /** „Stand festgehalten“ bzw. „Stand neu festgehalten am 20.11.2026“ – überall gleich */
 export function standFestgehaltenText(stand: Pick<AntragStand, 'festgehalten'>): string {
-  return stand.festgehalten ? `Stand neu festgehalten am ${tagVon(new Date(stand.festgehalten)).split('-').reverse().join('.')}` : 'Stand festgehalten';
+  return stand.festgehalten ? `Stand neu festgehalten am ${heuteIso(new Date(stand.festgehalten)).split('-').reverse().join('.')}` : 'Stand festgehalten';
 }
 
 /** Bezug der Kennzeichen: „seit der Einreichung“ bzw. nach dem Neu-Festhalten „seit dem Festhalten“ */
@@ -545,7 +543,7 @@ const VORLAGE =
 const spaetesterTag = () => {
   const d = new Date();
   d.setFullYear(d.getFullYear() + 1);
-  return tagVon(d);
+  return heuteIso(d);
 };
 
 const gueltigerTag = (t: number, m: number) => m >= 1 && m <= 12 && t >= 1 && t <= 31;
@@ -801,7 +799,7 @@ export interface AntragStatusManuell {
 export function eingereichtVon(a: AntragDaten | undefined): { datei?: string; datum: string; manuell?: true } | null {
   if (!a) return null;
   // von Hand ohne Datum (nur bei einer von Hand bearbeiteten Projektdatei): der erkannte Tag bzw. der des Stands vor „heute“
-  if (a.status) return a.status.eingereicht ? { datum: a.status.datum ?? a.eingereicht?.datum ?? a.stand?.tag ?? tagVon(new Date()), manuell: true } : null;
+  if (a.status) return a.status.eingereicht ? { datum: a.status.datum ?? a.eingereicht?.datum ?? a.stand?.tag ?? heuteIso(), manuell: true } : null;
   return a.eingereicht ?? null;
 }
 
@@ -875,9 +873,6 @@ export function projektDateiAus(roh: unknown): ProjektDatei {
   }
   return out;
 }
-
-/** Tag (JJJJ-MM-TT) in Ortszeit */
-export const tagVon = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 function antragDatenAus(roh: unknown): AntragDaten {
   const o = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>;
@@ -1318,7 +1313,7 @@ export function eingereichtAus(dateien: Eintrag[]): { datei: string; datum: stri
     .map((d) => {
       // Datum: aus dem Namen („… 261103 Eingangsbestätigung.pdf“), sonst die Änderungszeit
       const n = datumAusName(d.pfad);
-      const datum = n ? `${Math.floor(n.tag / 10000)}-${String(Math.floor(n.tag / 100) % 100).padStart(2, '0')}-${String(n.tag % 100).padStart(2, '0')}` : tagVon(d.geaendert ? new Date(d.geaendert) : new Date());
+      const datum = n ? `${Math.floor(n.tag / 10000)}-${String(Math.floor(n.tag / 100) % 100).padStart(2, '0')}-${String(n.tag % 100).padStart(2, '0')}` : heuteIso(d.geaendert ? new Date(d.geaendert) : new Date());
       return { datei: d.pfad, datum };
     });
   return nachweise.reduce<{ datei: string; datum: string } | null>((erster, x) => (!erster || x.datum < erster.datum ? x : erster), null);

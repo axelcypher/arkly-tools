@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { schliessenSchutz } from '../platform/schliessenSchutz';
 import type { DateiKuerzel } from './useDateiKuerzel';
 import { useDateiKuerzel } from './useDateiKuerzel';
 import { useEntwurf } from './entwurf';
@@ -13,10 +14,10 @@ export interface ProjektAppOptionen {
   name?: string | null;
   geaendert: boolean;
   /**
-   * Schutz vor dem Schließen einrichten (z. B. aus platform/schliessenSchutz): wird einmal aufgerufen, bekommt eine
-   * Abfrage des aktuellen Stands und liefert die Abmeldung
+   * Schutz vor dem Schließen einrichten: wird einmal aufgerufen, bekommt eine Abfrage des aktuellen Stands und liefert
+   * die Abmeldung. Vorgabe: `schliessenSchutz` (Rückfrage der Webansicht); `false` schaltet ihn ab.
    */
-  schutz?: (istGeaendert: () => boolean) => void | (() => void);
+  schutz?: ((istGeaendert: () => boolean) => void | (() => void)) | false;
   /** Tastenkürzel, siehe `useDateiKuerzel` */
   kuerzel?: DateiKuerzel;
 }
@@ -25,7 +26,7 @@ export interface ProjektAppOptionen {
  * Rahmen einer Projekt-App: Fenstertitel, Schutz vor dem Schließen und Tastenkürzel. Liefert `geaendert`
  * einschließlich einer begonnenen, noch nicht übernommenen Eingabe – für Titelleiste und Speichern-Knopf.
  */
-export function useProjektApp({ app, name, geaendert, schutz, kuerzel }: ProjektAppOptionen): boolean {
+export function useProjektApp({ app, name, geaendert, schutz = schliessenSchutz, kuerzel }: ProjektAppOptionen): boolean {
   const entwurf = useEntwurf((s) => s.offen);
   const offen = geaendert || entwurf;
   const stand = useAktuell(offen);
@@ -36,7 +37,8 @@ export function useProjektApp({ app, name, geaendert, schutz, kuerzel }: Projekt
   const mitSchutz = !!schutz;
   useEffect(() => {
     if (!mitSchutz) return;
-    return einrichten.current?.(() => stand.current) ?? undefined;
+    const f = einrichten.current;
+    return (f && f(() => stand.current)) || undefined;
   }, [mitSchutz, einrichten, stand]);
   useDateiKuerzel(kuerzel ?? { aktiv: false });
   return offen;

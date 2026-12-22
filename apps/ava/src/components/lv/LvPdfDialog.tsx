@@ -2,44 +2,25 @@ import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { anschriftEinzeilig } from '@core/model';
 import { openFileWithPath, saveBinaryFile } from '@core/platform/files';
+import { dateiname, ohneEndung, ordnerRelativ, verbinde } from '@core/platform/pfade';
 import { Modal } from '@core/ui/Dialog';
 import { einstellungenOeffnen } from '@core/ui/Einstellungen';
 import { meldung } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
 import { liesVollstaendig } from '../../dateien';
-import { bueroAngabe } from '../../einstellungen';
+import { useBueroAngaben } from '../../buero';
 import type { LvKopf } from '../../lv/modell';
 import type { LvDruckArt, LvDruckOptionen, LvDruckStil, LvPdfDaten } from '../../lv/lvPdf';
 import { DRUCK_ARTEN, DRUCK_STILE, logoPruefen, lvPdf, optionenFuer, pdfName, wirksam } from '../../lv/lvPdf';
+import { mitAltemTitelbild, mitTitelbild, titelbildAlt, titelbildPfad } from '../../lv/titelbild';
 import { useAva } from '../../store';
-import { pdfZeigen } from '../bauleitung/gemeinsam';
+import { pdfZeigen, speichern as projektSpeichern } from '../bauleitung/gemeinsam';
 import { PdfVorschau } from '../PdfVorschau';
-import { DatumEingabe, Feld, TextEingabe } from '../eingaben';
+import { DatumField, Field, TextField } from '@core/ui/fields';
 import { VERGABEARTEN } from './LvKopfDialog';
 
 /** zuletzt gewählte Optionen (für die Sitzung); Stil null = Vorgabe aus den Einstellungen */
 const useDruckOptionen = create<{ o: LvDruckOptionen; stil: LvDruckStil | null }>(() => ({ o: optionenFuer('langtext'), stil: null }));
-
-/** Bild auf dem Deckblatt je Projekt – auf diesem Rechner gemerkt (kein Feld der LV-Datei) */
-const BILD_SCHLUESSEL = 'fabrio:lv-pdf-bild:';
-function bildPfadLesen(ordner: string): string {
-  if (!ordner) return '';
-  try {
-    return localStorage.getItem(BILD_SCHLUESSEL + ordner) ?? '';
-  } catch {
-    return '';
-  }
-}
-function bildPfadMerken(ordner: string, pfad: string) {
-  // ohne Projektordner (Demo, Browser) nichts merken – sonst teilten sich alle Projekte ein Bild
-  if (!ordner) return;
-  try {
-    if (pfad) localStorage.setItem(BILD_SCHLUESSEL + ordner, pfad);
-    else localStorage.removeItem(BILD_SCHLUESSEL + ordner);
-  } catch {
-    // ohne Speicher gilt die Wahl nur bis zum Schließen
-  }
-}
 
 /** Bild (Logo oder Deckblattbild) laden und prüfen; ein fehlendes oder unbrauchbares Bild meldet der Dialog, das PDF entsteht ohne */
 function useBild(pfad: string, was: string): { bild: { daten: Uint8Array } | null; fehler: string } {
@@ -67,17 +48,10 @@ function useBild(pfad: string, was: string): { bild: { daten: Uint8Array } | nul
   return { bild, fehler };
 }
 
-/** Ordner einer Datei im Projektordner als vollständiger Pfad (Trenner wie im Projektordner) */
-function ordnerVon(projektordner: string, relativ: string): string {
-  const trenner = projektordner.includes('\\') ? '\\' : '/';
-  const teile = relativ.split('/').slice(0, -1);
-  return [projektordner.replace(/[\\/]+$/, ''), ...teile].join(trenner);
-}
-
 /**
  * LV als PDF: Art (Langtext-LV, Kurztext-LV, Blankett), Preisspalten, Inhalt und die Angaben des Deckblatts links,
  * rechts die Vorschau. Die Deckblatt-Angaben gehören zum LV-Kopf (wie in den LV-Eigenschaften) und werden mit dem LV
- * gespeichert; Büro, Logo und Bieterfelder stehen in den Einstellungen.
+ * gespeichert; Büro und Logo stehen in den Einstellungen unter „Allgemein“, die Bieterfelder unter „FABRIO“.
  */
 export function LvPdfDialog({ onClose }: { onClose: () => void }) {
   const offen = useAva((s) => s.lv)!;
@@ -95,15 +69,18 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
   const optionen = useMemo(() => ({ ...o, preise }), [o, preise]);
   const w = wirksam(optionen);
 
-  const logoPfad = einst.lvDruck.logo.trim();
+  const { buero, logo: logoPfad } = useBueroAngaben(einst);
   const { bild: logo, fehler: logoFehler } = useBild(logoPfad, 'Logo');
-  const [bildPfad, setBildPfad] = useState(() => bildPfadLesen(projekt.ordner));
+  const bildPfad = titelbildPfad(projekt.ordner, projekt.ava);
+  // früher nur auf diesem Rechner gemerktes Bild: einmal in die Projektdatei übernehmen, dann gilt es für alle
+  useEffect(() => {
+    if (projekt.ava.lvTitelbild === undefined && titelbildAlt(projekt.ordner)) void projektSpeichern((a) => mitAltemTitelbild(a, projekt.ordner));
+  }, [projekt.ordner]); // eslint-disable-line react-hooks/exhaustive-deps
   /** ohne Pfad gewählt (Browser): Bild nur für diesen Dialog */
   const [bildDirekt, setBildDirekt] = useState<{ daten: Uint8Array } | null>(null);
   const bildSetzen = (pfad: string) => {
     setBildDirekt(null);
-    setBildPfad(pfad);
-    bildPfadMerken(projekt.ordner, pfad);
+    void projektSpeichern((a) => mitTitelbild(a, projekt.ordner, pfad));
   };
   const bildWaehlen = async () => {
     try {
@@ -112,7 +89,6 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
       if (d.pfad) return bildSetzen(d.pfad);
       const grund = await logoPruefen(d.bytes, 'Das Bild');
       if (grund) return void (await meldung('Bild nicht übernommen', grund));
-      setBildPfad('');
       setBildDirekt({ daten: d.bytes });
     } catch (e) {
       await meldung('Bild nicht geöffnet', String(e instanceof Error ? e.message : e), e);
@@ -123,7 +99,6 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
   const bildFehler = bildDirekt ? '' : geladen.fehler;
 
   const bauherr = [`${m.bauherr.vorname ?? ''} ${m.bauherr.name}`.trim(), m.bauherr.adresse.strasse, `${m.bauherr.adresse.plz} ${m.bauherr.adresse.ort}`.trim()].filter(Boolean).join('\n');
-  const buero = bueroAngabe(einst);
   const daten = useMemo<LvPdfDaten>(
     () => ({
       lv,
@@ -166,7 +141,7 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
     };
   }, [daten]);
 
-  const name = pdfName(offen.datei.name.replace(/\.[^.]+$/, ''), optionen, lv);
+  const name = pdfName(ohneEndung(offen.datei.name), optionen, lv);
   const erzeugen = async () => {
     try {
       return await lvPdf(daten);
@@ -179,7 +154,7 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
     const d = await erzeugen();
     if (!d) return;
     try {
-      await saveBinaryFile({ defaultName: `${name}.pdf`, defaultDir: ordnerVon(projekt.ordner, offen.datei.pfad), data: d, filterName: 'PDF', extension: 'pdf', mime: 'application/pdf' });
+      await saveBinaryFile({ defaultName: `${name}.pdf`, defaultDir: verbinde(projekt.ordner, ordnerRelativ(offen.datei.pfad)), data: d, filterName: 'PDF', extension: 'pdf', mime: 'application/pdf' });
     } catch (e) {
       await meldung('PDF nicht gespeichert', String(e instanceof Error ? e.message : e), e);
     }
@@ -189,8 +164,13 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
     if (d) await pdfZeigen(name, d);
   };
 
-  const kopf = (patch: Partial<LvKopf>) => useAva.getState().lvAendern((l) => ({ ...l, kopf: { ...l.kopf, ...patch } }));
+  const kopf = (patch: Partial<LvKopf>) => useAva.getState().lvAendern((l) => ({ ...l, kopf: { ...l.kopf, ...patch } }), 'Deckblatt geändert');
   const art = DRUCK_ARTEN.find((a) => a.id === o.art)!;
+  /** die Einstellungen liegen nicht über diesem Dialog: erst schließen (die Wahl der Art bleibt erhalten) */
+  const einstellungen = (seite: string) => {
+    onClose();
+    einstellungenOeffnen(seite);
+  };
 
   return (
     <Modal titel="LV als PDF" kopf tabelle onClose={onClose} klickDaneben={false}>
@@ -222,7 +202,7 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
           </div>
           <p className="muted small-text">{DRUCK_STILE.find((st) => st.id === stil)!.text}</p>
           {o.art !== 'blankett' && (
-            <Feld label="Preisspalten">
+            <Field label="Preisspalten">
               <select value={String(preise)} onChange={(e) => setO({ preise: e.target.value === 'felder' || e.target.value === 'ohne' ? e.target.value : Number(e.target.value) })}>
                 <option value="felder">leere Felder für die Bieter</option>
                 <option value="ohne">ohne Preisspalten</option>
@@ -232,7 +212,7 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
                   </option>
                 ))}
               </select>
-            </Feld>
+            </Field>
           )}
 
           <h4>Inhalt</h4>
@@ -268,39 +248,39 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
           <h4>Deckblatt</h4>
           <p className="muted small-text">Gehört zum LV und wird mit ihm gespeichert (auch in LV-Dateien .aslv). Leere Felder füllt das Projekt.</p>
           <div className="feldraster ava-lvpdf-felder">
-            <Feld label="Gewerk / Bezeichnung" breit>
-              <TextEingabe wert={k.bezeichnung} onChange={(bezeichnung) => kopf({ bezeichnung })} />
-            </Feld>
-            <Feld label="LV-Nummer">
-              <TextEingabe wert={k.nummer} onChange={(nummer) => kopf({ nummer: nummer || undefined })} />
-            </Feld>
-            <Feld label="Datum des LV">
-              <DatumEingabe wert={k.datum} onChange={(datum) => kopf({ datum })} />
-            </Feld>
-            <Feld label="Bauvorhaben" breit>
-              <TextEingabe wert={k.projektName} placeholder={m.vorhaben || projekt.name} onChange={(projektName) => kopf({ projektName: projektName || undefined })} />
-            </Feld>
-            <Feld label="Projektbezeichnung, Anschrift" breit>
-              <TextEingabe mehrzeilig zeilen={3} wert={k.projekt} placeholder={anschriftEinzeilig(m.adresse)} onChange={(p) => kopf({ projekt: p || undefined })} />
-            </Feld>
-            <Feld label="Bauherr / Auftraggeber" breit>
-              <TextEingabe mehrzeilig zeilen={3} wert={k.auftraggeber} placeholder={bauherr} onChange={(auftraggeber) => kopf({ auftraggeber: auftraggeber || undefined })} />
-            </Feld>
-            <Feld label="Aufgestellt von" hinweis={stil === 'modern' ? 'im Stil „Modern“ als „Planung“, leer = Büro mit Anschrift' : undefined} breit>
-              <TextEingabe mehrzeilig zeilen={2} wert={k.ersteller} placeholder={buero.split('\n')[0]} onChange={(ersteller) => kopf({ ersteller: ersteller || undefined })} />
-            </Feld>
-            <Feld label="Vergabeart" breit>
-              <TextEingabe wert={k.vergabeart} onChange={(vergabeart) => kopf({ vergabeart: vergabeart || undefined })} liste="ava-lvpdf-vergabearten" />
+            <Field label="Gewerk / Bezeichnung" breite="breit">
+              <TextField value={k.bezeichnung} onChange={(bezeichnung) => kopf({ bezeichnung })} />
+            </Field>
+            <Field label="LV-Nummer">
+              <TextField value={k.nummer ?? ''} onChange={(nummer) => kopf({ nummer: nummer || undefined })} />
+            </Field>
+            <Field label="Datum des LV">
+              <DatumField value={k.datum} onChange={(datum) => kopf({ datum })} />
+            </Field>
+            <Field label="Bauvorhaben" breite="breit">
+              <TextField value={k.projektName ?? ''} placeholder={m.vorhaben || projekt.name} onChange={(projektName) => kopf({ projektName: projektName || undefined })} />
+            </Field>
+            <Field label="Projektbezeichnung, Anschrift" breite="breit">
+              <TextField mehrzeilig zeilen={3} value={k.projekt ?? ''} placeholder={anschriftEinzeilig(m.adresse)} onChange={(p) => kopf({ projekt: p || undefined })} />
+            </Field>
+            <Field label="Bauherr / Auftraggeber" breite="breit">
+              <TextField mehrzeilig zeilen={3} value={k.auftraggeber ?? ''} placeholder={bauherr} onChange={(auftraggeber) => kopf({ auftraggeber: auftraggeber || undefined })} />
+            </Field>
+            <Field label="Aufgestellt von" hint={stil === 'modern' ? 'im Stil „Modern“ als „Planung“, leer = Büro mit Anschrift' : undefined} breite="breit">
+              <TextField mehrzeilig zeilen={2} value={k.ersteller ?? ''} placeholder={buero.split('\n')[0]} onChange={(ersteller) => kopf({ ersteller: ersteller || undefined })} />
+            </Field>
+            <Field label="Vergabeart" breite="breit">
+              <TextField value={k.vergabeart ?? ''} onChange={(vergabeart) => kopf({ vergabeart: vergabeart || undefined })} list="ava-lvpdf-vergabearten" />
               <datalist id="ava-lvpdf-vergabearten">
                 {VERGABEARTEN.map((v) => (
                   <option key={v} value={v} />
                 ))}
               </datalist>
-            </Feld>
-            <Feld label="Angebotsabgabe">
-              <DatumEingabe wert={k.eroeffnung?.slice(0, 10)} onChange={(d) => kopf({ eroeffnung: d ? `${d}${k.eroeffnung?.slice(10) ?? ''}` : undefined })} />
-            </Feld>
-            <Feld label="Uhrzeit">
+            </Field>
+            <Field label="Angebotsabgabe">
+              <DatumField value={k.eroeffnung?.slice(0, 10)} onChange={(d) => kopf({ eroeffnung: d ? `${d}${k.eroeffnung?.slice(10) ?? ''}` : undefined })} />
+            </Field>
+            <Field label="Uhrzeit">
               <input
                 type="time"
                 value={k.eroeffnung?.slice(11, 16) ?? ''}
@@ -308,28 +288,28 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
                 title={k.eroeffnung ? undefined : 'Erst das Datum der Angebotsabgabe eintragen'}
                 onChange={(e) => kopf({ eroeffnung: k.eroeffnung ? `${k.eroeffnung.slice(0, 10)}${e.target.value ? `T${e.target.value}` : ''}` : undefined })}
               />
-            </Feld>
-            <Feld label="Ort der Angebotsabgabe" breit>
-              <TextEingabe mehrzeilig zeilen={2} wert={k.abgabeort} onChange={(abgabeort) => kopf({ abgabeort: abgabeort || undefined })} />
-            </Feld>
-            <Feld label="Bindefrist bis">
-              <DatumEingabe wert={k.bindefrist} onChange={(bindefrist) => kopf({ bindefrist })} />
-            </Feld>
-            <Feld label="Ausführung von">
-              <DatumEingabe wert={k.ausfuehrungVon} onChange={(ausfuehrungVon) => kopf({ ausfuehrungVon })} />
-            </Feld>
-            <Feld label="Ausführung bis">
-              <DatumEingabe wert={k.ausfuehrungBis} onChange={(ausfuehrungBis) => kopf({ ausfuehrungBis })} />
-            </Feld>
+            </Field>
+            <Field label="Ort der Angebotsabgabe" breite="breit">
+              <TextField mehrzeilig zeilen={2} value={k.abgabeort ?? ''} onChange={(abgabeort) => kopf({ abgabeort: abgabeort || undefined })} />
+            </Field>
+            <Field label="Bindefrist bis">
+              <DatumField value={k.bindefrist} onChange={(bindefrist) => kopf({ bindefrist })} />
+            </Field>
+            <Field label="Ausführung von">
+              <DatumField value={k.ausfuehrungVon} onChange={(ausfuehrungVon) => kopf({ ausfuehrungVon })} />
+            </Field>
+            <Field label="Ausführung bis">
+              <DatumField value={k.ausfuehrungBis} onChange={(ausfuehrungBis) => kopf({ ausfuehrungBis })} />
+            </Field>
             {stil === 'modern' && (
-              <Feld label="Bild (PNG oder JPG)" hinweis="z. B. ein Foto des Gebäudes; gilt für dieses Projekt auf diesem Rechner" breit>
+              <Field label="Bild (PNG oder JPG)" hint="z. B. ein Foto des Gebäudes; gilt für alle LV dieses Projekts und steht in der Projektdatei" breite="breit">
                 <div className="ava-reihe">
-                  <TextEingabe wert={bildPfad} placeholder={bildDirekt ? 'Bild gewählt (nur für diesen Dialog)' : 'ohne Bild'} onChange={(p) => bildSetzen(p.trim())} />
+                  <TextField value={bildPfad} placeholder={bildDirekt ? 'Bild gewählt (nur für diesen Dialog)' : 'ohne Bild'} onChange={(p) => bildSetzen(p.trim())} />
                   <button type="button" onClick={() => void bildWaehlen()}>
                     Datei wählen …
                   </button>
                 </div>
-              </Feld>
+              </Field>
             )}
           </div>
           {bildFehler && (
@@ -342,7 +322,7 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
           <p className="small-text">
             {buero.split('\n')[0] || <span className="muted">kein Büro eingetragen</span>}
             <br />
-            <span className="muted">{logoPfad ? `Logo: ${logoPfad.split(/[\\/]/).pop()}` : 'ohne Logo'}</span>
+            <span className="muted">{logoPfad ? `Logo: ${dateiname(logoPfad)}` : 'ohne Logo'}</span>
           </p>
           {logoFehler && (
             <div className="meldung warnung" role="status">
@@ -350,16 +330,11 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
             </div>
           )}
           <div className="einst-verweis">
-            <button
-              type="button"
-              onClick={() => {
-                // die Einstellungen liegen nicht über diesem Dialog: erst schließen (die Wahl der Art bleibt erhalten)
-                onClose();
-                einstellungenOeffnen('ava');
-              }}
-              title="Schließt diesen Dialog und öffnet Einstellungen › FABRIO › „LV als PDF“: Logo, Fußzeile, Felder und Erklärung des Bieters"
-            >
-              <Symbol name="zahnrad" /> Büro, Logo und Bieterfelder …
+            <button type="button" onClick={() => einstellungen('allgemein')} title="Schließt diesen Dialog und öffnet Einstellungen › Allgemein: Name, Anschrift und Logo des Büros – für alle Apps">
+              <Symbol name="zahnrad" /> Büro und Logo …
+            </button>
+            <button type="button" onClick={() => einstellungen('ava')} title="Schließt diesen Dialog und öffnet Einstellungen › FABRIO › „LV als PDF“: Stil, Fußzeile, Felder und Erklärung des Bieters">
+              <Symbol name="zahnrad" /> Fußzeile und Bieterfelder …
             </button>
           </div>
         </div>
@@ -381,7 +356,7 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
       </div>
       <div className="dialog-buttons">
         <button type="button" onClick={() => void oeffnen()} disabled={!!fehler} title="Im PDF-Programm öffnen – zum Ansehen und Drucken">
-          Öffnen und drucken
+          Öffnen und drucken …
         </button>
         <span className="tb-spacer" />
         <button type="button" onClick={onClose}>

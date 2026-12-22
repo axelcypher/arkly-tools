@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
 import { aktuell, mitEbene, useEntz } from './store';
 import { oeffnen } from './projekt';
-import { klick } from './aktionen';
-import { flaechenMenue } from './aktionen';
+import { flaechenMenue, klick } from './aktionen';
 import type { MenuePunkt } from '@core/ui/Menue';
 import { farbschemaWechseln } from '@core/ui/rauchtest';
 
@@ -40,7 +39,8 @@ const eingabe = (el: HTMLInputElement, value: string) => {
 /** Karte (Kartenlayout) nach dem Anfang ihres Titels */
 const karte = (host: Element, titel: string) => [...host.querySelectorAll<HTMLElement>('section.karte')].find((k) => k.querySelector('.karte-kopf h2')?.textContent?.startsWith(titel));
 const knopf = (host: Element, text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text) as HTMLButtonElement | undefined;
-const feld = (host: Element, label: string) => [...host.querySelectorAll('label.field')].find((l) => l.querySelector('.field-label')?.textContent === label)!.querySelector('input') as HTMLInputElement;
+const feld = (host: Element, label: string) =>
+  [...host.querySelectorAll('label.field')].find((l) => l.querySelector('.field-label')?.textContent === label)!.querySelector('input') as HTMLInputElement;
 
 // Fenster eines schräg fotografierten Hauses (Fotopixel)
 const ECKEN = [
@@ -91,8 +91,8 @@ describe('RECTIO (Entzerrung)', () => {
     eingabe(feld(host, 'Breite (m)'), '1,26');
     eingabe(feld(host, 'Höhe (m)'), '1,51');
     expect(aktuell(useEntz.getState()).ebene!.rechteck).toMatchObject({ breite: 1.26, hoehe: 1.51 });
-    expect(host.querySelector('.ef-ok')?.textContent).toContain('entzerrbar');
-    expect(host.querySelector('.ef-status-punkt.ok')).not.toBeNull();
+    expect(karte(host, 'Referenz')!.querySelector('.meldung.ok')?.textContent).toContain('entzerrbar');
+    expect(host.querySelector('li .statuspunkt.ok')).not.toBeNull();
 
     act(() => knopf(host, 'Entzerrt ansehen')!.click());
     expect(useEntz.getState().ansicht).toBe('entzerrt');
@@ -100,12 +100,8 @@ describe('RECTIO (Entzerrung)', () => {
     expect(knopf(host, 'Strecke')).toBeDefined();
 
     // Strecke über die Fensterbreite: Unterkante links → rechts
-    act(() =>
-      useEntz.getState().aendern(
-        mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, messungen: [{ id: 'm1', art: 'strecke', name: 'Fenster', punkte: [ECKEN[0], ECKEN[1]] }] })),
-      ),
-    );
-    expect(host.querySelector('.ef-messungen')?.textContent).toContain('1,26 m');
+    act(() => useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, messungen: [{ id: 'm1', art: 'strecke', name: 'Fenster', punkte: [ECKEN[0], ECKEN[1]] }] }))));
+    expect(karte(host, 'Messen')!.querySelector('.list')?.textContent).toContain('1,26 m');
     expect(host.textContent).toContain('Exportieren');
 
     // Tab bleibt der Fokus-Navigation, E wechselt zurück zur Fotoansicht
@@ -120,7 +116,7 @@ describe('RECTIO (Entzerrung)', () => {
     const host = render();
     act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
     act(() => knopf(host, 'Ebene')!.click());
-    expect([...karte(host, 'Ebenen')!.querySelectorAll('.list li')].map((l) => l.textContent)).toEqual(['Ebene 1', 'Ebene 2']);
+    expect([...karte(host, 'Ebenen')!.querySelectorAll('.list li')].map((l) => l.textContent?.trim())).toEqual(['Ebene 1', 'Ebene 2']);
     act(() => knopf(host, 'Fluchtlinien')!.click());
     expect(aktuell(useEntz.getState()).ebene!.methode).toBe('fluchtlinien');
     expect(host.querySelector('.ef-fehlt')?.textContent).toContain('2 waagerechte Kanten, 2 senkrechte Kanten');
@@ -165,12 +161,14 @@ describe('RECTIO (Entzerrung)', () => {
     expect(useEntz.getState().fokus).toBeNull();
   });
 
-  it('ohne Foto: Schrittfolge rechts und Knopf in der Fläche; Messung hinter dem Horizont ist „nicht messbar“', () => {
+  it('ohne Foto: Einstieg mit Schrittfolge und Knopf; Messung hinter dem Horizont ist „nicht messbar“', () => {
     const host = render();
     expect(host.querySelector('.ef-schritte')?.textContent).toContain('Referenz');
-    expect(host.querySelector('.ef-leer button')?.textContent).toContain('Foto hinzufügen');
+    const einstieg = () => host.querySelector('main .ef-schritte')?.closest('main');
+    expect(knopf(einstieg()!, 'Fotos hinzufügen …')).toBeDefined();
+    expect(knopf(einstieg()!, 'Datei öffnen …')!.title).toContain('Entzerrung (.entz)');
     act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
-    expect(host.querySelector('.ef-leer')).toBeNull();
+    expect(einstieg()).toBeUndefined();
     const s = useEntz.getState();
     const { foto, ebene } = aktuell(s);
     // Fenster als Referenz; der zweite Messpunkt liegt weit jenseits der Fluchtlinie des Fensters
@@ -187,7 +185,7 @@ describe('RECTIO (Entzerrung)', () => {
       ),
     );
     act(() => useEntz.getState().setze({ ansicht: 'entzerrt' }));
-    const zeilen = [...host.querySelectorAll('.ef-messungen li')].map((l) => l.textContent);
+    const zeilen = [...karte(host, 'Messen')!.querySelectorAll('.list li')].map((l) => l.textContent);
     expect(zeilen[0]).toContain('1,26 m');
     expect(zeilen[1]).toContain('nicht messbar');
   });
@@ -251,18 +249,22 @@ describe('RECTIO (Entzerrung)', () => {
     render();
     act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
     const punkt = (text: string) => flaechenMenue().find((p) => !p.trenner && p.text === text) as Exclude<MenuePunkt, { trenner: true }>;
-    expect(punkt('Löschen')).toMatchObject({ deaktiviert: true, hinweis: 'nichts ausgewählt' });
-    expect(punkt('Entzerrt zeigen')).toMatchObject({ deaktiviert: true, hinweis: 'erst die Referenz vervollständigen' });
-    expect(punkt('Alles zeigen')).toMatchObject({ deaktiviert: false, tasten: 'Pos1' });
+    expect(punkt('Löschen')).toMatchObject({ deaktiviert: true, hinweis: 'Erst ein Element auswählen' });
+    expect(punkt('Entzerrt zeigen')).toMatchObject({ deaktiviert: true, hinweis: 'Erst die Referenz vervollständigen' });
+    expect(punkt('Einpassen')).toMatchObject({ deaktiviert: false, tasten: 'F' });
     // Kürzel stehen in tasten, nicht im Hinweis (der nennt nur Sperrgründe)
-    expect(flaechenMenue().filter((p) => !p.trenner && /^(Pos1|E|Entf|Strg)/.test((p as { hinweis?: string }).hinweis ?? ''))).toEqual([]);
+    expect(flaechenMenue().filter((p) => !p.trenner && /^(F|E|Entf|Strg)( |$)/.test((p as { hinweis?: string }).hinweis ?? ''))).toEqual([]);
     // Ecke gewählt: nicht einzeln löschbar, Grund steht dabei
     act(() => useEntz.getState().setze({ auswahl: { art: 'ecke', id: 'x', index: 0 } }));
     expect(punkt('Ecke LU löschen')).toMatchObject({ deaktiviert: true, hinweis: 'Ecken über „Ecken neu setzen“' });
     // Gegenprobe: Messung gewählt → aktiv und wirksam
     const s = useEntz.getState();
     const { foto, ebene } = aktuell(s);
-    act(() => s.aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, rechteck: { ecken: ECKEN, breite: 1.26, hoehe: 1.51 }, messungen: [{ id: 'm1', art: 'strecke', name: 'A', punkte: [ECKEN[0], ECKEN[1]] }] }))));
+    act(() =>
+      s.aendern(
+        mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, rechteck: { ecken: ECKEN, breite: 1.26, hoehe: 1.51 }, messungen: [{ id: 'm1', art: 'strecke', name: 'A', punkte: [ECKEN[0], ECKEN[1]] }] })),
+      ),
+    );
     act(() => useEntz.getState().setze({ auswahl: { art: 'messung', id: 'm1' } }));
     expect(punkt('„A“ löschen')).toMatchObject({ deaktiviert: false, hinweis: undefined, tasten: 'Entf / Rücktaste' });
     expect(punkt('Entzerrt zeigen').deaktiviert).toBe(false);
@@ -298,7 +300,7 @@ describe('RECTIO (Entzerrung)', () => {
       act(() => void linie.dispatchEvent(new PointerEvent('pointerdown', { button: 2, bubbles: true })));
       expect(useEntz.getState().auswahl).toEqual({ art: 'messung', id: 'm2' });
       const loeschen = flaechenMenue().at(-1) as Exclude<MenuePunkt, { trenner: true }>;
-      expect((flaechenMenue()[0] as { text: string }).text).toBe('Alles zeigen');
+      expect((flaechenMenue()[0] as { text: string }).text).toBe('Einpassen');
       expect(loeschen.text).toBe('„Strecke 2“ löschen');
       act(() => loeschen.aktion!());
       expect(aktuell(useEntz.getState()).ebene!.messungen.map((m) => m.id)).toEqual(['m1']);
@@ -325,7 +327,8 @@ describe('RECTIO (Entzerrung)', () => {
       const griff = host.querySelector('circle.ef-griff')!;
       const flaeche = griff.closest('svg')!;
       flaeche.setPointerCapture = () => undefined;
-      const zeiger = (ziel: Element, art: string, x: number, y: number) => act(() => void ziel.dispatchEvent(new PointerEvent(art, { button: 0, clientX: x, clientY: y, pointerId: 1, bubbles: true })));
+      const zeiger = (ziel: Element, art: string, x: number, y: number) =>
+        act(() => void ziel.dispatchEvent(new PointerEvent(art, { button: 0, clientX: x, clientY: y, pointerId: 1, bubbles: true })));
       const ecken = () => aktuell(useEntz.getState()).ebene!.rechteck.ecken;
       zeiger(griff, 'pointerdown', 300, 300);
       zeiger(flaeche, 'pointermove', 340, 340);
@@ -334,7 +337,7 @@ describe('RECTIO (Entzerrung)', () => {
       expect(ecken()).toEqual(ECKEN);
       zeiger(flaeche, 'pointermove', 380, 380);
       expect(ecken()).toEqual(ECKEN);
-      expect(useEntz.getState().zukunft).toHaveLength(1);
+      expect(useEntz.getState().future).toHaveLength(1);
     } finally {
       if (w) Object.defineProperty(HTMLElement.prototype, 'clientWidth', w);
       if (h) Object.defineProperty(HTMLElement.prototype, 'clientHeight', h);
@@ -377,11 +380,20 @@ describe('RECTIO (Entzerrung)', () => {
     for (const t of ['Neu', 'Öffnen …', 'Einpassen', 'Fotos']) expect(knopf(leiste, t)).toBeUndefined();
     const menueKnopf = (name: string) => [...leiste.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')].find((b) => b.textContent?.trim() === name)!;
     const punkte = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')];
-    // „Datei“: Dateibefehle, dann Fotos hinzufügen; ohne Foto ist „Speichern unter …“ gesperrt mit Grund
+    // „Datei“: Dateibefehle, dann Fotos hinzufügen; „Speichern unter …“ gibt es nur auf dem Desktop (desktop.ui.test.ts)
     act(() => menueKnopf('Datei').click());
-    expect(punkte().map((p) => p.textContent?.trim().replace(/\s+/g, ' '))).toEqual(['Neu', 'Öffnen …Strg+O', expect.stringMatching(/^Speichern unter …/), 'Fotos hinzufügen …', expect.stringMatching(/^Exportieren/), 'Einstellungen …Strg+,']);
-    expect(punkte()[2].getAttribute('aria-disabled')).toBe('true');
+    expect(punkte().map((p) => p.textContent?.trim().replace(/\s+/g, ' '))).toEqual([
+      'NeuStrg+N',
+      'Öffnen …Strg+O',
+      'Fotos hinzufügen …',
+      expect.stringMatching(/^Exportieren/),
+      'Einstellungen …Strg+,',
+    ]);
     act(() => void document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    // Speichern zeigt ungespeicherte Änderungen als Punkt und im Namen; Gegenprobe ohne Änderungen
+    const speichernKnopf = () => knopf(leiste, 'Speichern')!;
+    expect(speichernKnopf().classList.contains('ungespeichert')).toBe(false);
+    act(() => useEntz.getState().fotoHinzufuegen('f1', 'Süd', 'image/png', 10, 8, new Uint8Array(4)));
     // „Ansicht“: die linke Leiste als Haken-Schalter
     expect(karte(host, 'Fotos')).toBeDefined();
     act(() => menueKnopf('Ansicht').click());
@@ -390,44 +402,50 @@ describe('RECTIO (Entzerrung)', () => {
     expect(leisteSchalter.getAttribute('aria-checked')).toBe('true');
     act(() => leisteSchalter.click());
     expect(karte(host, 'Fotos')).toBeUndefined();
-    // Speichern zeigt ungespeicherte Änderungen als Punkt und im Namen; Gegenprobe ohne Änderungen
-    const speichernKnopf = () => knopf(leiste, 'Speichern')!;
-    expect(speichernKnopf().classList.contains('ungespeichert')).toBe(false);
-    act(() => useEntz.getState().fotoHinzufuegen('f1', 'Süd', 'image/png', 10, 8, new Uint8Array(4)));
     expect(speichernKnopf().classList.contains('ungespeichert')).toBe(true);
     expect(speichernKnopf().getAttribute('aria-label')).toBe('Speichern – ungespeicherte Änderungen');
     expect(speichernKnopf().title).toContain('ungespeicherte Änderungen');
     expect(knopf(leiste, 'Foto')).toBeDefined();
-    expect(leiste.querySelector('[aria-label="Rückgängig"]')).not.toBeNull();
-    // mit Foto: „Speichern unter …“ frei, „Alles zeigen“ löst das Einpassen aus
-    act(() => menueKnopf('Datei').click());
-    expect(punkte().find((p) => p.textContent?.startsWith('Speichern unter'))!.getAttribute('aria-disabled')).not.toBe('true');
-    act(() => void document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    // Rückgängig nennt den Schritt
+    expect(leiste.querySelector('[aria-label^="Rückgängig"]')?.getAttribute('title')).toContain('Foto hinzugefügt');
     let eingepasst = 0;
     const zaehlen = () => eingepasst++;
     window.addEventListener('entz:einpassen', zaehlen);
     act(() => menueKnopf('Ansicht').click());
-    act(() => punkte().find((p) => p.textContent?.startsWith('Alles zeigen'))!.click());
-    window.removeEventListener('entz:einpassen', zaehlen);
+    act(() =>
+      punkte()
+        .find((p) => p.textContent?.startsWith('Einpassen'))!
+        .click(),
+    );
     expect(eingepasst).toBe(1);
+    // F wie in allen Zeichenflächen; Pos1 bleibt; im Eingabefeld ist F ein Buchstabe
+    const taste = (ziel: EventTarget, key: string) => act(() => void ziel.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
+    taste(window, 'f');
+    taste(window, 'Home');
+    expect(eingepasst).toBe(3);
+    taste(feld(host, 'Breite (m)'), 'f');
+    window.removeEventListener('entz:einpassen', zaehlen);
+    expect(eingepasst).toBe(3);
   });
 
-  it('Kartenlayout: Fläche mit Fotos und Ebenen links, Zeichenfläche als Karte, rechts die Anleitung bzw. Referenz', () => {
+  it('Kartenlayout: ohne Foto der Einstieg, mit Foto links Fotos und Ebenen, Zeichenfläche als Karte, rechts die Referenz', () => {
     const host = render();
     const flaeche = host.querySelector('.flaeche')!;
     expect(flaeche).not.toBeNull();
     expect(host.querySelector('.workspace, .sidebar')).toBeNull();
-    expect(karte(host, 'Fotos')).toBeDefined();
-    expect(karte(host, 'So geht es')).toBeDefined();
-    // die Zeichenfläche ist der Hauptbereich (genau ein main)
-    const zeichen = flaeche.querySelector('main.zeichen-karte')!;
-    expect(zeichen.getAttribute('aria-label')).toBe('Zeichenfläche');
+    // ohne Foto ist der Einstieg der Hauptbereich
     expect(host.querySelectorAll('main')).toHaveLength(1);
+    expect(karte(host, 'Fotos')).toBeUndefined();
     // mit Foto: Ebenen links, Referenz rechts; Bedienhinweis in der Fußzeile der Zeichenkarte, nicht über dem Foto
     act(() => {
       useEntz.getState().fotoHinzufuegen('f1', 'Süd', 'image/png', 10, 8, new Uint8Array(4));
       useEntz.getState().waehleFoto('f1');
     });
+    // die Zeichenfläche ist der Hauptbereich (genau ein main)
+    const zeichen = flaeche.querySelector('main.zeichen-karte')!;
+    expect(zeichen.getAttribute('aria-label')).toBe('Zeichenfläche');
+    expect(host.querySelectorAll('main')).toHaveLength(1);
+    expect(karte(host, 'Fotos')).toBeDefined();
     expect(karte(host, 'Ebenen')).toBeDefined();
     expect(karte(host, 'Referenz')).toBeDefined();
     act(() => useEntz.getState().setze({ werkzeug: 'ecken' }));
@@ -441,13 +459,88 @@ describe('RECTIO (Entzerrung)', () => {
     expect(zeichen.querySelector('.zeichen-fuss .ef-koord-wert')).toBeNull();
   });
 
-  it('Datei über dem Fenster: Ablegen-Hinweis in der Zeichenkarte', () => {
+  it('Datei über dem Fenster: Ablegen-Hinweis über der Fläche, ohne und mit Foto', () => {
     const host = render();
     const app = host.querySelector('.app')!;
     const ziehen = new Event('dragover', { bubbles: true, cancelable: true });
     Object.defineProperty(ziehen, 'dataTransfer', { value: { types: ['Files'] } });
     act(() => void app.dispatchEvent(ziehen));
-    expect(host.querySelector('.zeichen-karte .ef-ablegen')?.textContent).toContain('hier ablegen');
+    expect(host.querySelector('.flaeche .ef-ablegen')?.textContent).toContain('hier ablegen');
+    act(() => useEntz.getState().fotoHinzufuegen('f1', 'Süd', 'image/png', 10, 8, new Uint8Array(4)));
+    expect(host.querySelector('.flaeche .ef-ablegen')?.textContent).toContain('hier ablegen');
+  });
+
+  it('Messungsliste mit der Tastatur: F2 benennt um, Esc verwirft, der Fokus kehrt zurück, Entf löscht – je ein benannter Schritt', () => {
+    const host = render();
+    act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
+    const { foto, ebene } = aktuell(useEntz.getState());
+    act(() =>
+      useEntz.getState().aendern(
+        mitEbene(foto!.id, ebene!.id, (e) => ({
+          ...e,
+          rechteck: { ecken: ECKEN, breite: 1.26, hoehe: 1.51 },
+          messungen: [
+            { id: 'm1', art: 'strecke', name: 'Breite', punkte: [ECKEN[0], ECKEN[1]] },
+            { id: 'm2', art: 'strecke', name: 'Höhe', punkte: [ECKEN[1], ECKEN[2]] },
+          ],
+        })),
+      ),
+    );
+    act(() => useEntz.getState().setze({ ansicht: 'entzerrt' }));
+    const liste = () => karte(host, 'Messen')!.querySelector('.list')!;
+    const zeile = (i: number) => liste().querySelectorAll<HTMLButtonElement>('.list-btn')[i]!;
+    const taste = (key: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+    const namen = () => aktuell(useEntz.getState()).ebene!.messungen.map((m) => m.name);
+    const tippen = (wert: string) => act(() => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(document.activeElement, wert));
+
+    // jede Zeile ist ein echter Knopf, die Auswahl steht in aria-current
+    act(() => zeile(1).click());
+    expect(useEntz.getState().auswahl).toEqual({ art: 'messung', id: 'm2' });
+    expect(zeile(1).getAttribute('aria-current')).toBe('true');
+
+    act(() => zeile(1).focus());
+    taste('F2');
+    expect(document.activeElement).toBeInstanceOf(HTMLInputElement);
+    tippen('Fensterhöhe');
+    taste('Escape');
+    expect(namen()).toEqual(['Breite', 'Höhe']);
+    expect(document.activeElement).toBe(zeile(1));
+
+    taste('F2');
+    tippen('Fensterhöhe');
+    // Entf im Namensfeld löscht Zeichen, nicht die Messung
+    taste('Delete');
+    taste('Enter');
+    expect(namen()).toEqual(['Breite', 'Fensterhöhe']);
+    expect(document.activeElement).toBe(zeile(1));
+    expect(useEntz.getState().pastAktionen.at(-1)).toBe('Messung umbenannt');
+
+    taste('Delete');
+    expect(namen()).toEqual(['Breite']);
+    expect(useEntz.getState().pastAktionen.at(-1)).toBe('Messung gelöscht');
+    act(() => useEntz.getState().rueckgaengig());
+    expect(namen()).toEqual(['Breite', 'Fensterhöhe']);
+  });
+
+  it('wiederhergestellter Zwischenstand: Hinweis über der Fläche; „Verwerfen“ nennt die Datei und stellt den gespeicherten Stand her', async () => {
+    const foto = (name: string) => ({ ...useEntz.getState().doc.fotos[0]!, name });
+    act(() => useEntz.getState().fotoHinzufuegen('f1', 'Süd', 'image/png', 10, 8, new Uint8Array(4)));
+    const basis = { fotos: [foto('Süd')] };
+    const stand = { fotos: [foto('Süd geändert')] };
+    const bilder = useEntz.getState().bilder;
+    act(() => useEntz.getState().laden(stand, bilder, '/büro/Haus A.entz', true, undefined, { basis, zeit: '2026-01-02T10:00:00.000Z' }));
+    const host = render();
+    const hinweis = () => [...host.querySelectorAll('.meldung')].find((m) => m.textContent?.includes('Ungespeicherter Stand vom 02.01.2026'));
+    expect(hinweis()).toBeDefined();
+    const verwerfen = [...hinweis()!.querySelectorAll('button')].find((b) => /verwerfen/i.test(b.textContent ?? ''))!;
+    await act(async () => verwerfen.click());
+    for (let i = 0; i < 10 && !host.querySelector('.modal.rf'); i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(host.querySelector('.modal.rf')!.textContent).toContain('der Stand der Datei „Haus A.entz“');
+    expect(useEntz.getState().doc.fotos[0]!.name).toBe('Süd geändert');
+    await act(async () => knopf(host.querySelector('.modal.rf')!, 'Verwerfen')!.click());
+    expect(useEntz.getState().doc.fotos[0]!.name).toBe('Süd');
+    expect(useEntz.getState().dirty).toBe(false);
+    expect(hinweis()).toBeUndefined();
   });
 
   it('„Datei → Exportieren“: ohne Referenz gesperrt mit Grund; mit entzerrbarer Ebene öffnet „PDF …“ den Exportdialog mit PDF', () => {
@@ -471,7 +564,11 @@ describe('RECTIO (Entzerrung)', () => {
     // Untermenü öffnen und „PDF …“ wählen
     act(() => exportPunkt.click());
     expect(punkte().map((p) => p.textContent?.trim())).toEqual(expect.arrayContaining(['PNG …', 'JPEG …', 'PDF …']));
-    act(() => punkte().find((p) => p.textContent?.trim() === 'PDF …')!.click());
+    act(() =>
+      punkte()
+        .find((p) => p.textContent?.trim() === 'PDF …')!
+        .click(),
+    );
     // wechselt in die entzerrte Ansicht und öffnet den Dialog mit PDF
     expect(useEntz.getState().ansicht).toBe('entzerrt');
     const pdf = document.querySelector<HTMLInputElement>('input[name="ef-format"][value="pdf"]');
@@ -485,14 +582,20 @@ describe('RECTIO (Entzerrung)', () => {
     const punkte = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')];
     const waehle = (text: string) => {
       act(() => menueKnopf('Datei').click());
-      act(() => punkte().find((p) => p.textContent?.startsWith('Exportieren'))!.click());
-      act(() => punkte().find((p) => p.textContent?.trim() === text)!.click());
+      act(() =>
+        punkte()
+          .find((p) => p.textContent?.startsWith('Exportieren'))!
+          .click(),
+      );
+      act(() =>
+        punkte()
+          .find((p) => p.textContent?.trim() === text)!
+          .click(),
+      );
     };
     act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
     const { foto, ebene } = aktuell(useEntz.getState());
-    act(() =>
-      useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, rechteck: { ecken: ECKEN, breite: 1.26, hoehe: 1.51 }, ausschnitt: { x0: 1, y0: 1, x1: 1, y1: 1 } }))),
-    );
+    act(() => useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, rechteck: { ecken: ECKEN, breite: 1.26, hoehe: 1.51 }, ausschnitt: { x0: 1, y0: 1, x1: 1, y1: 1 } }))));
     waehle('PDF …');
     expect(useEntz.getState().ansicht).toBe('entzerrt');
     expect(useEntz.getState().exportWunsch).toBeNull();

@@ -3,10 +3,13 @@
  * Kostenkontrolle), geöffnetes LV mit Verlauf, Ansicht und Auswahl.
  */
 
+import { dateiname } from '@core/platform/pfade';
 import { create } from 'zustand';
 import type { ProjectMeta } from '@core/model';
 import { projektdateiRoh } from '@core/projektdatei';
 import { logger } from '@core/platform/log';
+import { verzoegertesSchreiben } from '@core/platform/zwischenstand';
+import { leererVerlauf, verlauf, weichtAb, type VerlaufStand } from '@core/verlauf';
 import type { ZellAenderungen } from '@core/dokumente/xlsx';
 import { xlsxAendern } from '@core/dokumente/xlsx';
 import type { Kontext, KkStand } from './abrechnung/ablauf';
@@ -18,7 +21,7 @@ import { tauriDateien } from './dateien';
 import { schreibend } from './schreiben';
 import type { AvaEinstellungen } from './einstellungen';
 import { einstellungenLaden, einstellungenSpeichern, VORGABE } from './einstellungen';
-import { konfigBeobachten, konfigNeuLesen } from '@core/platform/konfig';
+import { konfigBeobachten, konfigNeuLesen, umsatzsteuerVorgabe } from '@core/platform/konfig';
 import { aslvLesen, aslvNeu, aslvSchreiben } from './format/aslv';
 import { eigenLesen, eigenSchreiben } from './format/eigen';
 import type { Lv } from './lv/modell';
@@ -64,7 +67,8 @@ export interface OffenesProjekt {
   namensschema?: unknown;
 }
 
-export interface OffenesLv {
+/** geöffnetes LV samt Verlauf (Rückgängig/Wiederholen) */
+export interface OffenesLv extends VerlaufStand<Lv> {
   gewerk: string;
   datei: LvDatei;
   format: LvFormat;
@@ -74,8 +78,6 @@ export interface OffenesLv {
   lv: Lv;
   /** zuletzt gespeicherter Stand */
   basis: Lv;
-  verlauf: Lv[];
-  zukunft: Lv[];
   roh?: Record<string, unknown>;
   programmVersion?: string;
 }
@@ -113,8 +115,11 @@ interface AvaZustand {
   setMeta(meta: ProjectMeta, name: string): void;
   lvOeffnen(gewerk: string, datei: LvDatei): Promise<void>;
   lvSchliessen(): void;
-  /** Änderung am LV; was das festgeschriebene Auftrags-LV verletzt, wird mit einer Meldung abgewiesen (false) */
-  lvAendern(f: (lv: Lv) => Lv): boolean;
+  /**
+   * Änderung am LV; was das festgeschriebene Auftrags-LV verletzt, wird mit einer Meldung abgewiesen (false).
+   * `aktion` benennt den Schritt im Verlauf („Rückgängig: Position gelöscht“).
+   */
+  lvAendern(f: (lv: Lv) => Lv, aktion?: string): boolean;
   setVertragFrei(frei: boolean): void;
   /** angebotenen Zwischenstand ins LV übernehmen (ungespeichert, Rückgängig führt zum Stand der Datei) bzw. verwerfen */
   zwischenstandUebernehmen(): void;
@@ -128,8 +133,18 @@ interface AvaZustand {
   kontext(): Kontext | null;
 }
 
-/** ungespeicherte Änderungen am LV? */
-export const lvGeaendert = (lv: OffenesLv | null) => !!lv && lv.lv !== lv.basis;
+/** letzter Vergleich: LV, Stand der Datei und Ergebnis – ein großes LV wird je Änderung nur einmal verglichen */
+let verglichen: { lv: Lv; basis: Lv; ab: boolean } | null = null;
+/** ungespeicherte Änderungen am LV? Wieder wie gespeichert (Rückgängig, zurückgetippt) ist keine */
+export function lvGeaendert(o: Pick<OffenesLv, 'lv' | 'basis'> | null): boolean {
+  if (!o) return false;
+  if (verglichen?.lv !== o.lv || verglichen.basis !== o.basis) verglichen = { lv: o.lv, basis: o.basis, ab: weichtAb(o.lv, o.basis) };
+  return verglichen.ab;
+}
+
+const lvVerlauf = verlauf<Lv>({ grenze: 200 });
+/** Verlauf mit denselben Schritten, jeder Stand durch `f` ersetzt */
+const verlaufAbbilden = (o: OffenesLv, f: (lv: Lv) => Lv) => ({ past: o.past.map(f), future: o.future.map(f) });
 
 export { ausstehendesSchreibenAbwarten, schreibend } from './schreiben';
 
@@ -270,10 +285,10 @@ export const useAva = create<AvaZustand>((set, get) => ({
         // Nachträge kann die .aslv nicht halten: sie stehen in der Projektdatei
         const nachtraege = nachtraegeVon(projekt.ava.nachtraege, gewerk, datei.pfad);
         const lv = nachtraege.length && !g.lv.nachtraege.length ? { ...g.lv, nachtraege } : g.lv;
-        set({ vertragFrei: false, lv: { gewerk, datei, format: 'aslv', bytes: r.daten, stand: r.stand, lv, basis: lv, verlauf: [], zukunft: [], programmVersion: g.programmVersion }, auswahl: null, markierung: [] });
+        set({ vertragFrei: false, lv: { gewerk, datei, format: 'aslv', bytes: r.daten, stand: r.stand, lv, basis: lv, ...leererVerlauf<Lv>(), programmVersion: g.programmVersion }, auswahl: null, markierung: [] });
       } else {
         const g = eigenLesen(r.daten);
-        set({ vertragFrei: false, lv: { gewerk, datei, format: 'oalv', bytes: r.daten, stand: r.stand, lv: g.lv, basis: g.lv, verlauf: [], zukunft: [], roh: g.roh }, auswahl: null, markierung: [] });
+        set({ vertragFrei: false, lv: { gewerk, datei, format: 'oalv', bytes: r.daten, stand: r.stand, lv: g.lv, basis: g.lv, ...leererVerlauf<Lv>(), roh: g.roh }, auswahl: null, markierung: [] });
       }
       // Zwischenstand nach einem Absturz? Nur anbieten, wenn er vom Stand der Datei abweicht
       void zwischenstandLesen(projekt.ordner, datei.pfad).then((z) => {
@@ -296,14 +311,14 @@ export const useAva = create<AvaZustand>((set, get) => ({
     const { lv: o, zwischenstand: z } = get();
     const p = get().projekt;
     if (!o || !z || !p || schluessel(z.ordner, z.pfad) !== schluessel(p.ordner, o.datei.pfad)) return;
-    set({ lv: { ...o, lv: z.lv, verlauf: [...o.verlauf, o.lv], zukunft: [] }, zwischenstand: null, auswahl: null, markierung: [] });
+    set({ lv: { ...o, ...lvVerlauf.festhalten(o, o.lv, 'Ungespeicherte Änderungen wiederhergestellt'), lv: z.lv }, zwischenstand: null, auswahl: null, markierung: [] });
   },
   zwischenstandVerwerfen() {
     const { zwischenstand: z } = get();
     if (z) void zwischenstandLoeschen(z.ordner, z.pfad);
     set({ zwischenstand: null });
   },
-  lvAendern(f) {
+  lvAendern(f, aktion) {
     const o = get().lv;
     if (!o) return false;
     const neu = f(o.lv);
@@ -313,19 +328,20 @@ export const useAva = create<AvaZustand>((set, get) => ({
       void meldung('Auftrags-LV festgeschrieben', `${grund}. ${VERTRAG_HINWEIS} Für eine Korrektur lässt sich die Festschreibung im LV aufheben.`);
       return false;
     }
-    set({ lv: { ...o, lv: neu, verlauf: [...o.verlauf.slice(-199), o.lv], zukunft: [] } });
+    const r = lvVerlauf.aendern(o, o.lv, neu, { aktion });
+    if (r) set({ lv: { ...o, ...r.verlauf, lv: r.wert } });
     return true;
   },
   setVertragFrei: (vertragFrei) => set({ vertragFrei }),
   lvRueckgaengig() {
     const o = get().lv;
-    if (!o?.verlauf.length) return;
-    set({ lv: { ...o, lv: o.verlauf[o.verlauf.length - 1], verlauf: o.verlauf.slice(0, -1), zukunft: [o.lv, ...o.zukunft] } });
+    const r = o && lvVerlauf.rueckgaengig(o, o.lv);
+    if (r) set({ lv: { ...o, ...r.verlauf, lv: r.wert } });
   },
   lvWiederholen() {
     const o = get().lv;
-    if (!o?.zukunft.length) return;
-    set({ lv: { ...o, lv: o.zukunft[0], verlauf: [...o.verlauf, o.lv], zukunft: o.zukunft.slice(1) } });
+    const r = o && lvVerlauf.wiederholen(o, o.lv);
+    if (r) set({ lv: { ...o, ...r.verlauf, lv: r.wert } });
   },
   lvSpeichern() {
     const angefordert = { projekt: get().projekt, lv: get().lv };
@@ -353,7 +369,7 @@ export const useAva = create<AvaZustand>((set, get) => ({
           const gelesen = aslvLesen(r.daten).lv;
           const basis = xmlIdsUebernehmen(lv.lv, lv.lv, gelesen);
           const jetzt = aktuell.lv === lv.lv ? basis : xmlIdsUebernehmen(aktuell.lv, lv.lv, gelesen);
-          set({ lv: { ...aktuell, bytes: r.daten, stand: r.stand, basis, lv: jetzt, verlauf: aktuell.verlauf.map((v) => xmlIdsUebernehmen(v, lv.lv, gelesen)), zukunft: aktuell.zukunft.map((v) => xmlIdsUebernehmen(v, lv.lv, gelesen)) } });
+          set({ lv: { ...aktuell, bytes: r.daten, stand: r.stand, basis, lv: jetzt, ...verlaufAbbilden(aktuell, (v) => xmlIdsUebernehmen(v, lv.lv, gelesen)) } });
         } else set({ lv: { ...aktuell, bytes: r.daten, stand: r.stand, basis: lv.lv } });
       }
       log.info('LV gespeichert', lv.datei.pfad);
@@ -377,14 +393,14 @@ export const useAva = create<AvaZustand>((set, get) => ({
     // derselbe Stand bleibt dasselbe Objekt – „geändert“ und Rückgängig vergleichen gegen den gespeicherten
     const basis: Lv = { ...offen.basis, nachtraege };
     const mit = (l: Lv): Lv => (l === offen.basis ? basis : { ...l, nachtraege });
-    set({ lv: { ...offen, basis, lv: mit(offen.lv), verlauf: offen.verlauf.map(mit), zukunft: offen.zukunft.map(mit) } });
+    set({ lv: { ...offen, basis, lv: mit(offen.lv), ...verlaufAbbilden(offen, mit) } });
   },
   lvNeu(g, gewerk, format, bezeichnung, vorlage) {
     return schreibend(
       (async () => {
         const { fs, projekt, einstellungen } = get();
         if (!projekt) return;
-        const lv = vorlage ? { ...vorlage, kopf: { ...vorlage.kopf, bezeichnung } } : leeresLv(bezeichnung);
+        const lv = vorlage ? { ...vorlage, kopf: { ...vorlage.kopf, bezeichnung } } : leeresLv(bezeichnung, umsatzsteuerVorgabe());
         lv.kopf.projektName ??= projekt.meta.vorhaben || projekt.name;
         lv.kopf.projekt ??= [projekt.meta.vorhaben, projekt.meta.adresse.strasse, `${projekt.meta.adresse.plz} ${projekt.meta.adresse.ort}`.trim()].filter(Boolean).join('\n');
         lv.kopf.nummer ??= gewerk.slice(1);
@@ -394,7 +410,7 @@ export const useAva = create<AvaZustand>((set, get) => ({
         if (!(await fs.anlegen(projekt.ordner, pfad, daten))) throw new Error(`${pfad}: Die Datei gibt es schon.`);
         await get().neuLaden();
         const r = await fs.lies(projekt.ordner, pfad);
-        const datei: LvDatei = { pfad, name: pfad.split('/').pop()!, groesse: daten.length, geaendert: r?.stand.geaendert ?? 0, archiv: false, format };
+        const datei: LvDatei = { pfad, name: dateiname(pfad), groesse: daten.length, geaendert: r?.stand.geaendert ?? 0, archiv: false, format };
         await get().lvOeffnen(gewerk, datei);
       })(),
     );
@@ -415,11 +431,14 @@ konfigNeuLesen(() => void useAva.getState().einstellungenLaden());
 
 // Zwischenspeicher: ungespeicherte Änderungen wenige Sekunden nach der letzten Änderung lokal sichern; gespeichert
 // (oder zurück auf den Stand der Datei), wird der Zwischenstand gelöscht
-let zwischenTimer: ReturnType<typeof setTimeout> | null = null;
+const zwischenstandSichern = verzoegertesSchreiben(async () => {
+  const { lv, projekt } = useAva.getState();
+  if (!lv || !projekt || !lvGeaendert(lv)) return;
+  await zwischenstandSchreiben({ ordner: projekt.ordner, pfad: lv.datei.pfad, zeit: new Date().toISOString(), dateiStand: lv.stand, lv: lv.lv });
+}, ZWISCHENSPEICHER_MS);
 useAva.subscribe((s, vorher) => {
   if (s.lv === vorher.lv) return;
-  if (zwischenTimer) clearTimeout(zwischenTimer);
-  zwischenTimer = null;
+  zwischenstandSichern.absagen();
   const o = s.lv;
   const ordner = s.projekt?.ordner;
   // ein geändertes LV wird ohne Speichern ersetzt oder geschlossen (Wechsel, Verwerfen, anderes Projekt): sein
@@ -428,14 +447,8 @@ useAva.subscribe((s, vorher) => {
   const altOrdner = vorher.projekt?.ordner;
   if (alt && altOrdner && lvGeaendert(alt) && (!o || o.datei.pfad !== alt.datei.pfad || ordner !== altOrdner)) void zwischenstandLoeschen(altOrdner, alt.datei.pfad);
   if (!o || !ordner) return;
-  if (lvGeaendert(o)) {
-    zwischenTimer = setTimeout(() => {
-      zwischenTimer = null;
-      const jetzt = useAva.getState();
-      if (!jetzt.lv || jetzt.lv.datei.pfad !== o.datei.pfad || !lvGeaendert(jetzt.lv) || jetzt.projekt?.ordner !== ordner) return;
-      void zwischenstandSchreiben({ ordner, pfad: o.datei.pfad, zeit: new Date().toISOString(), dateiStand: jetzt.lv.stand, lv: jetzt.lv.lv });
-    }, ZWISCHENSPEICHER_MS);
-  } else if (vorher.lv && vorher.lv.datei.pfad === o.datei.pfad && lvGeaendert(vorher.lv)) void zwischenstandLoeschen(ordner, o.datei.pfad);
+  if (lvGeaendert(o)) zwischenstandSichern.planen();
+  else if (vorher.lv && vorher.lv.datei.pfad === o.datei.pfad && lvGeaendert(vorher.lv)) void zwischenstandLoeschen(ordner, o.datei.pfad);
 });
 // Ablage, Rechnungsmuster und LV-Namen stellen die zentralen Einstellungen ein – nach einer Änderung neu lesen
 konfigBeobachten('ava', () => void useAva.getState().einstellungenLaden());

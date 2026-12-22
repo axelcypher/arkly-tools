@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { schliessenVorbereiten, vorDemSchliessen } from '@core/platform/rahmen';
-import { verzoegertesSchreiben } from './store';
+import { verzoegertesSchreiben } from '@core/platform/zwischenstand';
 
 describe('Zwischenstand: verzögertes Schreiben und vorDemSchliessen', () => {
   beforeEach(() => vi.useFakeTimers());

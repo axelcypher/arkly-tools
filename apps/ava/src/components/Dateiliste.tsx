@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { datumText } from '@core/datum';
+import { dateigroesse } from '@core/format';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { meldung } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
 import { vollerPfad } from '../dateien';
@@ -6,9 +9,6 @@ import type { Datei } from '../projekt';
 import { gewerkOrdner, useAva } from '../store';
 import { MailListe } from './bauleitung/Mailverlauf';
 import { AnsichtKarte } from './AnsichtKarte';
-
-const groesse = (b: number) => (b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
-const zeit = (ms: number) => (ms ? new Date(ms).toLocaleDateString('de-DE') : '');
 
 /** Dateien des Gewerks: Auftrag und Nachträge, Rechnungen, Korrespondenz (Mails), Archiv */
 export function Dateiliste({ gewerk }: { gewerk: string }) {
@@ -50,13 +50,13 @@ export function Dateiliste({ gewerk }: { gewerk: string }) {
           <tbody>
             {sichtbar.map((d) => (
               <tr key={d.pfad} onDoubleClick={() => oeffnen(d)} title={`${d.pfad} – Doppelklick öffnet`}>
-                <td className="ava-datei-name">
+                <td className="kuerzen">
                   {d.name}
                   {d.archiv && <span className="marke ava-nach-text">Archiv</span>}
                 </td>
                 <td className="muted small-text">{d.pfad.slice(g.pfad.length + 1, -d.name.length - 1)}</td>
-                <td className="num muted small-text">{groesse(d.groesse)}</td>
-                <td className="muted small-text">{zeit(d.geaendert)}</td>
+                <td className="num muted small-text">{dateigroesse(d.groesse)}</td>
+                <td className="muted small-text">{d.geaendert ? datumText(d.geaendert) : ''}</td>
                 <td>
                   <button className="small" onClick={() => oeffnen(d)} aria-label={`${d.name} öffnen`}>
                     Öffnen
@@ -81,12 +81,16 @@ export function Dateiliste({ gewerk }: { gewerk: string }) {
       }
     >
       {leer && (
-        <div className="ava-leer-hinweis">
-          Im Gewerkeordner liegen noch keine Dateien{imArchiv && !archiv ? ' (nur im Archiv)' : ''}.
-          <div className="button-row">
-            <button onClick={() => void useAva.getState().fs.oeffnen(vollerPfad(projekt.ordner, g.pfad)).catch((e) => meldung('Ordner ließ sich nicht öffnen', g.pfad, e))}><Symbol name="ordnerOffen" /> Ordner öffnen</button>
-          </div>
-        </div>
+        <Leerzustand
+          titel="Im Gewerkeordner liegen noch keine Dateien"
+          knoepfe={
+            <button onClick={() => void useAva.getState().fs.oeffnen(vollerPfad(projekt.ordner, g.pfad)).catch((e) => meldung('Ordner ließ sich nicht öffnen', g.pfad, e))}>
+              <Symbol name="ordnerOffen" /> Ordner öffnen
+            </button>
+          }
+        >
+          {imArchiv && !archiv ? 'Nur im Archiv – oben „Archiv zeigen“ ankreuzen.' : null}
+        </Leerzustand>
       )}
       {liste('Auftrag, Nachträge, Schriftverkehr', g.auftrag)}
       {liste('Rechnungen (Auftragsordner)', g.rechnungen)}

@@ -11,16 +11,18 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
-import { VORGABE_EXPORT, tagVon } from './antrag';
-import { VORGABE_MERKMALE } from './bedingung';
+import { VORGABE_EXPORT } from './antrag';
+import { VORGABE_MERKMALE } from '@core/bedingung';
 import { useAntrag } from './antragStore';
 import { SpeicherDateisystem } from './dateisystem';
 import { cp1252Schreiben } from './forma/cp1252';
 import { useAufgeklappt } from './components/ProjektUebersicht';
 import { useFeldFilter } from './pruefen';
+import { formulareKonfigNeuLaden } from './formulareKonfig';
 import { useFormulare } from './store';
 import { readProjectFile, writeArchive } from '@core/archive';
 import { createProject, leereMeta } from '@core/model';
+import { heuteIso } from '@core/datum';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -42,8 +44,9 @@ const antragIn = (name?: string) => {
   return a?.antraege?.[name ?? useAntrag.getState().projektdatei!.ansicht!];
 };
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  await formulareKonfigNeuLaden();
   ds = new SpeicherDateisystem({ benutzer: 't.test', computer: 'HELEN', prozess: 4242 });
   ds.dateien.set('C:/FORMA/BS9/001-Muster.frmsjf', MUSTER);
   ds.dateien.set('C:/FORMA/BS9/sj_office.ini', cp1252Schreiben('[Allgemeines]\r\nText=Musterstraße 9\r\n\r\n'));
@@ -191,7 +194,7 @@ describe('Pflichtangabe bewusst ausnehmen', () => {
     // in der Projektdatei: im aktiven Antrag, je Formular und Angabe, mit Tag und Titel
     const gespeichert = antragIn()!.ausnahmen as Record<string, Record<string, { grund: string; am: string; titel?: string }>>;
     const je = gespeichert['001-Muster.frmsjf'];
-    expect(Object.values(je)).toEqual([{ grund: 'Verzicht nach Abstimmung mit der Bauaufsicht Musterstadt am 02.12.2026', am: tagVon(new Date()), titel }]);
+    expect(Object.values(je)).toEqual([{ grund: 'Verzicht nach Abstimmung mit der Bauaufsicht Musterstadt am 02.12.2026', am: heuteIso(), titel }]);
 
     // Antragsdaten listen die Ausnahme – „Wieder aufnehmen“ nimmt sie zurück
     await klick(host.querySelectorAll<HTMLButtonElement>('.fo-daten .fo-eintrag-karte')[1]);

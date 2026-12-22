@@ -14,14 +14,15 @@ import { aktiveFassung, antragsOrdner, antragSperre, useAntrag, wechselLaeuft } 
 import type { SchreibInfo } from './antragStore';
 import type { UmfangEintrag } from './antrag';
 import { abschnittVon, formularSchluessel, formularVerweiseUmbenennen, formularVon, klein } from './antrag';
-import { bestaetigen, frageText } from './components/Rueckfrage';
-import { nurFormaLoescht, verbinde } from './dateisystem';
+import { bestaetigen, frageText } from '@core/ui/Rueckfrage';
+import { nurFormaLoescht } from './dateisystem';
 import { parseFormular } from './forma/formular';
 import { sperrPfad, sperreSchreiben, zeitstempel } from './forma/sperre';
 import { sperreVergessen, sperreVermerken } from './eigeneSperren';
 import { profilSchluessel } from './profil';
 import type { FormularEintrag } from './projekte';
 import { ablageVon, dateiEntwurfVerschieben, dateiSchluessel, dateiVerlassen, formularLokalVergessen, formularLokalVerschieben, hatEntwurf, unterordnerAnbindung, useFormulare } from './store';
+import { verbinde } from '@core/platform/pfade';
 
 interface Zwischenablage {
   basis: string;

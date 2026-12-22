@@ -17,8 +17,11 @@ export interface DateiKuerzel {
   rueckgaengig?: () => void;
   /** Strg+Y und Strg+Umschalt+Z */
   wiederholen?: () => void;
-  /** Verlauf auch, während der Fokus in einem Eingabefeld steht (Tabellen, die jede Eingabe sofort übernehmen) */
-  verlaufImFeld?: boolean;
+  /**
+   * Verlauf auch, während der Fokus in einem Eingabefeld steht (Tabellen, die jede Eingabe sofort übernehmen).
+   * `'ohneVerlassen'`: das Feld behält dabei den Fokus – wenn sein Verlassen selbst einen Schritt auslösen kann
+   */
+  verlaufImFeld?: boolean | 'ohneVerlassen';
   /** Kürzel ganz abschalten (z. B. auf der Startseite) */
   aktiv?: boolean;
 }
@@ -48,7 +51,7 @@ export function useDateiKuerzel(kuerzel: DateiKuerzel): void {
       const verlauf = t === 'z' ? (e.shiftKey ? k.wiederholen : k.rueckgaengig) : t === 'y' && !e.shiftKey ? k.wiederholen : undefined;
       if (!verlauf || dialogOffen() || (!k.verlaufImFeld && istEingabeZiel(e.target))) return;
       e.preventDefault();
-      if (k.verlaufImFeld) eingabeAbschliessen();
+      if (k.verlaufImFeld === true) eingabeAbschliessen();
       verlauf();
     };
     window.addEventListener('keydown', taste);

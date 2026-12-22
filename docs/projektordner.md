@@ -85,7 +85,7 @@ zählt Ordner und Dateien und zeigt Größe und Namen der gewählten Datei; Rüc
 kopiert“) verschwinden nach einigen Sekunden.
 
 **Tastatur:** Der Ordnerbaum ist ein Baum mit einem Tab-Stopp: ↑/↓ wandern, → klappt auf bzw. geht in den Ordner, ←
-klappt zu bzw. geht zum übergeordneten, Pos1/Ende, Enter öffnet den Ordner rechts. In der Liste wandern ↑/↓, Enter
+klappt zu bzw. geht zum übergeordneten, Pos1/Ende, Buchstaben springen zum Namen, Enter öffnet den Ordner rechts. In der Liste wandern ↑/↓, Enter
 öffnet, die Rücktaste geht nach oben; ↓ im Suchfeld springt in die Treffer.
 
 **Öffnen:** Doppelklick bzw. Enter – wie im Dateimanager – öffnet einen Ordner im Browser, eine Datei so:
@@ -295,9 +295,9 @@ kommt die Meldung oben.
 
 ### Namensschema
 
-In den Einstellungen aller Apps auf der Seite **ATLAS** steht das **Namensschema** des Büros (gilt mit „Übernehmen“) (Abschnitt „Namensschema: Kürzel und
-Plannummern“) – gemeinsam für alle Apps (`allgemein.json`, Eintrag `namensschema`;
-`packages/core/src/namensschema.ts`):
+In den Einstellungen aller Apps auf der Seite **Pfade und Benennung** steht das **Namensschema** des Büros (gilt mit
+„Übernehmen“; bis 0.44 auf der Seite ATLAS, die jetzt dorthin verweist) – gemeinsam für alle Apps
+(`allgemein.json`, Eintrag `namensschema`; `packages/core/src/namensschema.ts`):
 
 - **Aufbau des Dateinamens:** welche Stelle Projektcode, Phase bzw. Antragsart, Datum (JJMMTT) und Plannummer haben –
   Vorgabe „HVO GP 261111 GP-04 Grundriss OG.pdf“ (im Antragsordner steht die Antragsart statt der Phase, die
@@ -400,10 +400,9 @@ Die **Ordnerliste** wird mit der Maus bearbeitet – ein Baum wie im Dateimanage
   davon.
 - **Umbenennen:** Doppelklick oder F2 (bzw. das Feld rechts); Unterordner wandern mit.
 - **Verschieben:** ziehen und ablegen – auf einen Ordner: hinein, an den oberen bzw. unteren Rand: davor bzw.
-  dahinter, auf die Fläche am unteren Rand des Baums (beim Ziehen immer sichtbar): in den Stamm; auch mehrere auf
-  einmal. Tastatur: Alt+↑/↓ unter Geschwistern, Alt+→ wird Unterordner des Ordners darüber, Alt+← eine Ebene höher.
+  dahinter – am Rand eines obersten Ordners also in den Stamm; auch mehrere auf einmal. Tastatur: Alt+↑/↓ unter Geschwistern, Alt+→ wird Unterordner des Ordners darüber, Alt+← eine Ebene höher.
   Nicht möglich: in sich selbst, oder im Ziel gibt es schon einen Ordner gleichen Namens – solche Ziele werden beim
-  Ziehen nicht hervorgehoben, der Mauszeiger zeigt „nicht erlaubt“.
+  Ziehen nicht hervorgehoben, Loslassen ändert dort nichts.
 - **Kopieren und Einfügen:** Strg+C kopiert die markierten Ordner samt Unterordnern, Strg+V fügt sie in **alle**
   markierten Ordner ein. Gleichnamige Ordner werden zusammengeführt – mehrfaches Einfügen ändert nichts mehr.
   **Duplizieren** (Strg+D) legt eine Kopie direkt dahinter an („Rohbau 2“).
@@ -419,12 +418,13 @@ Die **Ordnerliste** wird mit der Maus bearbeitet – ein Baum wie im Dateimanage
 - **LPh-Vorschau:** eigener Modus (Knopf in der Werkzeugleiste, „Vorschau beenden“) – die Leistungsphasen eines
   Beispielprojekts wählen; Ordner, die dann nicht entstehen, sind blass und durchgestrichen („12 von 44 Ordnern
   entstehen“). Die Vorschau ändert nichts an der Struktur.
-- **Menüs:** Rechtsklick, der Knopf „Aktionen“ am Ende der Zeile (Symbol mit drei Punkten) oder Umschalt+F10 bzw. die Menütaste (für die Zeile mit der
-  Schreibmarke) zeigen alle Aktionen mit ihren Tastenkürzeln – im gemeinsamen Menü aller Apps. Es ist ganz per Tastatur
-  bedienbar: Pfeil auf/ab, Pos1/Ende, Enter; Esc oder Tab schließt, der Fokus kehrt in den Baum zurück (Tab geht von
+- **Menüs:** Rechtsklick, der Knopf „Aktionen“ am Ende der Zeile (Symbol mit drei Punkten) oder Umschalt+F10 bzw. die Menütaste (für die Zeile mit dem
+  Fokus) zeigen alle Aktionen mit ihren Tastenkürzeln – im gemeinsamen Menü aller Apps. Es ist ganz per Tastatur
+  bedienbar: Pfeil auf/ab, Pos1/Ende, Enter; Esc oder Tab schließt, der Fokus kehrt zur Zeile zurück (Tab geht von
   dort weiter). Kopieren, Einfügen, Duplizieren sowie Alle aufklappen/zuklappen stehen außerdem im Menü „Weitere“ der
-  Werkzeugleiste; was gerade nicht geht, bleibt dort blass erreichbar und nennt den Grund im Tooltip. Pfeiltasten, Pos1/Ende bewegen die
-  Auswahl.
+  Werkzeugleiste; was gerade nicht geht, bleibt dort blass erreichbar und nennt den Grund im Tooltip. Pfeiltasten, Pos1/Ende bewegen den
+  Fokus, die Leertaste wählt (mit Strg dazu), Umschalt+Pfeil wählt den Bereich, Buchstaben springen zum Namen – wie in
+  allen Bäumen.
 - **Meldungen** erscheinen am unteren Rand des Baums (Fehler als Warnung) und verschwinden nach einigen Sekunden.
 
 **Leistungsphasen werden vererbt:** Ein Unterordner entsteht nur, wenn auch sein übergeordneter Ordner entsteht –
@@ -700,11 +700,12 @@ QGIS 3.28; geprüft mit 3.34 LTR). Früher war das Teil von PERMIO; dessen Einst
 übernommen.
 
 - **„Katasterpläne“ (Menü „Einrichtung“):** die Vorlage (`.qgz`/`.qgs`, gilt für alle im Büro: gemeinsamer
-  Konfigurationsordner, Bereich `kataster`), der Pfad zu `qgis_process` (je Rechner; „Suchen“ findet die
+  Konfigurationsordner, Bereich `kataster`), der Pfad zu `qgis_process` (je Rechner, bei den übrigen Angaben zum Rechner; einen früher im Browser-Speicher
+  hinterlegten übernimmt ATLAS; „Suchen“ findet die
   üblichen Installationen, unter Windows `…\QGIS 3.x\bin\qgis_process-qgis-ltr.bat`), die Ablage (fester Ordner im
   Projektordner, Vorgabe `Kataster`, oder der Ordner des aktiven Antrags `<Antragsordner>/<Antrag>` – der Antragsordner
-  aus „Pfade und Benennung“, gemeinsam mit PERMIO, Vorgabe `TÖB` (eine Abweichung je Projekt, die nur PERMIO kennt,
-  gilt hier nicht); der Antrag aus der Projektdatei, `meta.antrag`,
+  aus „Pfade und Benennung“, gemeinsam mit PERMIO, Vorgabe `TÖB`; ein abweichender Antragsordner des
+  Projekts – Abschnitt `ablage` der Projektdatei, gepflegt in PERMIO – geht vor; der Antrag aus der Projektdatei, `meta.antrag`,
   gepflegt in PERMIO) mit Dateinamen
   (`{PROJEKT_KUERZEL} {Art} {DATUM} {Name}` – passt zum Namensformat des Antragsordners; alle globalen Platzhalter,
   lokal `{Art}` und `{Name}` des Plans, im festen Ordner `{Antrag}`; alte Namen wie `{Code}` gelten weiter) und die
@@ -871,11 +872,11 @@ Presets und Bausteine in der Struktur-Datei:
 | Stammordner der Projekte, Vorlagenordner | „Pfade und Benennung“ (Ordnerliste bzw. Ordner; bisherige Schlüssel `allgemein.projekte`, `projektordner.vorlagenordner`) |
 | Projektnummer, Name des Projektordners, Dateinamen der Pläne und der Vorlagen, Projektdatei, Fotoordner, Kataster-Ziel | „Pfade und Benennung“ (wie bisher) |
 | Speicherort, Büro, Mitarbeiter | „Allgemein“ |
-| Namensschema (Kürzel, Stellen, Indizes) | Seite ATLAS |
+| Namensschema (Kürzel, Stellen, Indizes) | „Pfade und Benennung“ (Seite ATLAS verweist darauf) |
 | Eigene Domains der Mailprüfung | Seite ATLAS (in „Mails“ Anzeige mit Verweis; der Vorschlag „Übernehmen“ wirkt dort sofort) |
 | Zielordner und Dateinamen je Vorlage, Katasterpläne | bleiben in Einrichtung › Vorlagen bzw. Einrichtung › Katasterpläne (Werkzeug, die Seite ATLAS verweist darauf) |
 
-Auf der Seite ATLAS gilt alles erst mit „Übernehmen“; im Notbetrieb ist sie gesperrt. Wo der Vorlagenordner gebraucht
+Auf der Seite ATLAS (eigene Domains) gilt alles erst mit „Übernehmen“; im Notbetrieb ist sie gesperrt. Wo der Vorlagenordner gebraucht
 wird (Vorlagen, Assistent), zeigt die Desktop-App ihn mit „Neu einlesen“ und dem Verweis „Vorlagenordner …“; im Browser
 wird er dort weiter über den Dateidialog gewählt (ohne gespeicherten Pfad). Siehe
 [suite.md](suite.md#einstellungen-aller-apps).

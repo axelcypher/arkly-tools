@@ -1,3 +1,4 @@
+import { heuteIso, uhrzeit } from '@core/datum';
 import type { Struktur } from './struktur';
 
 /**
@@ -19,10 +20,8 @@ export interface Sicherung {
   inhalt: { struktur: Struktur; vorlagenordner: string };
 }
 
-const zwei = (n: number) => String(n).padStart(2, '0');
-
 /** Name einer Sicherung: projektordner.json.bak-JJJJ-MM-TT-hhmm */
-export const sicherungsName = (d: Date) => `projektordner.json.bak-${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}-${zwei(d.getHours())}${zwei(d.getMinutes())}`;
+export const sicherungsName = (d: Date) => `projektordner.json.bak-${heuteIso(d)}-${uhrzeit(d).replace(':', '')}`;
 
 /** Sicherungen aus dem Rohinhalt des Bereichs (Ungültiges entfällt), neueste zuerst */
 export function sicherungenAus(roh: unknown): Sicherung[] {

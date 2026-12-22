@@ -15,7 +15,9 @@ const { Kopf } = await import('./components/Kopf');
 const { leistenMessung } = await import('@core/ui/Werkzeugleiste');
 const { MenueHost } = await import('@core/ui/Menue');
 const { beispielOap } = await import('./beispiel.test');
-const { useBaurecht } = await import('./store');
+const { istGeaendert, useBaurecht } = await import('./store');
+/** `geaendert` wie in der App aus dem Store */
+const MitStand = (p: Omit<Parameters<typeof Kopf>[0], 'geaendert'>) => createElement(Kopf, { ...p, geaendert: useBaurecht(istGeaendert) });
 const { pruefstandBerechnen } = await import('./pruefung');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -41,13 +43,16 @@ function render(aufrufe: string[] = [], lageLaeuft = false, antraege?: string[],
       createElement(
         Fragment,
         null,
-        createElement(Kopf, {
+        createElement(MitStand, {
           key: 'k',
           stand,
+          onNeu: () => aufrufe.push('neu'),
+          onOeffnen: () => aufrufe.push('oeffnen'),
+          onSpeichernUnter: () => aufrufe.push('unter'),
           onRechtsstand: () => aufrufe.push('rechtsstand'),
           onVerbindung: () => aufrufe.push('verbindung'),
           onLage: () => aufrufe.push('lage'),
-          onProtokoll: () => undefined,
+          onProtokoll: () => aufrufe.push('protokoll'),
           onSpeichern: () => undefined,
           onAntrag: (a: string) => aufrufe.push(`antrag:${a}`),
           lageLaeuft,
@@ -74,7 +79,7 @@ const taste = (key: string) => act(() => void (document.activeElement as HTMLEle
 describe('Kopf (Desktop): Menü „Mehr“ und Sammelmarke', () => {
   it('Sammelmarke öffnet das gemeinsame Menü mit „Lage abfragen“, „Rechtsstand prüfen“ und „Verbindung prüfen …“; Esc gibt den Fokus an die Marke zurück', () => {
     const host = render();
-    const marke = host.querySelector<HTMLButtonElement>('.br-marke-knopf')!;
+    const marke = host.querySelector<HTMLButtonElement>('[data-eintrag="warnungen"] button')!;
     expect(marke, 'Sammelmarke der Warnungen').toBeTruthy();
     expect(marke.getAttribute('aria-haspopup')).toBe('menu');
     klick(marke);
@@ -122,6 +127,28 @@ describe('Kopf (Desktop): Menü „Mehr“ und Sammelmarke', () => {
     act(() => useBaurecht.getState().einreichungSetzen('2027-03-01'));
     expect(speichern().classList.contains('ungespeichert')).toBe(true);
     expect(speichern().getAttribute('aria-label')).toBe('Speichern – ungespeicherte Änderungen');
+  });
+
+  it('Menü „Datei“: Neu, Öffnen …, Speichern unter … und Einstellungen – mit ihren Kürzeln (gedruckt wird über den Hauptknopf)', () => {
+    const aufrufe: string[] = [];
+    const host = render(aufrufe);
+    const datei = () => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Datei')!;
+    klick(datei());
+    expect(punkte().map((p) => p.textContent)).toEqual(['NeuStrg+N', 'Öffnen …Strg+O', 'Speichern unter …Strg+Umschalt+S', 'Einstellungen …Strg+,']);
+    for (const [i, erwartet] of ['neu', 'oeffnen', 'unter'].entries()) {
+      if (!menue()) klick(datei());
+      act(() => punkte()[i].click());
+      expect(aufrufe.at(-1)).toBe(erwartet);
+    }
+  });
+
+  it('Texte, die sich nicht ablegen ließen, stehen als Warnung in der Leiste – mit Grund und Folge', () => {
+    const host = render([], false, undefined, () => useBaurecht.setState({ ablageFehler: { anzahl: 3, grund: 'Ordner schreibgeschützt' } }));
+    const marke = [...host.querySelectorAll<HTMLElement>('[data-eintrag="warnungen"] .marke')].find((m) => m.textContent === '3 nicht abgelegt')!;
+    expect(marke.title).toMatch(/gelten nur bis zum Schließen der App \(Ordner schreibgeschützt\)/);
+    expect(host.querySelector<HTMLElement>('[data-eintrag="warnungen"] button')!.title).toContain('Ordner schreibgeschützt');
+    act(() => useBaurecht.setState({ ablageFehler: null }));
+    expect(host.textContent).not.toContain('nicht abgelegt');
   });
 
   it('gesperrte Punkte: aria-disabled mit Grund im Hinweis, ohne Wirkung, Erstfokus auf dem ersten bedienbaren Punkt', () => {
@@ -206,7 +233,7 @@ describe('Kopf (Desktop): Menü „Mehr“ und Sammelmarke', () => {
       const p = useBaurecht.getState().project!;
       useBaurecht.setState({ project: { ...p, meta: { ...p.meta, koordinaten: undefined } } });
     };
-    const marke = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>('.br-kopf button.br-modul-chip')].find((b) => b.textContent === 'Keine Koordinaten')!;
+    const marke = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>('.br-kopf button.marke')].find((b) => b.textContent === 'Keine Koordinaten')!;
     let host = render(aufrufe, false, undefined, ohneKoordinaten);
     expect(marke(host).disabled).toBe(false);
     act(() => marke(host).click());
@@ -249,7 +276,7 @@ describe('Kopf (Desktop): Menü „Mehr“ und Sammelmarke', () => {
           .map(([n]) => `${m.id}/${n}`),
       );
     const texte = { [geprueft]: { fassung: null, geprueft: '2026-11-14T08:00:00Z' }, [fehlt]: { fassung: null, fehler: 'nicht erreichbar' } };
-    const mehrere = render([], false, undefined, undefined, texte).querySelector<HTMLButtonElement>('.br-marke-knopf')!;
+    const mehrere = render([], false, undefined, undefined, texte).querySelector<HTMLButtonElement>('[data-eintrag="warnungen"] button')!;
     expect(mehrere.title.split(' · ')).toEqual([expect.stringMatching(/^\d+ nie geprüft$/), '1 nicht abrufbar']);
     expect(mehrere.textContent).toBe('2 Warnungen');
     expect(mehrere.getAttribute('aria-label')).toBe('2 Warnungen zum Rechtsstand');
@@ -257,7 +284,7 @@ describe('Kopf (Desktop): Menü „Mehr“ und Sammelmarke', () => {
     act(() => root?.unmount());
     document.body.innerHTML = '';
     // ohne Prüfstand: genau eine Warnung, wörtlich und ohne eigenen Namen
-    const eine = render().querySelector<HTMLButtonElement>('.br-marke-knopf')!;
+    const eine = render().querySelector<HTMLButtonElement>('[data-eintrag="warnungen"] button')!;
     expect(eine.title).toBe('Rechtsstand noch nicht geprüft');
     expect(eine.textContent).toBe('Rechtsstand noch nicht geprüft');
     expect(eine.hasAttribute('aria-label')).toBe(false);

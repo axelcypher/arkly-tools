@@ -136,8 +136,8 @@
   border: none;
 }
 
-/* Startseite: wie die Projektübersicht der Apps eine Karte auf der Fläche, die Apps als Kacheln (gleiche Maße wie
-   die Projektkacheln in core/projektuebersicht.css) */
+/* Startseite: wie die Projektübersicht der Apps eine Karte auf der Fläche, die Apps als Kacheln (`.pa-karte` aus
+   core/projektuebersicht.css) */
 .rahmen-start {
   position: absolute;
   inset: 0;
@@ -147,20 +147,12 @@
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: var(--s2);
 }
+/* anders als eine Projektkachel: das Zeichen der App links neben dem Text, nur so hoch wie nötig */
 .rahmen-karte {
-  display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: var(--s2);
-  height: auto;
-  padding: var(--s3);
-  text-align: left;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.rahmen-karte:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--hover);
+  min-height: 0;
 }
 .rahmen-karte img {
   width: var(--s6);
@@ -168,14 +160,10 @@
   flex: 0 0 auto;
 }
 .rahmen-karte > span {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--s1);
-}
-.rahmen-karte,
-.rahmen-karte > span {
-  white-space: normal;
-  min-width: 0;
 }
 /* neben dem Namen der App klein, wofür sie da ist (wie im Menü „+“) */
 .rahmen-karte-was {

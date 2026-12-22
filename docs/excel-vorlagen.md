@@ -3,8 +3,12 @@
 Der Excel-Export (**Datei → Exportieren → Excel …** bzw. **PDF …**, oder direkt mit **Exportieren** in der Werkzeugleiste)
 erzeugt entweder das Standardlayout oder füllt eine eigene Vorlage. Eine Vorlage ist eine normale `.xlsx`-Datei – mit Logo, Kopf, Schriften, Rahmen, Zahlenformaten
 und eigenen Formeln – in die Platzhalter geschrieben werden. Sie wird im Projekt gespeichert (und im
-Projektarchiv `.oap` mitgenommen) und zusätzlich in der Anwendung als Standard für weitere Projekte
-hinterlegt. QUADRIO, TERRIO und NUMIO nutzen dieselbe Vorlagen-Engine; jede App speichert ihre Vorlage getrennt.
+Projektarchiv `.oap` mitgenommen) und zusätzlich **für das ganze Büro** hinterlegt: Sie gilt an allen Arbeitsplätzen
+mit demselben Einstellungsordner für jedes Projekt ohne eigene Vorlage. Vor dem Ersetzen oder Entfernen fragt der
+Dialog nach; Projekte mit eigener Vorlage behalten sie. Eine Vorlage, die früher nur auf einem Rechner hinterlegt war,
+zieht beim ersten Start einmal um – gibt es schon eine andere für das Büro, gilt diese, und die eigene steht in den
+Einstellungen zur Entscheidung. QUADRIO, TERRIO und NUMIO nutzen dieselbe Vorlagen-Engine; jede App hat ihre eigene
+Vorlage.
 
 Im Excel-Dialog unter **Eigene Vorlage**:
 
@@ -1978,7 +1982,7 @@ Ergebnis:
 
 |  | A | B | C | D |
 | --- | --- | --- | --- | --- |
-| 1 | Kostenschätzung (LPh 2), Stand 1.7.2026 |  |  |  |
+| 1 | Kostenschätzung (LPh 2), Stand 01.07.2026 |  |  |  |
 | 2 | Gesamt brutto | 1.862.031 | 2.152.139 | 2.450.729 |
 | 3 | KG 300 | 1.069.200 | KG 530 | 52.800 |
 
@@ -2268,8 +2272,8 @@ Ergebnis:
 
 |  | A | B | C |
 | --- | --- | --- | --- |
-| 1 | 1.3.2026 | Kostenrahmen | 2.152.139 |
-| 2 | 1.7.2026 | Kostenschätzung | 2.152.139 |
+| 1 | 01.03.2026 | Kostenrahmen | 2.152.139 |
+| 2 | 01.07.2026 | Kostenschätzung | 2.152.139 |
 
 ### `hinweis` – Hinweise
 

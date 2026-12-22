@@ -82,16 +82,16 @@ describe('Vergabe', () => {
     expect(useAva.getState().lv!.lv.auftrag!.bieterId).toBe(vergabe().vorschlag!.bieterId);
 
     await klick(knopf(host, 'Vergabevorschlag drucken')!);
-    await warte(() => document.querySelector('.ava-druck'));
-    expect(document.querySelector('.ava-druck')!.textContent).toContain('Rechnerische Prüfung');
-    expect(document.querySelector('.ava-druck')!.textContent).toContain('wirtschaftlichste');
-    await klick(knopf(document.querySelector('.ava-druck')!, 'Schließen')!);
+    await warte(() => document.querySelector('.druckansicht'));
+    expect(document.querySelector('.druckansicht')!.textContent).toContain('Rechnerische Prüfung');
+    expect(document.querySelector('.druckansicht')!.textContent).toContain('wirtschaftlichste');
+    await klick(knopf(document.querySelector('.druckansicht')!, 'Schließen')!);
 
     await klick(host.querySelector('.werkzeugleiste-mehr button[aria-label="Mehr"]')!);
     await klick([...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')].find((m) => m.textContent?.includes('Niederschrift'))!);
-    await warte(() => document.querySelector('.ava-druck'));
-    expect(document.querySelector('.ava-druck h1')!.textContent).toContain('Niederschrift');
-    expect(document.querySelector('.ava-druck')!.textContent).toContain('12.03.2026, 10:00 Uhr');
+    await warte(() => document.querySelector('.druckansicht'));
+    expect(document.querySelector('.druckansicht h1')!.textContent).toContain('Niederschrift');
+    expect(document.querySelector('.druckansicht')!.textContent).toContain('12.03.2026, 10:00 Uhr');
   });
 
   it('Preisspiegel „nur Abschnitte“: nur Abschnittszeilen, auch im Druck', async () => {
@@ -104,9 +104,9 @@ describe('Vergabe', () => {
     expect(positionen()).toBe(0);
     expect(host.querySelectorAll('.ava-spiegel-tabelle tbody tr.ava-z-abschnitt').length).toBeGreaterThan(0);
     await klick(knopf(host, 'Preisspiegel drucken')!);
-    await warte(() => document.querySelector('.ava-druck'));
-    expect(document.querySelector('.ava-druck h1')!.textContent).toContain('Preisspiegel (Abschnitte)');
-    expect(document.querySelectorAll('.ava-druck .ava-spiegel-tabelle tbody tr:not(.ava-z-abschnitt)').length).toBe(0);
+    await warte(() => document.querySelector('.druckansicht'));
+    expect(document.querySelector('.druckansicht h1')!.textContent).toContain('Preisspiegel (Abschnitte)');
+    expect(document.querySelectorAll('.druckansicht .ava-spiegel-tabelle tbody tr:not(.ava-z-abschnitt)').length).toBe(0);
   });
 
   it('Niederschrift: verspätete Angebote gesondert, ohne Endbetrag', async () => {
@@ -115,8 +115,8 @@ describe('Vergabe', () => {
     await warte(() => vergabe().bieter.find((b) => b.bieterId === erster.id)?.eingang);
     await klick(host.querySelector('.werkzeugleiste-mehr button[aria-label="Mehr"]')!);
     await klick([...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')].find((m) => m.textContent?.includes('Niederschrift'))!);
-    await warte(() => document.querySelector('.ava-druck'));
-    const druck = document.querySelector('.ava-druck')!;
+    await warte(() => document.querySelector('.druckansicht'));
+    const druck = document.querySelector('.druckansicht')!;
     expect(druck.textContent).toContain('Nach Ablauf der Angebotsfrist eingegangen');
     const tabellen = druck.querySelectorAll('table.ava-vergabe-druck');
     expect(tabellen[0].textContent).not.toContain(erster.name);

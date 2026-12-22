@@ -156,9 +156,15 @@ export async function pfadSpeichern(id: string, wert: PfadWert | undefined): Pro
   // gleich der Vorgabe: als Vorgabe speichern – neue Einstellungen folgen so späteren Vorgaben
   const speichern = neu === undefined || (typeof neu === 'string' && !neu && e.pflicht) || gleicherWert(neu, e.vorgabe) ? undefined : neu;
   const gelesen = e.speicher.lesen(objekt(await konfigAendern(e.speicher.bereich, (roh) => e.speicher.schreiben(objekt(roh), speichern), { still: true })));
+  // scheitert der Spiegel, ist der Wert trotzdem gespeichert: erst übernehmen und melden, dann den Fehler werfen
+  let spiegelFehler: { ursache: unknown } | null = null;
   if (e.auch) {
     const { bereich, schluessel } = e.auch;
-    await konfigAendern(bereich, (roh) => mitSchluessel(objekt(roh), schluessel, gelesen ?? e.vorgabe), { still: true });
+    try {
+      await konfigAendern(bereich, (roh) => mitSchluessel(objekt(roh), schluessel, gelesen ?? e.vorgabe), { still: true });
+    } catch (ursache) {
+      spiegelFehler = { ursache };
+    }
   }
   laeufe++; // ein laufendes Lesen von vorher übernimmt seinen älteren Stand nicht mehr
   zwischen = { ...zwischen };
@@ -167,6 +173,7 @@ export async function pfadSpeichern(id: string, wert: PfadWert | undefined): Pro
   melden();
   // gesammelt für beide Bereiche, wenn alles geschrieben ist
   konfigGeaendertMelden([e.speicher.bereich, ...(e.auch ? [e.auch.bereich] : [])]);
+  if (spiegelFehler) throw spiegelFehler.ursache;
 }
 
 /** Wert einer Einstellung im Render – folgt Änderungen (auch aus anderen Fenstern) */

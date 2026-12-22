@@ -9,7 +9,9 @@ import type { Rechnung } from '../../abrechnung/aggregat';
 import { alleGewerke, gewerkAbrechnung } from '../../abrechnung/aggregat';
 import { deckblattErzeugen, mailEntwurf, rechnungsDateiname } from '../../abrechnung/ablauf';
 import { gewerkZweistellig } from '../../abrechnung/gewerk';
-import { datumDE, euro, prozent, pruefen } from '../../abrechnung/pruefung';
+import { prozentText } from '@core/format';
+import { pruefen } from '../../abrechnung/pruefung';
+import { datumDE, euro } from '../../anzeige';
 import type { RechnungsDatensatz } from '../../avaDaten';
 import { vollerPfad } from '../../dateien';
 import { gewerkOrdner, schreibend, useAva } from '../../store';
@@ -113,7 +115,7 @@ export function RechnungenAnsicht({ gewerk }: { gewerk?: string }) {
       leiste={
         <>
           {werkzeuge}
-          <div className="ava-ok small-text ava-leiste-status" role="status" title={hinweis ?? undefined}>
+          <div className={`ava-leiste-status${hinweis ? ' meldung ok' : ''}`} role="status" title={hinweis ?? undefined}>
             {hinweis ?? ''}
           </div>
         </>
@@ -288,12 +290,12 @@ function PruefungAnsehen({ d, onClose }: { d: RechnungsDatensatz; onClose: () =>
           <tbody>
             {p.forderungNetto !== null && zeile('Netto-Forderung laut Rechnung', euro(p.forderungNetto))}
             {zeile('Netto-Freigabesumme', euro(r.freigabeNetto))}
-            {zeile(`− Nachlass ${prozent(p.nachlassProzent)}`, euro(r.nachlass))}
-            {zeile(`+ USt ${prozent(p.mwstProzent)}`, euro(r.mwst))}
+            {zeile(`− Nachlass ${prozentText(p.nachlassProzent, { stellen: 2 })}`, euro(r.nachlass))}
+            {zeile(`+ USt ${prozentText(p.mwstProzent, { stellen: 2 })}`, euro(r.mwst))}
             {zeile('Brutto-Freigabesumme', euro(r.brutto), 'summe')}
-            {zeile(`− Umlage ${prozent(p.umlageProzent)}`, euro(r.umlage))}
-            {zeile(`− ${p.einbehaltText ? `Einbehalt (${p.einbehaltText})` : 'Einbehalt'} ${prozent(p.einbehaltProzent)}`, euro(r.einbehalt))}
-            {zeile(`− Skonto ${prozent(p.skontoProzent)}`, euro(r.skonto))}
+            {zeile(`− Umlage ${prozentText(p.umlageProzent, { stellen: 2 })}`, euro(r.umlage))}
+            {zeile(`− ${p.einbehaltText ? `Einbehalt (${p.einbehaltText})` : 'Einbehalt'} ${prozentText(p.einbehaltProzent, { stellen: 2 })}`, euro(r.einbehalt))}
+            {zeile(`− Skonto ${prozentText(p.skontoProzent, { stellen: 2 })}`, euro(r.skonto))}
             {zeile('Endsumme', euro(r.endsumme), 'summe')}
             {zeile('− bisher freigegeben', euro(r.bereits))}
             {zeile('Zahlungsfreigabe', euro(r.zahlung), 'ava-zahlung')}

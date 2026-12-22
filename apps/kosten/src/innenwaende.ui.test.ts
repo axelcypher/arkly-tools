@@ -63,7 +63,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   leeren();
 });
-const drucken = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.startsWith('Drucken / PDF'))!;
+const drucken = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim().startsWith('Drucken / PDF'))!;
 
 describe('Innenwandfläche ohne gelesenes IFC-Modell', () => {
   it('Excel wartet, bis die Wände gelesen sind', async () => {
@@ -92,13 +92,13 @@ describe('Innenwandfläche ohne gelesenes IFC-Modell', () => {
     const p = projektMitIfc();
     useKosten.getState().load(p);
     act(() => void bauteileLaden(p));
-    const host = render(KostenDruck, { onClose: () => undefined });
-    expect(drucken(host).disabled).toBe(true);
+    render(KostenDruck, { onClose: () => undefined });
+    expect(drucken(document.body).disabled).toBe(true);
     await vi.waitFor(() => expect(mock.ifc).not.toBeNull());
     await act(async () => mock.ifc!.fehler(new Error('defekt')));
     await warten();
-    expect(drucken(host).disabled).toBe(false);
-    const text = host.textContent!;
+    expect(drucken(document.body).disabled).toBe(false);
+    const text = document.body.textContent!;
     expect(text).toContain('das IFC-Modell des Projekts ließ sich nicht lesen');
     expect(text).toContain('grobe Näherung aus den Raumumfängen');
     expect(text).not.toContain('Innenwände aus dem IFC-Modell');
