@@ -710,7 +710,7 @@ function VorlageEditor({ v, gruppen, aendern, zurListe }: { v: Vorlagetext; grup
           <Field label="Kostengruppe (DIN 276)">
             <TextField value={v.kostengruppe ?? ''} onChange={(kostengruppe) => aendern({ kostengruppe })} />
           </Field>
-          <Field label="Richtpreis (EP netto, €)" hint="Vorgabe für den Kostenansatz">
+          <Field label="Richtpreis, EP netto [€]" hint="Vorgabe für den Kostenansatz">
             <NumberField allowEmpty value={v.richtpreis} digits={2} onChange={(richtpreis) => aendern({ richtpreis: richtpreis ?? undefined })} />
           </Field>
         </div>

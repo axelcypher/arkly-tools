@@ -26,7 +26,11 @@ const datei = vi.hoisted(() => ({
   gezeigt: [] as string[],
   /** Rückfragen „Änderungen speichern?“ und ihre Antwort (true = weiter) */
   rueckfragen: 0,
+  /** Rückmeldungen „Gespeichert“ */
+  gemeldet: 0,
   weiter: true,
+  /** Antwort „Speichern“ statt `weiter`: führt das Speichern der App aus (so oft, danach gilt `weiter`) */
+  rueckfrageSpeichern: 0,
   /** so oft scheitert ordnerZeigen noch */
   zeigenFehler: 0,
   /** IndexedDB-Attrappe: Schreiben scheitert (Transaktion meldet einen Fehler) */
@@ -64,6 +68,7 @@ vi.mock('@core/platform/rahmen', async (original) => {
     },
   };
 });
+vi.mock('@core/ui/gespeichertMelden', () => ({ gespeichertMelden: () => void datei.gemeldet++ }));
 vi.mock('./dateistand', () => ({ dateiStandLesen: async (p: string) => (datei.staende.has(p) ? datei.staende.get(p) : undefined) }));
 vi.mock('@core/ui/Rueckfrage', async (original) => ({
   ...(await original<typeof import('@core/ui/Rueckfrage')>()),
@@ -76,7 +81,12 @@ vi.mock('@core/ui/Rueckfrage', async (original) => ({
     datei.meldungen.push(`${titel}|${text}`);
   },
   // vor Neu/Öffnen mit ungespeicherten Änderungen: „Nicht speichern“
-  aenderungenSpeichern: async () => (datei.rueckfragen++, datei.weiter),
+  aenderungenSpeichern: async (_name: string, speichern: () => Promise<boolean>) => {
+    datei.rueckfragen++;
+    if (!datei.rueckfrageSpeichern) return datei.weiter;
+    datei.rueckfrageSpeichern--;
+    return speichern();
+  },
 }));
 
 vi.mock('./bilder', async (original) => {
@@ -144,12 +154,12 @@ function attrappe() {
 }
 const idb = attrappe();
 
-const { speichern, verwendeteFotos, oeffnen, fotoImProjektOeffnen, fotosHinzufuegen, zwischenspeicherStarten, zwischenstandVerwerfen, neu } = await import('./projekt');
+const { speichern, speichernBefehl, verwendeteFotos, oeffnen, fotoImProjektOeffnen, fotosHinzufuegen, zwischenspeicherStarten, zwischenstandVerwerfen, neu } = await import('./projekt');
 const { schliessenVorbereiten } = await import('@core/platform/rahmen');
 const { SpeicherProjektordner } = await import('@core/platform/projektordner');
 const { DateiVonAussenGeaendert } = await import('@core/platform/files');
 const { standSchreiben, fotoSchreiben } = await import('./speicher');
-const { packen } = await import('./datei');
+const { entpacken, packen } = await import('./datei');
 const { mitEbene } = await import('./store');
 
 const bytes = (n: number, v = 7) => new Uint8Array(n).fill(v);
@@ -169,7 +179,9 @@ beforeEach(() => {
   datei.gezeigt = [];
   datei.zeigenFehler = 0;
   datei.rueckfragen = 0;
+  datei.gemeldet = 0;
   datei.weiter = true;
+  datei.rueckfrageSpeichern = 0;
   datei.antwort = null;
   idb.stand.clear();
   idb.fotos.clear();
@@ -184,8 +196,6 @@ describe('Speichern', () => {
       return new Promise((r) => (weiter = r));
     };
     const lauf = speichern();
-    // zweiter Aufruf (Strg+S doppelt) wartet auf den ersten
-    expect(speichern()).toBe(lauf);
     const { foto, ebene } = { foto: useEntz.getState().doc.fotos[0], ebene: useEntz.getState().doc.fotos[0].ebenen[0] };
     useEntz.getState().aendern(mitEbene(foto.id, ebene.id, (e) => ({ ...e, name: 'Nord' })));
     weiter('/Projekt/Süd.entz');
@@ -233,6 +243,129 @@ describe('Speichern', () => {
     expect(useEntz.getState().dateiname).toBe('C:\\Projekt\\Hof.entz');
     expect(useEntz.getState().doc.fotos[0].name).toBe('Hof');
     expect(idb.fotos.has('a1')).toBe(true);
+  });
+});
+
+describe('Speichern während eines laufenden Speicherns (R3)', () => {
+  /** Schreiben endet erst auf Abruf; merkt sich je Schreibvorgang den Namen des Fotos in der Datei */
+  const langsam = () => {
+    const geschrieben: string[] = [];
+    const enden: ((pfad?: string | null) => void)[] = [];
+    datei.speichern = (o) => {
+      geschrieben.push(entpacken(o.build()).doc.fotos[0].name);
+      return new Promise((r) => enden.push((pfad = '/Projekt/A.entz') => r(pfad)));
+    };
+    return { geschrieben, ende: (i: number, pfad?: string | null) => vi.waitFor(() => expect(enden[i]).toBeDefined()).then(() => enden[i](pfad)) };
+  };
+  const umbenennen = (name: string) => useEntz.getState().aendern((d) => ({ fotos: d.fotos.map((f) => ({ ...f, name })) }));
+  beforeEach(() => useEntz.getState().fotoHinzufuegen('f1', 'A1', 'image/png', 10, 8, bytes(4)));
+
+  it('„Neu“ und in der Rückfrage „Speichern“: der aktuelle Stand steht in der Datei, nicht nur der des laufenden Speicherns', async () => {
+    const { geschrieben, ende } = langsam();
+    const erstes = speichern();
+    umbenennen('A2');
+    datei.rueckfrageSpeichern = 1;
+    const lauf = neu();
+    await ende(0);
+    expect(await erstes).toBe(true);
+    await ende(1);
+    await lauf;
+    expect(geschrieben).toEqual(['A1', 'A2']);
+    expect(datei.rueckfragen).toBe(1);
+    expect(useEntz.getState()).toMatchObject({ doc: { fotos: [] }, dirty: false });
+  });
+
+  it('Änderung, während die Rückfrage speichert: erneut fragen; Abbrechen behält sie', async () => {
+    const { geschrieben, ende } = langsam();
+    datei.rueckfrageSpeichern = 1;
+    datei.weiter = false;
+    const lauf = neu();
+    await vi.waitFor(() => expect(geschrieben).toEqual(['A1']));
+    umbenennen('A2');
+    await ende(0);
+    await lauf;
+    expect(datei.rueckfragen).toBe(2);
+    expect(useEntz.getState()).toMatchObject({ dirty: true, doc: { fotos: [{ name: 'A2' }] } });
+  });
+
+  it('Gegenprobe: zweites Strg+S ohne Änderung schreibt nicht noch einmal; mit Änderung den neuen Stand', async () => {
+    const { geschrieben, ende } = langsam();
+    let laeufe = [speichern(), speichern()];
+    await ende(0);
+    expect(await Promise.all(laeufe)).toEqual([true, true]);
+    expect(geschrieben).toEqual(['A1']);
+    umbenennen('A2');
+    laeufe = [speichern()];
+    umbenennen('A3');
+    laeufe.push(speichern(), speichern());
+    await ende(1);
+    await ende(2);
+    expect(await Promise.all(laeufe)).toEqual([true, true, true]);
+    expect(geschrieben).toEqual(['A1', 'A2', 'A3']);
+    expect(useEntz.getState().dirty).toBe(false);
+  });
+
+  it('inzwischen ein anderes Dokument: das neue wird nicht ungefragt gespeichert', async () => {
+    const { geschrieben, ende } = langsam();
+    const erstes = speichern();
+    const zweites = speichern();
+    await neu();
+    useEntz.getState().fotoHinzufuegen('f2', 'B', 'image/png', 10, 8, bytes(4));
+    await ende(0);
+    await Promise.all([erstes, zweites]);
+    expect(geschrieben).toEqual(['A1']);
+    expect(useEntz.getState().dirty).toBe(true);
+  });
+
+  it('Rückmeldung „Gespeichert“ nur nach dem Befehl, nicht nach Abbruch oder aus der Rückfrage', async () => {
+    datei.speichern = async () => null;
+    await speichernBefehl();
+    expect(datei.gemeldet).toBe(0);
+    datei.speichern = async () => '/Projekt/A.entz';
+    await speichernBefehl();
+    expect(datei.gemeldet).toBe(1);
+    umbenennen('A2');
+    datei.rueckfrageSpeichern = 1;
+    await neu();
+    expect(datei.gemeldet).toBe(1);
+  });
+});
+
+describe('Projekt im Plankopf (R4)', () => {
+  const z = () => packen({ fotos: [{ id: 'a1', name: 'Nord', mime: 'image/png', breite: 10, hoehe: 8, linse: { k1: 0, k2: 0 }, hilfslinien: [], ebenen: [] }] }, { a1: bytes(4) });
+  const ausProjekt = async () => {
+    const fs = new SpeicherProjektordner();
+    await fs.dateiAnlegen('/p/P1/09 Fotos', 'Nord.entz', z());
+    await fotoImProjektOeffnen(fs, '/p/P1/09 Fotos', 'Nord.jpg', 'P1 · Haus A');
+  };
+
+  it('gilt für das Foto aus dem Projekt; „Neu“ und „Öffnen“ beginnen ohne Projekt', async () => {
+    await ausProjekt();
+    expect(useEntz.getState().projekt).toBe('P1 · Haus A');
+    await neu();
+    expect(useEntz.getState().projekt).toBeNull();
+    await ausProjekt();
+    datei.oeffnen = async () => ({ name: 'Fremd.entz', pfad: null, bytes: z() });
+    await oeffnen();
+    expect(useEntz.getState().projekt).toBeNull();
+  });
+
+  it('bleibt nach einem Neustart beim wiederhergestellten Dokument', async () => {
+    const g = globalThis as { window?: unknown };
+    const vorher = g.window;
+    g.window = new EventTarget();
+    try {
+      let ende = await zwischenspeicherStarten();
+      await ausProjekt();
+      expect(await datei.vorbereitung!()).toBe(true);
+      ende();
+      useEntz.getState().laden({ fotos: [] }, {}, null);
+      ende = await zwischenspeicherStarten();
+      expect(useEntz.getState()).toMatchObject({ projekt: 'P1 · Haus A', doc: { fotos: [{ name: 'Nord' }] } });
+      ende();
+    } finally {
+      g.window = vorher;
+    }
   });
 });
 

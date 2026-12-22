@@ -1487,19 +1487,6 @@ textarea:focus {
   font-weight: 600;
 }
 
-.radio-row {
-  display: flex;
-  gap: var(--s2);
-  align-items: flex-start;
-  margin: var(--s2) 0;
-  cursor: pointer;
-}
-
-.radio-row input {
-  width: auto;
-  margin-top: 3px;
-}
-
 .indent {
   margin-left: var(--s5);
 }
@@ -2119,7 +2106,7 @@ code {
 :root[data-app] .titlebar-btn:is(.titlebar-update, .titlebar-notbetrieb):hover:not(:disabled) {
   background: var(--ausgabe-hover);
 }
-/* die Warnung unterscheidet sich vom Angebot (Update) durch einen dunklen Rand, nicht nur durch das ⚠ */
+/* die Warnung unterscheidet sich vom Angebot (Update) durch einen dunklen Rand, nicht nur durch das Warnsymbol */
 :root[data-app] .titlebar-btn.titlebar-notbetrieb {
   box-shadow: inset 0 0 0 1px var(--on-ausgabe);
 }
@@ -2935,8 +2922,8 @@ button.ph-lokal {
   padding: 0;
   margin: 0 0 var(--s2);
 }
-.sp-wahl .radio-row {
-  margin: var(--s2) 0;
+.sp-wahl .auswahlkarten {
+  margin-top: 2px;
 }
 /* ---------- Meldungen im Inhalt (Dialoge, Seitenleisten) – eine Familie, Art über die zweite Klasse ---------- */
 

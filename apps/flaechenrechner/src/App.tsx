@@ -10,7 +10,7 @@ import { PlanLadenHost } from './components/BackgroundPanel';
 import { katalogLaden } from './core/katalog';
 import { LogDialog } from '@core/ui/LogDialog';
 import { TitleBar } from '@core/ui/TitleBar';
-import { projektDateiOeffnen, projektNeu, projektSpeichernAktion, projektUebernehmen, Toolbar } from './components/Toolbar';
+import { projektDateiOeffnen, projektNeu, projektSpeichernAktion, projektSpeichernBefehl, projektUebernehmen, Toolbar } from './components/Toolbar';
 import { isTauri } from '@core/platform/files';
 import type { GewaehltesProjekt } from '@core/ui/ProjektWahl';
 import { ProjektEinstieg, ProjektWahl } from '@core/ui/ProjektWahl';
@@ -61,8 +61,8 @@ export function App() {
       neu: () => void projektNeu(),
       oeffnen: () => void projektDateiOeffnen(),
       // auf dem Einstieg gibt es nichts zu speichern oder zu drucken (wie die gesperrten Knöpfe)
-      speichern: einstieg ? undefined : () => void projektSpeichernAktion(),
-      speichernUnter: einstieg ? undefined : () => void projektSpeichernAktion(true),
+      speichern: einstieg ? undefined : () => void projektSpeichernBefehl(),
+      speichernUnter: einstieg ? undefined : () => void projektSpeichernBefehl(true),
       drucken: einstieg ? undefined : () => useEditor.getState().setReportOpen(true),
       rueckgaengig,
       wiederholen: () => useEditor.getState().redo(),
@@ -82,7 +82,7 @@ export function App() {
       />
       <Toolbar geaendert={geaendert} />
       {wiederhergestellt !== null && dirty && (
-        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void projektSpeichernAktion()} onVerwerfen={() => useEditor.getState().verwerfen()} />
+        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void projektSpeichernBefehl()} onVerwerfen={() => useEditor.getState().verwerfen()} />
       )}
       {/* Kartenlayout (docs/design.md „Fläche und Karten“): links Projekt, Mitte Zeichenfläche, rechts Geschoss und Auswertung */}
       {einstieg ? (
@@ -137,7 +137,7 @@ export function App() {
         <ProjektWahl
           app={APP_NAMEN.flaechenrechner.name}
           offeneDatei={datei}
-          onGewaehlt={(g) => void projektGewaehlt(g)}
+          onGewaehlt={projektGewaehlt}
           onSchliessen={() => setProjekteOffen(false)}
           onDateiOeffnen={() => {
             setProjekteOffen(false);

@@ -75,6 +75,7 @@ describe('RECTIO (Entzerrung)', () => {
     const host = render();
     expect(host.textContent).toContain('Foto hinzufügen');
     expect(knopf(host, 'Entzerrt')!.disabled).toBe(true);
+    expect([knopf(host, 'Foto')!.title, knopf(host, 'Entzerrt')!.title]).toEqual(['Erst ein Foto hinzufügen', 'Erst ein Foto hinzufügen']);
     expect(knopf(host, 'Speichern')!.disabled).toBe(true);
   });
 
@@ -83,6 +84,9 @@ describe('RECTIO (Entzerrung)', () => {
     act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
     expect(host.querySelector('.ef-fotos')?.textContent).toContain('Fassade');
     expect(host.querySelector('.ef-fehlt')?.textContent).toContain('Noch 4 Ecken');
+    // mit Foto: Grund ist die Referenz bzw. die fehlende Hilfslinie
+    expect(knopf(host, 'Entzerrt')!.title).toBe('Erst die Referenz vervollständigen');
+    expect(knopf(host, 'Verzeichnung schätzen')).toMatchObject({ disabled: true, title: 'Erst eine Hilfslinie mit drei Punkten setzen' });
 
     const s = useEntz.getState();
     const { foto, ebene } = aktuell(s);
@@ -115,7 +119,7 @@ describe('RECTIO (Entzerrung)', () => {
   it('zweite Ebene und Methodenwechsel', () => {
     const host = render();
     act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
-    act(() => knopf(host, 'Ebene')!.click());
+    act(() => knopf(host, 'Ebene hinzufügen')!.click());
     expect([...karte(host, 'Ebenen')!.querySelectorAll('.list li')].map((l) => l.textContent?.trim())).toEqual(['Ebene 1', 'Ebene 2']);
     act(() => knopf(host, 'Fluchtlinien')!.click());
     expect(aktuell(useEntz.getState()).ebene!.methode).toBe('fluchtlinien');
@@ -134,7 +138,7 @@ describe('RECTIO (Entzerrung)', () => {
     act(() => useEntz.getState().setze({ auswahl: { art: 'messung', id: 'm1' } }));
     const taste = (ziel: EventTarget, key: string) => act(() => void ziel.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
     // Entf auf einem Knopf bzw. in einem Feld: nichts gelöscht
-    taste(knopf(host, 'Foto …')!, 'Delete');
+    taste(knopf(host, 'Fotos hinzufügen …')!, 'Delete');
     taste(feld(host, 'Breite [m]'), 'Delete');
     expect(aktuell(useEntz.getState()).ebene!.messungen).toHaveLength(1);
     // offener Dialog: nichts gelöscht
@@ -238,10 +242,10 @@ describe('RECTIO (Entzerrung)', () => {
     taste(feld(host, 'Höhe [m]'), 'z', true);
     expect(aktuell(useEntz.getState()).ebene!.rechteck.breite).toBe(2);
     // auf einem Knopf: Rückgängig der App
-    taste(knopf(host, 'Foto …')!, 'z', true);
+    taste(knopf(host, 'Fotos hinzufügen …')!, 'z', true);
     expect(aktuell(useEntz.getState()).ebene!.rechteck.breite).toBeUndefined();
     act(() => useEntz.getState().setze({ werkzeug: 'ecken' }));
-    taste(knopf(host, 'Foto …')!, 'Escape');
+    taste(knopf(host, 'Fotos hinzufügen …')!, 'Escape');
     expect(useEntz.getState().werkzeug).toBe('auswahl');
   });
 

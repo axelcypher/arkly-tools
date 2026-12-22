@@ -148,6 +148,21 @@
   gap: var(--s1) var(--s3);
   padding: var(--s1) var(--karte-pad);
 }
+/* Steuerhöhe wie in den Leisten aus core (dort zählt .lp-tools nicht mit); kleine und Symbolknöpfe behalten ihre */
+.lp-tools :is(button:not(.small, .icon), select, input:not([type='checkbox'], [type='radio'], [type='range'])) {
+  min-height: var(--ctl-h);
+}
+/* Fußzeile: Bedienhinweis, direkt danach „?“ – der Hinweis kürzt, der Knopf nie */
+.lp-hinweis-zeile {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+}
+.lp-hinweis-zeile > .lp-hint {
+  flex: 0 1 auto;
+}
 .lp-gruppe {
   display: inline-flex;
   flex-wrap: wrap;

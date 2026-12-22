@@ -62,7 +62,7 @@ interface Zustand extends VerlaufStand<Dokument> {
   korrigiert: boolean;
   /** Zeitpunkt eines nach dem Start wiederhergestellten, ungespeicherten Stands (Hinweis über der Fläche); null = keiner */
   wiederhergestellt: string | null;
-  /** Projekt (Nummer · Vorhaben) aus der Projektwahl, für den Plankopf im PDF; nicht in der .entz */
+  /** Projekt (Nummer · Vorhaben), aus dem das Foto geöffnet wurde, für den Plankopf im PDF; nicht in der .entz, jedes andere Dokument beginnt ohne */
   projekt: string | null;
   /** Id eines eben gesetzten Passpunkts bzw. Maßes, dessen Eingabefeld den Fokus bekommen soll */
   fokus: string | null;
@@ -75,11 +75,11 @@ interface Zustand extends VerlaufStand<Dokument> {
   /** beim Zeichnen den letzten Punkt zurücknehmen, sonst den letzten fertigen Schritt */
   rueckgaengig: () => void;
   wiederholen: () => void;
-  setze: (p: Partial<Pick<Zustand, 'ansicht' | 'werkzeug' | 'auswahl' | 'entwurf' | 'korrigiert' | 'projekt' | 'fokus' | 'exportWunsch'>>) => void;
+  setze: (p: Partial<Pick<Zustand, 'ansicht' | 'werkzeug' | 'auswahl' | 'entwurf' | 'korrigiert' | 'fokus' | 'exportWunsch'>>) => void;
   waehleFoto: (id: string | null) => void;
   waehleEbene: (id: string) => void;
   fotoHinzufuegen: (id: string, name: string, mime: string, breite: number, hoehe: number, daten: Uint8Array) => void;
-  laden: (doc: Dokument, bilder: Record<string, Uint8Array>, dateiname: string | null, dirty?: boolean, dateiStand?: DateiStand | null, zwischenstand?: { basis?: Dokument | null; zeit?: string }) => void;
+  laden: (doc: Dokument, bilder: Record<string, Uint8Array>, dateiname: string | null, dirty?: boolean, dateiStand?: DateiStand | null, herkunft?: { basis?: Dokument | null; zeit?: string; projekt?: string | null }) => void;
   /** nach dem Speichern: `doc` = der gespeicherte Stand; hat er sich inzwischen geändert, bleibt `dirty` */
   gespeichert: (dateiname: string, doc?: Dokument, dateiStand?: DateiStand | null) => void;
 }
@@ -136,9 +136,9 @@ export const useEntz = create<Zustand>((set, get) => ({
     get().aendern((d) => ({ fotos: [...d.fotos, foto] }), { aktion: 'Foto hinzugefügt' });
     get().waehleFoto(id);
   },
-  laden: (doc, bilder, dateiname, dirty = false, dateiStand, zwischenstand) => {
-    const wiederhergestellt = (dirty && zwischenstand?.zeit) || null;
-    set({ doc, basis: dirty ? (zwischenstand?.basis ?? null) : doc, wiederhergestellt, bilder, dateiname, dateiStand, dirty, ...leererVerlauf<Dokument>() });
+  laden: (doc, bilder, dateiname, dirty = false, dateiStand, herkunft) => {
+    const wiederhergestellt = (dirty && herkunft?.zeit) || null;
+    set({ doc, basis: dirty ? (herkunft?.basis ?? null) : doc, wiederhergestellt, bilder, dateiname, dateiStand, dirty, projekt: herkunft?.projekt ?? null, ...leererVerlauf<Dokument>() });
     get().waehleFoto(doc.fotos[0]?.id ?? null);
   },
   gespeichert: (dateiname, doc, dateiStand) =>

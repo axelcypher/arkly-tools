@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { dialogOffen, eingabeAbschliessen } from '@core/platform/eingabe';
 import { isTauri } from '@core/platform/files';
 import { logger } from '@core/platform/log';
+import { zwischenstandAbwarten } from '@core/platform/zwischenstand';
 import { ZwischenstandHinweis } from '@core/ui/Bericht';
 import { useProjektdateiAusAtlas } from '@core/ui/dateiAusAtlas';
+import { gespeichertMelden } from '@core/ui/gespeichertMelden';
 import { hinweisF6Eigen, hinweisFokussieren } from '@core/ui/Hinweis';
 import { Flaeche } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
@@ -26,16 +28,18 @@ import { VerbindungDialog } from './components/Verbindung';
 import { ZusammenhaengeDialog } from './components/Zusammenhaenge';
 import { Vorschriften } from './components/Vorschriften';
 import { lageAbfragen } from './lage';
+import type { SpeicherErgebnis } from './projekt';
 import { ausProjektwahl, dateiOeffnen, neuesProjekt, speichernJetzt } from './projekt';
 import { auswertungMit, herabstufungen, texteLaden, usePruefstand } from './pruefung';
 import { abgelegtesPaket, paketNachladen } from './regelpaket';
 import { istGeaendert, useBaurecht } from './store';
+import { verwerfenFrageAnmelden } from './zwischenstand';
 
 const log = logger('baurecht');
 const APP = APP_NAMEN.baurecht.name;
 
 /** laufendes Speichern und der Stand, den es schreibt */
-let laufend: { ergebnis: Promise<boolean>; pruefung: unknown; merkmale: unknown } | null = null;
+let laufend: { ergebnis: Promise<boolean>; quelle: unknown; pruefung: unknown; merkmale: unknown } | null = null;
 
 /**
  * Speichern – ohne weitere Rückfrage: wer und wann festgelegt bzw. bestätigt hat, steht schon an jedem Eintrag (gilt
@@ -48,15 +52,15 @@ export function speichern(unter = false): Promise<boolean> {
   eingabeAbschliessen();
   const s = useBaurecht.getState();
   if (laufend) {
-    if (!unter && ((s.pruefung === laufend.pruefung && s.merkmale === laufend.merkmale) || !istGeaendert(s))) return laufend.ergebnis;
+    if (!unter && s.quelle === laufend.quelle && ((s.pruefung === laufend.pruefung && s.merkmale === laufend.merkmale) || !istGeaendert(s))) return laufend.ergebnis;
     return laufend.ergebnis.then(() => speichern(unter));
   }
   const ergebnis = speichernLauf(unter).finally(() => {
     laufend = null;
   });
   // der Lauf hat seinen Stand schon genommen (bis zum ersten Warten läuft er sofort)
-  const { pruefung, merkmale } = useBaurecht.getState();
-  laufend = { ergebnis, pruefung, merkmale };
+  const { quelle, pruefung, merkmale } = useBaurecht.getState();
+  laufend = { ergebnis, quelle, pruefung, merkmale };
   return ergebnis;
 }
 
@@ -66,10 +70,11 @@ async function speichernLauf(unter: boolean): Promise<boolean> {
   if (Object.values(useBaurecht.getState().pruefung.fakten).some((f) => f.herkunft === 'modul')) useBaurecht.getState().veralteteModulwerteEntfernen(auswertungMit(useBaurecht.getState().pruefung.fakten).fakten);
   const s = useBaurecht.getState();
   const warGeaendert = istGeaendert(s);
-  let ok = false;
+  let ergebnis: SpeicherErgebnis = 'abgebrochen';
   try {
     const konflikte: string[] = [];
-    ok = await speichernJetzt(konflikte, unter);
+    ergebnis = await speichernJetzt(konflikte, unter);
+    const ok = ergebnis !== 'abgebrochen';
     if (ok && konflikte.length)
       await meldung('Gleichzeitig geändert', `Diese Einträge wurden inzwischen auch an anderer Stelle (andere App-Instanz) geändert; gespeichert ist Ihr Stand:\n\n${konflikte.join('\n')}\n\nBitte prüfen, ob das so stimmt.`);
     return ok;
@@ -78,11 +83,11 @@ async function speichernLauf(unter: boolean): Promise<boolean> {
     await meldung('Speichern fehlgeschlagen', fehlerText(e), e);
     return false;
   } finally {
-    // Rückmeldung im Kopf (sichtbar und angesagt)
+    // Rückmeldung (Hinweis bzw. im offenen Prüfprotokoll) – nicht am inzwischen geöffneten anderen Projekt
     // eine neue Datei ist auch ohne Änderungen mehr als „keine Änderungen“
     const q = useBaurecht.getState().quelle;
     const neueDatei = q?.art === 'ordner' && q !== s.quelle;
-    if (ok) useBaurecht.setState({ gespeichertMeldung: { am: Date.now(), text: warGeaendert || neueDatei ? 'Gespeichert' : 'Gespeichert – keine Änderungen' } });
+    if (ergebnis === 'gespeichert') useBaurecht.setState({ gespeichertMeldung: { am: Date.now(), text: warGeaendert || neueDatei ? 'Gespeichert' : 'Gespeichert – keine Änderungen' } });
   }
 }
 
@@ -91,6 +96,41 @@ async function speichernLauf(unter: boolean): Promise<boolean> {
  * Projekt – Antragsmerkmale, Angaben, Bestätigungen und Festlegungen –, nicht das ganze Projekt
  */
 export const UNGESPEICHERT = 'Die Baurechtsprüfung hat ungespeicherte Änderungen.';
+
+/**
+ * Knopf, Menü und Strg+S: speichern und es wie in allen Apps melden. Nicht beim Speichern aus einer Rückfrage und nicht im
+ * offenen Prüfprotokoll – das liegt über den Hinweisen und meldet es selbst
+ */
+async function speichernVonHand(unter = false): Promise<void> {
+  if (await speichern(unter)) {
+    const m = useBaurecht.getState().gespeichertMeldung;
+    if (m) gespeichertMelden(m.text);
+  }
+}
+
+/** so lange wartet `verwerfenOk` höchstens auf ein laufendes Speichern – ein hängendes Netzlaufwerk sperrte sonst „Neu“ */
+const SPEICHERN_ABWARTEN_MS = 5_000;
+
+/**
+ * vor allem, was das offene Projekt bzw. den Antrag ersetzt: ungespeicherte Merkmale, Bestätigungen und Festlegungen
+ * speichern, verwerfen oder abbrechen; true = weiter
+ */
+export async function verwerfenOk(): Promise<boolean> {
+  for (;;) {
+    // erst wenn der Zwischenstand der letzten Sitzung gelesen und ein laufendes Speichern fertig ist, stimmt „ungespeichert“
+    await zwischenstandAbwarten();
+    if (laufend) await Promise.race([laufend.ergebnis, new Promise((r) => setTimeout(r, SPEICHERN_ABWARTEN_MS))]);
+    eingabeAbschliessen();
+    const s = useBaurecht.getState();
+    if (!istGeaendert(s)) return true;
+    let gespeichert = false;
+    if (!(await aenderungenSpeichern(s.project?.name ?? 'Kein Projekt', async () => (gespeichert = await speichern()), UNGESPEICHERT))) return false;
+    // „Nicht speichern“ – oder gespeichert: was währenddessen dazukam, steht noch nicht in der Datei
+    if (!gespeichert || !istGeaendert(useBaurecht.getState())) return true;
+  }
+}
+
+verwerfenFrageAnmelden(verwerfenOk);
 
 /**
  * Bereiche für F6 und die Sprungmarken: die Werkzeugleiste und jede Karte der Fläche eine Station; zuletzt der Stapel der
@@ -169,21 +209,18 @@ export function App() {
   const name = project?.name ?? 'Kein Projekt';
   const datei = !quelle ? null : quelle.art === 'ordner' ? dateiname(quelle.datei) : quelle.name;
 
-  // ungespeicherte Festlegungen, Bestätigungen und Merkmale nicht stillschweigend verwerfen; true = weiter
-  const weiter = async () => !istGeaendert(useBaurecht.getState()) || aenderungenSpeichern(name, () => speichern(), UNGESPEICHERT);
-
   const neu = async () => {
-    if (!(await weiter())) return;
+    if (!(await verwerfenOk())) return;
     neuesProjekt();
     setWahl(false);
   };
   const oeffnen = async () => {
-    if ((await weiter()) && (await dateiOeffnen(weiter))) setWahl(false);
+    if ((await verwerfenOk()) && (await dateiOeffnen(verwerfenOk))) setWahl(false);
   };
   useProjektdateiAusAtlas(APP, async (g) => {
-    if (!(await weiter())) return false;
-    await ausProjektwahl(g);
+    if (!(await ausProjektwahl(g, verwerfenOk))) return false;
     setWahl(false);
+    return true;
   });
 
   const geaendert = useProjektApp({
@@ -193,8 +230,8 @@ export function App() {
     kuerzel: {
       neu: () => void neu(),
       oeffnen: () => void oeffnen(),
-      speichern: quelle ? () => void speichern() : undefined,
-      speichernUnter: quelle ? () => void speichern(isTauri()) : undefined,
+      speichern: quelle ? () => void speichernVonHand() : undefined,
+      speichernUnter: quelle ? () => void speichernVonHand(isTauri()) : undefined,
       drucken: project ? () => setProtokoll(true) : undefined,
     },
   });
@@ -227,8 +264,8 @@ export function App() {
     void texteLaden(stand.module, stand.einreichung);
   }, [offen, modulSchluessel, stand.einreichung]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Titelleiste (Beenden, Rahmen-App): nur „gespeichert“, wenn keine Entwürfe übrig bleiben
-  const speichernMitMeldung = useCallback(async () => speichern(), []);
+  // Titelleiste (Beenden, Rahmen-App): nur „gespeichert“, wenn nichts übrig bleibt, auch nichts, was währenddessen dazukam
+  const speichernMitMeldung = useCallback(async () => (await speichern()) && !istGeaendert(useBaurecht.getState()), []);
 
   // F6 führt LEXIO selbst (eigener Kreis mit dem Hinweis-Stapel als letzter Station), nicht zusätzlich core
   useEffect(() => {
@@ -249,11 +286,7 @@ export function App() {
 
   const antragWechseln = async (antrag: string) => {
     if (antrag === useBaurecht.getState().antrag) return;
-    if (await weiter()) useBaurecht.getState().antragWaehlen(antrag);
-  };
-
-  const projekteOeffnen = async () => {
-    if (await weiter()) setWahl(true);
+    if (await verwerfenOk()) useBaurecht.getState().antragWaehlen(antrag);
   };
 
   const lage = async () => {
@@ -289,7 +322,7 @@ export function App() {
           ))}
         </nav>
       )}
-      <TitleBar app={APP} name={name} dirty={geaendert} ungespeichert={UNGESPEICHERT} zeichenflaeche={false} onOpenLog={() => setLogOffen(true)} onProjekte={() => void projekteOeffnen()} onSpeichern={quelle ? speichernMitMeldung : undefined} />
+      <TitleBar app={APP} name={name} dirty={geaendert} ungespeichert={UNGESPEICHERT} zeichenflaeche={false} onOpenLog={() => setLogOffen(true)} onProjekte={() => setWahl(true)} onSpeichern={quelle ? speichernMitMeldung : undefined} />
       {project ? (
         <>
           <h1 className="unsichtbar">
@@ -300,8 +333,8 @@ export function App() {
             geaendert={geaendert}
             onNeu={() => void neu()}
             onOeffnen={() => void oeffnen()}
-            onSpeichern={() => void speichern()}
-            onSpeichernUnter={() => void speichern(true)}
+            onSpeichern={() => void speichernVonHand()}
+            onSpeichernUnter={() => void speichernVonHand(true)}
             onRechtsstand={() => void texteLaden(stand.module, stand.einreichung, { aktualisieren: true })}
             onVerbindung={() => setVerbindung(true)}
             onLage={() => void lage()}
@@ -310,10 +343,10 @@ export function App() {
             lageLaeuft={lageLaeuft}
           />
           {wiederhergestellt !== null && (
-            <ZwischenstandHinweis stand={wiederhergestellt} datei={datei} onSpeichern={() => void speichern()} onVerwerfen={() => useBaurecht.getState().antragWaehlen(useBaurecht.getState().antrag)} />
+            <ZwischenstandHinweis stand={wiederhergestellt} datei={datei} onSpeichern={() => void speichernVonHand()} onVerwerfen={() => useBaurecht.getState().antragWaehlen(useBaurecht.getState().antrag)} />
           )}
           {!isTauri() && (
-            <div className="meldung warnung" role="note">
+            <div className="meldung warnung bericht" role="note">
               Web-Version: Die Gesetzestexte lassen sich hier nicht abrufen. Ohne Text kann die App nicht prüfen, ob sich ein Paragraf seit der Prüfung der Regel geändert hat – deshalb bleibt, was sonst entfiele, gelb. Die volle Prüfung bietet die Desktop-App.
             </div>
           )}
@@ -342,10 +375,11 @@ export function App() {
           offeneDatei={quelle?.art === 'ordner' ? quelle.datei : null}
           onGewaehlt={async (g) => {
             try {
-              await ausProjektwahl(g);
+              if (!(await ausProjektwahl(g, verwerfenOk))) return false;
               setWahl(false);
             } catch (e) {
               await oeffnenFehlgeschlagen(e, g.datei);
+              return false;
             }
           }}
           onSchliessen={() => setWahl(false)}

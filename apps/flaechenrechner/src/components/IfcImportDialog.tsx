@@ -41,6 +41,9 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
     modus: hatIfcHerkunft(useEditor.getState().project) ? 'aktualisieren' : 'neu',
   }));
 
+  /** Projekt, auf das sich die Art des Imports bezieht – aus ATLAS kann währenddessen ein anderes geöffnet werden */
+  const ziel = useRef(useEditor.getState().dokument);
+
   // web-ifc schon beim Öffnen des Dialogs laden (F-22) – das Lesen der Datei startet dann ohne Wartezeit
   useEffect(() => {
     void import('web-ifc').catch(() => undefined);
@@ -85,6 +88,15 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
     try {
       const r = buildFromIfc(x, opts);
       const st = useEditor.getState();
+      if (opts.modus !== 'neu' && st.dokument !== ziel.current) {
+        // nicht ungefragt in das andere Projekt: Art des Imports neu wählen lassen
+        ziel.current = st.dokument;
+        setOpts({ ...opts, modus: hatIfcHerkunft(st.project) ? 'aktualisieren' : 'neu' });
+        setError(`Inzwischen ist ein anderes Projekt offen: „${st.project.name}“. Bitte die Art des Imports prüfen und erneut importieren.`);
+        setStep({ kind: 'options', x, file });
+        return;
+      }
+      setError(null);
       if (opts.modus === 'aktualisieren') {
         // Abgleich über die IFC-GlobalIds: Änderungen von Hand bleiben, das Modell wird ersetzt
         const a = ifcAbgleichen(st.project, r, { raeume: opts.rooms, umrisse: opts.outlines, modelle: opts.roof, lageplan: true, plaene: !!opts.planSchnitthoehe, wohnflaeche: opts.wohnflaeche });

@@ -1,4 +1,3 @@
-import { speichernAbwarten } from '@core/platform/projektDatei';
 import { APP_NAMEN, appMitWas } from '@core/appNamen';
 import { Symbol } from '@core/ui/Symbol';
 import { eingabeAbschliessen } from '@core/platform/eingabe';
@@ -13,6 +12,7 @@ import { DirektExportKnopf, exportUntermenue, useDirektExport } from '@core/ui/D
 import type { ExportDialogStart } from '@core/excel/direktExport';
 import { excel } from './export/anbindung';
 import { TitleBar } from '@core/ui/TitleBar';
+import { gespeichertMelden } from '@core/ui/gespeichertMelden';
 import type { GewaehltesProjekt } from '@core/ui/ProjektWahl';
 import { ProjektEinstieg, ProjektWahl } from '@core/ui/ProjektWahl';
 import { useProjektdateiAusAtlas } from '@core/ui/dateiAusAtlas';
@@ -31,16 +31,30 @@ import { hatLageplan, useGrz, verwerfenFrageAnmelden } from './store';
 
 const log = logger('app');
 
-/** liefert true, wenn gespeichert wurde */
-async function projektSpeichern(unter = false): Promise<boolean> {
+/** letztes Speichern samt Übernahme ins Projekt (markSaved) – endet immer, auch nach einem Fehler */
+let letztesSpeichern: Promise<unknown> = Promise.resolve();
+
+/**
+ * Projekt speichern; true, wenn gespeichert wurde. Immer der Reihe nach: Strg+S während eines Speicherns schreibt danach
+ * den dann aktuellen Stand. Wurde inzwischen ein anderes Dokument geöffnet, entfällt es (false).
+ */
+function projektSpeichern(unter = false): Promise<boolean> {
   eingabeAbschliessen();
-  await speichernAbwarten(); // Strg+S während eines Speicherns: danach den aktuellen Stand speichern
+  const { dokument } = useGrz.getState();
+  const lauf = letztesSpeichern.then(() => useGrz.getState().dokument === dokument && jetztSpeichern(unter));
+  letztesSpeichern = lauf;
+  return lauf;
+}
+
+async function jetztSpeichern(unter: boolean): Promise<boolean> {
   const { project, datei, basis, dokument } = useGrz.getState();
   try {
     const r = await speichern(project, datei, basis, unter);
     // während des Speicherns weitergearbeitet? Dann bleibt der neue Stand ungespeichert (mit den Änderungen aus der Datei).
-    if (r) useGrz.getState().markSaved(r.datei, r.project, project, dokument);
-    return !!r;
+    if (!r) return false;
+    useGrz.getState().markSaved(r.datei, r.project, project, dokument);
+    gespeichertMelden();
+    return true;
   } catch (e) {
     log.error('Speichern fehlgeschlagen', e instanceof Error ? e.message : String(e));
     await meldung('Speichern fehlgeschlagen', 'Das Projekt ließ sich nicht speichern. Die Änderungen bleiben in der App erhalten.', e);
@@ -52,8 +66,26 @@ async function projektSpeichern(unter = false): Promise<boolean> {
 async function verwerfenOk(): Promise<boolean> {
   // erst wenn der Zwischenstand der letzten Sitzung gelesen ist, stimmt „ungespeichert“
   await zwischenstandAbwarten();
-  eingabeAbschliessen();
-  return !useGrz.getState().dirty || (await aenderungenSpeichern(useGrz.getState().project.name, () => projektSpeichern()));
+  for (;;) {
+    // ein laufendes Speichern entscheidet erst am Ende, was noch ungespeichert ist
+    await letztesSpeichern;
+    eingabeAbschliessen();
+    const { dirty, project } = useGrz.getState();
+    if (!dirty) return true;
+    let gespeichert = false;
+    const weiter = await aenderungenSpeichern(project.name, async () => (gespeichert = await projektSpeichern()));
+    if (!weiter) return false;
+    // „Nicht speichern“; nach „Speichern“ erneut prüfen – währenddessen kann weitergearbeitet worden sein
+    if (!gespeichert) return true;
+  }
+}
+
+/** „Verwerfen“ des wiederhergestellten Stands: ein laufendes Speichern abwarten – ist er danach gespeichert, gibt es nichts zu verwerfen */
+async function zwischenstandVerwerfen(): Promise<void> {
+  const { dokument } = useGrz.getState();
+  await letztesSpeichern;
+  const s = useGrz.getState();
+  if (s.dokument === dokument && s.wiederhergestellt !== null) s.verwerfen();
 }
 
 verwerfenFrageAnmelden(verwerfenOk);
@@ -96,8 +128,12 @@ export function App() {
   const werkzeuge = useWerkzeugTeile(einstieg ? 'Erst Projekt öffnen oder neu beginnen' : undefined);
   /** Projekt aus der Projektübersicht bzw. aus dem Projektbrowser von ATLAS übernehmen – false, wenn abgebrochen */
   const projektGewaehlt = async (g: GewaehltesProjekt) => {
+    const vorher = useGrz.getState().basis;
     if (!(await verwerfenOk())) return false;
-    useGrz.getState().load(g.project, g.datei, g.project);
+    // dieselbe Datei, die eben noch gespeichert wurde: g.project ist der ältere Stand – das offene Projekt bleibt
+    const jetzt = useGrz.getState();
+    if (jetzt.datei !== g.datei || jetzt.basis === vorher) jetzt.load(g.project, g.datei, g.project);
+    else if (jetzt.dirty) jetzt.verwerfen();
     setBericht(null);
     setNeuBegonnen(true);
     setProjekteOffen(false);
@@ -228,7 +264,7 @@ export function App() {
         ]}
       />
       {wiederhergestellt !== null && dirty && (
-        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void projektSpeichern()} onVerwerfen={() => useGrz.getState().verwerfen()} />
+        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void projektSpeichern()} onVerwerfen={() => void zwischenstandVerwerfen()} />
       )}
       {bericht && <Bericht titel={bericht.titel} zusammenfassung={bericht.zusammenfassung} zeilen={bericht.zeilen} warnung={bericht.zeilen.length > 0} onSchliessen={() => setBericht(null)} />}
       {!einstieg && !hatGebaeude && (
@@ -255,7 +291,7 @@ export function App() {
         <ProjektWahl
           app={APP_NAMEN.grz.name}
           offeneDatei={datei}
-          onGewaehlt={(g) => void projektGewaehlt(g)}
+          onGewaehlt={projektGewaehlt}
           onSchliessen={() => setProjekteOffen(false)}
           onDateiOeffnen={() => {
             setProjekteOffen(false);

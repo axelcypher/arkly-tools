@@ -119,7 +119,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
                         {b.name}
                         {r.unvollstaendig && (
                           <span className="marke warnung ava-nach-text" title="Angebot ohne alle geforderten Preise – Ausschluss prüfen (§ 16a Abs. 2 VOB/A)">
-                            unvollständig ({r.ohnePreis} fehlende Preise)
+                            unvollständig ({anzahl(r.ohnePreis, 'fehlender Preis', 'fehlende Preise')})
                           </span>
                         )}
                       </td>
@@ -188,7 +188,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
             />
           ))}
           {lv.auftrag ? (
-            <p className="muted small-text">Neue oder geänderte Leistungen nach der Vergabe: Nachtrag anlegen, mit „+ Position“ seine Positionen im LV erfassen, unter „Prüfen“ die angebotenen gegen die geprüften Preise stellen.</p>
+            <p className="muted small-text">Neue oder geänderte Leistungen nach der Vergabe: Nachtrag anlegen, mit „Position hinzufügen“ seine Positionen im LV erfassen, unter „Prüfen“ die angebotenen gegen die geprüften Preise stellen.</p>
           ) : (
             <p className="muted small-text">Nachträge gibt es nach der Vergabe – vorher gehört eine Änderung ins LV.</p>
           )}
@@ -233,7 +233,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
                     <td className="num">{euro(brutto(netto, ust))}</td>
                     <td className="ava-nachtrag-aktionen">
                       <button className="small" onClick={() => nachtragPositionAnlegen(gewerk, n)} title={`Neue Position in Nachtrag ${n.nr} – im LV, im Abschnitt des Nachtrags am Ende`}>
-                        <Symbol name="plus" /> Position
+                        <Symbol name="plus" /> Position hinzufügen
                       </button>
                       <button className="small" aria-expanded={offenHier} aria-controls={`ava-nt-pruefung-${n.nr}`} onClick={() => setOffenerNt(offenHier ? null : n.nr)} title="Angebotene gegen geprüfte Preise">
                         <Symbol name={offenHier ? 'pfeilUnten' : 'pfeilRechts'} /> Prüfen
@@ -272,13 +272,13 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
           <div className="button-row">
             <button
               disabled={!lv.auftrag}
-              title={lv.auftrag ? 'Nachtrag hinzufügen' : 'Erst die Vergabe vermerken – Nachträge ändern oder ergänzen den Auftrag'}
+              title={lv.auftrag ? undefined : 'Erst die Vergabe vermerken – Nachträge ändern oder ergänzen den Auftrag'}
               onClick={() => {
                 const nr = Math.max(0, ...lv.nachtraege.map((n) => n.nr), ...[...(s?.nachtraege.keys() ?? [])]) + 1;
                 aendern((l) => ({ ...l, nachtraege: [...l.nachtraege, { nr, titel: `Nachtrag ${nr}`, datum: heuteIso(), status: 'angeboten' }] }), 'Nachtrag angelegt');
               }}
             >
-              <Symbol name="plus" /> Nachtrag
+              <Symbol name="plus" /> Nachtrag hinzufügen
             </button>
           </div>
         </section>

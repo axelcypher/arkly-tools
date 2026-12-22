@@ -180,7 +180,8 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
   **Kontrollmaß** an einer zweiten Strecke mit Abweichung in % – steht als Maßgrundlage („aus Plan abgegriffen,
   Maßstab kalibriert, Kontrollmaß … Abweichung x %“) im Berichtskopf und in Excel (`projekt.kontrollmass`). Das
   Kontrollmaß gilt nur für den Plan im gemessenen Maßstab: Ein neuer Plan, Neukalibrieren oder ein anderer Planmaßstab
-  verwirft es
+  verwirft es. Wird während des Ladens ein anderes Projekt geöffnet (z. B. aus ATLAS), kommt der Plan nicht hinein,
+  sondern wird gemeldet; ebenso fragt der IFC-Import vor „Hinzufügen“ und „Aktualisieren“ dann erneut
 - **Fang** auf Raster, Eckpunkte und Kanten (auch DXF-Geometrie und darunterliegendes Geschoss), **Alt** = Fang aus
 - **Hilfslinienfang** für schräg stehende (genordete) Gebäude: Verlängerungen der Nachbarkanten, Gebäudeachsen
   und Fluchten bestehender Eckpunkte; **Shift** hält die Linie auf der Gebäudeachse, Rechtecke richten sich an ihr aus
@@ -235,7 +236,7 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
   Breite ziehen (bleibt gemerkt). Bedienhinweis, Zahleneingabe, Koordinaten und Maßstab stehen in der Fußzeile der
   Zeichenkarte, nichts verdeckt den Plan
 - **Auswertung** rechts unten: Kurzfassung (BGF · NRF · WoFl je Geschoss) oder alle Kennzahlen, der Zustand bleibt;
-  NRF/BGF und KGF/BGF in der Fußzeile der Karte; Geschoss umbenennen per Doppelklick oder F2 in der Geschossliste
+  NRF/BGF und KGF/BGF in der Fußzeile der Karte; Geschoss umbenennen per Doppelklick oder F2 in der Geschossliste (Enter übernimmt, Esc verwirft)
 - **Neues Geschoss**: das darunterliegende wird eingeblendet; „BGF-Umriss aus [Geschoss darunter] übernehmen“
   kopiert nur die Geometrie (ohne Dach, Körperhöhe, Höhenversatz, Umschließung) und markiert den Umriss zum Prüfen
 - IFC-Import: das IFC-Modul lädt schon beim Öffnen des Dialogs, das Lesen einer Datei lässt sich abbrechen;

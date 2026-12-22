@@ -265,6 +265,8 @@ export interface VollgeschossPruefung {
    * überdeckt, z. B. Garage neben dem EG) – behandelt wie hoeheUnklar
    */
   bezugUnklar?: boolean;
+  /** Ergebnis der Prüfung ohne Festlegung von Hand ist offen („prüfen“) – auch gesetzt, wenn von Hand festgelegt ist */
+  autoOffen?: boolean;
 }
 
 /** Einstufung offen (Höhe oder Bezugsfläche nicht eindeutig, nicht von Hand festgelegt): „prüfen“, zählt nur im oberen Wert der GF-Spanne */
@@ -289,11 +291,20 @@ const uebereinander = (a: MultiPolygon, b: MultiPolygon): boolean => ueberdeckun
 /** Überdeckung ohne Zweifel: überwiegend – darunter kommt auch die andere Lesart (Geschoss daneben) in Betracht */
 const UEBERWIEGEND = 0.5;
 
+/** Anteil des unteren Grundrisses, ab dem er als ganz überdeckt gilt (Rest: Zeichenungenauigkeit; wie im IFC-Import) */
+const GANZ_UEBERDECKT = 0.95;
+
+/** Anteil des UNTEREN Grundrisses, den der obere überdeckt (0 … 1) – eine Galerie über 20 % ist keine Decke des ganzen Geschosses */
+function deckungVon(unten: MultiPolygon, oben: MultiPolygon): number {
+  const a = areaMP(unten);
+  return a > 1e-6 ? areaMP(intersectMP(unten, oben)) / a : 0;
+}
+
 /** kleinere Überdeckungen sind Zeichenungenauigkeit [m²] (5 cm auf 10 m Wandlänge) und bleiben außer Betracht */
 const UEBERDECKUNG_MIN = 0.5;
 
 /** Ergebnis der Prüfung für eine Lesart: vg = Vollgeschoss, decke = Deckenoberkante über ±0,00 */
-type Einstufungsergebnis = Omit<VollgeschossPruefung, 'storeyId' | 'name' | 'automatisch' | 'vollgeschoss' | 'vollgeschossAuto'> & { vg: boolean; decke: number };
+type Einstufungsergebnis = Omit<VollgeschossPruefung, 'storeyId' | 'name' | 'automatisch' | 'vollgeschoss' | 'vollgeschossAuto' | 'autoOffen'> & { vg: boolean; decke: number };
 
 /* ---------- Aufenthaltsräume ---------- */
 
@@ -709,11 +720,20 @@ export function massNachweis(project: Project): Nachweis {
   // Decken-/Dachaufbau – könnte allein dieser Wert die Einstufung verfälschen; darüber ist die geforderte Höhe erreicht
   const ueblicheHoehe = (re.bauo === 'nw1962' ? 2.5 : 2.4) + aufbau;
   const hoeheFraglich = new Set<string>();
+  /** offen nur wegen eines größeren, nicht oberirdischen Geschosses darunter – eigener Hinweis */
+  const nurKeller = new Set<string>();
   geschosse.forEach(({ st, e }, idx) => {
     const gr = grundrissR.get(st.id)!;
     const A = areaMP(gr);
     // Geschoss darüber: geschosshoch höher und über diesem Grundriss – ein Anbau daneben mit etwas höherem Fußboden ist keins
     const next = geschosse.slice(idx + 1).find((x) => x.e - e >= GESCHOSSHOCH && uebereinander(grundriss.get(st.id)!, grundriss.get(x.st.id)!));
+    // Geschoss, dessen Fußboden die Decke dieses Geschosses ist: überdeckt es überwiegend. Ein niedriger Kriechkeller endet am
+    // Geschoss, das ihn ganz überdeckt. Ohne ein solches gilt die Geschosshöhe
+    const deckung = (x: (typeof geschosse)[number]) => deckungVon(grundriss.get(st.id)!, grundriss.get(x.st.id)!);
+    const darueber = geschosse
+      .slice(idx + 1)
+      .find((x) => (x.e - e >= GESCHOSSHOCH ? deckung(x) >= UEBERWIEGEND : x.e - e > 1e-6 && Math.abs(x.e - e - st.hoehe) < 0.02 && deckung(x) >= GANZ_UEBERDECKT));
+    const deckeHier = darueber ? darueber.e : e + st.hoehe;
     const gel = gelaendeVon(gr);
     // Geschoss darunter: alle Geschosse unmittelbar unter diesem Grundriss (nebeneinanderliegende zählen zusammen, auch mit
     // Höhenversatz); was selbst schon unter einem davon liegt, ist nicht mehr das Geschoss darunter
@@ -727,9 +747,8 @@ export function massNachweis(project: Project): Nachweis {
       const hoch = samples.length ? (samples.filter((s) => (licht ? s.h - aufbau : s.h) >= soll - 1e-9).length / samples.length) * A : 0;
       return { hoch, anteil: bezug > 0 ? hoch / bezug : 0 };
     };
-    // Einstufung für eine Lesart: welche Geschosse unter diesem liegen und welches darüber
-    const einstufen = (unten: typeof geschosse, next: (typeof geschosse)[number] | undefined): Einstufungsergebnis => {
-      const decke = next ? next.e : e + st.hoehe;
+    // Einstufung für eine Lesart: welche Geschosse unter diesem liegen, welches darüber und wo die Decke liegt
+    const einstufen = (unten: typeof geschosse, next: (typeof geschosse)[number] | undefined, decke: number): Einstufungsergebnis => {
       const ueber = decke - gel.mittel;
       const darunter = !unten.length ? A : areaMP(unionMP(...unten.map((x) => grundrissR.get(x.st.id)!)));
       // Staffelgeschoss (BauO NW 1984/1995, BauO NRW 2000): nur das oberste Geschoss, zurückgesetzt gegenüber einem
@@ -815,7 +834,7 @@ export function massNachweis(project: Project): Nachweis {
         };
       }
     };
-    const p = einstufen(unten, next);
+    const p = einstufen(unten, next, deckeHier);
     // andere Lesarten bei nur teilweiser Überdeckung: Sie dürfen das Ergebnis nicht ändern, sonst ist es offen
     const teilweise = geschosse
       .filter((x) => e - x.e >= GESCHOSSHOCH)
@@ -824,11 +843,17 @@ export function massNachweis(project: Project): Nachweis {
     const kandidaten = teilweise.filter(({ x }) => !teilweise.some(({ x: y }) => y.e - x.e >= GESCHOSSHOCH && ueberdeckung(grundrissR.get(x.st.id)!, grundrissR.get(y.st.id)!) >= UEBERWIEGEND));
     const groesste = Math.max(0, ...kandidaten.map((k) => k.flaeche));
     const untenLesarten = [unten, ...kandidaten.filter((k) => k.flaeche >= UEBERWIEGEND * groesste).map((k) => [k.x]), ...(kandidaten.length ? [kandidaten.map((k) => k.x)] : [])];
-    const ueberwiegendDarueber = (x: (typeof geschosse)[number]) => ueberdeckung(grundriss.get(st.id)!, grundriss.get(x.st.id)!) >= UEBERWIEGEND;
-    const nextLesarten = !next || ueberwiegendDarueber(next) ? [next] : [next, geschosse.slice(idx + 1).find((x) => x.e - e >= GESCHOSSHOCH && ueberwiegendDarueber(x))];
-    const lesarten = nextLesarten.flatMap((o) => untenLesarten.map((u) => einstufen(u, o)));
+    // Ob ein nicht oberirdisches Geschoss darunter (Keller, Tiefgarage) als Bezugsfläche zählt, ist offen, wenn dieses
+    // Geschoss nur deshalb kein Vollgeschoss ist (§ 2 Abs. 6 BauO NRW 2018) – ein Staffelgeschoss über einem oberirdischen
+    // Geschoss ist dagegen eindeutig
+    const untenOhneKeller = unten.filter((x) => pruefungen.find((q) => q.storeyId === x.st.id)?.oberirdisch);
+    const ohneKeller = re.bauo === 'nrw2019' && !p.vg && untenOhneKeller.length < unten.length ? einstufen(untenOhneKeller, next, deckeHier) : undefined;
+    const deckenLesarten: [typeof next, number][] = [[next, deckeHier]];
+    if (next && next !== darueber) deckenLesarten.push([next, next.e], [darueber, deckeHier]);
+    const lesarten = [...deckenLesarten.flatMap(([o, d]) => untenLesarten.map((u) => einstufen(u, o, d))), ...(ohneKeller ? [ohneKeller] : [])];
     const andere = lesarten.find((x) => x.vg !== p.vg);
     const bezugUnklar = st.vollgeschoss === undefined && !!andere;
+    const nurWegenKeller = bezugUnklar && andere === ohneKeller;
     if (bezugUnklar) {
       const [ja, nein] = p.vg ? [p, andere!] : [andere!, p];
       const lesart = (x: Einstufungsergebnis) =>
@@ -838,19 +863,29 @@ export function massNachweis(project: Project): Nachweis {
         ]
           .filter(Boolean)
           .join(', ') || x.begruendung;
-      p.begruendung = `Einstufung offen, weil Geschosse nur teilweise übereinanderliegen: Vollgeschoss (${lesart(ja)}) oder kein Vollgeschoss (${lesart(nein)})`;
+      p.begruendung = `Einstufung offen, weil ${nurWegenKeller ? 'das Geschoss darunter größer und nicht oberirdisch ist' : 'Geschosse nur teilweise übereinanderliegen'}: Vollgeschoss (${lesart(ja)}) oder kein Vollgeschoss (${lesart(nein)})`;
       p.vg = false;
-    } else if (re.bauo === 'nrw2019' && p.oberirdisch && !p.vg && A > 0 && p.flaecheHoch / A > 0.75)
+    }
+    if (st.vollgeschoss !== true && (nurWegenKeller || !bezugUnklar) && re.bauo === 'nrw2019' && p.oberirdisch && !p.vg && A > 0 && p.flaecheHoch / A > 0.75)
       // kein Vollgeschoss nur, weil das Geschoss darunter größer ist (z. B. EG über Tiefgarage)?
       hinweise.push({
-        text: `${st.name}: kein Vollgeschoss nur wegen der größeren Grundfläche des Geschosses darunter (${fmtA(p.bezugsflaeche)} gegenüber ${fmtA(A)}); auf die eigene Grundfläche bezogen ${pct(p.flaecheHoch / A)}. Ob der Bezug auf ein größeres Geschoss darunter (z. B. Keller, Tiefgarage) so gemeint ist, mit der Bauaufsicht klären (§ 2 Abs. 6 BauO NRW 2018).`,
+        text: `${st.name}: kein Vollgeschoss nur wegen der größeren Grundfläche des Geschosses darunter (${fmtA(p.bezugsflaeche)} gegenüber ${fmtA(A)}); auf die eigene Grundfläche bezogen ${pct(p.flaecheHoch / A)}. Ob der Bezug auf ein größeres Geschoss darunter (z. B. Keller, Tiefgarage) so gemeint ist, mit der Bauaufsicht klären (§ 2 Abs. 6 BauO NRW 2018).${nurWegenKeller ? ' GF und Zahl der Vollgeschosse gelten ohne das Geschoss, die Spanne mit ihm.' : ''}`,
         art: 'sachlich',
       });
-    // gespeicherte Höhe = Versatz zu einem Geschoss, das nicht (überwiegend) über diesem liegt
+    if (nurWegenKeller) nurKeller.add(st.id);
+    // gespeicherte Höhe = Versatz zu einem Geschoss, das nicht (überwiegend) über diesem liegt – gemessen an DIESEM Grundriss:
+    // Eine Galerie oder ein Podest über einem Teil sagt nichts über die Höhe des übrigen Geschosses
     const imVersatz = geschosse.filter((x) => x.e > e + 1e-6 && Math.abs(x.e - e - st.hoehe) < 0.02);
+    const imVersatzDeckung = imVersatz.length ? deckungVon(grundriss.get(st.id)!, unionMP(...imVersatz.map((x) => grundriss.get(x.st.id)!))) : 0;
+    // überwiegend, aber nicht ganz überdeckt (große Galerie, Teil-OG): nur fraglich, wenn das Geschoss allein der Höhe wegen nicht zählt
+    const hoeheReicht = st.hoehe - (p.licht ? aufbau : 0) >= p.hoeheSoll - 1e-9;
+    const versatzPasst = imVersatzDeckung >= GANZ_UEBERDECKT || (imVersatzDeckung >= UEBERWIEGEND && st.hoehe >= GESCHOSSHOCH - 1e-6 && (p.vg || hoeheReicht || !p.oberirdisch));
+    // auf einem nicht oberirdischen Geschoss steht nur ein kleineres (Haus auf Tiefgarage): Die Höhe entscheidet dort nichts
+    const kannZaehlen = p.oberirdisch || p.vg || e + ueblicheHoehe - gel.mittel > 1.4;
+    const traegt = imVersatz.some((x) => ueberdeckung(grundriss.get(st.id)!, grundriss.get(x.st.id)!) >= UEBERWIEGEND);
     // Umrisse mit Dach oder eigener Höhe brauchen die Geschosshöhe nur für die Lage der Decke zum Gelände
     const eigeneHoehen = outlinesOf(st).every((o) => o.subtract || o.umschliessung === 'S' || !!o.dach || o.hoehe !== undefined);
-    if (st.hoehe < ueblicheHoehe - 1e-6 && imVersatz.length && !imVersatz.some(ueberwiegendDarueber) && (!eigeneHoehen || (!next && !p.vg && !p.oberirdisch))) hoeheFraglich.add(st.id);
+    if (st.hoehe < ueblicheHoehe - 1e-6 && imVersatz.length && !versatzPasst && (kannZaehlen || !traegt) && (!eigeneHoehen || (!darueber && !p.vg && !p.oberirdisch))) hoeheFraglich.add(st.id);
     const { vg, decke, ...rest } = p;
     pruefungen.push({
       ...rest,
@@ -858,9 +893,10 @@ export function massNachweis(project: Project): Nachweis {
       name: st.name,
       automatisch: st.vollgeschoss === undefined,
       vollgeschoss: st.vollgeschoss ?? vg,
-      vollgeschossAuto: vg,
+      vollgeschossAuto: vg && !andere,
       hoeheUnklar: (st.vollgeschoss === undefined && hoeheFraglich.has(st.id)) || undefined,
       bezugUnklar: bezugUnklar || undefined,
+      autoOffen: !!andere || (!vg && hoeheFraglich.has(st.id)) || undefined,
     });
     if (st.vollgeschoss ?? vg) baumasse += A * (decke - e);
     else if (bezugUnklar) baumasseOffen += A * (Math.max(...lesarten.map((x) => x.decke)) - e);
@@ -870,7 +906,7 @@ export function massNachweis(project: Project): Nachweis {
   const ohneHoehe = unklar.filter((x) => x.hoeheUnklar);
   if (ohneHoehe.length)
     hinweise.push({
-      text: `Geschosshöhe unklar: ${ohneHoehe.map(hoeheVon).join(', ')} – die Höhe entspricht nur dem Versatz zu einem Geschoss daneben. Ob es Vollgeschosse sind, ist zu prüfen; GF und Zahl der Vollgeschosse gelten ohne sie.`,
+      text: `Geschosshöhe unklar: ${ohneHoehe.map(hoeheVon).join(', ')} – die Höhe entspricht nur dem Versatz zu einem Geschoss daneben oder über einem Teil des Grundrisses. Ob es Vollgeschosse sind, ist zu prüfen; GF und Zahl der Vollgeschosse gelten ohne sie.`,
       art: 'sachlich',
       tipp: 'IFC-Modell erneut einlesen („IFC aktualisieren …“), die Geschosshöhe in QUADRIO eintragen oder das Geschoss von Hand einstufen.',
     });
@@ -878,11 +914,11 @@ export function massNachweis(project: Project): Nachweis {
   const hoeheOffen = pruefungen.filter((x) => hoeheFraglich.has(x.storeyId) && !ohneHoehe.includes(x));
   if (hoeheOffen.length)
     hinweise.push({
-      text: `Geschosshöhe prüfen: ${hoeheOffen.map(hoeheVon).join(', ')} – die Höhe entspricht nur dem Versatz zu einem Geschoss daneben; Baumasse und Lage zum Gelände sind damit unsicher.`,
+      text: `Geschosshöhe prüfen: ${hoeheOffen.map(hoeheVon).join(', ')} – die Höhe entspricht nur dem Versatz zu einem Geschoss daneben oder über einem Teil des Grundrisses; Baumasse und Lage zum Gelände sind damit unsicher.`,
       art: 'sachlich',
       tipp: 'IFC-Modell erneut einlesen („IFC aktualisieren …“) oder die Geschosshöhe in QUADRIO eintragen.',
     });
-  const ohneBezug = unklar.filter((x) => x.bezugUnklar);
+  const ohneBezug = unklar.filter((x) => x.bezugUnklar && !nurKeller.has(x.storeyId));
   if (ohneBezug.length)
     hinweise.push({
       text: `Vollgeschoss nicht eindeutig: ${ohneBezug.map((x) => x.name).join(', ')} – Geschosse liegen nur teilweise übereinander, und je nachdem, welche als darunter- bzw. darüberliegend gelten, ist es ein Vollgeschoss oder nicht. GF und Zahl der Vollgeschosse gelten ohne sie, die Spanne mit ihnen; mit der Bauaufsicht klären.`,

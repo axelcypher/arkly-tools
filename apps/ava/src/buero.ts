@@ -35,10 +35,20 @@ export const useBueroStand = create<Stand>(() => ({ zentral: {}, uebernommen: []
 
 const objekt = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
-/** gemeinsame Büroangaben lesen; nicht lesbar: es bleibt der letzte Stand */
+/** zählt die Lesevorgänge: Ein langsamer früherer (Netzlaufwerk) überschreibt nicht das Ergebnis eines späteren */
+let lesung = 0;
+let gelesen = 0;
+
+/**
+ * gemeinsame Büroangaben lesen; nicht lesbar: es bleibt der letzte Stand – sobald sich der Bereich wieder lesen lässt,
+ * meldet ihn der Kern (`konfigBeobachten` unten)
+ */
 export async function bueroStandLaden(): Promise<void> {
+  const nr = ++lesung;
   try {
     const roh = await konfigLesen('allgemein');
+    if (nr < gelesen) return;
+    gelesen = nr;
     const a = allgemeinAus(roh);
     const erledigt = objekt(roh).uebernahmen;
     useBueroStand.setState({ zentral: { ...a.bueroProfil, buero: a.buero }, uebernommen: Array.isArray(erledigt) ? erledigt.filter((x): x is string => typeof x === 'string') : [] });

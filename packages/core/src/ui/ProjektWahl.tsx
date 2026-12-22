@@ -58,7 +58,8 @@ export function ProjektWahl({
   app: string;
   /** Projektdatei des geöffneten Projekts (vollständiger Pfad) – ihr Projektordner wird hervorgehoben */
   offeneDatei?: string | null;
-  onGewaehlt: (g: GewaehltesProjekt) => void | Promise<void>;
+  /** `false`: nicht übernommen (abgebrochen oder gescheitert) – gilt dann nicht als „Zuletzt geöffnet“ */
+  onGewaehlt: (g: GewaehltesProjekt) => boolean | void | Promise<boolean | void>;
   /** zurück zum geöffneten Projekt */
   onSchliessen?: () => void;
   /** Projektdatei über den Dateidialog öffnen (wie bisher) */
@@ -118,7 +119,7 @@ export function ProjektWahl({
       project = readProjectFile(r.daten);
     }
     // erst merken, wenn die App das Projekt übernommen hat – scheitert sie, gilt es nicht als geöffnet
-    await onGewaehlt({ project, datei: verbinde(ordner, pfad), ordner, neu });
+    if ((await onGewaehlt({ project, datei: verbinde(ordner, pfad), ordner, neu })) === false) return;
     log.info(`Projekt geöffnet: ${verbinde(ordner, pfad)}`, { neu });
     void zuletztMerken(ordner, app).catch((e) => log.warn('„Zuletzt geöffnet“ nicht gespeichert', e));
   };

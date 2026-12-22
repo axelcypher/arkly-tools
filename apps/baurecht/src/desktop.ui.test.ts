@@ -18,6 +18,9 @@ const d = vi.hoisted(() => ({
   beiDialog: null as (() => void) | null,
   sicherung: [] as boolean[],
   fehler: [] as string[],
+  /** Antwort auf „Änderungen speichern?“ und die gestellten Fragen */
+  antwort: (() => true) as (name: string, speichern: () => unknown) => unknown,
+  fragen: [] as string[],
 }));
 const fs = () => d.fs as SpeicherProjektordner;
 vi.mock('@core/platform/projektordner', async (original) => {
@@ -50,10 +53,14 @@ vi.mock('@tauri-apps/api/core', async (original) => ({
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ isMaximized: async () => false, onResized: async () => () => undefined, onCloseRequested: async () => () => undefined }) }));
 vi.mock('@core/ui/Rueckfrage', async (original) => ({
   ...(await original<typeof import('@core/ui/Rueckfrage')>()),
+  aenderungenSpeichern: async (name: string, speichern: () => unknown) => {
+    d.fragen.push(name);
+    return d.antwort(name, speichern);
+  },
   oeffnenFehlgeschlagen: async (_e: unknown, datei?: string) => void d.fehler.push(datei ?? ''),
 }));
 
-const { App, speichern } = await import('./App');
+const { App, speichern, verwerfenOk } = await import('./App');
 const { ausProjektwahl, dateiOeffnen, neuesProjekt } = await import('./projekt');
 const { beispielOap } = await import('./beispiel.test');
 const { istGeaendert, useBaurecht } = await import('./store');
@@ -68,7 +75,7 @@ const einreichung = (pfad: string) => baurechtAusRoh(inDatei(pfad)).pruefungen['
 beforeEach(() => {
   fs().eintraege.clear();
   fs().setze('/p/Haus/Haus.oap', beispielOap());
-  Object.assign(d, { oeffnen: '/p/Haus/Haus.oap', ziel: null, dialoge: 0, beiDialog: null, sicherung: [], fehler: [] });
+  Object.assign(d, { oeffnen: '/p/Haus/Haus.oap', ziel: null, dialoge: 0, beiDialog: null, sicherung: [], fehler: [], fragen: [], antwort: () => true });
   st().schliessen();
 });
 
@@ -220,6 +227,147 @@ describe('LEXIO auf dem Desktop: Projektdatei', () => {
     await speichern();
     expect(inDatei('/p/Haus/Haus.oap').name).toBe('Umbenannt');
     expect(einreichung('/p/Haus/Haus.oap')).toBe('2027-03-01');
+  });
+});
+
+describe('LEXIO auf dem Desktop: Projektwechsel während des Lesens und Schreibens', () => {
+  /** das nächste Lesen der Projektdatei hält an, bis `weiter` aufgerufen wird */
+  const lesenAnhalten = () => {
+    const lies = fs().liesMitStand.bind(fs());
+    let weiter = () => {};
+    const tor = new Promise<void>((r) => (weiter = r));
+    vi.spyOn(fs(), 'liesMitStand').mockImplementationOnce(async (root, pfad) => {
+      await tor;
+      return lies(root, pfad);
+    });
+    return () => weiter();
+  };
+  const HAUS = '/p/Haus/Haus.oap';
+  const HALLE = '/p/Halle/Halle.oap';
+  const halle = () => fs().setze(HALLE, projektdateiAendern(beispielOap(), (roh) => ({ ...roh, name: 'Halle' }))!);
+  afterEach(() => vi.restoreAllMocks());
+
+  it('anderes Projekt geöffnet, während gespeichert wird: es bleibt unberührt, gespeichert ist der Stand vom Beginn in der alten Datei', async () => {
+    halle();
+    const vorherHalle = fs().eintraege.get(HALLE);
+    await dateiOeffnen();
+    st().einreichungSetzen('2027-03-01');
+    const los = lesenAnhalten();
+    const laeuft = speichern();
+    await ausProjektwahl({ ordner: '/p/Halle', datei: HALLE });
+    st().einreichungSetzen('2028-01-01');
+    const { quelle, project } = st();
+    const meldungVorher = st().gespeichertMeldung;
+    los();
+    expect(await laeuft).toBe(true);
+    expect(einreichung(HAUS)).toBe('2027-03-01');
+    expect(fs().eintraege.get(HALLE)).toBe(vorherHalle);
+    expect(st().quelle).toBe(quelle);
+    expect(st().project).toBe(project);
+    expect(st().project?.name).toBe('Halle');
+    expect(st().pruefung.einreichung).toBe('2028-01-01');
+    expect(istGeaendert(st())).toBe(true);
+    expect(st().gespeichertMeldung).toBe(meldungVorher);
+  });
+
+  it('Speichern im neuen Projekt, während das alte noch speichert, speichert danach das neue', async () => {
+    await dateiOeffnen();
+    st().einreichungSetzen('2027-03-01');
+    const los = lesenAnhalten();
+    const erstes = speichern();
+    neuesProjekt();
+    d.ziel = '/p/Neu/Neu.oap';
+    const zweites = speichern();
+    los();
+    expect(await erstes).toBe(true);
+    expect(await zweites).toBe(true);
+    expect(st().quelle).toMatchObject({ datei: '/p/Neu/Neu.oap' });
+  });
+
+  it('Speichern unter: anderes Projekt geöffnet, während der Dialog offen ist – in die gewählte Datei kommt das alte', async () => {
+    await dateiOeffnen();
+    st().einreichungSetzen('2027-03-01');
+    d.ziel = '/p/Kopie.oap';
+    d.beiDialog = neuesProjekt;
+    expect(await speichern(true)).toBe(true);
+    expect(einreichung('/p/Kopie.oap')).toBe('2027-03-01');
+    expect(st().quelle).toMatchObject({ art: 'datei', name: 'Neues Projekt.oap' });
+    expect(st().project?.name).not.toBe('EFH Musterweg');
+  });
+
+  it('anderer Antrag gewählt, während gespeichert wird: dessen Angaben bleiben, der gespeicherte Stand ist beim Zurückwechseln da', async () => {
+    fs().setze(HAUS, projektdateiAendern(beispielOap(), (roh) => ({ ...roh, baurecht: { pruefungen: { 'BAUA 2': { fakten: {}, festlegungen: {}, protokolle: [], einreichung: '2029-01-01' } } } }))!);
+    await dateiOeffnen();
+    st().einreichungSetzen('2027-03-01');
+    const los = lesenAnhalten();
+    const laeuft = speichern();
+    st().antragWaehlen('BAUA 2');
+    st().faktSetzen('gebaeude.beheizt', true, 'TP');
+    los();
+    await laeuft;
+    expect(einreichung(HAUS)).toBe('2027-03-01');
+    expect(st()).toMatchObject({ antrag: 'BAUA 2', pruefung: { einreichung: '2029-01-01', fakten: { 'gebaeude.beheizt': { wert: true } } } });
+    expect(baurechtAusRoh(inDatei(HAUS)).pruefungen['BAUA 2'].fakten['gebaeude.beheizt']).toBeUndefined();
+    expect(istGeaendert(st())).toBe(true);
+    st().antragWaehlen('BAUA 1');
+    expect(st().pruefung.einreichung).toBe('2027-03-01');
+    expect(istGeaendert(st())).toBe(false);
+  });
+
+  it('Rückfrage, solange gespeichert wird: erst abwarten – ist danach nichts offen, fragt sie nicht', async () => {
+    await dateiOeffnen();
+    st().einreichungSetzen('2027-03-01');
+    const los = lesenAnhalten();
+    const laeuft = speichern();
+    const frage = verwerfenOk();
+    los();
+    expect(await frage).toBe(true);
+    expect(d.fragen).toEqual([]);
+    await laeuft;
+  });
+
+  it('beim Speichern aus der Rückfrage weitergearbeitet: es wird erneut gefragt, nichts geht still verloren', async () => {
+    await dateiOeffnen();
+    st().einreichungSetzen('2027-03-01');
+    d.antwort = (_name, sichern) => {
+      if (d.fragen.length > 1) return false;
+      const p = sichern();
+      st().einreichungSetzen('2027-04-01');
+      return p;
+    };
+    expect(await verwerfenOk()).toBe(false);
+    expect(d.fragen).toEqual(['EFH Musterweg', 'EFH Musterweg']);
+    expect(einreichung(HAUS)).toBe('2027-03-01');
+    expect(st().pruefung.einreichung).toBe('2027-04-01');
+  });
+
+  it('Projektwahl: ändert sich der offene Stand während des Lesens, wird vor dem Übernehmen erneut gefragt; Abbrechen lässt ihn stehen', async () => {
+    halle();
+    const los = lesenAnhalten();
+    const oeffnet = ausProjektwahl({ ordner: '/p/Halle', datei: HALLE }, verwerfenOk);
+    await new Promise((r) => setTimeout(r));
+    // der Zwischenstand der letzten Sitzung kommt erst jetzt
+    const b = beispielOap();
+    st().projektSetzen({ art: 'ordner', root: '/p/Haus', pfad: 'Haus.oap', datei: HAUS }, readProjectFile(b), projektdateiRoh(b));
+    st().einreichungSetzen('2027-03-01');
+    d.antwort = () => false;
+    los();
+    expect(await oeffnet).toBe(false);
+    expect(d.fragen).toEqual(['EFH Musterweg']);
+    expect(st()).toMatchObject({ quelle: { datei: HAUS }, pruefung: { einreichung: '2027-03-01' } });
+  });
+
+  it('dieselbe Datei erneut geöffnet und dabei gespeichert: danach steht der gespeicherte Stand da', async () => {
+    await dateiOeffnen();
+    d.antwort = (_name, sichern) => sichern();
+    st().einreichungSetzen('2027-03-01');
+    expect(await ausProjektwahl({ ordner: '/p/Haus', datei: HAUS }, verwerfenOk)).toBe(true);
+    expect(st().pruefung.einreichung).toBe('2027-03-01');
+    // während der Dateiwahl geändert
+    const laeuft = dateiOeffnen(verwerfenOk);
+    st().einreichungSetzen('2027-04-01');
+    expect(await laeuft).toBe(true);
+    expect(st().pruefung.einreichung).toBe('2027-04-01');
   });
 });
 

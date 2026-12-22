@@ -384,13 +384,10 @@
 .ko-katalog {
   max-height: 46vh;
   overflow: auto;
+  /* fokussierte Kästchen nicht unter dem festen Kopf (.fest) – Vorgabe wie im Kartenrumpf aus core */
+  scroll-padding-top: var(--tabelle-kopf-h, calc(1lh + 4px + var(--s1)));
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
-}
-.ko-katalog thead th {
-  position: sticky;
-  top: 0;
-  background: var(--panel);
 }
 
 /* ---------- Druckbare Kostenermittlung ---------- */

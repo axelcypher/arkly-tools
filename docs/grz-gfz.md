@@ -30,12 +30,14 @@ erhalten.
   liest jede App die Zieldatei neu und übernimmt, was eine andere App dort inzwischen gespeichert hat, statt es
   mit ihrem eigenen, älteren Stand zu überschreiben (ab QUADRIO 0.11.0, TERRIO 0.4.0,
   NUMIO (Kostenermittlung) 0.4.0). „Speichern“ (Strg+S) schreibt in die geöffnete Datei, „Speichern unter …“
-  (Strg+Shift+S) fragt nach einem neuen Namen.
+  (Strg+Shift+S) fragt nach einem neuen Namen. Läuft noch ein Speichern, warten weiteres Speichern, „Verwerfen“, „Neu“ und
+  „Öffnen“ darauf; was währenddessen geändert wurde, gilt weiter als ungespeichert und wird nachgefragt.
 - **IFC aktualisieren …:** ein neuer Export desselben Modells wird in das bestehende Projekt eingelesen, ohne es
   neu aufzusetzen. Geschosse, Räume und Lageplan-Flächen werden über ihre IFC-GlobalId zugeordnet (ältere Projekte
   über Nummer/Name bzw. Überdeckung). Felder, die seit dem letzten Import nicht von Hand geändert wurden, übernehmen
   den neuen IFC-Wert; von Hand geänderte bleiben erhalten – hat sich auch das IFC geändert, meldet der Bericht
-  einen Konflikt. Festsetzungen, Einstufungen und Nutzungen bleiben unberührt. Wird währenddessen weitergearbeitet oder
+  einen Konflikt. Festsetzungen, Einstufungen und Nutzungen bleiben unberührt, ebenso Grundstücksgrenze, hinterlegter Plan und
+  alle übrigen Angaben am Lageplan. Wird währenddessen weitergearbeitet oder
   ein anderes Projekt geöffnet, verwirft TERRIO das Ergebnis mit einer Meldung, statt etwas zu überschreiben.
 - **Regeln nachschlagen:** „Berechnungsregeln …“ im Menü „Darstellung und Hilfe“ der Titelleiste bzw. F1 öffnet das Nachschlagewerk mit den
   angewandten Vorschriften (Zitat, Fundstelle, Link, Suche); die `?`-Knöpfe an den Abschnitten zeigen nur die
@@ -61,7 +63,7 @@ im Kopf von Lageplan, Flächen und Nachweis direkt hinter dem Titel. Die Kennzah
 stehen in einer Tabelle unter den Kacheln. In der Flächentabelle stehen Nutzung und Versiegelung untereinander in
 einer Spalte; die Spalte „GR“ zeigt die Anrechnung auf die Grundfläche.
 Der Lageplan ist eine Zeichenkarte wie in QUADRIO: Der Plan füllt die Karte und zoomt, statt zu scrollen; Bedienhinweis,
-laufende Maße und die Bedeutung der Grenzlinie stehen in der Fußzeile. Darunter zeigt die Karte „Flächen“ die
+laufende Maße und die Bedeutung der Grenzlinie stehen in der Fußzeile, das „?“ mit den Kürzeln direkt hinter dem Hinweis. Darunter zeigt die Karte „Flächen“ die
 Eigenschaften der Auswahl und die Flächentabelle. Beide teilen sich die Höhe fest, damit der Plan beim Auswählen seine
 Größe behält.
 
@@ -117,7 +119,7 @@ sich übersteuern, maßgebend ist die Planurkunde. Ohne Datum gilt das aktuelle 
 |---|---|---|
 | BauO NW 1962/1970 | 01.10.1962 – 31.12.1984 | vollständig über der festgelegten Geländeoberfläche und auf mindestens zwei Dritteln der eigenen Grundfläche die lichte Höhe für Aufenthaltsräume (2,50 m; im Einfamilienhaus und im Dachraum 2,30 m). Kellergeschosse, die im Mittel mehr als 1,40 m über das Gelände ragen, werden angerechnet. |
 | BauO NW 1984/1995, BauO NRW 2000 | 01.01.1985 – 31.12.2018 | Deckenoberkante im Mittel mehr als 1,60 m über Gelände und Höhe mindestens 2,30 m (bis OK Fußboden darüber bzw. OK Dachhaut). Geneigte Dachflächen: über mehr als drei Viertel der eigenen Grundfläche; Staffelgeschoss (nur das oberste Geschoss, zurückgesetzt gegenüber einem oberirdischen Geschoss darunter): über mehr als zwei Drittel der Grundfläche darunter. |
-| BauO NRW 2018 | ab 01.01.2019 | Deckenoberkante im Mittel mehr als 1,60 m über Gelände und lichte Höhe mindestens 2,30 m über mehr als drei Viertel der Grundfläche des Geschosses darunter. Fällt ein Geschoss nur wegen eines größeren Geschosses darunter durch (z. B. EG über Tiefgarage), steht ein Hinweis im Nachweis. |
+| BauO NRW 2018 | ab 01.01.2019 | Deckenoberkante im Mittel mehr als 1,60 m über Gelände und lichte Höhe mindestens 2,30 m über mehr als drei Viertel der Grundfläche des Geschosses darunter. Fällt ein Geschoss nur wegen eines größeren, nicht oberirdischen Geschosses darunter durch (z. B. EG über Tiefgarage), steht es auf „prüfen“: GF, Baumasse und Zahl der Vollgeschosse gelten als Spanne ohne und mit ihm, bis die Einstufung von Hand festgelegt ist. |
 
 **Geschoss darüber und darunter:** Als Geschoss über bzw. unter einem anderen gilt nur, was mindestens 1,50 m höher bzw.
 tiefer liegt und sich im Grundriss überdeckt (mindestens 10 % der kleineren Fläche). Ein Anbau daneben mit etwas anderem
@@ -135,8 +137,9 @@ kein „eingehalten“ erzeugen:
 - **Zahl der Vollgeschosse nebeneinander:** Liegen Geschosse nebeneinander, zeigt der Nachweis die Zahl aller
   Vollgeschosse. Kommt die Prüfung mit den höchstens übereinanderliegenden zu einem anderen Ergebnis, steht „prüfen“ mit Hinweis.
 - **Geschosshöhe unklar:** Frühere IFC-Importe trugen bei Geschossen nebeneinander den Höhenversatz (z. B. 0,30 m oder
-  1,80 m) als Geschosshöhe ein. Entspricht die Höhe (auf 2 cm) dem Versatz zu einem höheren Geschoss, das nicht
-  überwiegend darüber liegt, und ist sie kleiner als die eines üblichen Geschosses, steht das Geschoss auf „prüfen“; die
+  1,80 m) als Geschosshöhe ein, ebenso den Abstand zu einer Galerie oder einem Podest über nur einem Teil des Grundrisses.
+  Entspricht die Höhe (auf 2 cm) dem Versatz zu einem höheren Geschoss, das weniger als die Hälfte des unteren
+  Grundrisses überdeckt, und ist sie kleiner als die eines üblichen Geschosses, steht das Geschoss auf „prüfen“; die
   Geschossfläche wird ohne und mit ihm angegeben. Grenze: 2,40 m lichte Höhe für Aufenthaltsräume (BauO NW 1962/1970:
   2,50 m) zuzüglich Decken-/Dachaufbau – darüber ist die geforderte Höhe ohnehin erreicht. Geschosshöhe in QUADRIO
   berichtigen oder das Vollgeschoss festlegen.
@@ -351,7 +354,7 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   Überlappungen warnend) und Hinweise. Zahl und Einheit stehen nie getrennt; breite Tabellen scrollen in der Karte
   und laufen nie aus ihr heraus. Der Nachweis steht immer als eigene Karte neben Eingaben und Plan.
 - **Einstufung automatisch oder von Hand:** Vollgeschosse und Räume haben dasselbe Muster – eine Auswahl
-  „ja (auto)“/„nein (auto)“ (Spalte „Vollgeschoss“, mit dem Ergebnis der Prüfung) bzw. „ja/nein (von Hand)“, bei
+  „ja (auto)“/„nein (auto)“/„prüfen (auto)“ (Spalte „Vollgeschoss“, mit dem Ergebnis der Prüfung) bzw. „ja/nein (von Hand)“, bei
   Räumen „Aufenthaltsraum (auto)“ bzw. „… (von Hand)“; der volle Stand steht im Tooltip. Das knappe „(auto)“ gilt
   nur in den schmalen Tabellen des Nachweises – die Auswahlen der Eingabekarte (BauNVO-Fassung, Vollgeschossbegriff)
   schreiben „automatisch (…)“ aus, weil die Klammer die ermittelte Fassung nennt. Eine Festlegung von Hand ist

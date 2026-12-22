@@ -3,8 +3,8 @@ import { APP_NAMEN } from '@core/appNamen';
 import { usePfadWert } from '@core/einstellungen/pfade';
 import { zeichenKuerzelErlaubt } from '@core/platform/eingabe';
 import { isTauri } from '@core/platform/files';
-import { dateiname as dateinameAus } from '@core/platform/pfade';
-import { tauriProjektordner } from '@core/platform/projektordner';
+import { dateiname as dateinameAus, relativ } from '@core/platform/pfade';
+import { tauriProjektordner, verbinde } from '@core/platform/projektordner';
 import { ZwischenstandHinweis } from '@core/ui/Bericht';
 import { dateiTeil, speichernTeil, verlaufTeil } from '@core/ui/dateiMenue';
 import { Flaeche } from '@core/ui/Karte';
@@ -25,7 +25,7 @@ import { FotoLeiste } from './components/FotoLeiste';
 import { FotoWahl } from './components/FotoWahl';
 import type { Format } from './export/export';
 import { entzerrung } from './geo/ebene';
-import { ablegen, fotoImProjektOeffnen, fotosHinzufuegen, neu, oeffnen, speichern, zwischenspeicherStarten, zwischenstandVerwerfen } from './projekt';
+import { ablegen, fotoImProjektOeffnen, fotosHinzufuegen, neu, oeffnen, speichern, speichernBefehl, zwischenspeicherStarten, zwischenstandVerwerfen } from './projekt';
 import { aktuell, rueckgaengigName, useEntz } from './store';
 import { kuerzelErlaubt } from './tastatur';
 import { werkzeugPerTaste } from './werkzeuge';
@@ -47,7 +47,8 @@ export function App() {
   const [logOpen, setLogOpen] = useState(false);
   // Desktop: beim Start Projekt wählen, dann seine Fotos (Fotoordner aus den gemeinsamen Einstellungen)
   const [wahl, setWahl] = useState<'projekt' | 'fotos' | null>(() => (isTauri() ? 'projekt' : null));
-  const [projektordner, setProjektordner] = useState<string | null>(null);
+  const [projekt, setProjekt] = useState<{ ordner: string; name: string | null } | null>(null);
+  const projektordner = projekt?.ordner ?? null;
   const fotoordner = String(usePfadWert('ablage.fotoordner'));
   const [ziehtDatei, setZiehtDatei] = useState(false);
   const { foto, ebene } = aktuell({ doc, fotoId, ebeneId });
@@ -64,9 +65,9 @@ export function App() {
     kuerzel: {
       neu: () => void neu(),
       oeffnen: () => void oeffnen(),
-      speichern: () => void speichern(),
+      speichern: () => void speichernBefehl(),
       // im Browser lädt „Speichern“ schon jedes Mal eine Datei herunter
-      speichernUnter: isTauri() ? () => void speichern(true) : undefined,
+      speichernUnter: isTauri() ? () => void speichernBefehl(true) : undefined,
       rueckgaengig,
       wiederholen,
     },
@@ -109,7 +110,7 @@ export function App() {
 
   // „Datei → Exportieren“: öffnet den Exportdialog der entzerrten Ebene mit dem gewählten Format
   const exportieren = (format: Format) => useEntz.getState().setze({ ansicht: 'entzerrt', werkzeug: 'auswahl', entwurf: [], auswahl: null, exportWunsch: format });
-  const exportGesperrt = ohneFoto || (!entzerrbar && 'Erst die Referenz vervollständigen');
+  const ohneReferenz = ohneFoto || (!entzerrbar && 'Erst die Referenz vervollständigen');
   const exportPunkte: MenuePunkt[] = [
     { text: 'PNG …', symbol: 'bild', aktion: () => exportieren('png') },
     { text: 'JPEG …', symbol: 'bild', aktion: () => exportieren('jpeg') },
@@ -152,14 +153,14 @@ export function App() {
           dateiTeil({
             neu: { aktion: () => void neu(), titel: 'Neue, leere Entzerrung beginnen' },
             oeffnen: { aktion: () => void oeffnen(), titel: 'Entzerrung (.entz) öffnen' },
-            speichernUnter: { aktion: () => void speichern(true), gesperrt: ohneFoto },
+            speichernUnter: { aktion: () => void speichernBefehl(true), gesperrt: ohneFoto },
             eigene: [
               { text: 'Fotos hinzufügen …', symbol: 'plus', aktion: () => void fotosHinzufuegen() },
               ...(isTauri() ? [{ text: 'Fotos des Projekts …', symbol: 'bild' as const, aktion: () => setWahl(projektordner ? 'fotos' : 'projekt') }] : []),
             ],
-            exportieren: { text: 'Exportieren', symbol: 'export', unter: exportPunkte, deaktiviert: !!exportGesperrt, hinweis: exportGesperrt || undefined },
+            exportieren: { text: 'Exportieren', symbol: 'export', unter: exportPunkte, deaktiviert: !!ohneReferenz, hinweis: ohneReferenz || undefined },
           }),
-          speichernTeil({ geaendert, aktion: () => void speichern(), gesperrt: ohneFoto, gegenstand: 'Entzerrung mit Fotos' }),
+          speichernTeil({ geaendert, aktion: () => void speichernBefehl(), gesperrt: ohneFoto, gegenstand: 'Entzerrung mit Fotos' }),
           verlaufTeil({ zurueck: rueckgaengig, vor: wiederholen, kannZurueck: zurueckName !== null, kannVor: vorName !== null, zurueckName: zurueckName ?? undefined, vorName: vorName ?? undefined }),
           // in der Mitte der Haupt-Umschalter und die Werkzeuge der Zeichenfläche
           {
@@ -167,15 +168,10 @@ export function App() {
             gruppe: true,
             inhalt: (
               <div className="segment" role="group" aria-label="Ansicht">
-                <button disabled={!foto} onClick={() => ansichtWechseln('foto')} title="Foto mit Referenz und Hilfslinien (Taste E wechselt)" aria-pressed={!entzerrt}>
+                <button disabled={!foto} onClick={() => ansichtWechseln('foto')} title={ohneFoto || 'Foto mit Referenz und Hilfslinien (Taste E wechselt)'} aria-pressed={!entzerrt}>
                   Foto
                 </button>
-                <button
-                  disabled={!entzerrbar}
-                  onClick={() => ansichtWechseln('entzerrt')}
-                  title={entzerrbar ? 'Entzerrte Ebene zum Messen (Taste E wechselt)' : 'Erst die Referenz vervollständigen'}
-                  aria-pressed={entzerrt}
-                >
+                <button disabled={!entzerrbar} onClick={() => ansichtWechseln('entzerrt')} title={ohneReferenz || 'Entzerrte Ebene zum Messen (Taste E wechselt)'} aria-pressed={entzerrt}>
                   Entzerrt
                 </button>
               </div>
@@ -190,10 +186,10 @@ export function App() {
             inhalt: (
               <button
                 className="primary"
-                disabled={!!exportGesperrt}
+                disabled={!!ohneReferenz}
                 onClick={() => exportieren('png')}
                 aria-label="Exportieren …"
-                title={exportGesperrt || 'Entzerrte Ebene als Bild (PNG, JPEG) oder als PDF im Maßstab ausgeben'}
+                title={ohneReferenz || 'Entzerrte Ebene als Bild (PNG, JPEG) oder als PDF im Maßstab ausgeben'}
               >
                 <Symbol name="export" /> <span className="tb-text">Exportieren …</span>
               </button>
@@ -202,7 +198,12 @@ export function App() {
         ]}
       />
       {wiederhergestellt && dirty && (
-        <ZwischenstandHinweis stand={wiederhergestellt} datei={mitBasis && dateiname ? dateinameAus(dateiname) : null} onSpeichern={() => void speichern()} onVerwerfen={zwischenstandVerwerfen} />
+        <ZwischenstandHinweis
+          stand={wiederhergestellt}
+          datei={mitBasis && dateiname ? dateinameAus(dateiname) : null}
+          onSpeichern={() => void speichernBefehl()}
+          onVerwerfen={zwischenstandVerwerfen}
+        />
       )}
       <Flaeche className="ef-arbeit">
         {einstieg ? (
@@ -241,8 +242,8 @@ export function App() {
           app={APP_NAMEN.entzerrung.name}
           nurOrdner
           onGewaehlt={(g) => {
-            setProjektordner(g.ordner);
-            useEntz.getState().setze({ projekt: [g.project.meta.projektcode, g.project.meta.vorhaben?.trim() || g.project.name].filter((x) => x?.trim()).join(' · ') || null });
+            // in den Plankopf kommt es erst mit einem Foto daraus – das offene Dokument kann zu einem anderen Projekt gehören
+            setProjekt({ ordner: g.ordner, name: [g.project.meta.projektcode, g.project.meta.vorhaben?.trim() || g.project.name].filter((x) => x?.trim()).join(' · ') || null });
             setWahl('fotos');
           }}
           onSchliessen={() => setWahl(null)}
@@ -260,7 +261,9 @@ export function App() {
           fotoordner={fotoordner}
           onFoto={(root, pfad) => {
             setWahl(null);
-            void fotoImProjektOeffnen(tauriProjektordner, root, pfad);
+            // über „Anderer Ordner …“ kann das Foto außerhalb des Projekts liegen
+            const imProjekt = relativ(projektordner, verbinde(root, pfad)) !== null;
+            void fotoImProjektOeffnen(tauriProjektordner, root, pfad, imProjekt ? projekt?.name : null);
           }}
           onAnderesProjekt={() => setWahl('projekt')}
           onSchliessen={() => setWahl(null)}

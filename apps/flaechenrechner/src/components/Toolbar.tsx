@@ -4,7 +4,7 @@ import { computeProject } from '@core/calc';
 import { projectToCsv } from '../core/export';
 import { readProjectFile } from '@core/archive';
 import { saveTextFile } from '@core/platform/files';
-import { exportDateiname, exportOrdner, projektDateiWaehlen, projektSpeichern, speichernAbwarten } from '@core/platform/projektDatei';
+import { exportDateiname, exportOrdner, projektDateiWaehlen, projektSpeichern, speichernAbwarten, speichernLaeuft } from '@core/platform/projektDatei';
 import { EXPORT_ZUSATZ, excelExport, vorlage } from '../platform/excelExport';
 import type { Project } from '@core/model';
 import type { Tool } from '../store/store';
@@ -20,6 +20,7 @@ import { DirektExportKnopf, exportUntermenue, useDirektExport } from '@core/ui/D
 import { logger } from '@core/platform/log';
 import { mitDatei } from '@core/platform/dateiFehler';
 import { zwischenstandAbwarten } from '@core/platform/zwischenstand';
+import { gespeichertMelden } from '@core/ui/gespeichertMelden';
 import { zeigeHinweis } from '@core/ui/Hinweis';
 import { aenderungenSpeichern, meldung, oeffnenFehlgeschlagen } from '@core/ui/Rueckfrage';
 
@@ -28,8 +29,12 @@ const log = logger('datei');
 /** Projekt speichern (Strg+S, „Speichern unter“, Rückfrage vor Öffnen/Beenden); true, wenn gespeichert wurde */
 export async function projektSpeichernAktion(unter = false): Promise<boolean> {
   eingabeAbschliessen();
-  await speichernAbwarten(); // Strg+S während eines Speicherns: danach den aktuellen Stand speichern
+  const gemeint = useEditor.getState().dokument;
+  // Strg+S während eines Speicherns: danach den aktuellen Stand speichern (warten mehrere, eines nach dem anderen)
+  while (speichernLaeuft()) await speichernAbwarten();
   const { project: p, basis, datei, dokument } = useEditor.getState();
+  // inzwischen ein anderes Projekt geöffnet: das nicht ungefragt speichern
+  if (dokument !== gemeint) return false;
   try {
     const r = await projektSpeichern({ project: p, basis, datei, unter, app: `${APP_NAMEN.flaechenrechner.name} ${__APP_VERSION__}`, fuerDatei: vorlage.mit });
     // während des Speicherns weitergezeichnet? Dann bleibt der neue Stand ungespeichert (mit den Änderungen aus der Datei).
@@ -42,12 +47,23 @@ export async function projektSpeichernAktion(unter = false): Promise<boolean> {
   }
 }
 
+/** „Speichern“ bzw. „Speichern unter …“ auf ausdrücklichen Befehl: mit Rückmeldung */
+export async function projektSpeichernBefehl(unter = false): Promise<void> {
+  if (await projektSpeichernAktion(unter)) gespeichertMelden();
+}
+
 /** vor Öffnen/Neu: ungespeicherte Änderungen speichern, verwerfen oder abbrechen; true = weiter */
 export async function verwerfenOk(): Promise<boolean> {
   // erst wenn der Zwischenstand der letzten Sitzung gelesen ist, stimmt „ungespeichert“
   await zwischenstandAbwarten();
-  eingabeAbschliessen();
-  return !useEditor.getState().dirty || (await aenderungenSpeichern(useEditor.getState().project.name, () => projektSpeichernAktion()));
+  for (;;) {
+    eingabeAbschliessen();
+    if (!useEditor.getState().dirty) return true;
+    let gespeichert = false;
+    const weiter = await aenderungenSpeichern(useEditor.getState().project.name, async () => (gespeichert = await projektSpeichernAktion()));
+    // „Nicht speichern“ bzw. Abbrechen; nach „Speichern“ erneut prüfen: während des Schreibens kann etwas dazugekommen sein
+    if (!weiter || !gespeichert) return weiter;
+  }
 }
 
 verwerfenFrageAnmelden(verwerfenOk);
@@ -157,7 +173,7 @@ export function Toolbar({ geaendert }: { geaendert: boolean }) {
           dateiTeil({
             neu: { aktion: () => void projektNeu(), titel: 'Neues, leeres Projekt (fragt bei ungespeicherten Änderungen nach)' },
             oeffnen: { aktion: () => void projektDateiOeffnen() },
-            speichernUnter: { aktion: () => void projektSpeichernAktion(true), gesperrt },
+            speichernUnter: { aktion: () => void projektSpeichernBefehl(true), gesperrt },
             eigene: [
               {
                 text: hatPlan ? 'Plan ersetzen …' : 'Plan laden …',
@@ -170,7 +186,7 @@ export function Toolbar({ geaendert }: { geaendert: boolean }) {
             exportieren: exportUntermenue({ dialogOeffnen: st.setExcelOpen, csv: () => void csvExportieren(), deaktiviert: einstieg, hinweis: EINSTIEG_GRUND }),
             drucken: { aktion: () => st.setReportOpen(true), gesperrt, titel: 'Flächenaufstellung zum Prüfen, Drucken und als PDF' },
           }),
-          speichernTeil({ geaendert, aktion: () => void projektSpeichernAktion(), gesperrt }),
+          speichernTeil({ geaendert, aktion: () => void projektSpeichernBefehl(), gesperrt }),
           verlaufTeil({
             zurueck: rueckgaengig,
             vor: st.redo,
@@ -253,7 +269,7 @@ export function Toolbar({ geaendert }: { geaendert: boolean }) {
                 onClick={() => st.setReportOpen(true)}
                 title={gesperrt || 'Flächenaufstellung zum Prüfen, Drucken und als PDF (Strg+P)'}
               >
-                <Symbol name="formular" /> <span className="tb-text">Flächenaufstellung …</span>
+                <Symbol name="drucken" /> <span className="tb-text">Flächenaufstellung …</span>
               </button>
             ),
           },

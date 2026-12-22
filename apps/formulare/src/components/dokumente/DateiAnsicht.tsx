@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { useEffect, useMemo } from 'react';
+import { bestaetigen } from '@core/ui/Rueckfrage';
 import { oeffnePfad } from '../../dateisystem';
 import type { OffeneDatei } from '../../store';
-import { useFormulare } from '../../store';
+import { gespeichertMeldung, useFormulare } from '../../store';
 import { ExcelAnsicht } from './ExcelAnsicht';
 import { PdfAnsicht } from './PdfAnsicht';
 import { WordAnsicht } from './WordAnsicht';
@@ -11,7 +12,7 @@ import { verbinde } from '@core/platform/pfade';
 const ART: Record<OffeneDatei['art'], string> = { pdf: 'PDF', excel: 'Excel', word: 'Word', bild: 'Bild' };
 
 /** „Speichern“ ohne Änderung ist nicht gesperrt, sondern sagt, dass nichts zu tun ist */
-export const schonGespeichert = (datei: OffeneDatei) => useFormulare.getState().setMeldung({ art: 'ok', text: `${datei.name} ist schon gespeichert.` });
+export const schonGespeichert = () => useFormulare.getState().setMeldung(gespeichertMeldung('Gespeichert – keine Änderungen'));
 
 /** „Speichern“ der Werkzeugleiste und Strg+S: die gerade gezeigte Ansicht speichert */
 export function useSpeichernTaste(speichern: () => void, aktiv: boolean) {
@@ -45,6 +46,10 @@ export function DateiKopf({
   werkzeuge?: ReactNode;
 }) {
   const { dateiNeuLaden } = useFormulare.getState();
+  /** Bearbeitungen eines Dokuments kennen kein Rückgängig – deshalb erst fragen */
+  const verwerfen = async () => {
+    if (await bestaetigen(`Änderungen an ‚${datei.name}‘ verwerfen?`, 'Alle ungespeicherten Änderungen dieses Dokuments gehen verloren.', 'Verwerfen', true)) onVerwerfen?.();
+  };
   return (
     <header className="dok-kopf">
       <div className="dok-kopf-text">
@@ -59,7 +64,7 @@ export function DateiKopf({
       <div className="dok-kopf-knoepfe">
         {werkzeuge}
         {bearbeitbar && onVerwerfen && (
-          <button disabled={!geaendert || beschaeftigt} title={geaendert ? 'Alle ungespeicherten Änderungen dieses Dokuments verwerfen' : 'Erst etwas ändern'} onClick={onVerwerfen}>
+          <button disabled={!geaendert || beschaeftigt} title={geaendert ? 'Alle ungespeicherten Änderungen dieses Dokuments verwerfen' : 'Erst etwas ändern'} onClick={() => void verwerfen()}>
             Verwerfen
           </button>
         )}

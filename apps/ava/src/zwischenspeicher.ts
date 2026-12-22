@@ -11,7 +11,7 @@
 import { logger } from '@core/platform/log';
 import { zwischenspeicher, type Zwischenspeicher } from '@core/platform/zwischenstand';
 import type { DateiStand } from './dateien';
-import type { Lv } from './lv/modell';
+import type { Lv, Nachtrag } from './lv/modell';
 
 const log = logger('zwischenspeicher');
 
@@ -24,6 +24,8 @@ export interface Zwischenstand {
   /** Stand der Datei beim Öffnen – weicht er beim Wiederherstellen ab, wurde die Datei seitdem anders gespeichert */
   dateiStand: DateiStand;
   lv: Lv;
+  /** .aslv: Nachträge der Projektdatei, auf denen `lv` aufbaut – was ein Kollege seitdem geändert hat, bleibt beim Wiederherstellen */
+  nachtraegeBasis?: Nachtrag[];
 }
 
 /** Schlüssel je LV-Datei (Groß-/Kleinschreibung wie unter Windows egal) */

@@ -316,7 +316,7 @@ export function gebaeudeklasseAbleiten(p: Project, o: { freistehend?: boolean | 
   const bgfOhneKeller = r.storeys.filter((_, i) => !istKellergeschoss(p.storeys[i])).reduce((s, x) => s + x.bgf.total, 0);
   const groessteGeschossBgf = Math.max(0, ...r.storeys.filter((_, i) => !istKellergeschoss(p.storeys[i])).map((x) => x.bgf.total));
   gruende.push(`${wohnungen} Nutzungseinheit(en) (Wohnungen), BGF ohne Keller ${runde(bgfOhneKeller, 0).toLocaleString('de-DE')} m²`);
-  if (o.landwirtschaft) return { klassen: ['1'], hoehe, gruende: [...gruende, 'land- oder forstwirtschaftlich genutzt (Gebäudeklasse 1 b)'], hinweis };
+  if (o.landwirtschaft) return { klassen: ['1'], hoehe, gruende: [...gruende, 'land- oder forstwirtschaftlich genutzt oder vergleichbare Nutzung (Gebäudeklasse 1 b)'], hinweis };
   let klassen: string[];
   if (hoehe <= 7) {
     if (wohnungen <= 2 && wohnungen > 0 && bgfOhneKeller <= 400) klassen = o.freistehend === true ? ['1'] : o.freistehend === false ? ['2'] : ['1', '2'];

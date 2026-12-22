@@ -524,6 +524,9 @@ oder Auswahlgruppe, wechseln ↑/↓ statt ←/→ (`aria-orientation="vertical"
   kurzen Grund im Menü (`hinweis`).
 - Einzahl und Mehrzahl ausschreiben (`anzahl(3, 'Raum', 'Räume')`), nicht „Raum/Räume“ oder „Datei(en)“. Einheiten in der
   Beschriftung stehen in eckigen Klammern: „Breite [m]“.
+- Maßstab eines Bildes heißt überall „mm/px“, nicht „mm je Pixel“.
+- Anrede: möglichst unpersönlich („Erst Projekt öffnen“, „Datei wählen“), wo eine Anrede nötig ist „Sie“ und „Ihr“ – nie
+  „du“. Das gilt auch für Fehlermeldungen und Rückfragen.
 - Texte sagen, was zu tun ist, nicht was fehlt; was es nur in der Desktop-App gibt, steht als Fußnote darunter.
 - Ordner im Dateimanager zeigen (`ordnerZeigen`): „Ordner öffnen“, Symbol `ordnerOffen` – nicht „Im Explorer öffnen“
   (hängt an Windows). Ist der Gegenstand nicht klar, mit Objekt: „Projektordner öffnen“.
@@ -544,7 +547,9 @@ Gemeinsamer Satz in `ui/Symbol.tsx` (Raster 24, Linie 2, runde Enden, Farbe des 
   `grenze` (Grundstücksgrenze mit Grenzpunkten), `ausrichten` (Unterlage auf einen Punkt schieben).
 - Befehle: `speichern`, `drucken`, `export`, `kopie`, `einfuegen`, `muell`, `rueckgaengig`, `wiederholen`, `plus`,
   `suche`, `stift`, `neuLaden` (neu einlesen), `zahnrad` (einstellen), `stapel` (Duplizieren).
-- Ausgaben, in jeder App gleich: PDF `formular`, Excel `tabelle`, Drucken `drucken`; `export` für „Exportieren“.
+- Ausgaben, in jeder App gleich: PDF `formular`, Excel `tabelle`, Drucken `drucken` (auch der Hauptknopf, der die
+  Druckvorschau öffnet); `export` für „Exportieren“.
+- Entfernen als Symbolknopf in einer Zeile ist `schliessen` (`EntfernenKnopf`); `muell` steht in Menüs und an Knöpfen mit Text.
 - Weitere Befehle: `uebertragen` (Werte in eine andere Stelle übernehmen), `extern` (in einem anderen Programm oder Fenster
   öffnen), `link` (zuordnen), `kette` (Felder verknüpft).
 - Zustand: `haken` (trifft zu), `schliessen` (trifft nicht zu; als Knopf Schließen bzw. Entfernen), `frage` (offen,
@@ -657,7 +662,7 @@ Zurücksetzen, Sonderfunktionen. Feste Namen, in allen Apps gleich:
 - Weitere sprechende Menünamen („Unterlage“, „Einrichtung“, „LV“) nur für eine Gruppe von mindestens drei
   zusammengehörigen Befehlen. Menüknöpfe zum selben Gegenstand zusammenlegen („Neues LV ▾“ und „LV ▾“ → „LV ▾“).
   Keine geteilten Knöpfe (Befehl plus Pfeil in einem): Hauptbefehl als Knopf, Varianten im Menü daneben – etwa
-  „Position“ (mit Symbol `plus`) und „Hinzufügen ▾“ mit Kostenrisiko und Gliederung.
+  „Position hinzufügen“ (mit Symbol `plus`) und „Weitere … ▾“ mit Kostenrisiko und Gliederung.
 - Menüknöpfe tragen Text und Aufklapp-Pfeil (`MenueKnopf`), „Mehr“ nur das Symbol `mehr` (`className="icon"`,
   `pfeil={false}`, `ariaLabel="Mehr"`, `title` „Mehr – weitere Befehle“); Größe siehe „Zielgrößen“.
 - Schaltet ein Menü zwischen Ansichten um (ATLAS: „Einrichtung“ mit Struktur, Vorlagen, Einstellungen), zeigt der
@@ -821,7 +826,8 @@ Werkzeugleiste liegt mit auf der Fläche (gleicher Grund, keine Linie). Baustein
     der Rollleiste breiter als `--spalt` – gewollt, denn die Breite der Rollleiste hängt vom System ab.
 - `ZeichenKarte` (`.zeichen-karte`): Die Zeichenfläche füllt die Karte und bleibt hell (`.canvas`); Bedienhinweis,
   Koordinaten und Maßstab stehen in der Fußzeile der Karte, nicht über dem Plan: aus `fuss` oder, wenn sie tief in der
-  Zeichenkomponente entstehen, über `ZeichenFussInhalt` (Portal in die Fußzeile der umgebenden Karte). Ohne Inhalt
+  Zeichenkomponente entstehen, über `ZeichenFussInhalt` (Portal in die Fußzeile der umgebenden Karte). „?“
+  (`KuerzelKnopf`) steht direkt nach dem Bedienhinweis. Ohne Inhalt
   bleibt die Fußzeile unsichtbar; was über `ZeichenFussInhalt` kommt, bleibt deshalb dauerhaft eingehängt (Koordinaten
   außerhalb des Plans als „–“, nicht ausgehängt), sonst springt die Höhe der Zeichenfläche. Je Fußzeile möglichst nur
   eine Einhängung: mehrere stehen in der Reihenfolge des Einhängens. `als="main"`, wenn die Zeichenfläche der
@@ -896,6 +902,11 @@ Seitenkarte (siehe „Fläche und Karten“).
 `.meldung` (neutral, leicht im Akzent getönt, damit sie sich von Eingabefeldern abhebt) mit `.ok`, `.warnung` oder
 `.fehler` für Meldungen in Dialogen und Seitenleisten; `role="status"`
 für Rückmeldungen, `role="alert"` für Fehler. `.warning` bleibt als Hinweis in Warnfarben.
+
+**Rückmeldung nach „Speichern“:** Nach ausdrücklichem „Speichern“ oder „Speichern unter …“ (Knopf, Menü, Strg+S) meldet
+jede App den Erfolg gleich über `gespeichertMelden()` – ein Hinweis „Gespeichert“ (siehe unten), der den vorigen ersetzt.
+Ein eigener Text nur, wenn das nicht reicht („Gespeichert – keine Änderungen“); keine eigene Meldung in der Leiste. Nicht
+gemeldet werden automatisches Speichern und ein Abbruch. Ein Fehler steht wie bisher als Fehlermeldung mit Grund.
 
 **Hinweis nach einer Aktion** (`zeigeHinweis`, z. B. „Gespeichert unter …“ nach dem direkten Export):
 
@@ -982,7 +993,7 @@ Namen in der Titelleiste (`TitleBar`, Feld `dirty`) bleibt davon unberührt. Der
 „• Projekt – APP“, der Punkt nur bei Änderungen (`useProjektApp`).
 
 Findet die App beim Start einen Zwischenstand, während schon ein anderes Projekt offen ist, verwirft sie ihn nicht still:
-`zwischenstandLaden` übergibt ihn an `abgelehnt`, und `zwischenstandAnbieten` fragt nach. Bis zur Antwort überschreibt die
+`zwischenstandLaden` übergibt ihn an `abgelehnt` (Pflicht), und `zwischenstandAnbieten` fragt nach. Bis zur Antwort überschreibt die
 Automatik ihn nicht. Vor Öffnen und Neu wartet die App mit `zwischenstandAbwarten()`, bis der alte Stand gelesen ist.
 
 Vor einer Aktion, die das Projekt verlässt (Öffnen, Neu, Tab schließen, Beenden, Herauslösen oder Andocken, Neustart für
@@ -1031,10 +1042,11 @@ Baustein erweitert.
 | Tasten, Fenstertitel, Schutz beim Schließen | `useDateiKuerzel`, `useProjektApp` (Schließschutz ist Vorgabe)                               |
 | nichts da                                   | `Leerzustand` (`aufFlaeche` über einer Zeichenfläche, `klein` in Listen)                     |
 | wählbare Zeile in `.list`                   | `ListenEintrag` (`.list-btn`); `mehrfach`, wenn mehrere Zeilen gewählt sein können           |
-| Wahl aus Karten mit Titel und Erklärung     | `Auswahlkarten` (Breite über `--auswahlkarte-min`)                                           |
-| Zeile entfernen                             | `EntfernenKnopf` (Name „… entfernen“, `gesperrt` mit Grund)                                  |
+| Wahl mit Titel und Erklärung                | `Auswahlkarten` (Breite über `--auswahlkarte-min`); `wert` `null`, solange nichts gewählt ist |
+| Zeile entfernen                             | `EntfernenKnopf` (Name „… entfernen“, `gesperrt` mit Grund, `hinweis` zur Folge)             |
+| Rückmeldung nach „Speichern“                | `gespeichertMelden(text?)` (siehe „Meldungen im Inhalt“)                                     |
 | Maßstab in der Fußzeile, Werkzeuggruppe     | `Massstabsleiste`, `.tb-werkzeuge`                                                           |
-| Tastenkürzel der Zeichenfläche              | `KuerzelKnopf` (Knopf, Taste „?“ und Liste)                                                  |
+| Tastenkürzel der Zeichenfläche              | `KuerzelKnopf` (Knopf, Taste „?“ und Liste), in der Fußzeile direkt nach dem Bedienhinweis   |
 | Ordner, Gliederung                          | `Baum`                                                                                       |
 | 3D-Ansicht, Legende                         | `Ansicht3D`, `EinpassenKnopf`, `Legende` (`.canvas-controls`, `.legende`)                    |
 | Ausdruck                                    | `Druckansicht`, `Unterschriften`, dazu `DruckKopf`                                           |

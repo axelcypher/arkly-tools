@@ -100,8 +100,8 @@ export function LvKopfDialog({ onClose }: { onClose: () => void }) {
           <Field label="Ort der Angebotsabgabe" breite="breit">
             <TextField mehrzeilig zeilen={2} value={k.abgabeort ?? ''} onChange={(abgabeort) => p({ abgabeort: abgabeort || undefined })} />
           </Field>
-          <Field label="Umsatzsteuer %">
-            <NumberField digits="frei" value={k.mwst}  onChange={(n) => p({ mwst: n ?? 19 })} />
+          <Field label="Umsatzsteuer [%]">
+            <NumberField digits="frei" value={k.mwst} onChange={(n) => p({ mwst: n ?? 19 })} />
           </Field>
           <Field label="Währung">
             <TextField value={k.waehrung} onChange={(waehrung) => p({ waehrung: waehrung || 'EUR' })} />

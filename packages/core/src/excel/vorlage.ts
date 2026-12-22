@@ -81,14 +81,21 @@ let leseFehler = false;
 const hoerer = new Set<() => void>();
 let beobachtet = false;
 
+/** Nummer des zuletzt begonnenen und des jüngsten übernommenen Lesens: ein älteres, langsameres überholt kein neueres */
+let laeufe = 0;
+let uebernommen = 0;
+
 async function bereichLesen(): Promise<void> {
+  const nr = ++laeufe;
   let roh: unknown;
   try {
     roh = await konfigLesen(BEREICH);
   } catch (e) {
-    leseFehler = true;
+    if (nr > uebernommen) leseFehler = true;
     throw e;
   }
+  if (nr < uebernommen) return;
+  uebernommen = nr;
   leseFehler = false;
   bereich = roh && typeof roh === 'object' && !Array.isArray(roh) ? (roh as Record<string, unknown>) : {};
   hoerer.forEach((f) => f());

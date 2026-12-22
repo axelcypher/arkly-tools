@@ -258,8 +258,8 @@ const ohneKommentare = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|(?<![:\w
 const DIALOG = 'modal-backdrop|report-backdrop|aria-modal|role=\\\\?["\']?(?:alert)?dialog';
 const CODE_REGELN: { regel: Regel; muster: RegExp; nur?: RegExp; wenn?: RegExp }[] = [
   { regel: 'farbenCode', muster: /(['"`])#[0-9a-f]{3,8}\1/gi, nur: /\.tsx$/ },
-  // Kästchen bzw. Optionsfeld als erstes Kind eines Labels mit eigener Klasse (ohne .toggle, .radio-row); ein Label ohne Klasse gestaltet sein Behälter
-  { regel: 'felder', muster: /<label\b(?=[^>]*\bclassName=)(?![^>]*\b(?:toggle|radio-row)\b)[^>]*>\s*<input\s+type="(?:checkbox|radio)"/g, nur: /\.tsx$/ },
+  // Kästchen bzw. Optionsfeld als erstes Kind eines Labels mit eigener Klasse (ohne .toggle); ein Label ohne Klasse gestaltet sein Behälter
+  { regel: 'felder', muster: /<label\b(?=[^>]*\bclassName=)(?![^>]*\btoggle\b)[^>]*>\s*<input\s+type="(?:checkbox|radio)"/g, nur: /\.tsx$/ },
   // Beschriftung .field-label in einem Label mit eigener Klasse
   { regel: 'felder', muster: /<label\b(?=[^>]*\bclassName=)(?![^>]*\b(?:field|toggle|feldraster-\w+)\b)[^>]*>\s*<span className="field-label"/g, nur: /\.tsx$/ },
   { regel: 'speicher', muster: /\b(?:localStorage|indexedDB)\b/g },

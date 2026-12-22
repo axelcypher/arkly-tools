@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { anzahl } from '@core/format';
 import { usePfadWert } from '@core/einstellungen/pfade';
 import { PfadeVerweis } from '@core/ui/Einstellungen';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Flaeche, Karte } from '@core/ui/Karte';
 import { NumberField, TextField } from '@core/ui/fields';
 import type { DxfStil, KatasterPlan, VorlageInfo } from '../kataster/kataster';
@@ -82,9 +83,7 @@ function PlanKarte({ plan, info, erster, letzter }: { plan: KatasterPlan; info: 
         <button className="icon" disabled={letzter} title="Nach unten" aria-label={`${plan.name} nach unten`} onClick={() => void planVerschieben(plan.id, 1)}>
           <Symbol name="nachUnten" />
         </button>
-        <button className="icon" title="Plan entfernen" aria-label={`${plan.name} entfernen`} onClick={() => void entfernen()}>
-          <Symbol name="muell" />
-        </button>
+        <EntfernenKnopf was={plan.name} aktion={() => void entfernen()} />
       </div>
       <div className="feldraster ka-felder">
         {plan.art === 'pdf' && (

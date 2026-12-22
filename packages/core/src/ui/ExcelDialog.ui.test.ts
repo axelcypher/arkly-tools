@@ -11,7 +11,7 @@ vi.mock('./Rueckfrage', async (orig) => ({ ...(await orig<typeof import('./Rueck
 import { strToU8, zipSync } from 'fflate';
 import { ExcelDialog } from './ExcelDialog';
 import { dialogVerhaltenEinrichten } from './dialoge';
-import { vorlagenSpeicher } from '../excel/vorlage';
+import { type Vorlage, vorlagenSpeicher, type VorlagenSpeicher } from '../excel/vorlage';
 import type { VorlagenHinweis } from '../excel/pruefung';
 import { createProject } from '../model';
 import { pickFile, saveBinaryFile } from '../platform/files';
@@ -27,10 +27,11 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function zeigen(onClose = () => {}, update: (fn: unknown) => void = () => {}, pruefeVorlage = vi.fn(async () => [] as VorlagenHinweis[])) {
+function zeigen(onClose = () => {}, update: (fn: unknown) => void = () => {}, pruefeVorlage = vi.fn(async () => [] as VorlagenHinweis[]), speicher = vorlagenSpeicher('vorlage', 'test-vorlage')) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const exportDefault = vi.fn(async () => new Uint8Array([1]));
+  const exportWithTemplate = vi.fn(async () => new Uint8Array([2]));
   act(() => {
     root = createRoot(host);
     root.render(
@@ -38,7 +39,7 @@ function zeigen(onClose = () => {}, update: (fn: unknown) => void = () => {}, pr
         project: createProject('Haus'),
         update,
         onClose,
-        speicher: vorlagenSpeicher('vorlage', 'test-vorlage'),
+        speicher,
         standardText: 'Blatt „Flächen“',
         referenz: (zu: () => void) => createElement('div', { className: 'test-referenz' }, createElement('button', { type: 'button', onClick: zu }, 'Referenz schließen')),
         pruefeVorlage,
@@ -46,12 +47,12 @@ function zeigen(onClose = () => {}, update: (fn: unknown) => void = () => {}, pr
         zusatz: () => 'Test',
         musterName: 'Muster.xlsx',
         exportDefault,
-        exportWithTemplate: vi.fn(async () => new Uint8Array([2])),
+        exportWithTemplate,
         buildSampleTemplate: vi.fn(async () => new Uint8Array([3])),
       }),
     );
   });
-  return { host, exportDefault, pruefeVorlage };
+  return { host, exportDefault, exportWithTemplate, pruefeVorlage };
 }
 
 describe('Excel-Dialog', () => {
@@ -71,8 +72,71 @@ describe('Excel-Dialog', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('Vorlagen-Knöpfe nur bei „Eigene Vorlage“; ohne Vorlage ist „Exportieren“ gesperrt', () => {
+  describe('solange die hinterlegte Vorlage gelesen wird', () => {
+    const vorlage: Vorlage = { name: 'Büro.xlsx', daten: new Uint8Array([9]), datum: '16.11.2026', ausProjekt: false };
+    /** Speicher, dessen Lesen der Test beendet */
+    const langsam = () => {
+      let da: Vorlage | null = null;
+      let melden = () => {};
+      let fertig!: (v: Vorlage | null) => void;
+      let scheitern!: (e: Error) => void;
+      const lesen = new Promise<Vorlage | null>((r, x) => ((fertig = r), (scheitern = x)));
+      const speicher: VorlagenSpeicher = {
+        ...vorlagenSpeicher('vorlage', 'test-vorlage'),
+        aktuelle: () => da,
+        aktuelleLesen: () => lesen,
+        beobachten: (f) => ((melden = f), () => {}),
+      };
+      return { speicher, scheitern, gelesen: (v: Vorlage | null) => ((da = v), melden(), fertig(v)) };
+    };
+    const speichern = (host: HTMLElement) => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Excel speichern')!;
+    const felder = (host: HTMLElement) => [...host.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    const enter = (host: HTMLElement) => act(async () => host.querySelector('form')!.requestSubmit());
+
+    it('ist nichts vorgewählt, und Enter exportiert nicht im Standardlayout; danach gilt die Bürovorlage', async () => {
+      const l = langsam();
+      const { host, exportDefault, exportWithTemplate } = zeigen(undefined, undefined, undefined, l.speicher);
+      expect(felder(host).map((f) => f.checked)).toEqual([false, false]);
+      // per aria-disabled: Der Erstfokus bleibt auf dem Hauptknopf
+      expect(speichern(host).disabled).toBe(false);
+      expect(speichern(host).getAttribute('aria-disabled')).toBe('true');
+      await enter(host);
+      expect(exportDefault).not.toHaveBeenCalled();
+      await act(async () => l.gelesen(vorlage));
+      expect(felder(host).map((f) => f.checked)).toEqual([false, true]);
+      expect(speichern(host).getAttribute('aria-disabled')).toBeNull();
+      await enter(host);
+      expect(exportWithTemplate).toHaveBeenCalledTimes(1);
+      expect(exportDefault).not.toHaveBeenCalled();
+    });
+
+    it('das Standardlayout lässt sich ausdrücklich wählen und bleibt es', async () => {
+      const l = langsam();
+      const { host, exportDefault } = zeigen(undefined, undefined, undefined, l.speicher);
+      act(() => felder(host)[0].click());
+      await enter(host);
+      expect(exportDefault).toHaveBeenCalledTimes(1);
+      await act(async () => l.gelesen(vorlage));
+      expect(felder(host).map((f) => f.checked)).toEqual([true, false]);
+    });
+
+    it('nicht lesbar: Meldung, nichts vorgewählt, das Standardlayout nur nach Wahl', async () => {
+      const l = langsam();
+      const { host, exportDefault } = zeigen(undefined, undefined, undefined, l.speicher);
+      await act(async () => l.scheitern(new Error('gesperrt')));
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('gesperrt');
+      expect(speichern(host).title).toBe('Erst Standardlayout oder eigene Vorlage wählen');
+      await enter(host);
+      expect(exportDefault).not.toHaveBeenCalled();
+      act(() => felder(host)[0].click());
+      await enter(host);
+      expect(exportDefault).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('Vorlagen-Knöpfe nur bei „Eigene Vorlage“; ohne Vorlage ist „Exportieren“ gesperrt', async () => {
     const { host } = zeigen();
+    await act(() => new Promise<void>((r) => setTimeout(r, 10)));
     expect(host.textContent).not.toContain('Muster-Vorlage herunterladen');
     act(() => host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click());
     expect(host.textContent).toContain('Vorlage wählen …');
@@ -140,6 +204,8 @@ describe('Excel-Dialog', () => {
       vi.fn(async () => hinweise),
     );
     expect(host.textContent).toContain('Büro.xlsx');
+    // gespeichert wird erst, wenn die hinterlegte Vorlage frisch gelesen ist
+    await act(() => new Promise<void>((r) => setTimeout(r, 10)));
     await act(async () => host.querySelector('form')!.requestSubmit());
     expect(pruefeVorlage).toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();

@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useEntz } from './store';
 
 /** Desktop: „Speichern unter …“ (Strg+Umschalt+S) und Fotos des Projekts im gemeinsamen Fotoordner */
-const d = vi.hoisted(() => ({ speichern: [] as { pfad: string | null; defaultName: string }[], fotoordner: [] as string[] }));
+const d = vi.hoisted(() => ({
+  speichern: [] as { pfad: string | null; defaultName: string }[],
+  fotoordner: [] as string[],
+  onFoto: (_root: string, _pfad: string): void => undefined,
+  geoeffnet: [] as unknown[],
+}));
 vi.mock('@core/platform/files', async (original) => ({
   ...(await original<typeof import('@core/platform/files')>()),
   isTauri: () => true,
@@ -22,7 +27,12 @@ vi.mock('@core/ui/ProjektWahl', async (original) => ({
       'Projekt',
     ),
 }));
-vi.mock('./components/FotoWahl', () => ({ FotoWahl: ({ fotoordner }: { fotoordner: string }) => (d.fotoordner.push(fotoordner), null) }));
+type FotoWahlProps = { fotoordner: string; onFoto: (root: string, pfad: string) => void };
+vi.mock('./components/FotoWahl', () => ({ FotoWahl: (p: FotoWahlProps) => (d.fotoordner.push(p.fotoordner), (d.onFoto = p.onFoto), null) }));
+vi.mock('./projekt', async (original) => ({
+  ...(await original<typeof import('./projekt')>()),
+  fotoImProjektOeffnen: async (_fs: unknown, root: string, pfad: string, projekt?: string | null) => void d.geoeffnet.push([root, pfad, projekt]),
+}));
 vi.mock('@core/einstellungen/pfade', async (original) => ({
   ...(await original<typeof import('@core/einstellungen/pfade')>()),
   usePfadWert: (id: string) => (id === 'ablage.fotoordner' ? 'Doku/Fotos' : ''),
@@ -49,6 +59,19 @@ afterEach(() => {
 const taste = (key: string, o: KeyboardEventInit = {}) => act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true, ...o })));
 
 describe('RECTIO auf dem Desktop', () => {
+  it('Projektwahl lässt das offene Dokument unberührt; erst das Foto bringt sein Projekt mit, eines von außerhalb nicht (R4)', () => {
+    const host = render();
+    act(() => host.querySelector<HTMLButtonElement>('.test-projekt')!.click());
+    expect(useEntz.getState().projekt).toBeNull();
+    act(() => d.onFoto('/p/2026-001/Doku/Fotos', 'Nord.jpg'));
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim().startsWith('Projekt wählen'))!.click());
+    act(() => d.onFoto('/kamera', 'IMG.jpg'));
+    expect(d.geoeffnet).toEqual([
+      ['/p/2026-001/Doku/Fotos', 'Nord.jpg', '2026-001 · Haus A'],
+      ['/kamera', 'IMG.jpg', null],
+    ]);
+  });
+
   it('Strg+S schreibt in die geöffnete Datei, Strg+Umschalt+S mit Dialog; „Speichern unter …“ steht im Datei-Menü; Fotos aus dem gemeinsamen Fotoordner', async () => {
     const host = render();
     const menue = () => {

@@ -11,6 +11,7 @@
  */
 
 import { dateiname } from '@core/platform/pfade';
+import { umsatzsteuerVorgabe } from '@core/platform/konfig';
 import type { ProjectMeta } from '@core/model';
 import { xlsxAendern } from '@core/dokumente/xlsx';
 import type { AvaProjekt, RechnungsDatensatz } from '../avaDaten';
@@ -166,7 +167,7 @@ export async function rechnungErfassen(k: Kontext, kkPfad: string | null, er: Er
     ...(er.rechnungsdatum ? { rechnungsdatum: er.rechnungsdatum } : {}),
     ...(er.eingang ? { eingang: er.eingang } : {}),
     ...(er.freigabe ? { freigabe: er.freigabe } : {}),
-    ...(er.pruefung ? { pruefung: er.pruefung } : {}),
+    ...(er.pruefung ? { pruefung: er.pruefung } : { mwstProzent: umsatzsteuerVorgabe() }),
     betrag,
     status: 'erfasst',
     erfasst: jetzt.toISOString(),
@@ -190,11 +191,13 @@ export function deckblattDaten(k: Kontext, d: RechnungsDatensatz): DeckblattDate
   const m = k.meta;
   const bauherr = [`${m.bauherr.vorname ?? ''} ${m.bauherr.name}`.trim(), m.bauherr.adresse.strasse, `${m.bauherr.adresse.plz} ${m.bauherr.adresse.ort}`.trim()].filter(Boolean).join('\n');
   const adresse = [m.adresse.strasse, `${m.adresse.plz} ${m.adresse.ort}`.trim()].filter(Boolean).join(', ');
+  // der Satz vom Erfassen; der frühere eigene der Rechnungsprüfung gilt nur für Datensätze ohne diese Angabe
+  const mwstProzent = d.mwstProzent ?? k.e.pruefung.mwstProzent;
   const pruefung: Pruefung = d.pruefung ?? {
     forderungNetto: null,
-    freigabeNetto: d.betrag / (1 + k.e.pruefung.mwstProzent / 100),
+    freigabeNetto: d.betrag / (1 + mwstProzent / 100),
     nachlassProzent: 0,
-    mwstProzent: k.e.pruefung.mwstProzent,
+    mwstProzent,
     umlageProzent: 0,
     einbehaltProzent: 0,
     skontoProzent: 0,

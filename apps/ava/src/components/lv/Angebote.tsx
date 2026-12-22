@@ -169,7 +169,7 @@ export function Angebote() {
                 <th>Bieter</th>
                 <th>Angebot vom</th>
                 <th className="num">Summe netto</th>
-                <th className="num">Nachlass %</th>
+                <th className="num">Nachlass [%]</th>
                 <th className="num">nach Nachlass</th>
                 <th className="num">brutto</th>
                 <th className="num">Abstand</th>
@@ -201,7 +201,7 @@ export function Angebote() {
                       {lv.auftrag?.bieterId === x.id && <span className="marke ok ava-nach-text">Auftrag</span>}
                       {r?.unvollstaendig && (
                         <span className="marke warnung ava-nach-text" title="Angebot ohne alle geforderten Preise – Ausschluss prüfen (§ 16a Abs. 2 VOB/A); steht hinter den vollständigen Angeboten">
-                          unvollständig ({r.ohnePreis} fehlende Preise)
+                          unvollständig ({anzahl(r.ohnePreis, 'fehlender Preis', 'fehlende Preise')})
                         </span>
                       )}
                     </td>

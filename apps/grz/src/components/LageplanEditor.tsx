@@ -1155,11 +1155,14 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
           </Leerzustand>
         )}
       </div>
-      {/* Fußzeile der Karte, dauerhaft eingehängt: Bedienhinweis bzw. laufende Maße, rechts Bedeutung der Grenzlinie, Maßstab und Kürzel */}
+      {/* Fußzeile der Karte, dauerhaft eingehängt: Bedienhinweis bzw. laufende Maße, direkt danach „?“ (alle Kürzel), rechts Bedeutung der Grenzlinie und Maßstab */}
       <ZeichenFussInhalt>
-        <span className="grow-text lp-hint" title={hinweis}>
-          {hinweis}
-        </span>
+        <div className="lp-hinweis-zeile">
+          <span className="grow-text lp-hint" title={hinweis}>
+            {hinweis}
+          </span>
+          <KuerzelKnopf kuerzel={KUERZEL} titel="Tastenkürzel des Lageplans" />
+        </div>
         {masstext && <span className="num lp-mass">{masstext}</span>}
         {n.grundstueckPolygone.length > 0 && (
           <span className="kuerzen lp-legende" title={n.grenzeGezeichnet ? undefined : 'Keine Grundstücksgrenze gezeichnet – Werkzeug „Grenze“'}>
@@ -1167,7 +1170,6 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
           </span>
         )}
         <Massstabsleiste laenge={ml} breite={ml / k} />
-        <KuerzelKnopf kuerzel={KUERZEL} titel="Tastenkürzel des Lageplans" />
       </ZeichenFussInhalt>
     </div>
   );

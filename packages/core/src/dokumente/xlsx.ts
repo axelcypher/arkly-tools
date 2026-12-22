@@ -118,7 +118,9 @@ export function formatieren(wert: number, format: string, datum1904 = false): st
     const hatZeit = /h/i.test(f);
     return [hatDatum ? datum : '', hatZeit ? zeit : ''].filter(Boolean).join(' ') || datum;
   }
-  if (/%/.test(f)) return `${zahlDE(wert * 100, (/0\.(0+)/.exec(f)?.[1].length ?? 0))} %`;
+  // wörtliches "%" (Zahl ist schon in Prozent) rechnet Excel nicht um
+  if (/^General\s*"%"$/i.test(f)) return `${zahlDE(wert)} %`;
+  if (/%/.test(f.replace(/"[^"]*"|\\./g, ''))) return `${zahlDE(wert * 100, (/0\.(0+)/.exec(f)?.[1].length ?? 0))} %`;
   const nach = /0\.(0+)/.exec(f)?.[1].length;
   if (/#,##0|0,0/.test(f)) return wert.toLocaleString('de-DE', { minimumFractionDigits: nach ?? 0, maximumFractionDigits: nach ?? 0 });
   if (nach !== undefined || /^0+$/.test(f)) return zahlDE(wert, nach ?? 0);

@@ -10,6 +10,7 @@ import { eingabeAbschliessen } from '@core/platform/eingabe';
 import { logger } from '@core/platform/log';
 import type { ProjektordnerZugriff } from '@core/platform/projektordner';
 import { projektdateiFinden, projektdateiKopf, tauriProjektordner } from '@core/platform/projektordner';
+import { gespeichertMelden } from '@core/ui/gespeichertMelden';
 import { useEntwurf } from '@core/ui/entwurf';
 import { aenderungenSpeichern, bestaetigen, frageText, meldung } from '@core/ui/Rueckfrage';
 import { gewerkZweistellig } from './abrechnung/gewerk';
@@ -17,8 +18,9 @@ import { gaebWaehlen, phasenName } from './components/lv/Gaeb';
 import { vollerPfad } from './dateien';
 import { ASLV_NICHT_GESPEICHERT, aslvVerluste } from './format/aslv';
 import { leeresLv } from './lv/modell';
+import { NachtragKonflikt } from './lv/vertrag';
 import type { LvDatei, LvFormat } from './projekt';
-import { gewerkOrdner, lvGeaendert, useAva, type GewerkTab } from './store';
+import { gewerkOrdner, lvGeaendert, lvSpeichernAbwarten, useAva, type GewerkTab } from './store';
 
 const log = logger('lv');
 
@@ -55,8 +57,14 @@ export async function lvSpeichernMitMeldung(): Promise<boolean> {
       return false;
   }
   try {
-    return await useAva.getState().lvSpeichern();
+    const ok = await useAva.getState().lvSpeichern();
+    if (ok) gespeichertMelden();
+    return ok;
   } catch (e) {
+    if (e instanceof NachtragKonflikt) {
+      await meldung('Nachträge inzwischen geändert', e.message);
+      return false;
+    }
     log.error('LV speichern fehlgeschlagen', e);
     await meldung('Speichern fehlgeschlagen', 'Das LV ließ sich nicht speichern. Die Änderungen bleiben in der App erhalten.', e);
     return false;
@@ -66,6 +74,8 @@ export async function lvSpeichernMitMeldung(): Promise<boolean> {
 /** ungespeicherte Änderungen am LV vorher speichern, verwerfen oder abbrechen */
 export async function lvWeiter(): Promise<boolean> {
   eingabeAbschliessen();
+  // läuft gerade ein Speichern, entscheidet erst sein Ergebnis, ob noch etwas ungespeichert ist
+  await lvSpeichernAbwarten();
   const { lv } = useAva.getState();
   if (!lvGeaendert(lv)) return true;
   return aenderungenSpeichern(lv!.datei.name, () => lvSpeichernMitMeldung(), LV_UNGESPEICHERT);

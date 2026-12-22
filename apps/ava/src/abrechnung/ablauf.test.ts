@@ -10,7 +10,7 @@ import { SpeicherDateien } from '../dateien';
 import { VORGABE } from '../einstellungen';
 import { projektLesen } from '../projekt';
 import type { Kontext } from './ablauf';
-import { datensatzNachtragen, kkLaden, mailEntwurf, rechnungErfassen, scanAblegen, TeilweiseErfasst } from './ablauf';
+import { datensatzNachtragen, deckblattDaten, kkLaden, mailEntwurf, rechnungErfassen, scanAblegen, TeilweiseErfasst } from './ablauf';
 import { neuePruefung, VORGABE_PRUEFUNG } from './pruefung';
 
 const P = '/server/Projekte/P99 Musterhaus';
@@ -78,6 +78,17 @@ describe('Rechnungsprüfung von der Erfassung bis zur Mail', () => {
     expect(eml).toContain('To: erika@example.org');
     expect(eml).toContain('Content-Disposition: attachment;');
     expect(ava.rechnungen[0].status).toBe('versendet');
+  });
+});
+
+describe('Deckblatt einer Rechnung ohne Korrektur', () => {
+  const erfassung = { gewerk: 'G8', firma: 'Fenster Muster', art: 'AB', lfd: 2, rechnungsdatum: '2026-11-24', betrag: 1160 };
+
+  it('ältere Datensätze ohne Satz: der frühere eigene Wert der Rechnungsprüfung', async () => {
+    const { k } = await aufbau();
+    const { datensatz } = await rechnungErfassen(k, null, erfassung);
+    const { mwstProzent: _alt, ...ohne } = datensatz;
+    expect(deckblattDaten({ ...k, e: { ...k.e, pruefung: { ...k.e.pruefung, mwstProzent: 7 } } }, ohne).pruefung.mwstProzent).toBe(7);
   });
 });
 

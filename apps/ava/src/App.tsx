@@ -165,13 +165,14 @@ export function App() {
           nurOrdner
           offeneDatei={projekt ? verbinde(projekt.ordner, projekt.oap) : null}
           onGewaehlt={async (g) => {
-            if (!(await lvWeiter())) return;
+            if (!(await lvWeiter())) return false;
             try {
               await useAva.getState().projektOeffnen({ ordner: g.ordner, oap: relativ(g.ordner, g.datei) ?? dateiname(g.datei), name: g.project.name, meta: g.project.meta });
               setProjekteOffen(false);
             } catch (e) {
               log.error('Projekt nicht lesbar', e);
               await meldung('Projekt ließ sich nicht öffnen', 'Der Projektordner ließ sich nicht lesen.', e);
+              return false;
             }
           }}
           onSchliessen={() => setProjekteOffen(false)}

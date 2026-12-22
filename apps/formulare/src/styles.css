@@ -758,9 +758,6 @@ button.icon.fo-gl-auf {
 }
 .pk-abschnitt h3 {
   margin: 0 0 var(--s2);
-  font-size: var(--fs-s);
-  font-weight: 600;
-  color: var(--muted);
 }
 .pk-abschnitt-knopf {
   background: none;
@@ -1031,8 +1028,9 @@ button.icon.fo-gl-auf {
   outline: 1px solid var(--accent);
 }
 
-/* Text und Kreuze eintragen */
+/* Text und Kreuze eintragen; trägt `papier-hell` (Farben des Blatts auch für die vorgemerkten Texte), den Grund die Seite */
 .pdf-seite-rahmen {
+  background: transparent;
   position: relative;
   flex-shrink: 0;
 }
@@ -2351,10 +2349,12 @@ button.icon.fo-gl-auf {
   width: 100%;
   resize: vertical;
 }
+.pu-zeile.entfaellt {
+  border-left-style: dashed;
+}
 .pu-zeile.entfaellt,
 .pu-zeile.entfaellt * {
   color: var(--muted);
-  border-left-style: dashed;
 }
 .pu-bedingung {
   color: var(--bed-text);
@@ -3355,7 +3355,6 @@ button.icon.fo-gl-auf {
 }
 .pu-abschnitt-kopf h3 {
   margin: 0;
-  font-size: var(--fs-l);
 }
 .pu-abschnitt-kopf > .small {
   margin-left: auto;
@@ -3591,7 +3590,6 @@ button.icon.fo-gl-auf {
 }
 .es-titelzeile h3 {
   margin: 0;
-  font-size: var(--fs-l);
 }
 .es-rollen {
   display: flex;

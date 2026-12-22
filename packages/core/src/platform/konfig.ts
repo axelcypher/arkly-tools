@@ -265,7 +265,8 @@ let aenderungGebunden = false;
 const beobachteterStand = new Map<string, string | null>();
 /**
  * Bereiche, deren letztes Lesen gescheitert ist (Datei kurz gesperrt, Netz weg): Ihre Leser stehen noch auf den Vorgaben,
- * einen Stand zum Vergleichen gibt es nicht – beim Zurückkehren neu lesen und den Beobachtern melden.
+ * einen Stand zum Vergleichen gibt es nicht. Das nächste gelungene Lesen (spätestens beim Zurückkehren) meldet es ihnen;
+ * nur in diesem Fenster – die anderen hatten den Lesefehler nicht.
  */
 const gescheitert = new Set<string>();
 
@@ -295,13 +296,11 @@ async function nachlesen(): Promise<void> {
   // im Notbetrieb gilt die Kopie; ist das Laufwerk wieder da, wird ohnehin alles neu gelesen
   if (o?.notbetrieb) return;
   const geaendert: string[] = [];
-  const wiederLesbar: string[] = [];
   for (const [b, f] of bereichBeobachter) {
     if (!f.size || !(beobachteterStand.has(b) || gescheitert.has(b))) continue;
     try {
       if (gescheitert.has(b)) {
         await konfigLesen(b);
-        wiederLesbar.push(b);
         continue;
       }
       const neu = o ? ((await lesenMitOrt(o, b, {}))?.b64 ?? null) : browserText(b, {});
@@ -312,8 +311,6 @@ async function nachlesen(): Promise<void> {
     }
   }
   if (geaendert.length) konfigGeaendertMelden(geaendert);
-  // nur hier: Die anderen Fenster hatten den Lesefehler nicht
-  if (wiederLesbar.length) bereicheMelden(wiederLesbar);
 }
 const beimZurueckkehren = () => {
   if (document.visibilityState === 'hidden') return;
@@ -458,7 +455,8 @@ export interface KonfigOptionen {
 /** Rohtext gelesen bzw. geschrieben: Stand für das Nachlesen und für `bueroName` & Co. (immer derselbe Inhalt) */
 function standMerken(bereich: string, optionen: KonfigOptionen, text: string | null, wert: unknown) {
   if (optionen.lokal && !LOKALE_BEREICHE.includes(bereich)) return;
-  gescheitert.delete(bereich);
+  // wer noch auf dem Lesefehler steht, liest jetzt neu – gleich, welcher Aufrufer den Bereich wieder lesen konnte
+  if (gescheitert.delete(bereich)) queueMicrotask(() => bereicheMelden([bereich]));
   if (!beobachteterStand.has(bereich)) beobachteterStand.set(bereich, text);
   if (bereich === ALLGEMEIN) allgemeinRoh = wert;
   else if (bereich === BENUTZER) benutzerRoh = wert;

@@ -18,7 +18,8 @@ import { vollerPfad } from '../../dateien';
 import { useAva } from '../../store';
 import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
 import { datumDE } from '../../anzeige';
-import { listenTaste } from '../tastatur';
+import { ListenEintrag } from '@core/ui/ListenEintrag';
+import { listenTasten } from '../tastatur';
 import { berichtAblegenMitHinweis, berichtKopf, pdfZeigen, speichern, verfasserNeu } from './gemeinsam';
 
 /** Bautagebuch: ein Tagesbericht je Tag mit Wetter, Firmen, Leistungen, Behinderungen, Anordnungen, Fotos */
@@ -66,29 +67,11 @@ export function Bautagebuch() {
           }
         >
           {!liste.length && <Leerzustand klein>Noch keine Tagesberichte.</Leerzustand>}
-          <ul className="list ava-liste-zweizeilig" role="listbox" aria-label="Tagesberichte" hidden={!liste.length}>
+          <ul className="list" aria-label="Tagesberichte" hidden={!liste.length} onKeyDown={listenTasten}>
             {liste.map((x) => (
-              <li
-                key={x.id}
-                role="option"
-                aria-selected={x.id === t?.id}
-                tabIndex={x.id === (t?.id ?? liste[0]?.id) ? 0 : -1}
-                className={x.id === t?.id ? 'active' : ''}
-                onClick={() => setId(x.id)}
-                onKeyDown={(e) =>
-                  listenTaste(
-                    e,
-                    liste,
-                    liste.findIndex((y) => y.id === t?.id),
-                    (y) => setId(y.id),
-                  )
-                }
-              >
-                <div>
-                  <strong>{datumDE(x.datum)}</strong> {x.nr ? <span className="muted">Nr. {x.nr}</span> : null}
-                </div>
-                <span className="muted small-text">{[x.wetter, anzahl(x.firmen.length, 'Firma', 'Firmen')].filter(Boolean).join(' · ')}</span>
-              </li>
+              <ListenEintrag key={x.id} aktiv={x.id === t?.id} onWahl={() => setId(x.id)} zusatz={[x.wetter, anzahl(x.firmen.length, 'Firma', 'Firmen')].filter(Boolean).join(' · ')}>
+                <strong>{datumDE(x.datum)}</strong> {x.nr ? <span className="muted">Nr. {x.nr}</span> : null}
+              </ListenEintrag>
             ))}
           </ul>
         </Karte>
@@ -177,7 +160,7 @@ function Bericht({ t, neu }: { t: Tagesbericht; neu: boolean }) {
           <div className="ava-reihe">
             <TextField value={t.wetter ?? ''} onChange={(w) => setze({ wetter: w })} />
             <button className="small" onClick={() => void wetter()} title="Wetter am Ort des Vorhabens für diesen Tag abrufen (Open-Meteo, nur Koordinaten und Datum werden gesendet)">
-              abrufen
+              Wetter abrufen
             </button>
           </div>
         </Field>

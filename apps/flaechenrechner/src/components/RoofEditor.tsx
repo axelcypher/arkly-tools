@@ -10,6 +10,7 @@ import type { Dach, DachTyp, Point3 } from '@core/roof';
 import { DACH_TYPEN, defaultDach, roofFrame, roofStats, solidFaces } from '@core/roof';
 import { meshRoofStats } from '@core/roofMesh';
 import { dachAusModell } from '@core/roofFit';
+import { useEditor } from '../store/store';
 import { Field, NumberField } from '@core/ui/fields';
 import { HilfeKnopf } from '@core/ui/Nachschlagewerk';
 
@@ -62,6 +63,12 @@ export function RoofEditor({
       } catch {
         // ohne Wände: Gaubenmaße aus dem Gaubendach
       }
+    }
+    // während des Lesens weitergearbeitet: Umriss und Höhen von vorher passen nicht mehr
+    const jetzt = useEditor.getState().project;
+    if (jetzt.storeys !== project.storeys || jetzt.dachModell !== project.dachModell) {
+      setErkennung('Nicht übernommen: Das Gebäude wurde inzwischen geändert – bitte erneut erkennen.');
+      return;
     }
     const e = dachAusModell(project.dachModell, shape.points, r.floorZ, waende);
     if (e.dach) {
@@ -322,8 +329,8 @@ function GaubenEditor({ dach, points, onChange }: { dach: Dach; points: OutlineS
         );
       })}
       <div className="button-row">
-        <button className="small" onClick={() => onChange([...gauben, defaultGaube(dach, fr)])} title="Gaube hinzufügen">
-          <Symbol name="plus" /> Gaube
+        <button className="small" onClick={() => onChange([...gauben, defaultGaube(dach, fr)])}>
+          <Symbol name="plus" /> Gaube hinzufügen
         </button>
       </div>
     </div>

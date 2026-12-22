@@ -19,7 +19,8 @@ import { vollerPfad } from '../../dateien';
 import { gewerkOrdner, useAva, schreibend } from '../../store';
 import { PdfVorschau } from '../PdfVorschau';
 import { RechnungPruefen } from './RechnungPruefen';
-import { listenTaste } from '../tastatur';
+import { ListenEintrag } from '@core/ui/ListenEintrag';
+import { listenTasten } from '../tastatur';
 
 
 /**
@@ -87,6 +88,7 @@ export function Eingang() {
 
   const scan = gewaehlt ?? scans?.[0]?.pfad ?? null;
   const k = useAva.getState().kontext()!;
+  const scanOeffnen = (name: string) => void fs.oeffnen(vollerPfad(ordner, name)).catch((x) => meldung('Scan ließ sich nicht öffnen', name, x));
 
   /** neuen Stand der Projektdatei übernehmen, wenn noch dasselbe Projekt offen ist */
   const avaSetzen = (ava: AvaProjekt) => useAva.setState((s) => (s.projekt?.ordner === projekt.ordner ? { projekt: { ...s.projekt, ava } } : {}));
@@ -189,28 +191,34 @@ export function Eingang() {
           </div>
           {fehler && <div className="meldung fehler" role="alert">{fehler}</div>}
           {scans && !scans.length && <Leerzustand klein>Keine Scans im Scanordner.</Leerzustand>}
-          <ul className="list" role="listbox" aria-label="Scans" hidden={!scans?.length}>
-            {scans?.map((s, i) => (
-              <li
+          <ul className="list" aria-label="Scans" hidden={!scans?.length} onKeyDown={listenTasten}>
+            {scans?.map((s) => (
+              <ListenEintrag
                 key={s.pfad}
-                role="option"
-                tabIndex={0}
-                aria-selected={s.pfad === scan}
-                className={s.pfad === scan ? 'active' : ''}
-                onClick={() => setGewaehlt(s.pfad)}
-                onKeyDown={(x) => listenTaste(x, scans, i, (y) => setGewaehlt(y.pfad))}
-                title="Doppelklick öffnet den Scan"
-                onDoubleClick={() => void fs.oeffnen(vollerPfad(ordner, s.pfad))}>
-                <div>{s.pfad}</div>
-                <span className="muted small-text">
-                  {s.geaendert ? datumZeit(s.geaendert) : ''} · {dateigroesse(s.groesse)}
-                </span>
-              </li>
+                aktiv={s.pfad === scan}
+                onWahl={() => setGewaehlt(s.pfad)}
+                onDoppelklick={() => scanOeffnen(s.pfad)}
+                title={`${s.pfad} – Doppelklick öffnet den Scan`}
+                zusatz={[s.geaendert ? datumZeit(s.geaendert) : '', dateigroesse(s.groesse)].filter(Boolean).join(' · ')}
+              >
+                {s.pfad}
+              </ListenEintrag>
             ))}
           </ul>
         </Karte>
       </BreitenLeiste>
-      <Karte als="main" titel="Vorschau" vorschau>
+      <Karte
+        als="main"
+        titel="Vorschau"
+        vorschau
+        aktionen={
+          scan ? (
+            <button className="small" onClick={() => scanOeffnen(scan)} title="Scan mit dem Standardprogramm öffnen">
+              Öffnen
+            </button>
+          ) : undefined
+        }
+      >
         {scan ? <PdfVorschau daten={vorschau} name={scan} laedt={vorschauLaedt} /> : <Leerzustand>Links einen Scan wählen.</Leerzustand>}
       </Karte>
       <BreitenLeiste schluessel="ava:breite:zuordnen" vorgabe={340} seite="rechts" titel="Breite der Zuordnung">
@@ -226,24 +234,11 @@ export function Eingang() {
           </div>
           <h3>Erfasst, noch ohne Scan</h3>
           {!offene.length && <Leerzustand klein>Keine – erst „Neue Rechnung prüfen“.</Leerzustand>}
-          <ul className="list" role="listbox" aria-label="Erfasste Rechnungen ohne Scan" hidden={!offene.length}>
-            {offene.map((r, i) => (
-              <li
-                key={r.id}
-                role="option"
-                tabIndex={0}
-                aria-selected={r.id === d?.id}
-                className={r.id === d?.id ? 'active' : ''}
-                onClick={() => setDatensatz(r.id)}
-                onKeyDown={(x) => listenTaste(x, offene, i, (y) => setDatensatz(y.id))}
-              >
-                <div>
-                  <strong>Nr. {String(r.nr)}</strong> {gewerkZweistellig(r.gewerk)} {r.firma} {r.art} {r.lfd ?? ''}
-                </div>
-                <span className="muted small-text">
-                  {datumDE(r.rechnungsdatum)} · {euro(r.betrag)}
-                </span>
-              </li>
+          <ul className="list" aria-label="Erfasste Rechnungen ohne Scan" hidden={!offene.length} onKeyDown={listenTasten}>
+            {offene.map((r) => (
+              <ListenEintrag key={r.id} aktiv={r.id === d?.id} onWahl={() => setDatensatz(r.id)} zusatz={`${datumDE(r.rechnungsdatum)} · ${euro(r.betrag)}`}>
+                <strong>Nr. {String(r.nr)}</strong> {gewerkZweistellig(r.gewerk)} {r.firma} {r.art} {r.lfd ?? ''}
+              </ListenEintrag>
             ))}
           </ul>
           {(!d || !scan) && offene.length > 0 && (

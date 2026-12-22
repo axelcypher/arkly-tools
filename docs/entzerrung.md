@@ -14,7 +14,7 @@ entzerrte Ebene als Zeichenfläche mit Bedienhinweis und Koordinaten in der Fuß
 („Referenz“ und „Objektiv“ bzw. „Messen“ und „Bild“). Ohne Foto steht dort der Einstieg mit den vier Schritten und den
 Knöpfen „Projekt wählen …“ (Desktop), „Datei öffnen …“ und „Fotos hinzufügen …“.
 
-1. **Foto hinzufügen**: über „Foto …“ (Plus-Symbol) im Kopf der Karte „Fotos“ bzw. „Datei › Fotos hinzufügen …“ (auch mehrere auf einmal; danach ist das erste gewählt, nicht lesbare
+1. **Foto hinzufügen**: über „Fotos hinzufügen …“ im Kopf der Karte „Fotos“ bzw. „Datei › Fotos hinzufügen …“ (auch mehrere auf einmal; danach ist das erste gewählt, nicht lesbare
    Dateien nennt eine gemeinsame Meldung), den Knopf im Einstieg oder per Ziehen ins
    Fenster (JPEG, PNG, WebP). Die Ausrichtung vom
    Handy (Hochformat) wird übernommen. HEIC-Fotos vom iPhone lassen sich nicht lesen; dann am iPhone unter
@@ -59,10 +59,10 @@ Knöpfen „Projekt wählen …“ (Desktop), „Datei öffnen …“ und „Fot
    Ebene mit gültiger Referenz; beim Wechsel zu einer anderen springt ein Messwerkzeug auf „Auswahl“ zurück.
 5. **Exportieren**: als PNG (Maßstab 1:1 in den Bilddaten) oder JPEG, die Auflösung immer im Dateinamen, z. B.
    „2,5mm-px“. Im JPEG steht der Maßstab nur, wenn er sich genau als ganze Pixel je cm oder je Zoll eintragen
-   lässt (z. B. 1, 2, 2,5 oder 5 mm je Pixel); sonst nur im Dateinamen, damit kein CAD-Programm einen gerundeten,
+   lässt (z. B. 1, 2, 2,5 oder 5 mm/px); sonst nur im Dateinamen, damit kein CAD-Programm einen gerundeten,
    falschen Maßstab übernimmt. Eingezeichnete Messungen tragen die Legende „Maße in m“.
-   Oder als **PDF im Maßstab** (A4 bis A0 oder passend zum Bild) mit Plankopf: Projekt (Nummer und Vorhaben aus
-   der Projektwahl), Foto und Ebene, „M 1:N – nur bei Druck in tatsächlicher Größe (100 %)“, „Maße in m“, Datum,
+   Oder als **PDF im Maßstab** (A4 bis A0 oder passend zum Bild) mit Plankopf: Projekt (Nummer und Vorhaben; nur,
+   wenn das Foto unter „Fotos des Projekts …“ aus dem Ordner dieses Projekts geöffnet wurde – der Dialog nennt es), Foto und Ebene, „M 1:N – nur bei Druck in tatsächlicher Größe (100 %)“, „Maße in m“, Datum,
    Verfahren, Bildauflösung, Größe eines Fotopixels in der Bezugsfläche, größte Abweichung der Bezugsmaße und
    der Hinweis, maßgebliche Maße am Bau zu prüfen; rechts die Maßstabsleiste. Mit „Ausschnitt ziehen“ wird nur
    ein Teil exportiert; Messungen enden dann am Bildrand, Beschriftungen außerhalb entfallen. Mehrere Ebenen ergeben keine zusammenhängende Ansicht oder Abwicklung; jede Ebene wird
@@ -135,7 +135,9 @@ der Breite ziehen (Doppelklick: Vorgabe), die linke über „Ansicht › Fotos u
 
 Beim Schließen fragt die App nach, solange ungespeicherte Änderungen bestehen. „Datei › Öffnen …“ merkt sich auf dem
 Desktop den Pfad: „Speichern“ schreibt danach ohne Rückfrage in dieselbe Datei. Ändert man während des
-Speicherns weiter, bleibt das Projekt als ungespeichert markiert.
+Speicherns weiter, bleibt das Projekt als ungespeichert markiert; ein zweites „Speichern“ wartet auf das erste und
+schreibt dann den aktuellen Stand. „Neu“ und „Öffnen“ fragen erneut, wenn während des Speicherns aus der Rückfrage noch
+etwas dazukam. Nach „Speichern“ erscheint der Hinweis „Gespeichert“.
 
 Wurde die geöffnete `.entz` inzwischen außerhalb von RECTIO geändert oder angelegt (z. B. von einem anderen Rechner
 im Büro), überschreibt „Speichern“ sie nicht. Es erscheint die Meldung „Datei wurde inzwischen geändert“. Die

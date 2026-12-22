@@ -35,7 +35,8 @@ und Regionalfaktor.
   NUMIO 0.4.0). Wird während „IFC aktualisieren …“ weitergearbeitet oder ein anderes Projekt geöffnet,
   verwirft NUMIO das Ergebnis des Imports mit einer Meldung, statt die Eingaben zu überschreiben.
   „Speichern“ (Strg+S) schreibt in die geöffnete Datei, „Speichern unter …“ (Menü „Datei“,
-  Strg+Umschalt+S) fragt nach einem neuen Namen.
+  Strg+Umschalt+S) fragt nach einem neuen Namen. Läuft noch ein Speichern, warten weiteres Speichern, „Verwerfen“, „Neu“
+  und „Öffnen“ darauf; was währenddessen geändert wurde, gilt weiter als ungespeichert und wird nachgefragt.
 - **IFC aktualisieren …** (Menü „Datei“): ein neuer Export desselben Modells wird über die IFC-GlobalIds in das bestehende Projekt
   eingelesen; Positionen, Kennwerte und von Hand geänderte Werte bleiben erhalten, die Mengen rechnen sich neu.
 - **Werkzeugleiste:** links das Menü **Datei** (Neu (Strg+N), Öffnen … (Strg+O), Speichern unter … (Strg+Umschalt+S, nur
@@ -175,7 +176,7 @@ Jede Position gehört zu einer Kostengruppe (dreistellig, 1. bis 3. Ebene) und h
 - **pauschal** – ein Betrag
 - **% von KG** – Prozentsatz auf die Summe anderer Kostengruppen (z. B. Baunebenkosten auf KG 300 + 400)
 
-**Position** (hinzufügen) legt eine leere Zeile an und setzt den Cursor in die Kostengruppe; Bezeichnung und Bezugsgröße
+**Position hinzufügen** legt eine leere Zeile an und setzt den Cursor in die Kostengruppe; Bezeichnung und Bezugsgröße
 folgen aus der eingetragenen Kostengruppe, nach der die Liste geordnet bleibt. Eine ungültige Kostengruppe und eine Doppelerfassung stehen direkt an
 der Zeile. „Gliederung 1./2. Ebene“ legt nur die Kostengruppen an, die noch fehlen, und ist gesperrt, wenn alle
 vorhanden sind. Unter der Stufe nennt NUMIO die geforderte Gliederungstiefe.
@@ -187,7 +188,7 @@ hingewiesen. Negative Mengen, Kennwerte, Beträge und Prozentsätze (etwa aus ei
 aber als unplausibel gemeldet. Positionen lassen sich ausschalten – sie bleiben
 sichtbar, werden aber nicht gerechnet (für Alternativen).
 
-Neben dem Knopf **Position** stehen im Menü **Hinzufügen** das Kostenrisiko und die Gliederungen. „Gliederung 1. Ebene“ legt leere Positionen für KG 300, 400, 500 und 700 an (Kostenrahmen, Kennwerte je m²
+Neben dem Knopf **Position hinzufügen** stehen im Menü **Weitere …** das Kostenrisiko und die Gliederungen. „Gliederung 1. Ebene“ legt leere Positionen für KG 300, 400, 500 und 700 an (Kostenrahmen, Kennwerte je m²
 BGF), „Gliederung 2. Ebene“ für KG 310 bis 480 mit Bauteilmengen (ab der Kostenschätzung). DIN 276:2018-12
 verlangt für die Kostenschätzung die 2. und für die Kostenberechnung die 3. Ebene; HOAI § 2 Abs. 10/11 (mit
 Bezug auf DIN 276:2008-12) die 1. bzw. 2. Ebene. Vorgeschlagen wird deshalb die 1. Ebene nur für den
@@ -209,7 +210,7 @@ auf unplausible Eingaben.
 ## Kostenrisiken
 
 DIN 276:2018-12 sieht vor, Kostenrisiken zu benennen und in der Kostenermittlung gesondert auszuweisen. Dafür gibt es
-Positionen mit der Kennung **Kostenrisiken** statt einer Kostengruppe (intern `risiko`, Menü **Hinzufügen** › **Kostenrisiko**). Vorbelegt ist
+Positionen mit der Kennung **Kostenrisiken** statt einer Kostengruppe (intern `risiko`, Menü **Weitere …** › **Kostenrisiko**). Vorbelegt ist
 **% von KG 300 + 400** – eine Voreinstellung, die je Projekt zu prüfen ist (Risiken etwa auch in KG 200 oder 500); möglich sind auch
 pauschal oder eine Menge als Bezug. Mehrere
 Risiko-Positionen werden addiert.

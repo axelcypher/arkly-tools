@@ -124,7 +124,10 @@ describe('Automatik der App', () => {
 describe('Beim Start wiederherstellen', () => {
   const laden = (o: { app: string; roh?: unknown; darf?: boolean; pruefen?: (x: unknown) => string | null }) => {
     const uebernehmen = vi.fn();
-    return { uebernehmen, ergebnis: zwischenstandLaden({ app: o.app, lesen: async () => o.roh, pruefen: o.pruefen ?? ((x) => String(x)), darf: () => o.darf ?? true, uebernehmen }) };
+    return {
+      uebernehmen,
+      ergebnis: zwischenstandLaden({ app: o.app, lesen: async () => o.roh, pruefen: o.pruefen ?? ((x) => String(x)), darf: () => o.darf ?? true, uebernehmen, abgelehnt: () => {} }),
+    };
   };
 
   it('übernimmt nur einen brauchbaren Stand und nie über geöffnete Arbeit', async () => {
@@ -158,7 +161,7 @@ describe('Beim Start wiederherstellen', () => {
 
 describe('Neues Projekt, bevor der alte Zwischenstand gelesen ist', () => {
   /** Projekt A ungespeichert in der Datenbank; `offen` ist das Projekt der App */
-  async function app(kennung: string, abgelehnt?: (stand: string, laden: () => void) => void | Promise<void>) {
+  async function app(kennung: string, abgelehnt: (stand: string, laden: () => void) => void | Promise<void> = () => {}) {
     const s = zwischenspeicher({ db: kennung, stores: ['autosave'] });
     await s.schreiben('projekt', 'A');
     const z = { offen: 'leer', gelesen: () => {} };

@@ -590,7 +590,9 @@ describe('Vorlagen', () => {
     expect(lph.placeholder).toBe('immer');
     expect(host.querySelector('input[aria-label="Vorlagen durchsuchen"]')).not.toBeNull();
     expect(host.querySelector('button[aria-label="„Excel/Kosten.csv“ zuordnen"]')).not.toBeNull();
-    expect(host.querySelector('button[aria-label="Zuordnung 1 entfernen"]')).not.toBeNull();
+    // Entfernen wie in allen Apps (EntfernenKnopf); die Folge steht im Tooltip
+    const entfernen = host.querySelector<HTMLButtonElement>('button.entfernen-knopf[aria-label="Zuordnung 1 entfernen"]')!;
+    expect(entfernen.title).toBe('Zuordnung 1 entfernen – „Rückgängig“ holt sie zurück');
     // linke Spalte: Presets vor Vorlagenordner und Platzhaltern; Platzhalter eingeklappt, Schema kompakt
     const links = host.querySelector('.po-vorlagen-links')!;
     expect([...links.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Presets', 'Vorlagenordner und Dateinamen', 'Muster und Platzhalter']);

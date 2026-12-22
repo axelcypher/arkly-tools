@@ -1,5 +1,5 @@
 import { Symbol } from '@core/ui/Symbol';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { nachNummer } from '../core/geschosse';
 import { RaumTabelle } from './RaumTabelle';
@@ -177,10 +177,10 @@ export function Sidebar() {
             >
               Duplizieren …
             </button>
-            <button className="small icon" disabled={obenAmEnde} onClick={() => st.update((p) => moveStorey(p, storey.id, 1), 'Geschoss verschieben')} title="Geschoss in der Liste nach oben" aria-label="Geschoss nach oben">
+            <button className="small icon" disabled={obenAmEnde} onClick={() => st.update((p) => moveStorey(p, storey.id, 1), 'Geschoss verschieben')} title={obenAmEnde ? 'Das Geschoss steht schon ganz oben' : 'Geschoss in der Liste nach oben'} aria-label="Geschoss nach oben">
               <Symbol name="nachOben" />
             </button>
-            <button className="small icon" disabled={untenAmEnde} onClick={() => st.update((p) => moveStorey(p, storey.id, -1), 'Geschoss verschieben')} title="Geschoss in der Liste nach unten" aria-label="Geschoss nach unten">
+            <button className="small icon" disabled={untenAmEnde} onClick={() => st.update((p) => moveStorey(p, storey.id, -1), 'Geschoss verschieben')} title={untenAmEnde ? 'Das Geschoss steht schon ganz unten' : 'Geschoss in der Liste nach unten'} aria-label="Geschoss nach unten">
               <Symbol name="nachUnten" />
             </button>
             <button
@@ -277,6 +277,14 @@ function StoreyRow({ id, name, active }: { id: string; name: string; active: boo
   const [bearbeiten, setBearbeiten] = useState(false);
   /** Esc: Umbenennen verwerfen (das folgende blur übernimmt dann nichts) */
   const verwerfen = useRef(false);
+  /** nach Enter bzw. Esc bekommt die Zeile den Fokus zurück – nicht, wenn man woandershin geklickt hat */
+  const zurueck = useRef(false);
+  const zeile = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (bearbeiten || !zurueck.current) return;
+    zurueck.current = false;
+    zeile.current?.focus();
+  }, [bearbeiten]);
   const umbenennen = (neu: string) => {
     setBearbeiten(false);
     if (verwerfen.current) {
@@ -297,12 +305,13 @@ function StoreyRow({ id, name, active }: { id: string; name: string; active: boo
           onFocus={(e) => e.currentTarget.select()}
           onBlur={(e) => umbenennen(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur();
-            else if (e.key === 'Escape') {
+            if (e.key !== 'Enter' && e.key !== 'Escape') return;
+            if (e.key === 'Escape') {
               e.stopPropagation();
               verwerfen.current = true;
-              e.currentTarget.blur();
             }
+            zurueck.current = true;
+            e.currentTarget.blur();
           }}
         />
       </li>
@@ -310,6 +319,7 @@ function StoreyRow({ id, name, active }: { id: string; name: string; active: boo
   return (
     <li className={active ? 'active' : ''}>
       <button
+        ref={zeile}
         type="button"
         className="list-btn"
         aria-current={active || undefined}

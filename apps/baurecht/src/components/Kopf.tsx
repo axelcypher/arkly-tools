@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import type { MenuePunkt } from '@core/ui/Menue';
 import { useMenueOffen, zeigeMenueAn } from '@core/ui/Menue';
 import { dateiTeil, speichernTeil } from '@core/ui/dateiMenue';
@@ -16,24 +16,6 @@ import { datum } from './Ampel';
 
 const EBENE_TEXT = { land: 'Land', kreis: 'Kreis', gemeinde: 'Gemeinde' } as const;
 const MODUL_TEXT = { land: 'Landesmodul', kreis: 'Kreismodul', gemeinde: 'Gemeindemodul' } as const;
-
-/** „Gespeichert“ neben dem Knopf – einige Sekunden sichtbar, in einer stehenden Live-Region (wird verlässlich vorgelesen) */
-function GespeichertMeldung() {
-  const m = useBaurecht((s) => s.gespeichertMeldung);
-  const [zeigen, setZeigen] = useState(false);
-  useEffect(() => {
-    // aus dem Prüfprotokoll gespeichert: dort steht die Rückmeldung (im Dialog) – hier nicht noch einmal
-    if (!m || document.querySelector('.br-protokoll')) return;
-    setZeigen(true);
-    const t = setTimeout(() => setZeigen(false), 4000);
-    return () => clearTimeout(t);
-  }, [m]);
-  return (
-    <span className="br-gespeichert" role="status">
-      {zeigen && m ? m.text : ''}
-    </span>
-  );
-}
 
 /**
  * Kopfleiste (Werkzeugleiste, design.md „Kopf- und Werkzeugleisten“): links „Datei“ und „Speichern“, dann Antrag, Einreichung,
@@ -164,7 +146,7 @@ export function Kopf({
       speichernUnter: { aktion: onSpeichernUnter },
       drucken: { aktion: onProtokoll, titel: 'Prüfprotokoll ansehen, drucken oder als PDF speichern' },
     }),
-    speichernTeil({ geaendert, aktion: onSpeichern, danach: <GespeichertMeldung /> }),
+    speichernTeil({ geaendert, aktion: onSpeichern }),
     {
       id: 'antrag',
       // wandert als Erstes ins Menü (als Einfachauswahl), wenn Module und Rechtsstand schon gekürzt sind

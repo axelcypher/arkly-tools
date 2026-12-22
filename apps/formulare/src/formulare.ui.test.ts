@@ -245,7 +245,7 @@ describe('Formulare', () => {
     const text = new TextDecoder().decode(gespeichert);
     expect(text).toContain("          Lines.Strings = (\r\n            'Musterweg 7')\r\n          ParentFont = False");
     expect(gespeichert.length - MUSTER.length).toBe("          Lines.Strings = (\r\n            'Musterweg 7')\r\n".length);
-    expect(host.textContent).toContain('gespeichert');
+    expect(host.querySelector('.hinweise')!.textContent).toContain('Gespeichert');
     // nichts mehr zu speichern: nicht gesperrt, nur nicht mehr hervorgehoben
     expect(knopfGenau(host, 'Speichern').disabled).toBe(false);
     expect(knopfGenau(host, 'Speichern').classList.contains('ungespeichert')).toBe(false);
@@ -1143,13 +1143,13 @@ describe('Formulare', () => {
     expect(speichern.getAttribute('aria-label')).toBe('Speichern – ungespeicherte Änderungen');
   });
 
-  it('„Speichern“ ohne Änderung ist nicht gesperrt: Hinweis „ist schon gespeichert“ (kein Banner), geschrieben wird nichts', async () => {
+  it('„Speichern“ ohne Änderung ist nicht gesperrt: Hinweis „keine Änderungen“ (kein Banner), geschrieben wird nichts', async () => {
     const host = await oeffneMuster();
     const vorher = [...ds.schreibvorgaenge];
     const speichern = knopfGenau(host.querySelector('.toolbar.werkzeugleiste')!, 'Speichern');
     expect(speichern.disabled).toBe(false);
     await klick(speichern);
-    expect(host.querySelector('.hinweise')!.textContent).toContain('001-Muster ist schon gespeichert.');
+    expect(host.querySelector('.hinweise')!.textContent).toContain('Gespeichert – keine Änderungen');
     expect(host.querySelector('.fo-meldung')).toBeNull();
     expect(ds.schreibvorgaenge).toEqual(vorher);
   });

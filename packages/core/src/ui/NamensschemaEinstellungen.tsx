@@ -6,6 +6,7 @@ import type { Kuerzel, Namensschema, NamensTeil } from '../namensschema';
 import { alleKuerzel, dateinameZerlegen, KUERZEL_MUSTER, NAMENS_TEILE, namensschemaAus, VORGABE_NAMENSSCHEMA } from '../namensschema';
 import { allgemeinAendern } from '../platform/konfig';
 import { useAllgemein } from '../platform/konfigHooks';
+import { EntfernenKnopf } from './EntfernenKnopf';
 import { Symbol } from './Symbol';
 import './einstellungen.css';
 
@@ -543,15 +544,13 @@ function KuerzelZeile({
           )}
         </td>
         <td>
-          <button
-            type="button"
-            className="icon"
-            title={neu ? 'Verwerfen (Esc)' : 'Entfernen – gilt mit „Übernehmen“; Projektdateien behalten ihre Kopie'}
-            aria-label={neu ? 'Neues Kürzel verwerfen' : `${k.kuerzel} entfernen`}
-            onClick={onEntfernen}
-          >
-            <Symbol name={neu ? 'schliessen' : 'muell'} />
-          </button>
+          {neu ? (
+            <button type="button" className="icon small" title="Verwerfen (Esc)" aria-label="Neues Kürzel verwerfen" onClick={onEntfernen}>
+              <Symbol name="schliessen" />
+            </button>
+          ) : (
+            <EntfernenKnopf was={k.kuerzel} aktion={onEntfernen} hinweis="gilt mit „Übernehmen“; Projektdateien behalten ihre Kopie" />
+          )}
         </td>
       </tr>
       {(fehler || neu) && (

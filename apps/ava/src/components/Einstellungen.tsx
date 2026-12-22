@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { useId, useState } from 'react';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { KonfigNichtErreichbar, konfigNeuLesen } from '@core/platform/konfig';
@@ -166,7 +167,7 @@ export function FabrioSeite() {
         <Abschnitt titel="Rechnungen">
           <p className="muted small-text">
             Muster der Dateinamen im Auftragsordner: <code>{gespeichert.rechnungen.muster[0]}</code>
-            {gespeichert.rechnungen.muster.length > 1 && ` und ${gespeichert.rechnungen.muster.length - 1} weitere zum Erkennen`} – eingestellt auf „Pfade und Benennung“.
+            {gespeichert.rechnungen.muster.length > 1 && ` und ${anzahl(gespeichert.rechnungen.muster.length - 1, 'weiteres', 'weitere')} zum Erkennen`} – eingestellt auf „Pfade und Benennung“.
           </p>
           <PfadeVerweis fokus="plaene.fabrio.rechnungen" text="Muster der Rechnungen …" />
           <div className="feldraster">
@@ -216,19 +217,19 @@ export function FabrioSeite() {
         <Abschnitt titel="Prüfung" text="Vorgaben einer neuen Rechnungsprüfung (lassen sich je Rechnung ändern). Die Umsatzsteuer steht für alle Apps auf „Allgemein“.">
           <PfadeVerweis seite="allgemein" text="Umsatzsteuer …" />
           <div className="feldraster">
-            <Field label="Gemeinkostenumlage %">
+            <Field label="Gemeinkostenumlage [%]">
               <NumberField allowEmpty digits="frei" value={e.pruefung.umlageProzent} onChange={(n) => setze('pruefung', { umlageProzent: n ?? 0 })} />
             </Field>
-            <Field label="Sicherheitseinbehalt % (Abschläge)">
+            <Field label="Sicherheitseinbehalt der Abschläge [%]">
               <NumberField allowEmpty digits="frei" value={e.pruefung.einbehaltProzent} onChange={(n) => setze('pruefung', { einbehaltProzent: n ?? 0 })} />
             </Field>
-            <Field label="Sicherheit für Mängelansprüche % (Schlussrechnung)" hint="§ 17 VOB/B; leer = je Rechnung nachfragen (Vorrang hat der Wert im LV)">
+            <Field label="Sicherheit für Mängelansprüche, Schlussrechnung [%]" hint="§ 17 VOB/B; leer = je Rechnung nachfragen (Vorrang hat der Wert im LV)">
               <NumberField allowEmpty digits="frei" value={e.pruefung.sicherheitMaengelProzent} onChange={(n) => setze('pruefung', { sicherheitMaengelProzent: n ?? undefined })} />
             </Field>
-            <Field label="Nachlass %">
+            <Field label="Nachlass [%]">
               <NumberField allowEmpty digits="frei" value={e.pruefung.nachlassProzent} onChange={(n) => setze('pruefung', { nachlassProzent: n ?? 0 })} />
             </Field>
-            <Field label="Skonto %">
+            <Field label="Skonto [%]">
               <NumberField allowEmpty digits="frei" value={e.pruefung.skontoProzent} onChange={(n) => setze('pruefung', { skontoProzent: n ?? 0 })} />
             </Field>
           </div>

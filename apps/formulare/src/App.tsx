@@ -15,6 +15,7 @@ import { GesetzModal } from './components/GesetzModal';
 import { FORMULARPROJEKTE, permioSeiteAnmelden } from './components/Einstellungen';
 import { AdressbuchDialog, adressbuchOeffnen } from './components/AdressbuchDialog';
 import { einstellungenOeffnen } from '@core/ui/Einstellungen';
+import { gespeichertMelden } from '@core/ui/gespeichertMelden';
 import { schliesseHinweis, zeigeHinweis } from '@core/ui/Hinweis';
 import { dateiTeil, speichernTeil, statusTeil, verlaufTeil } from '@core/ui/dateiMenue';
 import type { DateiMenueOptionen } from '@core/ui/dateiMenue';
@@ -184,7 +185,10 @@ export function App() {
     () =>
       useFormulare.subscribe((s, vorher) => {
         if (s.meldung === vorher.meldung) return;
-        if (s.meldung?.art === 'ok') zeigeHinweis({ id: 'formulare', text: s.meldung.text });
+        // „Gespeichert“ hat im Kern einen eigenen Hinweis – immer nur einer von beiden
+        if (s.meldung?.gespeichert) gespeichertMelden(s.meldung.text);
+        else schliesseHinweis('gespeichert');
+        if (s.meldung?.art === 'ok' && !s.meldung.gespeichert) zeigeHinweis({ id: 'formulare', text: s.meldung.text });
         else schliesseHinweis('formulare');
       }),
     [],
@@ -360,7 +364,7 @@ export function App() {
         herunterladen: !ds,
         gesperrt: grund ?? (konflikt && 'Erst neu laden – die Datei wurde außerhalb geändert'),
         danach: konflikt && (
-          <button title="Datei neu einlesen; deine Eingaben werden wieder eingetragen" onClick={() => void neuLaden()}>
+          <button title="Datei neu einlesen; die Eingaben werden wieder eingetragen" onClick={() => void neuLaden()}>
             Neu laden
           </button>
         ),

@@ -16,7 +16,8 @@ import { neueId } from '../../lv/modell';
 import { useAva } from '../../store';
 import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
 import { datumDE } from '../../anzeige';
-import { listenTaste } from '../tastatur';
+import { ListenEintrag } from '@core/ui/ListenEintrag';
+import { listenTasten } from '../tastatur';
 import { berichtAblegenMitHinweis, berichtKopf, mitPdfMailen, pdfZeigen, speichern, verfasserNeu } from './gemeinsam';
 
 const ARTEN = ['Baubesprechung', 'Jour fixe', 'Baustellenbegehung', 'Abnahmebegehung', 'Planungsbesprechung'];
@@ -67,31 +68,11 @@ export function Protokolle() {
           }
         >
           {!liste.length && <Leerzustand klein>Noch keine Protokolle.</Leerzustand>}
-          <ul className="list ava-liste-zweizeilig" role="listbox" aria-label="Protokolle" hidden={!liste.length}>
+          <ul className="list" aria-label="Protokolle" hidden={!liste.length} onKeyDown={listenTasten}>
             {liste.map((x) => (
-              <li
-                key={x.id}
-                role="option"
-                aria-selected={x.id === p?.id}
-                tabIndex={x.id === (p?.id ?? liste[0]?.id) ? 0 : -1}
-                className={x.id === p?.id ? 'active' : ''}
-                onClick={() => setId(x.id)}
-                onKeyDown={(e) =>
-                  listenTaste(
-                    e,
-                    liste,
-                    liste.findIndex((y) => y.id === p?.id),
-                    (y) => setId(y.id),
-                  )
-                }
-              >
-                <div>
-                  <strong>Nr. {x.nr}</strong> {x.art}
-                </div>
-                <span className="muted small-text">
-                  {datumDE(x.datum)} · {x.tops.filter((t) => !t.erledigt).length} offen
-                </span>
-              </li>
+              <ListenEintrag key={x.id} aktiv={x.id === p?.id} onWahl={() => setId(x.id)} zusatz={`${datumDE(x.datum)} · ${x.tops.filter((y) => !y.erledigt).length} offen`}>
+                <strong>Nr. {x.nr}</strong> {x.art}
+              </ListenEintrag>
             ))}
           </ul>
         </Karte>
@@ -237,15 +218,15 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
           {!p.teilnehmer.length && (
             <tr>
               <td colSpan={5} className="muted">
-                Noch keine Teilnehmer – „Teilnehmer“ oder aus den Beteiligten wählen.
+                Noch keine Teilnehmer – „Teilnehmer hinzufügen“ oder aus den Beteiligten wählen.
               </td>
             </tr>
           )}
         </tbody>
       </table>
       <div className="button-row">
-        <button title="Teilnehmer hinzufügen" className="small" onClick={() => setze((x) => ({ teilnehmer: [...x.teilnehmer, { name: '', anwesend: true }] }))}>
-          <Symbol name="plus" /> Teilnehmer
+        <button className="small" onClick={() => setze((x) => ({ teilnehmer: [...x.teilnehmer, { name: '', anwesend: true }] }))}>
+          <Symbol name="plus" /> Teilnehmer hinzufügen
         </button>
         {projekt.ava.beteiligte.length > 0 && (
           <select
@@ -293,14 +274,13 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
       </div>
       <div className="button-row">
         <button
-          title="Besprechungspunkt hinzufügen"
           onClick={() => {
             const id = neueId('t');
             setNeuerTop(id);
             setze((x) => ({ tops: [...x.tops, { id, nr: `${x.tops.length + 1}.`, titel: '', text: '' }] }));
           }}
         >
-          <Symbol name="plus" /> Punkt
+          <Symbol name="plus" /> Punkt hinzufügen
         </button>
       </div>
       <Field label="Verteiler" breite="breit">

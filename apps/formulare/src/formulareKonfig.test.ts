@@ -28,6 +28,7 @@ import { formulareKonfigAendern, formulareKonfigNeuLaden, formulareKonfigRoh, ko
 import { useAntrag } from './antragStore';
 import { PermioSeite } from './components/Einstellungen';
 import { bueroAendern, useFormulare } from './store';
+import { alterWert } from './bueroUebernahme';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -100,6 +101,19 @@ describe('Übernahme früherer Werte dieses Rechners', () => {
     expect(zentral().adressen).toHaveLength(2);
     expect(zentral().adressen[0]).toEqual(da);
     expect(zentral().adressen[1].texte).toEqual({ '40': 'Beispiel', '30': 'Erika' });
+  });
+});
+
+describe('Listen, die das Büro bewusst geleert hat', () => {
+  it('ein Rechner mit eigenen alten Einträgen füllt sie nicht wieder', async () => {
+    alt(DATEI, { antragsvorlagen: [], katalog: [], merkmale: [] });
+    alt('formulare:vorlagen', [{ id: 'eigene', name: 'Eigene', art: 'BAUA', dokumente: [] }]);
+    alt('formulare:katalog', [{ id: 'eigenes', titel: 'Eigenes Dokument', art: 'datei' }]);
+    alt('formulare:merkmale', [{ name: 'Eigenes Merkmal', werte: ['ja', 'nein'] }]);
+    // Gegenprobe: ohne gemeinsamen Eintrag gelten alle drei noch von diesem Rechner
+    expect(['antragsvorlagen', 'katalog', 'merkmale'].map((f) => alterWert(f) !== undefined)).toEqual([true, true, true]);
+    await formulareKonfigNeuLaden();
+    expect(zentral()).toMatchObject({ antragsvorlagen: [], katalog: [], merkmale: [] });
   });
 });
 

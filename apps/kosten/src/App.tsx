@@ -2,7 +2,6 @@ import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import { DirektExportKnopf, exportUntermenue, useDirektExport } from '@core/ui/DirektExportKnopf';
 import type { ExportDialogStart } from '@core/excel/direktExport';
 import { excel } from './export/anbindung';
-import { speichernAbwarten } from '@core/platform/projektDatei';
 import { APP_NAMEN, appMitWas } from '@core/appNamen';
 import { Symbol } from '@core/ui/Symbol';
 import { eingabeAbschliessen } from '@core/platform/eingabe';
@@ -13,6 +12,7 @@ import { logger } from '@core/platform/log';
 import { zwischenstandAbwarten } from '@core/platform/zwischenstand';
 import { LogDialog } from '@core/ui/LogDialog';
 import { TitleBar } from '@core/ui/TitleBar';
+import { gespeichertMelden } from '@core/ui/gespeichertMelden';
 import type { GewaehltesProjekt } from '@core/ui/ProjektWahl';
 import { ProjektEinstieg, ProjektWahl } from '@core/ui/ProjektWahl';
 import { useProjektdateiAusAtlas } from '@core/ui/dateiAusAtlas';
@@ -36,16 +36,30 @@ const log = logger('app');
 /** Zeilen des IFC-Berichts, die auf ein Problem hinweisen (die übrigen sind Erfolgsmeldungen) */
 const istWarnung = (z: string) => /keine|nicht|fehlt|ohne|Abweichung|prüfen|übersprungen|falsch|Fehler/i.test(z) && !/Abweichung zum Modell 0,0 %/.test(z);
 
-/** liefert true, wenn gespeichert wurde */
-async function projektSpeichern(unter = false): Promise<boolean> {
+/** letztes Speichern samt Übernahme ins Projekt (markSaved) – endet immer, auch nach einem Fehler */
+let letztesSpeichern: Promise<unknown> = Promise.resolve();
+
+/**
+ * Projekt speichern; true, wenn gespeichert wurde. Immer der Reihe nach: Strg+S während eines Speicherns schreibt danach
+ * den dann aktuellen Stand. Wurde inzwischen ein anderes Dokument geöffnet, entfällt es (false).
+ */
+function projektSpeichern(unter = false): Promise<boolean> {
   eingabeAbschliessen();
-  await speichernAbwarten(); // Strg+S während eines Speicherns: danach den aktuellen Stand speichern
+  const { dokument } = useKosten.getState();
+  const lauf = letztesSpeichern.then(() => useKosten.getState().dokument === dokument && jetztSpeichern(unter));
+  letztesSpeichern = lauf;
+  return lauf;
+}
+
+async function jetztSpeichern(unter: boolean): Promise<boolean> {
   const { project, datei, basis, dokument } = useKosten.getState();
   try {
     const r = await speichern(project, datei, basis, unter);
     // während des Speicherns weitergearbeitet? Dann bleibt der neue Stand ungespeichert (mit den Änderungen aus der Datei).
-    if (r) useKosten.getState().markSaved(r.datei, r.project, project, dokument);
-    return !!r;
+    if (!r) return false;
+    useKosten.getState().markSaved(r.datei, r.project, project, dokument);
+    gespeichertMelden();
+    return true;
   } catch (e) {
     log.error('Speichern fehlgeschlagen', e instanceof Error ? e.message : String(e));
     await meldung('Speichern fehlgeschlagen', 'Das Projekt ließ sich nicht speichern. Die Änderungen bleiben in der App erhalten.', e);
@@ -57,8 +71,26 @@ async function projektSpeichern(unter = false): Promise<boolean> {
 async function verwerfenOk(): Promise<boolean> {
   // erst wenn der Zwischenstand der letzten Sitzung gelesen ist, stimmt „ungespeichert“
   await zwischenstandAbwarten();
-  eingabeAbschliessen();
-  return !useKosten.getState().dirty || (await aenderungenSpeichern(useKosten.getState().project.name, () => projektSpeichern()));
+  for (;;) {
+    // ein laufendes Speichern entscheidet erst am Ende, was noch ungespeichert ist
+    await letztesSpeichern;
+    eingabeAbschliessen();
+    const { dirty, project } = useKosten.getState();
+    if (!dirty) return true;
+    let gespeichert = false;
+    const weiter = await aenderungenSpeichern(project.name, async () => (gespeichert = await projektSpeichern()));
+    if (!weiter) return false;
+    // „Nicht speichern“; nach „Speichern“ erneut prüfen – währenddessen kann weitergearbeitet worden sein
+    if (!gespeichert) return true;
+  }
+}
+
+/** „Verwerfen“ des wiederhergestellten Stands: ein laufendes Speichern abwarten – ist er danach gespeichert, gibt es nichts zu verwerfen */
+async function zwischenstandVerwerfen(): Promise<void> {
+  const { dokument } = useKosten.getState();
+  await letztesSpeichern;
+  const s = useKosten.getState();
+  if (s.dokument === dokument && s.wiederhergestellt !== null) s.verwerfen();
 }
 
 verwerfenFrageAnmelden(verwerfenOk);
@@ -110,8 +142,12 @@ export function App() {
   const [begonnen, setBegonnen] = useState(false);
   /** Projekt aus der Projektübersicht bzw. aus dem Projektbrowser von ATLAS übernehmen – false, wenn abgebrochen */
   const projektGewaehlt = async (g: GewaehltesProjekt) => {
+    const vorher = useKosten.getState().basis;
     if (!(await verwerfenOk())) return false;
-    useKosten.getState().load(g.project, g.datei, g.project);
+    // dieselbe Datei, die eben noch gespeichert wurde: g.project ist der ältere Stand – das offene Projekt bleibt
+    const jetzt = useKosten.getState();
+    if (jetzt.datei !== g.datei || jetzt.basis === vorher) jetzt.load(g.project, g.datei, g.project);
+    else if (jetzt.dirty) jetzt.verwerfen();
     setBericht([]);
     setBegonnen(true);
     setProjekteOffen(false);
@@ -278,7 +314,7 @@ export function App() {
         ]}
       />
       {wiederhergestellt !== null && dirty && (
-        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void projektSpeichern()} onVerwerfen={() => useKosten.getState().verwerfen()} />
+        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void projektSpeichern()} onVerwerfen={() => void zwischenstandVerwerfen()} />
       )}
       {bericht.length > 0 && (
         <Bericht
@@ -322,7 +358,7 @@ export function App() {
         <ProjektWahl
           app={APP_NAMEN.kosten.name}
           offeneDatei={datei}
-          onGewaehlt={(g) => void projektGewaehlt(g)}
+          onGewaehlt={projektGewaehlt}
           onSchliessen={() => setProjekteOffen(false)}
           onDateiOeffnen={() => {
             setProjekteOffen(false);

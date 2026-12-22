@@ -23,7 +23,7 @@ const KURZ: Record<string, string> = {
   'gebaeude.arbeitsstaette': 'Arbeitsstätte',
   'gebaeude.aufenthaltsraeume': 'Aufenthaltsräume oder Arbeitsplätze',
   'gebaeude.behelfsbau': 'Behelfsbau oder Fliegender Bau',
-  'gebaeude.landwirtschaft': 'Land- oder forstwirtschaftliches Gebäude',
+  'gebaeude.landwirtschaft': 'Land-/Forstwirtschaft oder vergleichbar',
   'gebaeude.hoehe': 'Höhe zum möglichen Aufenthaltsgeschoss',
   'gebaeude.oeffentlich': 'Für Kunden oder Besucher zugänglich',
   'lage.baulast': 'Baulast oder anderes Flurstück genutzt',
@@ -294,7 +294,11 @@ const KATALOG: Record<string, FaktDef> = {
     hilfe:
       'Ja zum Beispiel: Baustellen- oder Bürocontainer und Notunterkunft auf Zeit; eingeschossiges freistehendes Gebäude, in dem sich niemand oder nur kurz jemand aufhält, wie Laube, Geräte- oder Gartenhaus, Schutzhütte; Zelt, Bühne, Fahrgeschäft oder Tribüne, die an wechselnden Orten aufgestellt werden. Nein zum Beispiel: dauerhaft genutzte Wohn-, Büro- oder Gewerbegebäude, auch in Modul- oder Containerbauweise; ein angebauter oder zweigeschossiger Schuppen. Für diese Bauten gelten Erleichterungen, unter anderem entfällt die Pflicht zur Solaranlage. Wo erfahre ich das: aus der Planung (Bauart und geplante Standdauer). Maßgeblich: §§ 42a Abs. 4, 51, 78 BauO NRW.',
   },
-  'gebaeude.landwirtschaft': j('Land- oder forstwirtschaftlich genutztes Gebäude', 'gebaeude'),
+  'gebaeude.landwirtschaft': j(
+    'Land- oder forstwirtschaftlich genutztes Gebäude oder Gebäude vergleichbarer Nutzung',
+    'gebaeude',
+    'Ja auch für ein Gebäude, dessen Nutzung der land- oder forstwirtschaftlichen vergleichbar ist: Beide gehören unabhängig von Höhe und Größe zur Gebäudeklasse 1. Ob eine Nutzung vergleichbar ist, im Zweifel mit der Bauaufsicht klären. Maßgeblich: § 2 Abs. 3 Nr. 1 b BauO NRW.',
+  ),
   'gebaeude.aufzug': j('Aufzug', 'gebaeude'),
   'gebaeude.besucher': z('Besucher (Versammlungsstätte)', 'gebaeude'),
   'gebaeude.gastbetten': z('Gastbetten (Beherbergung)', 'gebaeude'),
@@ -403,7 +407,7 @@ const FOLGT: Record<string, NonNullable<FaktDef['folgt']>> = {
   ],
   // bauordnungsrechtliche Nutzung (das Betriebsleiter- oder Altenteilerwohnhaus nach § 35 Abs. 1 Nr. 1 BauGB bleibt davon
   // unberührt); „ja“ wäre milder
-  'gebaeude.landwirtschaft': [{ wenn: WOHNGEBAEUDE, wert: false, grund: 'Wohngebäude – kein land- oder forstwirtschaftlich genutztes Gebäude' }],
+  'gebaeude.landwirtschaft': [{ wenn: WOHNGEBAEUDE, wert: false, grund: 'Wohngebäude – kein land- oder forstwirtschaftlich genutztes Gebäude und keines vergleichbarer Nutzung' }],
   // das GEG (§ 2 Abs. 1) setzt ein Gebäude voraus
   'gebaeude.beheizt': [{ wenn: KEIN_GEBAEUDE, wert: false, grund: 'kein Gebäude – das GEG gilt nur für Gebäude' }],
   // Wohnungen suchen nur bestimmte Personen auf (Bewohner und ihre Gäste) – nicht bei einer Nutzungsänderung und nur ohne

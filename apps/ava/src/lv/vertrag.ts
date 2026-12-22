@@ -13,6 +13,8 @@
 import type { Abschnitt, Lv, LvElement, Nachtrag, Position } from './modell';
 import { fuegeEin, neueId, ozVoll, positionen, zaehltInSumme } from './modell';
 import { gesamtbetrag, rund2 } from './rechnen';
+import type { Auftragssummen } from '../format/aslv';
+import { auftragssummen } from '../format/aslv';
 
 /** Ids der Positionen, die zum Vertrag gehören (Auftrag und beauftragte Nachträge) */
 export function vertragsPositionen(lv: Lv): Set<string> {
@@ -156,9 +158,10 @@ export interface NachtraegeEintrag {
   nachtraege: Nachtrag[];
   /**
    * Speichern begonnen, die LV-Datei noch nicht geschrieben: `vorher` sind die Nachträge, die in ihrem Gesamtauftrag
-   * stecken, `datei` ist das Kennzeichen des Inhalts, der geschrieben werden sollte. Nach dem Schreiben entfällt der Vermerk.
+   * stecken, `datei` ist das Kennzeichen des Inhalts, der geschrieben werden sollte, `summen` die Auftragssummen der Datei
+   * davor und danach (fehlt in Vermerken älterer Versionen). Nach dem Schreiben entfällt der Vermerk.
    */
-  schwebend?: { vorher: Nachtrag[]; datei: string };
+  schwebend?: { vorher: Nachtrag[]; datei: string; summen?: { vorher: Auftragssummen; nachher: Auftragssummen } };
 }
 
 const istNachtrag = (x: unknown): x is Nachtrag => {
@@ -171,7 +174,8 @@ export function nachtraegeVon(liste: unknown, gewerk: string, lv: string): Nacht
   return Array.isArray(e?.nachtraege) ? e.nachtraege.filter(istNachtrag) : [];
 }
 
-const eintragVon = (liste: unknown, gewerk: string, lv: string) =>
+/** Eintrag eines LV, wie er in der Projektdatei steht */
+export const nachtraegeEintrag = (liste: unknown, gewerk: string, lv: string) =>
   (Array.isArray(liste) ? liste : []).find((x) => x && typeof x === 'object' && x.gewerk === gewerk && x.lv === lv) as Partial<NachtraegeEintrag> | undefined;
 
 /** Kennzeichen des Inhalts einer LV-Datei (Länge und FNV-1a) – erkennt nur, ob es derselbe Inhalt ist */
@@ -182,15 +186,34 @@ export function inhaltKennzeichen(daten: Uint8Array): string {
 }
 
 /** steht am Eintrag noch ein Vermerk über ein begonnenes Speichern? */
-export const nachtraegeSchwebend = (liste: unknown, gewerk: string, lv: string): boolean => eintragVon(liste, gewerk, lv)?.schwebend !== undefined;
+export const nachtraegeSchwebend = (liste: unknown, gewerk: string, lv: string): boolean => nachtraegeEintrag(liste, gewerk, lv)?.schwebend !== undefined;
+
+/** Anteil der Nachträge am Gesamtauftrag – bleibt gleich, wenn ein anderes Programm nur den Hauptauftrag ändert */
+const nachtragsAnteil = (x: Partial<Auftragssummen> | null | undefined) => rund2((x?.gesamt ?? 0) - (x?.haupt ?? 0));
+
+/**
+ * Stecken die Nachträge eines Vermerks schon in der LV-Datei? Ja, wenn sie den geschriebenen Inhalt trägt – oder, wenn ein
+ * anderes Programm sie danach noch einmal gespeichert hat, die Auftragssummen von danach.
+ */
+function vermerkErledigt(s: NonNullable<NachtraegeEintrag['schwebend']>, daten: Uint8Array): boolean {
+  if (s.datei === inhaltKennzeichen(daten)) return true;
+  if (!s.summen) return false;
+  const nachher = nachtragsAnteil(s.summen.nachher);
+  if (nachher === nachtragsAnteil(s.summen.vorher)) return false;
+  try {
+    return nachtragsAnteil(auftragssummen(daten)) === nachher;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Nachträge, die im Gesamtauftrag der LV-Datei `daten` schon stecken: die der Projektdatei – außer das letzte Speichern
  * kam nur bis zur Projektdatei. Dann gilt für die LV-Datei noch der Stand davor.
  */
 export function nachtraegeInDatei(liste: unknown, gewerk: string, lv: string, daten: Uint8Array): Nachtrag[] {
-  const s = eintragVon(liste, gewerk, lv)?.schwebend;
-  if (!s || typeof s !== 'object' || !Array.isArray(s.vorher) || s.datei === inhaltKennzeichen(daten)) return nachtraegeVon(liste, gewerk, lv);
+  const s = nachtraegeEintrag(liste, gewerk, lv)?.schwebend;
+  if (!s || typeof s !== 'object' || !Array.isArray(s.vorher) || vermerkErledigt(s, daten)) return nachtraegeVon(liste, gewerk, lv);
   return s.vorher.filter(istNachtrag);
 }
 
@@ -205,4 +228,69 @@ export function nachtraegeSetzen(liste: unknown, gewerk: string, lv: string, nac
   const neu = { ...alt, gewerk, lv, nachtraege, ...(schwebend ? { schwebend } : {}) };
   if (!nachtraege.length && !schwebend) return alle.filter((_, j) => j !== i);
   return i >= 0 ? alle.map((x, j) => (j === i ? neu : x)) : [...alle, neu];
+}
+
+/** Vermerk eines abgeschlossenen Speicherns entfernen – nur den eigenen (`datei`); Nachträge und andere Vermerke bleiben, wie sie sind */
+export function nachtraegeVermerkEntfernen(liste: unknown, gewerk: string, lv: string, datei: string): unknown[] {
+  const e = nachtraegeEintrag(liste, gewerk, lv);
+  if (e?.schwebend?.datei !== datei) return Array.isArray(liste) ? liste : [];
+  return nachtraegeSetzen(liste, gewerk, lv, nachtraegeVon(liste, gewerk, lv));
+}
+
+/* ---------- Nachträge auf zwei Rechnern ---------- */
+
+/** Inhalt zum Vergleichen: ohne Rücksicht auf die Reihenfolge der Angaben, leere Angaben zählen nicht */
+const inhaltVon = (liste: Nachtrag[]) =>
+  JSON.stringify(
+    liste.map((n) =>
+      Object.entries(n)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : 1)),
+    ),
+  );
+export const gleicheNachtraege = (a: Nachtrag[], b: Nachtrag[]): boolean => a === b || inhaltVon(a) === inhaltVon(b);
+
+export interface NachtragAbgleich {
+  /** eigene und fremde Änderungen zusammengeführt; bei strittigen Nummern der eigene Stand */
+  ergebnis: Nachtrag[];
+  /** dasselbe mit dem Stand der Projektdatei bei strittigen Nummern */
+  fremd: Nachtrag[];
+  /** Grundlage für den nächsten Abgleich: der frische Stand, strittige Nummern behalten die alte */
+  basis: Nachtrag[];
+  /** Nummern, die beide Seiten verschieden geändert haben */
+  konflikte: number[];
+}
+
+/**
+ * Nachträge je Nummer mit dem Stand der Projektdatei abgleichen (ein Kollege kann sie dort geändert haben, ohne dass sich
+ * die LV-Datei ändert): Nur hier geändert gilt `eigen`, nur dort geändert gilt `frisch`. `basis` ist der Stand der
+ * Projektdatei, auf dem `eigen` aufbaut. Ein Nachtrag gilt als Ganzes: Betrag und Status gehören zusammen – ein Betrag vom
+ * einen und eine Beauftragung vom anderen Rechner ergeben keinen gültigen Nachtrag.
+ */
+export function nachtraegeAbgleichen(basis: Nachtrag[], eigen: Nachtrag[], frisch: Nachtrag[]): NachtragAbgleich {
+  const konflikte: number[] = [];
+  const aus = { ergebnis: [] as Nachtrag[], fremd: [] as Nachtrag[], basis: [] as Nachtrag[] };
+  for (const nr of new Set([...frisch, ...eigen, ...basis].map((n) => n.nr))) {
+    const [b, e, f] = [basis, eigen, frisch].map((l) => l.filter((n) => n.nr === nr));
+    const strittig = !gleicheNachtraege(b, e) && !gleicheNachtraege(e, f) && !gleicheNachtraege(b, f);
+    if (strittig) konflikte.push(nr);
+    const nurEigen = !strittig && gleicheNachtraege(b, f);
+    aus.ergebnis.push(...(strittig || nurEigen ? e : f));
+    aus.fremd.push(...(nurEigen ? e : f));
+    aus.basis.push(...(strittig ? b : f));
+  }
+  // inhaltlich unverändert: dieselbe Liste, damit das LV nicht als geändert gilt
+  if (gleicheNachtraege(aus.ergebnis, eigen)) aus.ergebnis = eigen;
+  return { ...aus, konflikte };
+}
+
+/** Dieselben Nachträge wurden auf einem anderen Rechner anders geändert – nichts gespeichert */
+export class NachtragKonflikt extends Error {
+  constructor(nummern: number[]) {
+    const wer = nummern.length === 1 ? `Nachtrag ${nummern[0]} wurde` : `Die Nachträge ${nummern.join(', ')} wurden`;
+    super(
+      `${wer} inzwischen auf einem anderen Rechner geändert. Gespeichert ist noch nichts. Das LV zeigt dafür jetzt den Stand des anderen Rechners; „Rückgängig“ holt die eigenen Angaben zurück. Bitte prüfen und erneut speichern.`,
+    );
+    this.name = 'NachtragKonflikt';
+  }
 }

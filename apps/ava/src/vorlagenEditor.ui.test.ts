@@ -97,9 +97,9 @@ describe('Vorlagen-Editor', () => {
     await blur(kurz);
     const felder = [...bib().querySelectorAll<HTMLElement>('.ava-bib-editor .field')];
     const feld = (label: string) => felder.find((f) => f.querySelector('.field-label')?.textContent === label)!.querySelector<HTMLInputElement>('input')!;
-    act(() => feld('Richtpreis (EP netto, €)').focus());
-    act(() => tippe(feld('Richtpreis (EP netto, €)'), '45,50'));
-    await blur(feld('Richtpreis (EP netto, €)'));
+    act(() => feld('Richtpreis, EP netto [€]').focus());
+    act(() => tippe(feld('Richtpreis, EP netto [€]'), '45,50'));
+    await blur(feld('Richtpreis, EP netto [€]'));
     let l = await gespeichert((x) => x.find((v) => v.id === 't1')?.richtpreis === 45.5);
     expect(l.find((v) => v.id === 't1')).toMatchObject({ kurztext: 'Innenwand KS 17,5 cm', richtpreis: 45.5, einheit: 'm²' });
     // Gruppe: neue Gruppe im Editor anlegen

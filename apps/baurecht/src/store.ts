@@ -74,7 +74,7 @@ export interface Zustand {
   vorfragenStill: string[];
   /** Werte, die sich aus anderen ergeben und die überstimmt werden sollen (die Frage steht dann da, Antwort über den Bestätigungsdialog) */
   ueberstimmen: Record<string, boolean>;
-  /** Rückmeldung nach dem Speichern (Kopf, Live-Region): Zeitpunkt und Text */
+  /** Rückmeldung nach dem Speichern (Hinweis bzw. Live-Region im offenen Prüfprotokoll): Zeitpunkt und Text */
   gespeichertMeldung: { am: number; text: string } | null;
   /** Zeitpunkt des Zwischenstands, der beim Start wiederhergestellt wurde – bis zum Speichern, Verwerfen oder Öffnen */
   wiederhergestellt: number | null;
@@ -84,10 +84,11 @@ export interface Zustand {
   projektSetzen: (q: Projektquelle, project: Project, roh: Record<string, unknown>) => void;
   /**
    * nach dem Speichern: Stand der Datei übernehmen. `seit` ist der Stand bei Beginn des Speicherns – was sich seitdem in
-   * der App geändert hat (z. B. Ergebnisse von „Lage abfragen“), wird auf den neuen Stand gesetzt, nicht verworfen.
+   * der App geändert hat (z. B. Ergebnisse von „Lage abfragen“), wird auf den neuen Stand gesetzt, nicht verworfen. Gehört
+   * `seit` zu einem anderen Antrag (inzwischen gewechselt), zählt, was am jetzigen gegenüber der Datei geändert ist.
+   * `project`: das Projekt, frisch aus der gespeicherten Datei gelesen (Projektordner)
    */
-  /** `project`: das Projekt, frisch aus der gespeicherten Datei gelesen (Projektordner) */
-  gespeichert: (roh: Record<string, unknown>, quelle?: Projektquelle, seit?: { pruefung: BaurechtPruefung; merkmale: Record<string, string> }, project?: Project) => void;
+  gespeichert: (roh: Record<string, unknown>, quelle?: Projektquelle, seit?: { antrag?: string; pruefung: BaurechtPruefung; merkmale: Record<string, string> }, project?: Project) => void;
   schliessen: () => void;
   /** ungespeicherte Arbeit aus dem Zwischenstand übernehmen */
   wiederherstellen: (z: Zwischenstand) => void;
@@ -186,8 +187,9 @@ export const useBaurecht = create<Zustand>((set, get) => ({
     const pruefung = baurechtAusRoh(roh).pruefungen[antrag] ?? leerePruefung();
     set({ quelle, project, roh, antrag, antraege: mitAntrag(antraege, antrag), merkmale, merkmaleDatei: { ...merkmale }, pruefung: kopie(pruefung), pruefungDatei: kopie(pruefung), ...ANSICHT_LEER });
   },
-  gespeichert: (roh, quelle, seit, project) => {
+  gespeichert: (roh, quelle, beginn, project) => {
     const s = get();
+    const seit = beginn?.antrag !== undefined && beginn.antrag !== s.antrag ? { pruefung: s.pruefungDatei, merkmale: s.merkmaleDatei } : beginn;
     const merkmaleDatei = merkmaleAusRoh(roh, s.antrag);
     const pruefungDatei = baurechtAusRoh(roh).pruefungen[s.antrag] ?? leerePruefung();
     const merkmale = { ...merkmaleDatei };

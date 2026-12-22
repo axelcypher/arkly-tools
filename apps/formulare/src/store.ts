@@ -227,7 +227,12 @@ export interface KartenWert {
 export interface Meldung {
   art: 'ok' | 'info' | 'fehler';
   text: string;
+  /** Rückmeldung nach ausdrücklichem Speichern – die App zeigt sie über `gespeichertMelden` des Kerns */
+  gespeichert?: true;
 }
+
+/** Rückmeldung nach ausdrücklichem „Speichern“ bzw. „Speichern unter …“, in allen Apps gleich; `text` nur, wenn „Gespeichert“ nicht reicht */
+export const gespeichertMeldung = (text = 'Gespeichert'): Meldung => ({ art: 'ok', text, gespeichert: true });
 
 /** Dialog mit wartender Aktion: Projektordner zuordnen bzw. Projektdatei (Stammdaten) anlegen */
 export type DialogArt = 'ordner' | 'oap';
@@ -256,6 +261,8 @@ interface FormulareState extends Gespeichert, Bueroeinstellungen {
   datei: OffeneDatei | null;
   /** ungespeicherte Bearbeitungen je Dokument (`root|pfad`), nur für diese Sitzung */
   dateiEntwuerfe: Record<string, unknown>;
+  /** Dokumente, die gerade gespeichert werden (Schlüssel wie oben) – ihre Ansicht nimmt solange keine Eingaben an */
+  dateiSpeichert: readonly string[];
   /** das Adressbuch, wie es gilt: Adressen der Projektkarten aller FORMA-Projekte mit den eigenen zusammengeführt (null = noch nichts da) */
   adressbuch: { adressen: Adresse[]; stand: number } | null;
   /** zuletzt aus den Projektkarten eingelesene Adressen */
@@ -549,6 +556,12 @@ function zusatzMerken(p: Projekt, werte: Record<string, string>) {
 
 const entwuerfe = () => lesen<Record<string, Record<string, Wert>>>(ENTWUERFE, {});
 
+/** dieselben Eingaben, gleich in welcher Reihenfolge */
+const gleicheWerte = (a: Record<string, Wert>, b: Record<string, Wert>) => {
+  const k = Object.keys(a);
+  return k.length === Object.keys(b).length && k.every((x) => x in b && a[x] === b[x]);
+};
+
 export const hatEntwurf = (projekt: Projekt, pfad: string) => !!entwuerfe()[dokSchluessel({ projekt, pfad })];
 
 /** Ungespeicherte Eingaben irgendwo im Projekt (Formulare oder Projektkarte) */
@@ -740,6 +753,12 @@ let formulareLeseNr = 0;
  * Speichern); nur der letzte öffnet, ein überholter bricht ab und löst eine schon gesetzte eigene Sperre wieder
  */
 let oeffnenNr = 0;
+
+/**
+ * Lauf des Ansehens eines Dokuments – was danach gewählt wird (anderes Dokument, Formular, Projekt, andere Ansicht), gilt:
+ * ein überholtes zeigt sein Dokument nicht mehr
+ */
+let ansehenNr = 0;
 
 /** Lauf der Projektwahl – bei zwei schnellen Klicks gilt der letzte */
 let projektNr = 0;
@@ -978,6 +997,13 @@ export const PDF_ENTWURF = Object.freeze({ pdf: true });
 
 /** Speichern der gerade gezeigten PDF (trägt die Ansicht ein, solange sie da ist); liefert, ob gespeichert wurde */
 export const pdfAnbindung: { speichern?: () => Promise<boolean> } = {};
+
+/** laufendes Speichern je Dokument (Schlüssel wie `dateiEntwuerfe`) und Zahl der begonnenen – wer liest, vergleicht sie */
+const dateiLaeufe = new Map<string, Promise<boolean>>();
+let dateiSpeicherNr = 0;
+
+/** wartet, bis ein laufendes Speichern dieses Dokuments fertig ist (vor Umbenennen und Löschen) */
+export const dateiSpeichernAbwarten = async (d: Pick<OffeneDatei, 'root' | 'pfad'>): Promise<void> => void (await dateiLaeufe.get(dateiSchluessel(d)));
 
 /** Schlüssel eines Dokuments in `dateiEntwuerfe` */
 export const dateiSchluessel = (d: Pick<OffeneDatei, 'root' | 'pfad'>) => `${d.root}|${d.pfad}`;
@@ -1291,7 +1317,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
     if (!o) return;
     // im Browser lädt „Speichern“ auch ohne Änderung die Datei herunter
     if (!istGeaendert(o) && (o.projekt || still)) {
-      if (!still) set({ meldung: { art: 'ok', text: `${o.name} ist schon gespeichert.` } });
+      if (!still) set({ meldung: gespeichertMeldung('Gespeichert – keine Änderungen') });
       return;
     }
     if (bearbeitungGesperrt(o)) return fehler(bearbeitungGesperrt(o)!);
@@ -1307,7 +1333,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       if (o.projekt && ds) {
         const aktuell = await ds.lies(o.projekt.root, o.pfad);
         if (!aktuell || !gleich(aktuell, o.bytes)) {
-          set({ konflikt: true, meldung: { art: 'fehler', text: 'Die Datei wurde seit dem Öffnen außerhalb geändert (z. B. in einem anderen Programm). Bitte neu laden – deine Eingaben bleiben erhalten.' } });
+          set({ konflikt: true, meldung: { art: 'fehler', text: 'Die Datei wurde seit dem Öffnen außerhalb geändert (z. B. in einem anderen Programm). Bitte neu laden – die Eingaben bleiben erhalten.' } });
           return;
         }
         await standSpeichern(o.projekt.root, o.pfad, ds.ersetze(o.projekt.root, o.pfad, neu));
@@ -1318,7 +1344,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       const { formular, felder, nurLesen } = aufbereiten(neu);
       nachDemSchreiben(o, gespeichert, { bytes: neu, formular, felder, nurLesen });
       // im Browser entsteht eine neue Datei (Download) – die geöffnete bleibt, wie sie war
-      set({ meldung: { art: 'ok', text: o.projekt && ds ? `${o.name} gespeichert.` : `${o.name} heruntergeladen als „${o.name}.frmsjf“ – bitte die neue Datei weiterverwenden.` } });
+      set({ meldung: o.projekt && ds ? gespeichertMeldung() : { art: 'ok', text: `${o.name} heruntergeladen als „${o.name}.frmsjf“ – bitte die neue Datei weiterverwenden.` } });
       if (danach && JSON.stringify(danach) !== JSON.stringify(zustand ?? { felder: {} })) autofillAnbindung.speichern(formularDatei(o.pfad), danach);
       log.info(`Gespeichert: ${o.pfad} (${anzahl(Object.keys(gespeichert).length, 'Feld', 'Felder')})`);
     } catch (e) {
@@ -1361,7 +1387,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
           sichernUnter(PK_ENTWUERFE, karteSchluessel(k.projekt), karteMitWerten(neu, new Map(Object.entries(gemerkt))), verlaufLaden(karteSchluessel(k.projekt)));
         }
       }
-      set({ meldung: { art: 'ok', text: `Projektdaten von ${k.projekt.ordner} gespeichert.` } });
+      set({ meldung: gespeichertMeldung(nochHier() ? undefined : `Projektdaten von ${k.projekt.ordner} gespeichert`) });
       if (alle.length && nochHier()) autofillAnbindung.karteGespeichert?.(k.karte, frisch, k.projekt);
       // die Projektdatei (.oap) im Projektordner gleich mitführen: geänderte Angaben mit Gegenstück
       const geaendert = new Set(alle.map((a) => pkSchluessel(a.gruppe, a.id)));
@@ -1372,7 +1398,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       }
       try {
         const text = await inProjektdatei(k.projekt, werte, oap);
-        if (text) set({ meldung: { art: 'ok', text: `Projektdaten${nochHier() ? '' : ` von ${k.projekt.ordner}`} gespeichert – ${text}.` } });
+        if (text) set({ meldung: gespeichertMeldung(`${nochHier() ? 'Gespeichert' : `Projektdaten von ${k.projekt.ordner} gespeichert`} – ${text}`) });
       } catch (e) {
         fehler('Projektdaten gespeichert, aber nicht in die Projektdatei übernommen', e);
       }
@@ -1385,9 +1411,40 @@ export const useFormulare = create<FormulareState>()((set, get) => {
   /** Dokument seit dem Öffnen anderswo geändert: nicht speichern, sagen, was zu tun ist */
   const ausserhalbGeaendert = (d: OffeneDatei): false => {
     // Excel/Word: der Entwurf liegt im Store und übersteht das Neuladen; die Eingaben einer PDF hält nur die Ansicht
-    const rat = d.art === 'pdf' ? 'Achtung: „Neu laden“ verwirft die Eingaben in dieser PDF.' : 'Bitte neu laden – deine Bearbeitungen bleiben erhalten.';
+    const rat = d.art === 'pdf' ? 'Achtung: „Neu laden“ verwirft die Eingaben in dieser PDF.' : 'Bitte neu laden – die Bearbeitungen bleiben erhalten.';
     set({ meldung: { art: 'fehler', text: `${d.name} wurde seit dem Öffnen außerhalb geändert und ist nicht gespeichert. ${rat}` } });
     return false;
+  };
+
+  /** Dokument schreiben (nur über `dateiSpeichern`, das parallele Läufe zusammenfasst) */
+  const dateiSchreiben = async (neu: Uint8Array): Promise<boolean> => {
+    const { ds, datei: d } = get();
+    if (!ds || !d) return false;
+    const k = dateiSchluessel(d);
+    // der Entwurf, aus dem `neu` entstand – nur er ist danach gespeichert
+    const entwurfVorher = get().dateiEntwuerfe[k];
+    try {
+      const aktuell = await ds.projektordner.liesMitStand(d.root, d.pfad);
+      if (!aktuell || !gleich(aktuell.daten, d.bytes)) return ausserhalbGeaendert(d);
+      // ersetzt nur, wenn sie noch diesen Stand hat (sonst hat gerade jemand gespeichert)
+      await standSpeichern(d.root, d.pfad, ds.dokumentErsetzen(d.root, d.pfad, neu, aktuell.stand));
+      // während des Schreibens weiter bearbeitet: dieser Entwurf bleibt; ein anderes Dokument geöffnet: es bleibt offen
+      const entwuerfe = { ...get().dateiEntwuerfe };
+      if (entwuerfe[k] === entwurfVorher) delete entwuerfe[k];
+      const jetzt = get().datei;
+      const gleichesDokument = !!jetzt && jetzt.root === d.root && jetzt.pfad === d.pfad;
+      set({
+        ...(gleichesDokument ? { datei: { ...jetzt, bytes: neu, stand: jetzt.stand + 1 } } : {}),
+        dateiEntwuerfe: entwuerfe,
+        meldung: gespeichertMeldung(),
+      });
+      log.info(`Dokument gespeichert: ${d.pfad}`);
+      return true;
+    } catch (e) {
+      if (dateiGeaendert(e)) return ausserhalbGeaendert(d);
+      fehler(`${d.name} nicht gespeichert`, e);
+      return false;
+    }
   };
 
   return {
@@ -1410,6 +1467,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
     karte: null,
     datei: null,
     dateiEntwuerfe: {},
+    dateiSpeichert: [],
     adressbuchKarten: lesen<{ adressen: Adresse[]; stand: number } | null>(ADRESSBUCH, null),
     adressbuch: wirksamesAdressbuch(lesen<{ adressen: Adresse[]; stand: number } | null>(ADRESSBUCH, null), []),
     namensschemaBuero: null,
@@ -1429,6 +1487,8 @@ export const useFormulare = create<FormulareState>()((set, get) => {
     setHaupt: (haupt) => {
       // nie auf eine Ansicht, die es nicht gibt: ohne Projekt keine Projektkarte (sonst verschwände das Formular, B-03)
       if ((haupt === 'projektkarte' || haupt === 'antrag') && !get().projekt) return;
+      // ein noch lesendes Dokument spränge sonst über die eben gewählte Ansicht
+      ansehenNr++;
       const wechseln = () => {
         set({ haupt });
         if (haupt === 'projektkarte' && !get().karte) void get().karteLaden();
@@ -1490,11 +1550,15 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       const nr = ++projektNr;
       // ein noch laufendes Öffnen gehört zum bisherigen Projekt – es bricht ab und löst seine Sperre
       oeffnenNr++;
+      ansehenNr++;
       do {
         await get().schliessen();
         if (nr !== projektNr) return;
+        // während des Wartens in der PDF weitergeschrieben: erneut fragen – mit dem Projekt fällt auch ihre Ansicht
+        if (!(await dateiVerlassen()) || nr !== projektNr) return;
       } while (get().offen);
       oeffnenNr++;
+      ansehenNr++;
       nachAnlegen = null;
       beiAbbruch = null;
       set({ projekt, formulare: [], sammel: null, karte: null, datei: null, projektdaten: null, oap: null, oapFehler: null, stammdatenDialog: null, ordnerDialog: null, haupt: 'formular' });
@@ -1542,9 +1606,9 @@ export const useFormulare = create<FormulareState>()((set, get) => {
     formularOeffnen: async (eintrag) => {
       const { ds, projekt } = get();
       if (!ds || !projekt) return;
-      if (!(await dateiVerlassen()) || get().projekt !== projekt) return;
       const nr = ++oeffnenNr;
-      const ueberholt = () => nr !== oeffnenNr;
+      ansehenNr++;
+      const ueberholt = () => nr !== oeffnenNr || get().projekt !== projekt;
       // erst lesen und prüfen – ein fehlgeschlagenes Öffnen lässt das geöffnete Formular unverändert
       let bytes: Uint8Array;
       try {
@@ -1557,9 +1621,17 @@ export const useFormulare = create<FormulareState>()((set, get) => {
         return;
       }
       if (ueberholt()) return;
+      // erst nach dem Lesen fragen: Bis dahin lässt sich in der PDF weiterschreiben
+      const pdf = pdfGeaendert(get()) ? get().datei : null;
+      if (!(await dateiVerlassen())) return;
+      /** nicht geöffnet: Die PDF steht noch da – ihre „nicht gespeicherten“ Eingaben gelten wieder als solche */
+      const pdfBleibt = () => {
+        if (pdf && get().datei === pdf) get().setDateiEntwurf(PDF_ENTWURF, pdf);
+      };
+      if (ueberholt()) return pdfBleibt();
       await get().schliessen();
       // überholt oder inzwischen ein anderes Projekt gewählt: nichts mehr öffnen
-      if (ueberholt() || get().projekt !== projekt) return;
+      if (ueberholt()) return pdfBleibt();
       let gesperrt: SperrZustand | null = null;
       const sperreLoesen = async () => {
         if (gesperrt?.art !== 'eigen') return;
@@ -1579,7 +1651,15 @@ export const useFormulare = create<FormulareState>()((set, get) => {
           // nur eine eigene Sperre fällt – nach einer fremden ist nichts neu zu lesen
           const eigene = gesperrt?.art === 'eigen';
           await sperreLoesen();
+          pdfBleibt();
           if (eigene && get().projekt === projekt) await get().formulareNeuLesen();
+          return;
+        }
+        // während des Schließens und Sperrens (erstmals) in der PDF geschrieben: erneut fragen
+        if (!(await dateiVerlassen()) || ueberholt()) {
+          await sperreLoesen();
+          pdfBleibt();
+          if (get().projekt === projekt) await get().formulareNeuLesen();
           return;
         }
         await oeffnen(projekt, eintrag.pfad, eintrag.name, frisch, sperre);
@@ -1593,6 +1673,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
         // gesperrt, aber nicht geöffnet (z. B. das frisch gelesene ist nicht lesbar): die eigene Sperre gleich wieder
         // lösen – sonst bliebe das Formular für FORMA bis zum Beenden der App gesperrt
         await sperreLoesen();
+        pdfBleibt();
         if (!ueberholt()) fehler(`${eintrag.name} lässt sich nicht öffnen`, e);
       }
     },
@@ -1827,22 +1908,30 @@ export const useFormulare = create<FormulareState>()((set, get) => {
         if (!ziel) return;
         log.info(`Gespeichert unter: ${ziel}`);
         const name = dateiname(ziel);
-        const kopie = (grund: string) => set({ meldung: { art: 'ok', text: `Als „${name}“ gespeichert – ${grund}` } });
+        const kopie = (grund: string) => set({ meldung: gespeichertMeldung(`Gespeichert als „${name}“ – ${grund}`) });
         if (get().projekt !== projekt) return;
         await get().formulareNeuLesen();
         // liegt die neue Datei bei den Formularen des Projekts, wird sie dort weiterbearbeitet
         const rel = relativ(projekt.root, ziel)?.toLowerCase();
         const eintrag = get().projekt === projekt && rel ? get().formulare.find((f) => f.pfad.toLowerCase() === rel) : undefined;
-        if (!eintrag) return kopie(`sie liegt nicht bei den Formularen des Projekts, geöffnet bleibt ${o.name}.`);
+        if (!eintrag) return kopie(`außerhalb der Formulare des Projekts, geöffnet bleibt ${o.name}`);
         if (danach) autofillAnbindung.speichern(formularDatei(eintrag.pfad), danach);
         // währenddessen ein anderes Formular gewählt oder weitergeschrieben: nicht dazwischenfunken
         const jetzt = get().offen;
-        if (jetzt?.pfad !== o.pfad || jetzt.projekt !== projekt || jetzt.aenderungen !== o.aenderungen) return kopie('sie steht links bei den Formularen.');
+        if (jetzt?.pfad !== o.pfad || jetzt.projekt !== projekt || jetzt.aenderungen !== o.aenderungen) return kopie('steht links bei den Formularen');
         await get().formularOeffnen(eintrag);
-        if (get().projekt !== projekt || get().offen?.pfad !== eintrag.pfad) return;
+        if (get().projekt !== projekt) return;
+        if (get().offen?.pfad !== eintrag.pfad) {
+          // nicht geöffnet (nicht lesbar: das ist schon gemeldet; überholt oder abgebrochen): Der Entwurf des bisherigen bleibt
+          if (get().meldung?.art !== 'fehler') kopie('steht links bei den Formularen');
+          return;
+        }
+        // Während die neue Datei gelesen wurde, ließ sich im bisherigen Formular weiterschreiben: Das steht nicht in der
+        // neuen – sein Entwurf bleibt dann stehen und wird genannt
+        if (!gleicheWerte(entwuerfe()[dokSchluessel(o)] ?? {}, o.aenderungen)) return kopie(`jetzt geöffnet. Zuletzt Eingegebenes steht nur in ${o.name} (nicht gespeichert)`);
         // die Eingaben stehen jetzt in der neuen Datei; die bisherige bleibt auf ihrem gespeicherten Stand
         formularLokalVergessen(projekt, o.pfad);
-        kopie('sie ist jetzt geöffnet.');
+        kopie('jetzt geöffnet');
       }),
 
     neuLaden: async () => {
@@ -1860,18 +1949,19 @@ export const useFormulare = create<FormulareState>()((set, get) => {
         const nach = new Map(felder.flat().map((f) => [f.schluessel, f]));
         neu.verlauf = abgleichen(jetzt.verlauf, (s) => (nach.has(s) ? wertVon(neu, nach.get(s)!) : undefined));
         aktualisieren(neu);
-        set({ konflikt: false, meldung: { art: 'ok', text: 'Neu geladen – deine Eingaben sind eingetragen, aber noch nicht gespeichert.' } });
+        set({ konflikt: false, meldung: { art: 'ok', text: 'Neu geladen – die Eingaben sind wieder eingetragen, aber noch nicht gespeichert.' } });
       } catch (e) {
         fehler(`${o.name} nicht neu geladen`, e);
       }
     },
 
     karteLaden: async () => {
-      const { ds, projekt } = get();
+      const { ds, projekt, karte: vorher } = get();
       if (!ds || !projekt) return;
       try {
         const karte = await ds.projektkarteLesen(projekt.root, `${projekt.ordner}/sj_prokarte.sdb`);
-        if (get().projekt !== projekt) return;
+        // ein anderes Lesen war schneller: seine Karte gilt – sie kann inzwischen bearbeitet und gespeichert sein
+        if (get().projekt !== projekt || (get().karte && get().karte !== vorher)) return;
         if (!karte) {
           set({ karte: null, meldung: { art: 'info', text: `${projekt.ordner} hat keine Projektdaten (keine Projektkarte im Formularprojekt).` } });
           return;
@@ -1972,15 +2062,35 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       const name = pfad.split('/').pop()!;
       const art = dateiArtVon(name);
       if (!ds || !art) return;
-      // auch dasselbe Dokument: neu Einlesen baut die Ansicht neu auf, die Bearbeitungen einer PDF wären weg
-      if (!(await dateiVerlassen())) return;
+      const projekt = get().projekt;
+      const nr = ++ansehenNr;
+      // auch ein noch laufendes Öffnen eines Formulars ist überholt – es spränge sonst über das Dokument
+      oeffnenNr++;
+      const ueberholt = () => nr !== ansehenNr || get().projekt !== projekt;
       try {
-        const bytes = await ds.lies(root, pfad);
+        // läuft gerade ein Speichern dieses Dokuments, danach lesen – sonst stünde hier die alte Fassung
+        let bytes: Uint8Array | null;
+        let inOffice: boolean;
+        let stand: number;
+        do {
+          await dateiLaeufe.get(dateiSchluessel({ root, pfad }));
+          if (ueberholt()) return;
+          stand = dateiSpeicherNr;
+          bytes = await ds.lies(root, pfad);
+          inOffice = art === 'excel' || art === 'word' ? await ds.inOffice(root, pfad).catch(() => false) : false;
+          if (ueberholt()) return;
+        } while (stand !== dateiSpeicherNr);
         if (!bytes) throw new Error('Datei nicht gefunden');
-        const inOffice = art === 'excel' || art === 'word' ? await ds.inOffice(root, pfad).catch(() => false) : false;
-        set({ datei: { root, pfad, name, art, bytes, inOffice, stand: (get().datei?.stand ?? 0) + 1 }, haupt: 'datei' });
+        // Erst nach dem Lesen fragen: Bis dahin lässt sich in der PDF weiterschreiben. Auch beim selben Dokument – neu
+        // Einlesen baut die Ansicht neu auf, die Bearbeitungen einer PDF wären weg
+        const vorher = get().datei;
+        if (!(await dateiVerlassen()) || ueberholt()) return;
+        // in der Rückfrage gespeichert: dasselbe Dokument hat jetzt diese Fassung
+        const jetzt = get().datei;
+        if (jetzt && jetzt !== vorher && jetzt.root === root && jetzt.pfad === pfad) bytes = jetzt.bytes;
+        set({ datei: { root, pfad, name, art, bytes, inOffice, stand: (jetzt?.stand ?? 0) + 1 }, haupt: 'datei' });
       } catch (e) {
-        fehler(`${name} lässt sich nicht öffnen`, e);
+        if (!ueberholt()) fehler(`${name} lässt sich nicht öffnen`, e);
       }
     },
 
@@ -1989,34 +2099,22 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       if (d) await get().dateiAnsehen(d.root, d.pfad);
     },
 
-    dateiSpeichern: async (neu) => {
-      const { ds, datei: d } = get();
-      if (!ds || !d) return false;
+    // läuft schon ein Speichern dieses Dokuments (Strg+S doppelt), gilt dessen Ergebnis: Die Ansicht nimmt solange keine
+    // Eingaben an, und ein zweites hielte die eben geschriebene Fassung für eine fremde Änderung
+    dateiSpeichern: (neu) => {
+      const d = get().datei;
+      if (!get().ds || !d) return Promise.resolve(false);
       const k = dateiSchluessel(d);
-      // der Entwurf, aus dem `neu` entstand – nur er ist danach gespeichert
-      const entwurfVorher = get().dateiEntwuerfe[k];
-      try {
-        const aktuell = await ds.projektordner.liesMitStand(d.root, d.pfad);
-        if (!aktuell || !gleich(aktuell.daten, d.bytes)) return ausserhalbGeaendert(d);
-        // ersetzt nur, wenn sie noch diesen Stand hat (sonst hat gerade jemand gespeichert)
-        await standSpeichern(d.root, d.pfad, ds.dokumentErsetzen(d.root, d.pfad, neu, aktuell.stand));
-        // während des Schreibens weiter bearbeitet: dieser Entwurf bleibt; ein anderes Dokument geöffnet: es bleibt offen
-        const entwuerfe = { ...get().dateiEntwuerfe };
-        if (entwuerfe[k] === entwurfVorher) delete entwuerfe[k];
-        const jetzt = get().datei;
-        const gleichesDokument = !!jetzt && jetzt.root === d.root && jetzt.pfad === d.pfad;
-        set({
-          ...(gleichesDokument ? { datei: { ...jetzt, bytes: neu, stand: jetzt.stand + 1 } } : {}),
-          dateiEntwuerfe: entwuerfe,
-          meldung: { art: 'ok', text: `${d.name} gespeichert (die vorige Fassung liegt als Sicherung im App-Ordner).` },
-        });
-        log.info(`Dokument gespeichert: ${d.pfad}`);
-        return true;
-      } catch (e) {
-        if (dateiGeaendert(e)) return ausserhalbGeaendert(d);
-        fehler(`${d.name} nicht gespeichert`, e);
-        return false;
-      }
+      const laeuft = dateiLaeufe.get(k);
+      if (laeuft) return laeuft;
+      dateiSpeicherNr++;
+      const lauf = dateiSchreiben(neu).finally(() => {
+        dateiLaeufe.delete(k);
+        set({ dateiSpeichert: [...dateiLaeufe.keys()] });
+      });
+      dateiLaeufe.set(k, lauf);
+      set({ dateiSpeichert: [...dateiLaeufe.keys()] });
+      return lauf;
     },
 
     kartenFavoritUmschalten: (gruppe) => {
@@ -2392,7 +2490,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
         while (laufendKarte) await laufendKarte;
         const k = get().karte;
         if (k && !karteGeaendert(k)) {
-          if (!gewartet) set({ meldung: { art: 'ok', text: `Projektdaten von ${k.projekt.ordner} sind schon gespeichert.` } });
+          if (!gewartet) set({ meldung: gespeichertMeldung('Gespeichert – keine Änderungen') });
           return;
         }
         const lauf = karteSchreiben();

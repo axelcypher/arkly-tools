@@ -21,8 +21,24 @@ const PDF_MAX_PIXEL = 7000;
 
 const ACCEPT = '.pdf,.dxf,image/png,image/jpeg,image/webp,image/gif,image/bmp';
 
+/** Projekt und Geschoss, für die ein Plan geladen wird – gemerkt beim Start, denn Wählen, Lesen und Rendern dauern */
+interface Ziel {
+  dokument: number;
+  storeyId: string;
+}
+
+/** Ist das Ziel noch offen? Sonst melden – der Plan gehört nicht in ein anderes, inzwischen geöffnetes Projekt. */
+function zielOffen(ziel: Ziel, name: string): boolean {
+  const { dokument, project } = useEditor.getState();
+  if (dokument === ziel.dokument && project.storeys.some((s) => s.id === ziel.storeyId)) return true;
+  const grund = dokument !== ziel.dokument ? 'Inzwischen ist ein anderes Projekt offen.' : 'Das Geschoss gibt es nicht mehr.';
+  log.info(`Plan nicht geladen: ${name}`, grund);
+  void meldung('Plan nicht geladen', `${grund} „${name}“ wurde deshalb nicht übernommen – bei Bedarf dort erneut laden.`);
+  return false;
+}
+
 /** Laden eines Plans: Wartezustand und PDF-Seitenwahl – geteilt von Werkzeugleiste, Zeichenfläche und Geschoss-Eigenschaften */
-const usePlanLaden = create<{ busy: string | null; pdf: { doc: PDFDocumentProxy; name: string; bytes: Uint8Array; storeyId: string } | null }>(() => ({ busy: null, pdf: null }));
+const usePlanLaden = create<{ busy: string | null; pdf: { doc: PDFDocumentProxy; name: string; bytes: Uint8Array; ziel: Ziel } | null }>(() => ({ busy: null, pdf: null }));
 const setBusy = (busy: string | null) => usePlanLaden.setState({ busy });
 
 /** Plan ersetzen oder entfernen: das Kontrollmaß des alten Plans entfällt */
@@ -47,6 +63,7 @@ function afterLoad(calibrate: boolean) {
 /** Grundriss (PDF, DXF, Bild) für ein Geschoss wählen und laden; ersetzt einen vorhandenen Plan */
 export async function planLaden(storeyId: string) {
   if (usePlanLaden.getState().busy) return;
+  const ziel: Ziel = { dokument: useEditor.getState().dokument, storeyId };
   const f = await pickFile(ACCEPT);
   if (!f) return;
   const ext = f.name.toLowerCase().split('.').pop();
@@ -55,12 +72,14 @@ export async function planLaden(storeyId: string) {
       setBusy('PDF wird geöffnet …');
       const bytes = new Uint8Array(await f.arrayBuffer());
       const doc = await pdfOeffnen(bytes);
-      usePlanLaden.setState({ pdf: { doc, name: f.name, bytes, storeyId } });
+      if (zielOffen(ziel, f.name)) usePlanLaden.setState({ pdf: { doc, name: f.name, bytes, ziel } });
+      else void pdfSchliessen(doc);
     } else if (ext === 'dxf') {
       setBusy('DXF wird gelesen …');
       await new Promise((r) => setTimeout(r, 20));
       const bytes = new Uint8Array(await f.arrayBuffer());
       const res = importDxf(decodeDxfText(bytes.buffer), f.name);
+      if (!zielOffen(ziel, f.name)) return;
       setBgMitQuelle(storeyId, res.background, f.name, 'dxf', bytes);
       afterLoad(false);
       if (res.hinweise.length) void meldung('DXF-Plan unvollständig', res.hinweise.join('\n'));
@@ -74,6 +93,7 @@ export async function planLaden(storeyId: string) {
       setBusy('Bild wird geladen …');
       const dataUrl = await readAsDataUrl(f);
       const { width, height } = await imageSize(dataUrl);
+      if (!zielOffen(ziel, f.name)) return;
       // Startmaßstab: Bildbreite ≈ 20 m, danach kalibrieren
       setBg(storeyId, { type: 'raster', name: f.name, dataUrl, widthPx: width, heightPx: height, x: 0, y: 0, metersPerPixel: 20 / width, opacity: 0.6, visible: true });
       afterLoad(true);
@@ -90,12 +110,19 @@ async function importPdfPage(page: number, massstab: number | null) {
   const pdf = usePlanLaden.getState().pdf;
   // läuft das Rendern schon (Doppelklick, Enter), nicht noch einmal starten
   if (!pdf || usePlanLaden.getState().busy) return;
+  const schliessen = () => {
+    void pdfSchliessen(pdf.doc);
+    usePlanLaden.setState({ pdf: null });
+  };
+  // während der Seitenwahl kann (aus ATLAS) ein anderes Projekt geöffnet worden sein
+  if (!zielOffen(pdf.ziel, pdf.name)) return schliessen();
   setBusy(`Seite ${page} wird gerendert …`);
   try {
     const r = await pdfSeiteAlsBild(pdf.doc, page, { maxPixel: PDF_MAX_PIXEL });
+    if (!zielOffen(pdf.ziel, pdf.name)) return schliessen();
     const mpp = massstab ? r.meterJePixel * massstab : 20 / r.breite;
     setBgMitQuelle(
-      pdf.storeyId,
+      pdf.ziel.storeyId,
       {
         type: 'raster',
         name: pdf.doc.numPages > 1 ? `${pdf.name} (S. ${page})` : pdf.name,
@@ -113,8 +140,7 @@ async function importPdfPage(page: number, massstab: number | null) {
       'pdf',
       pdf.bytes,
     );
-    void pdfSchliessen(pdf.doc);
-    usePlanLaden.setState({ pdf: null });
+    schliessen();
     afterLoad(!massstab);
   } catch (e) {
     log.error('PDF konnte nicht gerendert werden', e);

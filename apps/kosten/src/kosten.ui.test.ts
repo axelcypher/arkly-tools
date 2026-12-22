@@ -164,8 +164,8 @@ describe('NUMIO', () => {
   it('Gliederung anlegen, Kennwert eintragen, Menge festlegen, Position ausschalten und löschen', () => {
     useKosten.getState().load(projekt());
     const host = render(App);
-    // seltene Varianten stehen im Menü „Hinzufügen“ neben dem Knopf „Position“
-    act(() => knopf(host, 'Hinzufügen').click());
+    // seltene Varianten stehen im Menü „Weitere …“ neben dem Knopf „Position hinzufügen“
+    act(() => knopf(host, 'Weitere …').click());
     const punkt = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.startsWith('Gliederung 1. Ebene'))!;
     act(() => punkt.click());
     expect(kosten().positionen.map((p) => p.kg)).toEqual(['300', '400', '500', '700']);

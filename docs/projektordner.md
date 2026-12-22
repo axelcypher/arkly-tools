@@ -285,7 +285,7 @@ liegen die Einstellungen im Speicher des Browsers.
 
 `projektordner.json` wird kurz nach der letzten Änderung geschrieben (nicht bei jedem Tastendruck) und nur, wenn
 die Datei seit dem Lesen unverändert ist. **Speichern** in der Kopfleiste (Strg+S) schreibt sofort und übernimmt vorher den
-gültigen Text der Ordnerliste; der Punkt am Knopf zeigt, dass etwas nicht gespeichert ist. Hat ein anderer Rechner sie inzwischen geändert, überschreibt das Tool
+gültigen Text der Ordnerliste (gelungen meldet es der Hinweis „Gespeichert“); der Punkt am Knopf zeigt, dass etwas nicht gespeichert ist. Hat ein anderer Rechner sie inzwischen geändert, überschreibt das Tool
 sie nicht, sondern meldet „Die Struktur wurde inzwischen von einem anderen Rechner geändert – neu laden?“ mit
 „Neu laden“ (die eigene Fassung bleibt über „Rückgängig“ erreichbar) und „Meine Fassung trotzdem speichern“ – dabei
 kommt die Fassung des anderen Rechners vorher in die Sicherungen (siehe unten), mit Eintrag im Protokoll. Beim

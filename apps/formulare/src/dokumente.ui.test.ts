@@ -133,7 +133,7 @@ describe('Dokumente aus dem Projektordner', () => {
     const neu = xlsxLesen(ds.dateien.get(MAPPE)!);
     expect(neu.blaetter[0].zellen.get('B2')!.eingabe).toBe('30,25');
     expect(neu.blaetter[0].zellen.get('A2')!.eingabe).toBe('Wohnen');
-    expect(host.textContent).toContain('Flächen.xlsx gespeichert');
+    expect(host.textContent).toContain('Gespeichert');
   });
 
   it('Excel: Strg+S, während in der Zelle getippt wird – die Zelle ist gespeichert, kein Rest-Entwurf (M12)', async () => {
@@ -171,6 +171,59 @@ describe('Dokumente aus dem Projektordner', () => {
     expect(useFormulare.getState().dateiEntwuerfe).toEqual({});
   });
 
+  it('Excel: Esc führt mit der Tastatur aus dem Blatt, Tab bleibt darin – der Hinweis sagt es', async () => {
+    const host = await oeffne('Flächen.xlsx');
+    expect(host.querySelector('.dok-hinweis')!.textContent).toContain('Esc verlässt das Blatt');
+    const a1 = host.querySelector<HTMLElement>('[data-zelle="A1"]')!;
+    expect(document.activeElement).toBe(a1);
+    taste(a1, 'Tab');
+    expect(document.activeElement).toBe(host.querySelector('[data-zelle="B1"]'));
+    taste(document.activeElement!, 'Escape');
+    expect(document.activeElement).toBe(host.querySelector('.xl-blaetter [aria-current]'));
+  });
+
+  it('Excel: im Feld über dem Blatt tippen – der Fokus bleibt dort, Enter übernimmt', async () => {
+    const host = await oeffne('Flächen.xlsx');
+    const feld = host.querySelector<HTMLInputElement>('.xl-eingabe')!;
+    act(() => feld.focus());
+    expect(document.activeElement).toBe(feld);
+    eingabe(feld, 'Zimmer');
+    expect(host.querySelector('[data-zelle="A1"]')!.textContent).toBe('Zimmer');
+    taste(feld, 'Enter');
+    expect([...Object.values(useFormulare.getState().dateiEntwuerfe)]).toEqual([new Map([[0, new Map([['A1', 'Zimmer']])]])]);
+    expect(document.activeElement).toBe(host.querySelector('[data-zelle="A2"]'));
+  });
+
+  it('Excel: ein anderes Dokument erscheint, während in der Zelle getippt wird – die Eingabe steht im Entwurf', async () => {
+    const host = await oeffne('Flächen.xlsx');
+    taste(host.querySelector('.xl-flaeche')!, '3');
+    await warte();
+    await act(() => useFormulare.getState().dateiAnsehen(ORDNER, 'Berechnungen/Baubeschreibung.docx'));
+    expect(host.querySelector('.wd-blatt')).not.toBeNull();
+    expect([...Object.values(useFormulare.getState().dateiEntwuerfe)]).toEqual([new Map([[0, new Map([['A1', '3']])]])]);
+  });
+
+  it('Excel: „Verwerfen“ fragt nach; beim Speichern nimmt die Ansicht keine Eingaben an', async () => {
+    const host = await oeffne('Flächen.xlsx');
+    taste(host.querySelector('.xl-flaeche')!, 'Delete');
+    await warte();
+    const bearbeitet = () => Object.keys(useFormulare.getState().dateiEntwuerfe).length;
+    await klick(knopfGenau(host, 'Verwerfen'));
+    const dialog = () => document.querySelector('.modal')!;
+    expect(dialog().textContent).toContain('Änderungen an ‚Flächen.xlsx‘ verwerfen?');
+    await klick(knopfGenau(dialog(), 'Abbrechen'));
+    expect(bearbeitet()).toBe(1);
+    await klick(knopfGenau(host, 'Verwerfen'));
+    await klick(knopfGenau(dialog(), 'Verwerfen'));
+    expect(bearbeitet()).toBe(0);
+
+    act(() => useFormulare.setState({ dateiSpeichert: [`${ORDNER}|Berechnungen/Flächen.xlsx`] }));
+    expect(host.querySelector('.xl-flaeche')!.hasAttribute('inert')).toBe(true);
+    expect(host.querySelector('.dok-hinweis')!.textContent).toBe('Wird gespeichert …');
+    act(() => useFormulare.setState({ dateiSpeichert: [] }));
+    expect(host.querySelector('.xl-flaeche')!.hasAttribute('inert')).toBe(false);
+  });
+
   it('Excel: in Excel geöffnet – nur ansehen', async () => {
     ds.dateien.set(`${ORDNER}/Berechnungen/~$Flächen.xlsx`, new Uint8Array([1]));
     const host = await oeffne('Flächen.xlsx');
@@ -185,7 +238,9 @@ describe('Dokumente aus dem Projektordner', () => {
   it('Word: Text bearbeiten und speichern; außerhalb geändert → nicht überschreiben', async () => {
     const host = await oeffne('Baubeschreibung.docx');
     expect(host.querySelector('.wd-blatt')!.textContent).toContain('Bauherr: Max Mustermann');
+    expect(knopfGenau(host, 'Text bearbeiten').getAttribute('aria-pressed')).toBe('false');
     await klick(knopfGenau(host, 'Text bearbeiten'));
+    expect(knopfGenau(host, 'Text bearbeiten').getAttribute('aria-pressed')).toBe('true');
     const lauf = host.querySelector<HTMLElement>('.wd-lauf')!;
     act(() => {
       lauf.textContent = 'Bauherrin: Erika Mustermann';

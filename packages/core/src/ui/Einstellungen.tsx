@@ -21,6 +21,7 @@ import { PFAD_THEMEN, gleicherWert, hatFehler, istAbsolut, pfadPruefen, type Pfa
 import { Modal } from './Dialog';
 import { dialogVerhaltenEinrichten } from './dialoge';
 import './einstellungen.css';
+import { EntfernenKnopf } from './EntfernenKnopf';
 import type { MenuePunkt } from './Menue';
 import { NamensschemaEintrag, SCHEMA_APPS, schemaEntwurf } from './NamensschemaEinstellungen';
 import { inFeldEinfuegen, PlatzhalterChips } from './Platzhalter';
@@ -1301,7 +1302,7 @@ function OrdnerListeFeld({
     onListe(ordner.filter((_, n) => n !== i));
     requestAnimationFrame(() => {
       const zeilen = listeRef.current?.children;
-      const ziel = zeilen?.length ? zeilen[Math.min(i, zeilen.length - 1)].querySelector<HTMLButtonElement>('[data-knopf="entfernen"]') : document.getElementById(feldId);
+      const ziel = zeilen?.length ? zeilen[Math.min(i, zeilen.length - 1)].querySelector<HTMLButtonElement>('.entfernen-knopf') : document.getElementById(feldId);
       ziel?.focus();
     });
   };
@@ -1326,7 +1327,7 @@ function OrdnerListeFeld({
               {i === 0 && neueImErsten && <span className="einst-ordner-erster small-text">neue Projekte</span>}
               <button
                 type="button"
-                className="icon"
+                className="icon small"
                 data-knopf="hoch"
                 disabled={!!gesperrt || i === 0}
                 title={gesperrt ?? 'Nach oben'}
@@ -1337,7 +1338,7 @@ function OrdnerListeFeld({
               </button>
               <button
                 type="button"
-                className="icon"
+                className="icon small"
                 data-knopf="runter"
                 disabled={!!gesperrt || i === ordner.length - 1}
                 title={gesperrt ?? 'Nach unten'}
@@ -1346,17 +1347,7 @@ function OrdnerListeFeld({
               >
                 <Symbol name="nachUnten" />
               </button>
-              <button
-                type="button"
-                className="icon"
-                data-knopf="entfernen"
-                disabled={!!gesperrt}
-                title={gesperrt ?? 'Aus der Liste entfernen (der Ordner selbst bleibt unverändert)'}
-                aria-label={`${p} entfernen`}
-                onClick={() => entfernen(i)}
-              >
-                <Symbol name="schliessen" />
-              </button>
+              <EntfernenKnopf was={p} aktion={() => entfernen(i)} gesperrt={gesperrt ?? undefined} hinweis="der Ordner selbst bleibt unverändert" />
             </li>
           ))}
         </ul>

@@ -116,6 +116,11 @@ describe('Projektwahl (QUADRIO, TERRIO, NUMIO)', () => {
     await warten();
     expect(host.textContent).toContain('Modell unlesbar');
     expect(localStorage.getItem('arch-tools:lokal:zuletzt')).toBeNull();
+    // Rückfrage der App abgebrochen (false): ebenfalls nicht „zuletzt geöffnet“
+    act(() => root!.render(createElement(ProjektWahl, { app: 'X', fs, onGewaehlt: async () => false })));
+    act(() => karte(host, 'Kita am Park').click());
+    await warten();
+    expect(localStorage.getItem('arch-tools:lokal:zuletzt')).toBeNull();
     // im Einstellungsdialog einen Stammordner ergänzt: die Übersicht folgt
     await act(async () => void (await allgemeinAendern({ projekte: ['/p', '/q'] })));
     await warten();

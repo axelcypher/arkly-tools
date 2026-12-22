@@ -43,11 +43,11 @@ export function SammelExportKnopf({ mitText = false }: { mitText?: boolean }) {
     <button
       className={mitText ? 'small' : 'icon'}
       disabled={!!laeuft || !anzahl}
-      aria-label="Alle Formulare als PDF exportieren"
+      aria-label={mitText ? undefined : 'Alle Formulare als PDF exportieren'}
       title="Alle Formulare des Projekts als PDF exportieren – Name und Ziel wie beim einzelnen Export (Formulare in _archiv bzw. archiv ausgenommen)"
       onClick={() => void useAntrag.getState().alleExportieren()}
     >
-      <Symbol name="export" />
+      <Symbol name="formular" />
       {mitText && (laeuft ? ` Export ${laeuft.fertig} von ${laeuft.gesamt} …` : ' Alle Formulare exportieren')}
       {!mitText && laeuft && (
         <span className="fo-sammel-zahl">

@@ -11,6 +11,7 @@
  * Öffnungstermin verlesen wird).
  */
 
+import { anzahl } from '@core/format';
 import type { Lv } from './modell';
 import { heuteIso } from '@core/datum';
 import type { Rang, Summen } from './rechnen';
@@ -186,7 +187,7 @@ export const VERSPAETET: Hinweis = {
   text: 'Nach Ablauf der Angebotsfrist eingegangen – nach VOB/A nicht zu öffnen und auszuschließen (§ 14a Abs. 2, § 16 Abs. 1 Nr. 1), außer es lag nachweislich rechtzeitig beim Auftraggeber vor (§ 14a Abs. 6)',
 };
 export const unvollstaendig = (n: number): Hinweis => ({
-  kurz: `unvollständig (${n === 1 ? '1 fehlender Preis' : `${n} fehlende Preise`})`,
+  kurz: `unvollständig (${anzahl(n, 'fehlender Preis', 'fehlende Preise')})`,
   text: `${n === 1 ? 'Ein Preis fehlt' : `${n} Preise fehlen`} – nach VOB/A auszuschließen (§ 16a Abs. 2), außer bei unwesentlichen Positionen ohne Einfluss auf Wettbewerb und Rangfolge`,
 });
 export const ABWEICHEND: Hinweis = {

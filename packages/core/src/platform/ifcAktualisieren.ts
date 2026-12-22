@@ -37,7 +37,7 @@ export async function ifcAktualisieren(
   const r = buildFromIfc(x, optionen);
   const a = ifcAbgleichen(p, r, { raeume: optionen.rooms, umrisse: optionen.outlines, modelle: optionen.roof, lageplan: true, plaene: false, wohnflaeche: optionen.wohnflaeche });
   log.info(`IFC abgeglichen: ${f.name}`, a.zaehler);
-  return { project: ifcDateiErsetzen(a.project, f.name, f.bytes), bericht: a.bericht, extract: x };
+  return { project: ifcDateiErsetzen(a.project, f.name, f.bytes), bericht: [...a.bericht, ...r.hoehenHinweise], extract: x };
 }
 
 /** Stand der App, an dem ein IFC-Abgleich beginnt: das Projekt und die Kennung des geöffneten Dokuments (Store) */

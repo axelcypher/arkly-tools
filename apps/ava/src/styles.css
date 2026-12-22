@@ -205,8 +205,9 @@
 }
 
 /* lange Dateinamen der Scans umbrechen statt abschneiden */
-.ava-eingang-liste .list li > div {
+.ava-eingang-liste .list-btn .kuerzen {
   overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 /* ---------- LV-Editor ---------- */
@@ -801,9 +802,7 @@
 }
 
 /* Listen mit zweizeiligen Einträgen (Titel, darunter Angaben) */
-.ava-liste-zweizeilig li,
-.ava-eingang-liste .list li,
-.ava-eingang-ziel .list li,
+.ava-eingang-ziel .list li:not(:has(> .list-btn)),
 .ava-bib-liste li {
   display: block;
 }
@@ -1442,7 +1441,6 @@
 }
 
 /* Tastatur: sichtbarer Fokus in Listen und der Mailtabelle */
-.ava-liste-zweizeilig li:focus-visible,
 .ava-mail-tabelle tr:focus-visible {
   outline: 2px solid var(--fokus);
   outline-offset: -2px;
@@ -1483,12 +1481,7 @@
   color: var(--fehler-text);
 }
 
-/* Rechnungseingang: Listen per Tastatur, Hinweis zur Zuordnung, schmale Fenster */
-.ava-eingang-liste .list li:focus-visible,
-.ava-eingang-ziel .list li:focus-visible {
-  outline: 2px solid var(--fokus);
-  outline-offset: -2px;
-}
+/* Rechnungseingang: Hinweis zur Zuordnung, schmale Fenster */
 
 .ava-eingang-hinweis {
   font-size: var(--fs-m);

@@ -37,6 +37,14 @@ function zeileMit(ws: ExcelJS.Worksheet, text: string): number {
 const formel = (c: ExcelJS.Cell) => c.value as { formula: string; result: number };
 
 describe('Kosten-Excel', () => {
+  it('Umsatzsteuer: Zahlenformat ohne loses Trennzeichen bei ganzen Zahlen', async () => {
+    const wb = await lesen(await exportDefault(projektMitKosten()));
+    const formate: string[] = [];
+    wb.eachSheet((ws) => ws.eachRow((row) => row.eachCell((c) => void (c.numFmt?.includes('%') && formate.push(c.numFmt)))));
+    expect(formate).toContain('General "%"');
+    expect(formate.filter((f) => /\.#+(?!0)/.test(f))).toEqual([]);
+  });
+
   it('Kontext: Einzelwerte, Kostengruppen, Positionen, Mengen und Filter', () => {
     const p = setKosten(projektMitKosten(), { katalog: { name: 'Büro', quelle: 'eigene Projekte', stand: '1/2026' } });
     const ctx = buildKostenContext(p, new Date(2026, 9, 1));

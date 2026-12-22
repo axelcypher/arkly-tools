@@ -71,24 +71,6 @@
 .br-kopf > [data-eintrag='rechtsstand']:has(> .br-rechtsstand:empty) {
   min-width: 0;
 }
-/* „Gespeichert“ unter dem Knopf, außerhalb des Flusses: die Meldung ändert die Breite der Leiste nicht (sonst wanderte
-   beim Speichern die Wahl des Antrags ins Menü „Mehr“) */
-.br-kopf > [data-eintrag='speichern'] {
-  position: relative;
-}
-.br-kopf .br-gespeichert {
-  position: absolute;
-  top: calc(100% + var(--s1));
-  left: 0;
-  z-index: 2;
-}
-.br-kopf .br-gespeichert:not(:empty) {
-  padding: var(--s1) var(--s2);
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  box-shadow: var(--schatten-schwebend);
-}
 .br-kopf-feld {
   display: inline-flex;
   align-items: center;
@@ -1322,12 +1304,6 @@
 /* Überschriften nicht in kurze Silben trennen („ei-nes“, „Gel-tungsbereich“) */
 .br-paragraf-titel {
   hyphenate-limit-chars: 10 4 4;
-}
-/* Rückmeldung nach dem Speichern im Kopf */
-.br-gespeichert {
-  font-size: var(--fs-s);
-  color: var(--muted);
-  white-space: nowrap;
 }
 /* Prüfprotokoll in schmalen Fenstern (Zoom): Kopf zweispaltig, ganz schmal einspaltig; Tabellen brechen um statt über
    den Rand zu laufen; schmaler Rand */

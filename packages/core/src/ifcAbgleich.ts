@@ -76,7 +76,8 @@ export function ifcHinzufuegen(p: Project, r: IfcImportResult): Project {
     storeys: [...p.storeys, ...r.storeys],
     dachModell: r.dachModell ?? p.dachModell,
     gelaendeModell: r.gelaendeModell ?? p.gelaendeModell,
-    lageplan: r.lageplan ? { flaechen: [...(p.lageplan?.flaechen ?? []), ...r.lageplan.flaechen] } : p.lageplan,
+    // Grenze, Unterlage und alles Übrige am Lageplan pflegt der Nutzer – die IFC liefert nur Flächen
+    lageplan: r.lageplan ? { ...r.lageplan, ...p.lageplan, flaechen: [...(p.lageplan?.flaechen ?? []), ...r.lageplan.flaechen] } : p.lageplan,
     ...(ids.length ? { ifcBekannt: ids } : {}),
     ifcUmrisse: [...(p.ifcUmrisse ?? []), ...ifcUmrisseVon(r.storeys)],
   };
@@ -302,7 +303,8 @@ export function ifcAbgleichen(p: Project, r: IfcImportResult, o: AbgleichOptione
     if (r.dachModell) project.dachModell = r.dachModell;
     if (r.gelaendeModell) project.gelaendeModell = r.gelaendeModell;
   }
-  if (o.lageplan && r.lageplan) project = { ...project, lageplan: { flaechen: lageplanAbgleichen(p.lageplan?.flaechen ?? [], r.lageplan.flaechen, k) } };
+  // nur die Flächen kommen aus der IFC; Grundstücksgrenze, Unterlage und alles Übrige bleiben
+  if (o.lageplan && r.lageplan) project = { ...project, lageplan: { ...r.lageplan, ...p.lageplan, flaechen: lageplanAbgleichen(p.lageplan?.flaechen ?? [], r.lageplan.flaechen, k) } };
   // bekannt bleibt: alles schon Bekannte (auch aus Teil-Importen, z. B. ohne Räume), alles aus diesem Import und
   // was das Projekt enthält – Gelöschtes bleibt so gelöscht
   const bekannt = [...new Set([...(p.ifcBekannt ?? []), ...ifcIdsVon(r), ...idsImProjekt(project)])];
@@ -520,9 +522,13 @@ function lageplanAbgleichen(alt: LageplanFlaeche[], neu: LageplanFlaeche[], k: K
       }
     }
     if (!nf) {
-      if (!f.ifcId || vonHandGeaendert(f, LAGEPLAN_FELDER, f.ifcStand)) {
+      // eine zugeordnete Variante kommt nie aus der IFC, ist also immer eine Angabe von Hand
+      if (!f.ifcId || f.variante !== undefined || vonHandGeaendert(f, LAGEPLAN_FELDER, f.ifcStand)) {
         out.push(f);
-        if (f.ifcId) z.behalten++;
+        if (f.ifcId) {
+          z.behalten++;
+          bericht.push(`Lageplan: „${f.name}“ fehlt in der IFC, wurde aber von Hand geändert – behalten.`);
+        }
       } else {
         z.entfernt++;
         bericht.push(`Lageplan: „${f.name}“ gibt es in der IFC nicht mehr – entfernt.`);

@@ -319,7 +319,7 @@ function genauigkeitText(e: Entzerrung, ebene: Ebene, a: Ausgabe): string[] {
   if (Number.isFinite(px)) zweite.push(`Fotopixel in der Bezugsfläche ≈ ${fmt2(px * 1000)} mm`);
   const m = e.residuen.filter((r) => r.einheit === 'm');
   if (m.length) zweite.push(`größter Restfehler der Referenz ${fmt2(Math.max(...m.map((r) => r.wert)) * 1000)} mm`);
-  return [`Entzerrt nach ${METHODE[ebene.methode]} · Bildauflösung ${fmt2(a.aufloesung * 1000)} mm je Pixel`, ...(zweite.length ? [zweite.join(' · ')] : [])];
+  return [`Entzerrt nach ${METHODE[ebene.methode]} · Bildauflösung ${fmt2(a.aufloesung * 1000)} mm/px`, ...(zweite.length ? [zweite.join(' · ')] : [])];
 }
 
 /**

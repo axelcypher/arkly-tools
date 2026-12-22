@@ -30,12 +30,11 @@ const { useBaurecht } = await import('./store');
 // mehrere volle Auswertungen je Speichern (Folgen je Punkt) – bei paralleler Last mehr als die 5 s der Vorgabe
 vi.setConfig({ testTimeout: 20000 });
 
-// Ausblendungen nach echter Zeit anhalten – „Gespeichert“ im Kopf nach 4 s (components/Kopf.tsx, GespeichertMeldung) und
-// die Ansage nach 1,5 s (components/Angaben.tsx): Auf langsamen Runnern (Windows im Release-Lauf) war die Meldung beim
-// Prüfen sonst schon weg. Kürzere Fristen (Entprellen, Fokus) laufen echt weiter – außer im Test der entprellten
-// Vorschriften-Ansage (450 ms), der wie die beiden Ausblend-Tests (4 s, 1,5 s) vi.useFakeTimers() nutzt; das ersetzt den
-// Spion. Wer die Fristen in Kopf.tsx oder Angaben.tsx ändert, zieht AUSBLENDEN_MS mit – die Ausblend-Tests schlagen sonst an.
-const AUSBLENDEN_MS = new Set([1500, 4000]);
+// Ausblendung nach echter Zeit anhalten – die Ansage nach 1,5 s (components/Angaben.tsx): Auf langsamen Runnern (Windows im
+// Release-Lauf) war sie beim Prüfen sonst schon weg. Kürzere Fristen (Entprellen, Fokus) laufen echt weiter – außer im Test
+// der entprellten Vorschriften-Ansage (450 ms), der wie der Ausblend-Test vi.useFakeTimers() nutzt; das ersetzt den Spion. Wer
+// die Frist in Angaben.tsx ändert, zieht AUSBLENDEN_MS mit – der Ausblend-Test schlägt sonst an.
+const AUSBLENDEN_MS = new Set([1500]);
 const echtesSetTimeout = globalThis.setTimeout;
 let ausblendenAngehalten: MockInstance<typeof setTimeout> | null = null;
 beforeEach(() => {
@@ -879,13 +878,14 @@ describe('Baurecht – Oberfläche', () => {
     const host = render();
     if (!host.querySelector('[data-merkmal="Planungsrecht"]')) act(() => knopf(host, /Antragsmerkmale/)!.click());
     act(() => knopf(host.querySelector('[data-merkmal="Planungsrecht"]')!, 'Außenbereich')!.click());
-    act(() => host.querySelector<HTMLButtonElement>('.titlebar-projekte')!.click());
+    // gefragt wird, wenn das Projekt ersetzt wird (nicht schon beim Öffnen der Projektübersicht, wie in allen Apps)
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', ctrlKey: true, bubbles: true, cancelable: true })));
     await act(async () => void (await new Promise((r) => echtesSetTimeout(r, 0))));
     const dialog = document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]')!;
     expect(dialog.textContent).toContain('Die Baurechtsprüfung hat ungespeicherte Änderungen.');
     expect(dialog.textContent).not.toContain('Das Projekt hat ungespeicherte Änderungen.');
     await act(async () => knopf(dialog, 'Abbrechen')!.click());
-    // abgebrochen: die Projektübersicht öffnet nicht, die Änderung bleibt
+    // abgebrochen: das Projekt und die Änderung bleiben
     expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull();
     expect(host.querySelector('.titlebar-dirty')).not.toBeNull();
   });
@@ -1186,11 +1186,22 @@ describe('Runde 15: Fokusziele, Hinweis-Rückfragen, Protokoll, Speichern', () =
     expect(d.querySelector('.br-sperre')).toBeNull();
   });
 
-  it('nach dem Speichern: „Gespeichert“ im Kopf (Live-Region)', async () => {
+  it('„Speichern“ meldet sich wie in allen Apps mit einem Hinweis, nicht mehr in der Leiste; Speichern aus einer Rückfrage nicht', async () => {
     const host = render();
+    const hinweise = () => [...document.querySelectorAll('[data-hinweis="gespeichert"]')].map((h) => h.textContent);
     await speichernOhneDialog();
-    expect(host.querySelector('.br-gespeichert')?.getAttribute('role')).toBe('status');
-    expect(host.querySelector('.br-gespeichert')?.textContent).toMatch(/^Gespeichert/);
+    expect(hinweise()).toEqual([]);
+    act(() => useBaurecht.getState().merkmalSetzen('Gebäudeart', 'Doppelhaushälfte'));
+    act(() => host.querySelector<HTMLButtonElement>('.br-kopf [data-eintrag="speichern"] button')!.click());
+    await warten(100);
+    expect(hinweise()).toHaveLength(1);
+    expect(hinweise()[0]).toContain('Gespeichert');
+    expect(host.querySelector('.br-kopf')!.textContent).not.toContain('Gespeichert');
+  });
+
+  it('der Hinweis der Web-Version hält als Meldung über die volle Breite Abstand zum Fensterrand (.bericht)', () => {
+    const hinweis = [...render().querySelectorAll('.meldung')].find((m) => m.textContent?.startsWith('Web-Version:'))!;
+    expect(hinweis.classList.contains('bericht')).toBe(true);
   });
 
   it('die Ansage wird nach 1,5 s geleert (Zeit kontrolliert, unabhängig vom Runner)', () => {
@@ -1202,24 +1213,6 @@ describe('Runde 15: Fokusziele, Hinweis-Rückfragen, Protokoll, Speichern', () =
       expect(useBaurecht.getState().ansage).toBe('Probeansage');
       act(() => void vi.advanceTimersByTime(200));
       expect(useBaurecht.getState().ansage).toBe('');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('„Gespeichert“ im Kopf blendet nach 4 s aus (Zeit kontrolliert, unabhängig vom Runner)', async () => {
-    const host = render();
-    await speichernOhneDialog();
-    expect(host.querySelector('.br-gespeichert')?.textContent).toMatch(/^Gespeichert/);
-    // die Meldung erscheint neu, damit ihre Frist unter den falschen Uhren läuft
-    vi.useFakeTimers();
-    try {
-      act(() => useBaurecht.setState({ gespeichertMeldung: { text: 'Gespeichert', am: Date.now() } }));
-      expect(host.querySelector('.br-gespeichert')?.textContent).toBe('Gespeichert');
-      act(() => void vi.advanceTimersByTime(3900));
-      expect(host.querySelector('.br-gespeichert')?.textContent).toBe('Gespeichert');
-      act(() => void vi.advanceTimersByTime(200));
-      expect(host.querySelector('.br-gespeichert')?.textContent).toBe('');
     } finally {
       vi.useRealTimers();
     }
@@ -1261,7 +1254,7 @@ describe('Runde 15: Fokusziele, Hinweis-Rückfragen, Protokoll, Speichern', () =
 
   it('Rückmeldung nach dem Speichern: „keine Änderungen“ bzw. „Gespeichert“ – auch mit einer neuen Festlegung', async () => {
     const host = render();
-    const text = () => host.querySelector('.br-gespeichert')?.textContent;
+    const text = () => useBaurecht.getState().gespeichertMeldung?.text;
     await speichernOhneDialog();
     expect(text()).toBe('Gespeichert – keine Änderungen');
     act(() => useBaurecht.getState().merkmalSetzen('Gebäudeart', 'Doppelhaushälfte'));

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BASIS, installieren, legeAn, lies } from '@core/__fixtures__/konfigAttrappe';
+import { attrappe, BASIS, installieren, legeAn, lies } from '@core/__fixtures__/konfigAttrappe';
 
 /** Büroangaben und Umsatzsteuer: eine Stelle für alle Apps („Allgemein“), alte Angaben aus ava.json werden übernommen */
 
@@ -70,6 +70,46 @@ describe('Büroangaben', () => {
   });
 });
 
+describe('Büroangaben nach einem Lesefehler', () => {
+  it('liest ein anderer Leser den Bereich wieder, folgen auch Deckblatt und LV-PDF', async () => {
+    const pfad = `${BASIS}/allgemein.json`;
+    legeAn(pfad, { buero: 'Musterbüro' });
+    attrappe.unlesbar.add(pfad);
+    const { bueroAngaben, bueroStandLaden, e } = await start();
+    await bueroStandLaden();
+    expect(bueroAngaben(e).buero).toBe('');
+    attrappe.unlesbar.delete(pfad);
+    const { konfigLesen } = await import('@core/platform/konfig');
+    await konfigLesen('allgemein');
+    await vi.waitFor(() => expect(bueroAngaben(e).buero).toBe('Musterbüro'));
+  });
+});
+
+describe('Büroangaben auf langsamem Netz', () => {
+  it('ein früheres, langsameres Lesen überschreibt das spätere nicht', async () => {
+    const pfad = `${BASIS}/allgemein.json`;
+    legeAn(pfad, { buero: 'Alt' });
+    const { bueroAngaben, bueroStandLaden, e } = await start();
+    const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (befehl: string, a: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const echt = tauri.invoke;
+    let erstes = true;
+    tauri.invoke = async (befehl, a) => {
+      const r = await echt(befehl, a);
+      if (befehl === 'read_binary_file' && a.path === pfad && erstes) {
+        erstes = false;
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      return r;
+    };
+    const frueh = bueroStandLaden();
+    await vi.waitFor(() => expect(erstes).toBe(false));
+    legeAn(pfad, { buero: 'Neu' });
+    await bueroStandLaden();
+    await frueh;
+    expect(bueroAngaben(e).buero).toBe('Neu');
+  });
+});
+
 describe('Umsatzsteuer', () => {
   it('eine eigene Vorgabe der Rechnungsprüfung wird die gemeinsame', async () => {
     legeAn(`${BASIS}/ava.json`, ALT);
@@ -99,5 +139,22 @@ describe('Umsatzsteuer', () => {
     expect(useAva.getState().lv!.lv.kopf.mwst).toBe(19);
     await useAva.getState().lvNeu(g8, 'G8', 'oalv', 'Neues LV');
     expect(useAva.getState().lv!.lv.kopf.mwst).toBe(16);
+  });
+
+  it('Rechnung ohne Korrektur: das Deckblatt rechnet mit dem Satz vom Erfassen, auch wenn er sich danach ändert', async () => {
+    legeAn(`${BASIS}/allgemein.json`, { umsatzsteuer: 16 });
+    const { useAva } = await start();
+    const { allgemeinLaden, konfigSchreiben, umsatzsteuerVorgabe } = await import('@core/platform/konfig');
+    await allgemeinLaden();
+    const { demoLaden } = await import('./demo');
+    await demoLaden();
+    const { deckblattDaten, rechnungErfassen } = await import('./abrechnung/ablauf');
+    const k = useAva.getState().kontext()!;
+    const { datensatz } = await rechnungErfassen(k, null, { gewerk: 'G8', firma: 'Muster GmbH', art: 'R', rechnungsdatum: '2026-11-24', betrag: 1160 });
+    await konfigSchreiben('allgemein', { umsatzsteuer: 19 });
+    expect(umsatzsteuerVorgabe()).toBe(19);
+    const { pruefung } = deckblattDaten(k, datensatz);
+    expect(pruefung.mwstProzent).toBe(16);
+    expect(pruefung.freigabeNetto).toBeCloseTo(1000, 6);
   });
 });

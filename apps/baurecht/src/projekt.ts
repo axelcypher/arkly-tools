@@ -18,7 +18,7 @@ import { projektdateiAendern, projektdateiRoh } from '@core/projektdatei';
 import type { GewaehltesProjekt } from '@core/ui/ProjektWahl';
 import { oeffnenFehlgeschlagen } from '@core/ui/Rueckfrage';
 import { gleich } from '@core/zusammenfuehren';
-import type { Projektquelle } from './store';
+import type { Projektquelle, Zustand } from './store';
 import { useBaurecht } from './store';
 
 const log = logger('baurecht');
@@ -50,21 +50,38 @@ export function neuesProjekt(): void {
   uebernehmen({ art: 'datei', name: `${project.name}.${ARCHIV_ENDUNG}`, bytes: new Uint8Array() }, writeArchive(project, { app: APP }));
 }
 
-/** Projekt aus der Projektwahl bzw. aus ATLAS (Desktop) öffnen */
-export async function ausProjektwahl(g: Pick<GewaehltesProjekt, 'ordner' | 'datei'>): Promise<void> {
+/** Rückfrage nach ungespeicherten Änderungen; true = weiter */
+type Weiter = () => Promise<boolean>;
+
+type Offen = Pick<Zustand, 'quelle' | 'antrag' | 'pruefung' | 'merkmale'>;
+/** noch derselbe Stand offen: nichts geöffnet, wiederhergestellt oder bearbeitet */
+const unveraendert = (a: Offen, b: Offen) => a.quelle === b.quelle && a.antrag === b.antrag && a.pruefung === b.pruefung && a.merkmale === b.merkmale;
+
+/**
+ * Projekt aus der Projektwahl bzw. aus ATLAS (Desktop) öffnen; false, wenn abgebrochen. `weiter` wird vor dem Lesen
+ * gefragt (danach steht auch ein eben gespeicherter Stand darin) und erneut, wenn sich während des Lesens etwas geändert
+ * hat – auch der Zwischenstand der letzten Sitzung kann dabei erst wiederhergestellt worden sein.
+ */
+export async function ausProjektwahl(g: Pick<GewaehltesProjekt, 'ordner' | 'datei'>, weiter: Weiter = async () => true): Promise<boolean> {
   const quelle = amOrt(g.datei, g.ordner);
-  const r = await tauriProjektordner.liesMitStand(quelle.root, quelle.pfad);
-  if (!r) throw new Error(`${g.datei}: nicht gefunden`);
-  uebernehmen(quelle, r.daten);
-  log.info('Projekt geöffnet', { datei: g.datei });
+  for (;;) {
+    if (!(await weiter())) return false;
+    const vorher = useBaurecht.getState();
+    const r = await tauriProjektordner.liesMitStand(quelle.root, quelle.pfad);
+    if (!r) throw new Error(`${g.datei}: nicht gefunden`);
+    if (!unveraendert(vorher, useBaurecht.getState())) continue;
+    uebernehmen(quelle, r.daten);
+    log.info('Projekt geöffnet', { datei: g.datei });
+    return true;
+  }
 }
 
 /**
  * Projektdatei über den Dateidialog öffnen. `weiter` fragt nach ungespeicherten Änderungen, falls während der Dateiwahl
  * weitergearbeitet wurde. Ist die Datei nicht lesbar, sagt es eine Meldung und das offene Projekt bleibt.
  */
-export async function dateiOeffnen(weiter: () => Promise<boolean> = async () => true): Promise<boolean> {
-  const vorher = useBaurecht.getState();
+export async function dateiOeffnen(weiter: Weiter = async () => true): Promise<boolean> {
+  let vorher = useBaurecht.getState();
   let name: string | undefined;
   try {
     const d = await projektDateiWaehlen({ datei: vorher.quelle?.art === 'ordner' ? vorher.quelle.datei : null });
@@ -72,9 +89,15 @@ export async function dateiOeffnen(weiter: () => Promise<boolean> = async () => 
     name = d.name;
     // unlesbar? Dann nicht erst nach dem offenen Projekt fragen
     readProjectFile(d.bytes);
-    const jetzt = useBaurecht.getState();
-    if ((jetzt.quelle !== vorher.quelle || jetzt.pruefung !== vorher.pruefung || jetzt.merkmale !== vorher.merkmale) && !(await weiter())) return false;
-    uebernehmen(d.pfad ? amOrt(d.pfad) : { art: 'datei', name: d.name, bytes: d.bytes }, d.bytes);
+    const quelle: Projektquelle = d.pfad ? amOrt(d.pfad) : { art: 'datei', name: d.name, bytes: d.bytes };
+    let bytes = d.bytes;
+    while (!unveraendert(vorher, useBaurecht.getState())) {
+      if (!(await weiter())) return false;
+      vorher = useBaurecht.getState();
+      // dabei kann dieselbe Datei gespeichert worden sein
+      if (quelle.art === 'ordner') bytes = (await tauriProjektordner.liesMitStand(quelle.root, quelle.pfad))?.daten ?? bytes;
+    }
+    uebernehmen(quelle, bytes);
     log.info('Projekt geöffnet', { datei: d.pfad ?? d.name });
     return true;
   } catch (e) {
@@ -86,10 +109,14 @@ export async function dateiOeffnen(weiter: () => Promise<boolean> = async () => 
 
 /**
  * die Änderungen dieser App auf `projekt.json` anwenden: geänderte Merkmale und die Prüfung des Antrags (je Eintrag
- * zusammengeführt). Einträge, die inzwischen auch eine andere Instanz geändert hat, landen in `konflikte`.
+ * zusammengeführt). Einträge, die inzwischen auch eine andere Instanz geändert hat, landen in `konflikte`. `s` ist der Stand,
+ * der geschrieben wird: beim Speichern der von seinem Beginn – nach dem Warten kann ein anderes Projekt offen sein.
  */
-export function aenderungenAnwenden(roh: Record<string, unknown>, konflikte: string[] = []): Record<string, unknown> {
-  const s = useBaurecht.getState();
+export function aenderungenAnwenden(
+  roh: Record<string, unknown>,
+  konflikte: string[] = [],
+  s: Pick<Zustand, 'antrag' | 'merkmale' | 'merkmaleDatei' | 'pruefung' | 'pruefungDatei'> = useBaurecht.getState(),
+): Record<string, unknown> {
   let out = roh;
   const namen = new Set([...Object.keys(s.merkmale), ...Object.keys(s.merkmaleDatei)]);
   const inDatei = merkmaleAusRoh(roh, s.antrag);
@@ -102,25 +129,35 @@ export function aenderungenAnwenden(roh: Record<string, unknown>, konflikte: str
   return pruefungSetzen(out, s.antrag, s.pruefung, s.pruefungDatei, { konflikte });
 }
 
-/** Stand bei Beginn des Speicherns: was sich währenddessen ändert, bleibt danach erhalten (gespeichert(…, seit)) */
-const standJetzt = () => {
-  const { pruefung, merkmale } = useBaurecht.getState();
-  return { pruefung: structuredClone(pruefung), merkmale: { ...merkmale } };
-};
+/** `gewechselt`: gespeichert, aber inzwischen ist ein anderes Projekt offen – es bleibt unberührt */
+export type SpeicherErgebnis = 'abgebrochen' | 'gespeichert' | 'gewechselt';
+
+/** Stand der Datei übernehmen – nur, wenn noch das Projekt offen ist, das gespeichert wurde (`seit`: Stand bei Beginn) */
+function gespeichertUebernehmen(seit: Zustand, roh: Record<string, unknown>, quelle?: Projektquelle, project?: Project): SpeicherErgebnis {
+  const s = useBaurecht.getState();
+  if (s.quelle !== seit.quelle) {
+    log.info('Nach dem Speichern ist ein anderes Projekt offen – es bleibt, wie es ist');
+    return 'gewechselt';
+  }
+  s.gespeichert(roh, quelle, seit, project);
+  return 'gespeichert';
+}
 
 /**
- * Speichern; true, wenn gespeichert wurde. `konflikte` sammelt Einträge, die gleichzeitig anderswo geändert wurden.
- * `unter`: immer den Speichern-Dialog zeigen; ihn bekommt auf dem Desktop auch ein Projekt, das noch keinen Ort hat.
+ * Speichern. `konflikte` sammelt Einträge, die gleichzeitig anderswo geändert wurden. Was sich währenddessen ändert,
+ * bleibt danach erhalten (ungespeichert). `unter`: immer den Speichern-Dialog zeigen; ihn bekommt auf dem Desktop auch
+ * ein Projekt, das noch keinen Ort hat.
  */
-export async function speichernJetzt(konflikte: string[] = [], unter = false): Promise<boolean> {
-  const q = useBaurecht.getState().quelle;
-  if (!q) return false;
-  if (unter || q.art === 'datei') return inNeueDatei(q, konflikte, unter);
-  const seit = standJetzt();
+export async function speichernJetzt(konflikte: string[] = [], unter = false): Promise<SpeicherErgebnis> {
+  // der Store ersetzt seine Teile immer, er verändert sie nie: dieser Stand bleibt, wie er ist
+  const seit = useBaurecht.getState();
+  const q = seit.quelle;
+  if (!q) return 'abgebrochen';
+  if (unter || q.art === 'datei') return inNeueDatei(seit, q, konflikte, unter);
   let neu: Record<string, unknown> | null = null;
   const geschrieben = await projektdateiSchreiben(tauriProjektordner, q.root, q.pfad, (roh) => {
     konflikte.length = 0;
-    return (neu = aenderungenAnwenden(roh, konflikte));
+    return (neu = aenderungenAnwenden(roh, konflikte, seit));
   });
   // frisch lesen: so steht in der App genau, was in der Datei steht (auch Änderungen anderer Apps)
   const r = await tauriProjektordner.liesMitStand(q.root, q.pfad);
@@ -131,16 +168,15 @@ export async function speichernJetzt(konflikte: string[] = [], unter = false): P
   } catch {
     project = undefined;
   }
-  if (roh) useBaurecht.getState().gespeichert(roh, undefined, seit, project);
   log.info(geschrieben ? 'Gespeichert' : 'Nichts zu speichern – Datei unverändert', { datei: q.datei, konflikte: konflikte.length });
-  return true;
+  return roh ? gespeichertUebernehmen(seit, roh, undefined, project) : 'gespeichert';
 }
 
 /** Inhalt der offenen Projektdatei; fehlt sie inzwischen, entsteht er aus dem offenen Projekt neu */
-async function ausgangsstand(q: Projektquelle): Promise<Uint8Array> {
+async function ausgangsstand(q: Projektquelle, project: Project): Promise<Uint8Array> {
   if (q.art === 'datei') return q.bytes;
   const r = await tauriProjektordner.liesMitStand(q.root, q.pfad);
-  return r?.daten ?? writeArchive(useBaurecht.getState().project!, { app: APP });
+  return r?.daten ?? writeArchive(project, { app: APP });
 }
 
 /** Desktop: Ziel im Speichern-Dialog wählen (null = abgebrochen) – vorab, damit bekannt ist, ob es die offene Datei selbst ist */
@@ -153,22 +189,23 @@ async function zielWaehlen(defaultName: string, defaultDir: string | null): Prom
 const gleicherPfad = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
 
 /** Desktop: Ziel im Speichern-Dialog wählen, danach ist es die offene Datei. Web: Datei herunterladen. */
-async function inNeueDatei(q: Projektquelle, konflikte: string[], unter: boolean): Promise<boolean> {
+async function inNeueDatei(beginn: Zustand, q: Projektquelle, konflikte: string[], unter: boolean): Promise<SpeicherErgebnis> {
   const name = q.art === 'ordner' ? dateiname(q.datei) : q.name;
   const ziel = isTauri() ? await zielWaehlen(name, q.art === 'ordner' ? ordnerVon(q.datei) : null) : null;
-  if (isTauri() && !ziel) return false;
+  if (isTauri() && !ziel) return 'abgebrochen';
+  // bei offenem Dialog weitergearbeitet: der neuere Stand; ein anderes Projekt geöffnet: der, für den der Ort gewählt wurde
+  const jetzt = useBaurecht.getState();
+  const seit = jetzt.quelle === q ? jetzt : beginn;
   // erst nach der Wahl lesen: bei offenem Dialog kann eine andere App gespeichert haben
-  const basis = await ausgangsstand(q);
-  const seit = standJetzt();
+  const basis = await ausgangsstand(q, seit.project!);
   const zusammengefuehrt = (stand: Uint8Array) => {
     konflikte.length = 0;
-    return projektdateiAendern(stand, (roh) => aenderungenAnwenden(roh, konflikte)) ?? stand;
+    return projektdateiAendern(stand, (roh) => aenderungenAnwenden(roh, konflikte, seit)) ?? stand;
   };
   let bytes = zusammengefuehrt(basis);
   if (!ziel) {
     const ok = await saveBinaryFile({ data: bytes, defaultName: name, ...DATEITYP });
-    if (ok) useBaurecht.getState().gespeichert(projektdateiRoh(bytes), { art: 'datei', name, bytes }, seit);
-    return ok;
+    return ok ? gespeichertUebernehmen(seit, projektdateiRoh(bytes), { art: 'datei', name, bytes }) : 'abgebrochen';
   }
   // die offene Datei selbst gewählt: wie „Speichern“ mit ihrem jetzigen Inhalt zusammenführen, nicht ersetzen
   const dieselbe = q.art === 'ordner' && gleicherPfad(ziel, q.datei);
@@ -185,8 +222,7 @@ async function inNeueDatei(q: Projektquelle, konflikte: string[], unter: boolean
       return bytes;
     },
   });
-  if (!pfad) return false;
-  useBaurecht.getState().gespeichert(projektdateiRoh(bytes), amOrt(pfad), seit, readProjectFile(bytes));
+  if (!pfad) return 'abgebrochen';
   log.info(unter ? 'Unter neuem Namen gespeichert' : 'Gespeichert', { datei: pfad, konflikte: konflikte.length });
-  return true;
+  return gespeichertUebernehmen(seit, projektdateiRoh(bytes), amOrt(pfad), readProjectFile(bytes));
 }

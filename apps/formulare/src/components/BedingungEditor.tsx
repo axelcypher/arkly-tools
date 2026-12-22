@@ -189,7 +189,7 @@ function GruppeEditor({ g, tiefe, onChange, onEntfernen, merkmale, wahl, felder,
       </div>
       <div className="bd-knoepfe">
         <button type="button" className="small" onClick={() => anhaengen(neueRegel())} disabled={!merkmale.length && !wahl.length}>
-          <Symbol name="plus" /> Bedingung
+          <Symbol name="plus" /> Bedingung hinzufügen
         </button>
         {ausFormular && (
           <button type="button" className="small" title="Im Formular auf das Feld klicken" onClick={() => ausFormular((s) => anhaengen(feldRegel(s)))}>

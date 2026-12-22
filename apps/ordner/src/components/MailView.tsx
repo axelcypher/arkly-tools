@@ -222,7 +222,7 @@ function UrsprungAuswahl({ u, mail, onWahl }: { u: Ursprung; mail: string; onWah
         )}
         {offen && (
           <span className="po-mail-ursprung-knoepfe">
-            <button className="small primary" disabled={!bereit} onClick={uebernehmen}>
+            <button className="small primary" disabled={!bereit} title={bereit ? undefined : 'Erst Name oder Adresse eintragen'} onClick={uebernehmen}>
               Übernehmen
             </button>
             <button className="small" onClick={zurueck}>

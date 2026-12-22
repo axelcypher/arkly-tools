@@ -5,6 +5,7 @@ import { bounds, centroid, polygonArea } from '@core/geometry';
 import { nutzungLabel, VERSIEGELUNGEN, versiegelungInfo } from '@core/lageplan';
 import type { Project, RoomShape } from '@core/model';
 import type { Anrechnung, Kennzahl, Nachweis, Status } from '../massNutzung';
+import type { KennzahlArt } from '../texte';
 import { aktiveVariante, baunvoLabel, bauoLabel, flaechenDerVariante, massNachweis, sachlicheHinweise, varianten } from '../massNutzung';
 import { Hinweisliste } from '@core/ui/Bericht';
 import { Druckansicht, Unterschriften } from '@core/ui/Druckansicht';
@@ -16,10 +17,12 @@ import {
   AUFENTHALT,
   BILANZ_REST,
   BILANZ_UEBER,
+  BMZ_ART,
   einstufungText,
   flaechenVergleich,
   garagenFreiText,
   gfOffenWas,
+  gfzArt,
   GELAENDE_QUELLE,
   GF_ART,
   HAFTUNG,
@@ -189,11 +192,11 @@ export function NachweisDruck({ onClose }: { onClose: () => void }) {
         <tbody>
           <KennzahlZeile titel={vor1990 ? 'GRZ' : 'GRZ I'} kurz={vor1990 ? 'GR' : 'GR I'} k={n.grz} />
           {n.grz2 && <KennzahlZeile titel="GRZ II (§ 19 Abs. 4)" kurz="GR II" k={n.grz2} />}
-          <KennzahlZeile titel="GFZ" kurz="GF" k={n.gfz} />
+          <KennzahlZeile titel="GFZ" kurz="GF" k={n.gfz} art={gfzArt(n)} />
           {n.grAbsolut && <AbsolutZeile titel={vor1990 ? 'GR (absolut)' : 'GR I (absolut)'} a={n.grAbsolut} />}
           {n.gr2Absolut && <AbsolutZeile titel="GR II absolut (§ 19 Abs. 4 S. 2)" a={n.gr2Absolut} />}
           {n.gfAbsolut && <AbsolutZeile titel="GF (absolut)" a={n.gfAbsolut} />}
-          {n.bmz && <KennzahlZeile titel="BMZ" kurz="BM" k={n.bmz} />}
+          {n.bmz && <KennzahlZeile titel="BMZ" kurz="BM" k={n.bmz} art={BMZ_ART} />}
           <tr>
             <td>Vollgeschosse</td>
             <td className="num" />
@@ -444,18 +447,23 @@ export function NachweisDruck({ onClose }: { onClose: () => void }) {
   );
 }
 
-function KennzahlZeile({ titel, kurz, k }: { titel: string; kurz: string; k: Kennzahl }) {
-  const vergleich = flaechenVergleich(kurz, k);
+function KennzahlZeile({ titel, kurz, k, art }: { titel: string; kurz: string; k: Kennzahl; art?: KennzahlArt }) {
+  const vergleich = flaechenVergleich(kurz, k, art);
+  // Spaltenkopf „[m²]“: eine abweichende Einheit steht am Wert
+  const einheit = art?.einheit && art.einheit !== 'm²' ? ` ${art.einheit}` : '';
   return (
     <tr>
       <td>{titel}</td>
-      <td className="num">{fmt2(k.flaeche)}</td>
+      <td className="num">
+        {fmt2(k.flaeche)}
+        {einheit}
+      </td>
       <td className="num strong">
         {kennzahlWert(k)}
         {k.mitOffenen !== undefined && ` (bis ${kennzahlWert(k, k.mitOffenen)})`}
       </td>
       <td className="num">{k.zulaessig !== undefined ? zahl(k.zulaessig) : '–'}</td>
-      <td className="num">{k.reserve !== undefined ? fmt2(k.reserve) : '–'}</td>
+      <td className="num">{k.reserve !== undefined ? `${fmt2(k.reserve)}${einheit}` : '–'}</td>
       <StatusZelle s={k.status}>{vergleich && <div className="report-note">{vergleich}</div>}</StatusZelle>
     </tr>
   );

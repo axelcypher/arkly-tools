@@ -11,7 +11,7 @@ import { createProject, leereMeta } from '@core/model';
 import { DateiVonAussenGeaendert, type SaveMergedOptions } from '@core/platform/files';
 import { nachKarteGespeichert, planAusfuehren, planFuer, uebernehmenOffen, unterlagenAktualisieren, useAktualisieren } from './aktualisieren';
 import { useAntrag } from './antragStore';
-import { formularLoeschen } from './dateiAktionen';
+import { formularLoeschen, umbenennen } from './dateiAktionen';
 import { useDateiMerkmale } from './dateiMerkmale';
 import { SpeicherDateisystem } from './dateisystem';
 import { cp1252Schreiben } from './forma/cp1252';
@@ -20,7 +20,7 @@ import { parseFormular } from './forma/formular';
 import type { Projektkarte } from './forma/projektkarte';
 import { sperreSchreiben, sperrPfad } from './forma/sperre';
 import { mitZuordnung, zuordnungVon } from './projekte';
-import { abdruckVon, ablageVon, auswahlVon, dokSchluessel, entwurfVon, hatEntwurf, sperrAnbindung, useFormulare, wertVon } from './store';
+import { PDF_ENTWURF, abdruckVon, ablageVon, auswahlVon, dokSchluessel, entwurfVon, hatEntwurf, pdfAnbindung, sperrAnbindung, useFormulare, wertVon } from './store';
 
 /** Rückfragen beantwortet der Test: Kennung des Knopfs bzw. null (Esc) */
 const frage = vi.hoisted(() => ({ antwort: null as string | null, titel: [] as string[] }));
@@ -34,6 +34,12 @@ vi.mock('@core/ui/Rueckfrage', async (original) => ({
     return frage.antwort;
   },
   bestaetigen: async () => true,
+  frageText: async () => 'Umbenannt.pdf',
+  /** „Änderungen speichern?“: antwortet wie `fragen` */
+  aenderungenSpeichern: async (name: string, speichern: () => Promise<boolean | void> | boolean | void) => {
+    frage.titel.push(name);
+    return frage.antwort === 'speichern' ? (await speichern()) !== false : frage.antwort === 'verwerfen';
+  },
 }));
 /** gemeinsame Einstellungen gerade nicht schreibbar (Netzlaufwerk weg) */
 const einstellungen = vi.hoisted(() => ({ fehler: null as string | null }));
@@ -337,7 +343,7 @@ describe('„Speichern unter …“: das Formular (.frmsjf) unter anderem Namen'
     expect(ds.dateien.get(`${ROOT}/${FORMULAR('BS9')}`)).toBe(MUSTER);
     expect(felderDerSeite(parseFormular(ds.dateien.get(`${ROOT}/${NEU}`)!).seiten[0], 0).find((f) => f.name === 'Memo3')!.original).toBe('Nur in der neuen');
     expect(S().offen).toMatchObject({ pfad: NEU, aenderungen: {}, sperre: { art: 'eigen' } });
-    expect(S().meldung).toEqual({ art: 'ok', text: 'Als „002-Tektur.frmsjf“ gespeichert – sie ist jetzt geöffnet.' });
+    expect(S().meldung).toEqual({ art: 'ok', text: 'Gespeichert als „002-Tektur.frmsjf“ – jetzt geöffnet', gespeichert: true });
     // kein Rest-Entwurf an der bisherigen, ihre Sperre ist gelöst
     expect(hatEntwurf(S().projekt!, FORMULAR('BS9'))).toBe(false);
     expect(await ds.sperrePruefen(ROOT, sperrPfad(FORMULAR('BS9')))).toBeNull();
@@ -365,8 +371,213 @@ describe('„Speichern unter …“: das Formular (.frmsjf) unter anderem Namen'
     ziel.pfad = 'D:/Ablage/Kopie.frmsjf';
     await S().speichernUnter();
     expect(ds.dateien.has('D:/Ablage/Kopie.frmsjf')).toBe(true);
-    expect(S().meldung).toMatchObject({ art: 'ok', text: expect.stringContaining('sie liegt nicht bei den Formularen des Projekts') });
+    expect(S().meldung).toMatchObject({ art: 'ok', text: expect.stringContaining('außerhalb der Formulare des Projekts') });
     expect(S().offen).toMatchObject({ pfad: FORMULAR('BS9'), aenderungen: { [memo().schluessel]: 'Meins' } });
+  });
+});
+
+/** hält das Lesen der Dateien an, deren Pfad auf `endung` endet; liefert je Aufruf ein `weiter` */
+function lesenAnhalten(endung: string) {
+  const echt = ds.lies.bind(ds);
+  let weiter: () => void = () => undefined;
+  const tor = new Promise<void>((r) => (weiter = r));
+  const gelesen = { zahl: 0 };
+  ds.lies = async (root, pfad) => {
+    if (pfad.endsWith(endung)) {
+      gelesen.zahl++;
+      await tor;
+    }
+    return echt(root, pfad);
+  };
+  return { weiter, gelesen };
+}
+
+describe('„Speichern unter …“ und weiterschreiben, während die neue Datei gelesen wird', () => {
+  const NEU = 'BS9/002-Tektur.frmsjf';
+  it('das zuletzt Eingegebene bleibt als Entwurf des bisherigen Formulars und wird genannt', async () => {
+    await waehlen('BS9');
+    await oeffnen('BS9');
+    S().wertSetzen(memo(), 'eins');
+    ziel.pfad = `${ROOT}/${NEU}`;
+    const { weiter, gelesen } = lesenAnhalten('002-Tektur.frmsjf');
+    const lauf = S().speichernUnter();
+    await vi.waitFor(() => expect(gelesen.zahl).toBeGreaterThan(0));
+    expect(S().offen!.pfad).toBe(FORMULAR('BS9'));
+    S().wertSetzen(memo('Memo1'), 'NACHGETIPPT');
+    weiter();
+    await lauf;
+    await warte();
+    expect(S().offen).toMatchObject({ pfad: NEU, aenderungen: {} });
+    expect(Object.values(entwurfVon(S().projekt!, FORMULAR('BS9'))!.aenderungen)).toContain('NACHGETIPPT');
+    expect(S().meldung?.text).toContain('Zuletzt Eingegebenes steht nur in 001-Muster (nicht gespeichert)');
+  });
+});
+
+describe('Dokument ansehen, während anderes gewählt oder geschrieben wird', () => {
+  const PDF_A = 'Planung/a.pdf';
+  const PDF_B = 'Planung/b.pdf';
+  const eintrag = (k: string, pfad: string) => `${ORDNER[k]}|${pfad}`;
+  beforeEach(async () => {
+    ds.dateien.set(`${ORDNER.BS9}/${PDF_A}`, new Uint8Array([37, 80, 68, 70, 1]));
+    ds.dateien.set(`${ORDNER.BS9}/${PDF_B}`, new Uint8Array([37, 80, 68, 70, 2]));
+    await waehlen('BS9');
+  });
+  const ansehen = (pfad: string) => S().dateiAnsehen(ORDNER.BS9, pfad);
+
+  it('in der offenen PDF geschrieben, während die andere gelesen wird: erst fragen – „Abbrechen“ lässt sie stehen', async () => {
+    await ansehen(PDF_B);
+    const { weiter } = lesenAnhalten('a.pdf');
+    const lauf = ansehen(PDF_A);
+    await kurz();
+    S().setDateiEntwurf(PDF_ENTWURF);
+    weiter();
+    await lauf;
+    expect(frage.titel).toEqual(['b.pdf']);
+    expect(S().datei!.name).toBe('b.pdf');
+    expect(S().dateiEntwuerfe).toEqual({ [eintrag('BS9', PDF_B)]: PDF_ENTWURF });
+  });
+
+  it('dasselbe beim Öffnen eines Formulars: die PDF bleibt offen, das Formular öffnet sich nicht', async () => {
+    await ansehen(PDF_B);
+    const { weiter } = lesenAnhalten('.frmsjf');
+    const lauf = oeffnen('BS9');
+    await kurz();
+    S().setDateiEntwurf(PDF_ENTWURF);
+    weiter();
+    await lauf;
+    expect(frage.titel).toEqual(['b.pdf']);
+    expect(S()).toMatchObject({ haupt: 'datei', offen: null });
+    expect(await ds.sperrePruefen(ROOT, sperrPfad(FORMULAR('BS9')))).toBeNull();
+  });
+
+  it('… und erst beim Sperren geschrieben: gefragt wird vor dem Wechsel, die eigene Sperre fällt wieder', async () => {
+    await ansehen(PDF_B);
+    const weiter = anhalten('sperreSetzen');
+    const lauf = oeffnen('BS9');
+    await warte();
+    S().setDateiEntwurf(PDF_ENTWURF);
+    weiter();
+    await lauf;
+    expect(frage.titel).toEqual(['b.pdf']);
+    expect(S()).toMatchObject({ haupt: 'datei', offen: null });
+    expect(await ds.sperrePruefen(ROOT, sperrPfad(FORMULAR('BS9')))).toBeNull();
+  });
+
+  it('„Nicht speichern“, dann lässt sich das Formular nicht sperren: die Eingaben der PDF gelten weiter als ungespeichert', async () => {
+    await ansehen(PDF_B);
+    S().setDateiEntwurf(PDF_ENTWURF);
+    frage.antwort = 'verwerfen';
+    ds.sperreSetzen = async () => Promise.reject(new Error('Netz weg'));
+    await S().formularOeffnen(S().formulare[0]);
+    expect(S().meldung?.text).toContain('Netz weg');
+    expect(S().datei!.name).toBe('b.pdf');
+    expect(S().dateiEntwuerfe).toEqual({ [eintrag('BS9', PDF_B)]: PDF_ENTWURF });
+  });
+
+  it('anderes Projekt gewählt: das Dokument des bisherigen erscheint dort nicht', async () => {
+    const { weiter } = lesenAnhalten('a.pdf');
+    const lauf = ansehen(PDF_A);
+    await waehlen('H24');
+    weiter();
+    await lauf;
+    expect(S()).toMatchObject({ datei: null, haupt: 'formular' });
+    expect(S().projekt!.ordner).toBe('H24');
+  });
+
+  it('zwei Dokumente kurz nacheinander, danach eine andere Ansicht: es gilt das zuletzt Gewählte', async () => {
+    const { weiter } = lesenAnhalten('a.pdf');
+    const erstes = ansehen(PDF_A);
+    await ansehen(PDF_B);
+    weiter();
+    await erstes;
+    expect(S().datei!.name).toBe('b.pdf');
+    const zweites = ansehen(PDF_A);
+    S().setHaupt('antrag');
+    await zweites;
+    expect(S()).toMatchObject({ haupt: 'antrag' });
+    expect(S().datei!.name).toBe('b.pdf');
+  });
+
+  it('Formular angeklickt, dann ein Dokument: das Formular springt nicht darüber', async () => {
+    const { weiter } = lesenAnhalten('.frmsjf');
+    const lauf = oeffnen('BS9');
+    await ansehen(PDF_A);
+    weiter();
+    await lauf;
+    expect(S()).toMatchObject({ haupt: 'datei', offen: null });
+  });
+
+  it('„Neu laden“ während des Speicherns liest danach – nicht die alte Fassung; zweimal „Speichern“ schreibt einmal', async () => {
+    await ansehen(PDF_A);
+    const neu = new Uint8Array([37, 80, 68, 70, 9]);
+    const echt = ds.dokumentErsetzen.bind(ds);
+    let weiter: () => void = () => undefined;
+    const tor = new Promise<void>((r) => (weiter = r));
+    ds.dokumentErsetzen = async (...a) => {
+      await tor;
+      return echt(...a);
+    };
+    const laeufe = [S().dateiSpeichern(neu), S().dateiSpeichern(neu)];
+    expect(S().dateiSpeichert).toEqual([eintrag('BS9', PDF_A)]);
+    const laden = S().dateiNeuLaden();
+    await warte();
+    weiter();
+    expect(await Promise.all(laeufe)).toEqual([true, true]);
+    await laden;
+    expect(S().datei!.bytes).toEqual(neu);
+    expect(S().dateiSpeichert).toEqual([]);
+    expect(ds.schreibvorgaenge.filter((x) => x.startsWith('dokument'))).toHaveLength(1);
+    expect(S().meldung).toEqual({ art: 'ok', text: 'Gespeichert', gespeichert: true });
+  });
+
+  it('„Neu laden“ einer bearbeiteten PDF, in der Rückfrage gespeichert: gezeigt wird die gespeicherte Fassung', async () => {
+    await ansehen(PDF_A);
+    S().setDateiEntwurf(PDF_ENTWURF);
+    const neu = new Uint8Array([37, 80, 68, 70, 8]);
+    frage.antwort = 'speichern';
+    pdfAnbindung.speichern = () => S().dateiSpeichern(neu);
+    try {
+      await S().dateiNeuLaden();
+    } finally {
+      delete pdfAnbindung.speichern;
+    }
+    expect(S().datei!.bytes).toEqual(neu);
+  });
+
+  it('Umbenennen: die PDF ist schon währenddessen geschlossen; scheitert es, ist sie wieder da', async () => {
+    await ansehen(PDF_A);
+    const gezeigt: unknown[] = [];
+    ds.umbenennen = async () => {
+      gezeigt.push(S().datei);
+      throw new Error('gesperrt');
+    };
+    await umbenennen(ORDNER.BS9, PDF_A);
+    expect(gezeigt).toEqual([null]);
+    expect(S().datei!.name).toBe('a.pdf');
+    expect(S().meldung?.text).toContain('gesperrt');
+  });
+
+  it('Projektdaten doppelt gelesen: das spätere Ergebnis ersetzt keine inzwischen gespeicherte Karte', async () => {
+    const echt = ds.projektkarteLesen.bind(ds);
+    let weiter: () => void = () => undefined;
+    const tor = new Promise<void>((r) => (weiter = r));
+    let nr = 0;
+    ds.projektkarteLesen = async (...a) => {
+      const k = await echt(...a);
+      if (nr++ === 0) {
+        const alt = structuredClone(k);
+        await tor;
+        return alt;
+      }
+      return k;
+    };
+    const langsam = S().karteLaden();
+    await S().karteLaden();
+    S().karteSetzen(231, 40, 'Kreis Neu');
+    await S().karteSpeichern();
+    weiter();
+    await langsam;
+    expect(S().karte!.karte.eintraege.find((e) => e.gruppe === 231 && e.id === 40)!.text).toBe('Kreis Neu');
   });
 });
 

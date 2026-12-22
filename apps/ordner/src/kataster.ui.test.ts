@@ -288,7 +288,7 @@ describe('Einstellungen der Katasterpläne', () => {
     await warte();
     expect(host.textContent).toContain('Kartenthema „Luftbild“ gibt es in der Vorlage nicht.');
     // Entfernen erst nach Rückfrage (die Pläne gelten für das ganze Büro)
-    await klick(host.querySelector<HTMLButtonElement>('button[aria-label="Katasterplan entfernen"]')!);
+    await klick(host.querySelector<HTMLButtonElement>('button.entfernen-knopf[aria-label="Katasterplan entfernen"]')!);
     expect(document.body.textContent).toContain('„Katasterplan“ entfernen?');
     await klick(knopf(document.body.querySelector('.rueckfrage, [role="alertdialog"], .modal')!, 'Abbrechen'));
     expect(useKataster.getState().einstellungen.plaene).toHaveLength(4);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../model';
+import { FAKTEN } from './fakten';
 import type { FaktWert } from './typen';
 import { createOutline, createProject, createRoom, createStorey } from '../model';
 import { aktiverAntrag, baunvoNachDatum, baurechtAusRoh, gebaeudeklasseAbleiten, inhaltKennung, leerePruefung, merkmaleAusRoh, merkmalSetzen, projektFakten, pruefungSetzen, widersprueche } from './projekt';
@@ -142,6 +143,15 @@ describe('Fakten aus dem Projekt', () => {
     expect(gk.klassen).toEqual(['1', '2']);
     expect(gk.hinweis).toBe(true); // Gelände nicht festgelegt
     expect(gebaeudeklasseAbleiten(haus(), { freistehend: true })!.klassen).toEqual(['1']);
+  });
+
+  it('land- oder forstwirtschaftlich genutzt oder vergleichbare Nutzung (§ 2 Abs. 3 Nr. 1 b BauO NRW) → Gebäudeklasse 1; Angabe und Grund nennen beides', () => {
+    const gk = gebaeudeklasseAbleiten(haus(4, 4), { landwirtschaft: true })!;
+    expect(gk.klassen).toEqual(['1']);
+    expect(gk.gruende.join(' ')).toContain('vergleichbare Nutzung');
+    expect(FAKTEN['gebaeude.landwirtschaft'].titel).toContain('Gebäude vergleichbarer Nutzung');
+    expect(FAKTEN['gebaeude.landwirtschaft'].kurz).toContain('vergleichbar');
+    expect(FAKTEN['gebaeude.landwirtschaft'].folgt?.[0].grund).toContain('vergleichbarer Nutzung');
   });
 
   it('Mehrfamilienhaus mit 4 Geschossen: Höhe 8,70 m → Gebäudeklasse 4', () => {

@@ -2,7 +2,10 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { HinweisHost } from '@core/ui/Hinweis';
 import { RueckfrageHost } from '@core/ui/Rueckfrage';
+import { avaAendern } from './avaDaten';
+import { lvSpeichernMitMeldung, lvWeiter } from './lvBefehle';
 import { GewerkAnsicht } from './components/GewerkAnsicht';
 import { demoLaden } from './demo';
 import type { SpeicherDateien } from './dateien';
@@ -60,6 +63,46 @@ describe('LV speichern', () => {
     await expect(st().lvSpeichern()).rejects.toThrow('Netzlaufwerk weg');
     fs.ersetzen = ersetzen;
     expect(await st().lvSpeichern()).toBe(true);
+  });
+});
+
+describe('Speichern aus der Oberfläche', () => {
+  it('meldet „Gespeichert“; bei strittigen Nachträgen sagt ein Dialog, was zu tun ist', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root!.render(createElement('div', null, createElement(RueckfrageHost), createElement(HinweisHost))));
+    vergabeart('neu');
+    await act(async () => void (await lvSpeichernMitMeldung()));
+    expect(document.body.textContent).toContain('Gespeichert');
+
+    const nt = { nr: 1, titel: 'Mehrmengen', status: 'angeboten' as const };
+    const { ordner, oap } = st().projekt!;
+    await avaAendern(st().fs.projektordner, ordner, oap, (a) => ({ ...a, nachtraege: [{ gewerk: 'G8', lv: st().lv!.datei.pfad, nachtraege: [nt] }] }));
+    st().lvAendern((l) => ({ ...l, nachtraege: [{ ...nt, titel: 'Fensterbänke' }] }));
+    let ergebnis: Promise<boolean> | null = null;
+    await act(async () => {
+      ergebnis = lvSpeichernMitMeldung();
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(document.querySelector('.modal')!.textContent).toContain('Nachträge inzwischen geändert');
+    expect(document.querySelector('.modal')!.textContent).toContain('„Rückgängig“ holt die eigenen Angaben zurück');
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.modal button')].find((b) => b.textContent === 'OK')!.click());
+    expect(await ergebnis!).toBe(false);
+  });
+
+  it('während ein Speichern läuft, fragt der LV-Wechsel nicht nach denselben Änderungen', async () => {
+    const fs = st().fs as SpeicherDateien;
+    const ersetzen = fs.ersetzen.bind(fs);
+    fs.ersetzen = async (...a) => {
+      await new Promise((r) => setTimeout(r, 10));
+      return ersetzen(...a);
+    };
+    vergabeart('neu');
+    const laeuft = st().lvSpeichern();
+    // ohne RueckfrageHost bliebe eine Frage offen stehen
+    expect(await Promise.race([lvWeiter(), new Promise((r) => setTimeout(() => r('fragt'), 300))])).toBe(true);
+    await laeuft;
   });
 });
 

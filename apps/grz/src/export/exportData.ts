@@ -8,7 +8,23 @@ import { nutzungLabel, versiegelungInfo } from '@core/lageplan';
 import type { Project, RoomShape } from '@core/model';
 import type { Kennzahl, Nachweis } from '../massNutzung';
 import { aktiveVariante, baunvoLabel, bauoLabel, istAufenthaltsraum, massNachweis, sachlicheHinweise, varianten } from '../massNutzung';
-import { ANRECHNUNG, AUFENTHALT, einstufungText, flaechenVergleich, gfOffenWas, GELAENDE_QUELLE, GF_ART, GRUNDSTUECK_QUELLE, HAFTUNG, kennzahlStellenVon, roemisch, STATUS } from '../texte';
+import type { KennzahlArt } from '../texte';
+import {
+  ANRECHNUNG,
+  AUFENTHALT,
+  BMZ_ART,
+  einstufungText,
+  flaechenVergleich,
+  gfOffenWas,
+  gfzArt,
+  GELAENDE_QUELLE,
+  GF_ART,
+  GRUNDSTUECK_QUELLE,
+  HAFTUNG,
+  kennzahlStellenVon,
+  roemisch,
+  STATUS,
+} from '../texte';
 import { bebauungsplanText, GEBIETSARTEN } from '@core/model';
 import { datumText } from '@core/datum';
 import { flaechenNummern, rechenweg, teilName } from '../rechenweg';
@@ -51,7 +67,7 @@ const zugehoerig = zugehoerigkeit({
   'raum/geschoss': (g, r) => g._id === r._geschossId,
 });
 
-function kennzahlWerte(prefix: string, k: Kennzahl | undefined, kurz: string): Record<string, Value> {
+function kennzahlWerte(prefix: string, k: Kennzahl | undefined, kurz: string, art?: KennzahlArt): Record<string, Value> {
   return {
     [prefix]: k && k.wert !== undefined ? rk(k.wert, k) : '',
     [`${prefix}.stellen`]: k ? kennzahlStellenVon(k) : '',
@@ -62,7 +78,7 @@ function kennzahlWerte(prefix: string, k: Kennzahl | undefined, kurz: string): R
     [`${prefix}.flaeche_mit_offenen`]: opt(k?.flaecheMitOffenen, r2),
     [`${prefix}.reserve`]: opt(k?.reserve, r2),
     [`${prefix}.status`]: k ? STATUS[k.status].label : '',
-    [`${prefix}.vergleich`]: (k && flaechenVergleich(kurz, k)) ?? '',
+    [`${prefix}.vergleich`]: (k && flaechenVergleich(kurz, k, art)) ?? '',
   };
 }
 
@@ -98,7 +114,7 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
     ...absolutWerte('gr2_absolut', n.gr2Absolut, 'GR II absolut (§ 19 Abs. 4 S. 2)'),
     ...absolutWerte('gf_absolut', n.gfAbsolut, 'GF (absolut)'),
     'grundstueck.gemeinschaftsanlagen': opt(n.grundstueck.gemeinschaftsanlagen, r2),
-    ...kennzahlWerte('bmz', n.bmz, 'BM'),
+    ...kennzahlWerte('bmz', n.bmz, 'BM', BMZ_ART),
     'bmz.bezeichnung': n.bmz ? 'BMZ' : '',
     'bmz.text': n.bmz ? 'Baumasse (vereinfacht)' : '',
     'bmz.baumasse': n.bmz ? r2(n.baumasse) : '',
@@ -133,7 +149,7 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
     'garagen.frei': opt(n.garagenFrei, r2),
     gf: r4(n.gf),
     'gf.aufenthalt': r2(n.gfAufenthalt),
-    ...kennzahlWerte('gfz', n.gfz, 'GF'),
+    ...kennzahlWerte('gfz', n.gfz, 'GF', gfzArt(n)),
     vollgeschosse: n.vollgeschosse.anzahl,
     'vollgeschosse.uebereinander': n.vollgeschosse.uebereinander,
     'vollgeschosse.roemisch': roemisch(n.vollgeschosse.anzahl),

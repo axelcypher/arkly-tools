@@ -261,10 +261,16 @@ describe('Kürzelhilfe, Entfernen, Auswahlkarten', () => {
     const aktion = vi.fn();
     const zeile = vi.fn();
     const host = render(
-      createElement('div', { onClick: zeile }, createElement(EntfernenKnopf, { was: 'Zahlung 1', aktion }), createElement(EntfernenKnopf, { was: 'Zahlung 2', aktion, gesperrt: 'Erst freigeben' })),
+      createElement(
+        'div',
+        { onClick: zeile },
+        createElement(EntfernenKnopf, { was: 'Zahlung 1', aktion, hinweis: 'der Beleg bleibt' }),
+        createElement(EntfernenKnopf, { was: 'Zahlung 2', aktion, gesperrt: 'Erst freigeben' }),
+      ),
     );
     const [frei, zu] = host.querySelectorAll('button');
     expect(frei.getAttribute('aria-label')).toBe('Zahlung 1 entfernen');
+    expect(frei.title).toBe('Zahlung 1 entfernen – der Beleg bleibt');
     expect(zu.title).toBe('Zahlung 2 entfernen – Erst freigeben');
     expect(zu.disabled).toBe(false);
     act(() => (frei.click(), zu.click()));

@@ -5,8 +5,10 @@ import { bereichName, gleicherPfad, konfigOrt, konfigOrtBeobachten, konfigOrtNeu
 import type { KonfigModus, KonfigOrt, KonfigUmzug } from '../platform/konfig';
 import { ordnerWaehlen, ordnerZeigen } from '../platform/projektordner';
 import { logger } from '../platform/log';
+import { Auswahlkarten } from './Auswahlkarte';
 import { Modal } from './Dialog';
 import { fehlerText, fragen } from './Rueckfrage';
+import { Symbol } from './Symbol';
 
 /**
  * Speicherort der Einstellungen – für alle Apps gleich: Einzelplatz (nur dieser Rechner) oder Netzwerkinstallation
@@ -89,7 +91,7 @@ export function SpeicherortAnzeige({ ort, nurWarnung = false, onOeffnen }: { ort
         title={`Speicherort der Einstellungen nicht lesbar – Einzelheiten im Protokoll${onOeffnen ? '. Klick öffnet die Einstellungen.' : ''}`}
         onClick={oeffnen}
       >
-        <span aria-hidden>⚠</span> Einstellungen
+        <Symbol name="warnung" /> Einstellungen
       </button>
     );
   }
@@ -100,7 +102,7 @@ export function SpeicherortAnzeige({ ort, nurWarnung = false, onOeffnen }: { ort
         title={`Netzlaufwerk mit den Einstellungen nicht erreichbar (${ort.ordner}) – Einstellungen nur lesbar${onOeffnen ? '. Klick öffnet die Einstellungen.' : ''}`}
         onClick={oeffnen}
       >
-        <span aria-hidden>⚠</span> Einstellungen nur lesbar
+        <Symbol name="warnung" /> Einstellungen nur lesbar
       </button>
     );
   }
@@ -303,23 +305,20 @@ export function SpeicherortDialog({ onClose }: { onClose: () => void }) {
       )}
 
       <fieldset className="sp-wahl" disabled={!!laeuft}>
-        <legend className="field-label">Installation</legend>
-        <label className="radio-row">
-          <input type="radio" name="sp-modus" checked={gewaehlt === 'einzelplatz' && !(unlesbar && !modus)} onChange={() => setModus('einzelplatz')} />
-          <span>
-            <strong>Einzelplatz</strong>
-            <br />
-            <span className="small-text muted">Die Einstellungen liegen nur auf diesem Rechner.</span>
-          </span>
-        </label>
-        <label className="radio-row">
-          <input type="radio" name="sp-modus" checked={gewaehlt === 'netzwerk'} onChange={() => setModus('netzwerk')} />
-          <span>
-            <strong>Netzwerkinstallation</strong>
-            <br />
-            <span className="small-text muted">Die Einstellungen liegen in einem Ordner auf dem Netzlaufwerk (NAS, Server) – alle Rechner, die ihn wählen, haben denselben Stand.</span>
-          </span>
-        </label>
+        <span className="field-label">Installation</span>
+        <Auswahlkarten
+          name="Installation"
+          wert={unlesbar && !modus ? null : gewaehlt}
+          aendern={setModus}
+          optionen={[
+            { wert: 'einzelplatz', titel: 'Einzelplatz', text: 'Die Einstellungen liegen nur auf diesem Rechner.' },
+            {
+              wert: 'netzwerk',
+              titel: 'Netzwerkinstallation',
+              text: 'Die Einstellungen liegen in einem Ordner auf dem Netzlaufwerk (NAS, Server) – alle Rechner, die ihn wählen, haben denselben Stand.',
+            },
+          ]}
+        />
         {gewaehlt === 'netzwerk' && (
           <div className="sp-ort indent">
             <code title={ordner}>{ordner || 'noch kein Ordner gewählt'}</code>

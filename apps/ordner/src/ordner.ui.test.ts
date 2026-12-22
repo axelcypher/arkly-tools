@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { strToU8 } from 'fflate';
 import { VORGABE_NAMENSSCHEMA, type Namensschema } from '@core/namensschema';
+import { createProject } from '@core/model';
 import { VORGABE_ALLGEMEIN } from '@core/platform/konfig';
 import { einstellungenOeffnen, useEinstellungen } from '@core/ui/Einstellungen';
 import { schemaEntwurf } from '@core/ui/NamensschemaEinstellungen';
@@ -13,6 +14,7 @@ import { useMails } from './mail/mailStore';
 import { getEntries } from '@core/platform/log';
 import { App } from './App';
 import { AssistentView, ladeProjektordner } from './components/AssistentView';
+import { PlanphaseDialog } from './components/PlanphaseDialog';
 import { PruefView } from './components/PruefView';
 import { SpeicherDateisystem } from './dateisystem';
 import { ausfuehren, planen } from './plan';
@@ -108,6 +110,20 @@ const weiter = (host: Element) => act(() => knopf(host, 'Weiter:').click());
 const neu = (host: Element) => host.querySelector('[data-ansicht="neu"]')!;
 
 describe('ATLAS (Projektordner)', () => {
+  it('Planungsphase wechseln: „Übernehmen“ nennt den Sperrgrund, solange nichts geändert ist', () => {
+    render(createElement(PlanphaseDialog, { name: 'EFH Musterweg', meta: { ...createProject().meta, planphase: 'EP' }, onUebernehmen: () => {}, onAbbrechen: () => {} }));
+    const uebernehmen = () => document.querySelector<HTMLButtonElement>('.po-phase-dialog button[type="submit"]')!;
+    expect(uebernehmen().disabled).toBe(true);
+    expect(uebernehmen().title).toBe('Erst eine andere Planungsphase wählen');
+    const wahl = document.querySelector<HTMLSelectElement>('.po-phase-dialog select')!;
+    act(() => {
+      wahl.value = '';
+      wahl.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(uebernehmen().disabled).toBe(false);
+    expect(uebernehmen().title).toBe('');
+  });
+
   it('„Projekte“ in der Titelleiste wie in den anderen Apps: führt zur Startseite; im Kopf steht das Projekt (Q-5, P-13)', () => {
     const host = render();
     const start = () => host.querySelector<HTMLElement>('[data-ansicht="start"]')!;
@@ -127,7 +143,7 @@ describe('ATLAS (Projektordner)', () => {
 
   it('Werkzeugleiste: Neues Projekt, die Ansichten des Projekts (ohne Projekt gesperrt), die Einrichtung im Menü – mit der aktiven Ansicht im Namen', () => {
     const host = render();
-    const leiste = host.querySelector('.toolbar.werkzeugleiste[aria-label="Ansichten"]')!;
+    const leiste = host.querySelector('.toolbar.werkzeugleiste[aria-label="Werkzeugleiste"]')!;
     expect(leiste).not.toBeNull();
     const sichtbar = [...leiste.querySelectorAll(':scope > [data-eintrag] button')].map((b) => b.textContent?.trim());
     // links „Datei“ („Exportieren ▸“ und „Einstellungen …“)

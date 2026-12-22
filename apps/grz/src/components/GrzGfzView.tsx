@@ -5,6 +5,7 @@ import type { BauNVOFassung, BauOFassung, Einstufung, Gebietsart, LageplanFlaech
 import { GEBIETSARTEN } from '@core/model';
 import type { Point } from '@core/geometry';
 import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
+import type { KennzahlArt } from '../texte';
 import type { Anrechnung, Kennzahl, Status, VollgeschossPruefung } from '../massNutzung';
 import { aktiveVariante, anrechnungRegel, BAUNVO_FASSUNGEN, BAUO_FASSUNGEN, baunvoLabel, bauoLabel, einstufungOffen, massNachweis, recht, varianten, variantenVergleich } from '../massNutzung';
 import { flaechenAktion, mapFlaeche, removeFlaeche, setMassNutzung, useGrz } from '../store';
@@ -15,13 +16,14 @@ import {
   ANRECHNUNG,
   BILANZ_REST,
   BILANZ_UEBER,
+  BMZ_ART,
   einstufungText,
   flaechenVergleich,
   garagenFreiText,
   GELAENDE_QUELLE,
   GF_ART,
   GF_ART_KURZ,
-  gfOffenWas,
+  gfzArt,
   HAFTUNG,
   kennzahlWert,
   roemisch,
@@ -41,6 +43,9 @@ import { MarkenKnopf } from '@core/ui/Marke';
 import { BreitenLeiste } from '@core/ui/Leiste';
 import { teilFormel } from '@core/flaechenZerlegung';
 import { flaechenNummern, rechenweg, teilName } from '../rechenweg';
+
+/** Sperrgrund in der Flächentabelle: Nutzung und Versiegelung eines Nachbargrundstücks zählen nirgends */
+const NACHBAR_GRUND = 'Erst „Nachbar“ abwählen';
 
 const Gelaende3D = lazy(() => import('./Gelaende3D'));
 
@@ -498,7 +503,12 @@ export function GrzGfzView() {
                 <TextField value={sel.name} onChange={(v) => updFlaeche(sel.id, { name: v })} />
               </Field>
               <Field label="Nutzung">
-                <select value={sel.nutzung} disabled={sel.nachbar} onChange={(e) => updFlaeche(sel.id, { nutzung: e.target.value as LageplanNutzung })}>
+                <select
+                  value={sel.nutzung}
+                  disabled={sel.nachbar}
+                  title={sel.nachbar ? 'Erst „eigenes Grundstück“ wählen' : undefined}
+                  onChange={(e) => updFlaeche(sel.id, { nutzung: e.target.value as LageplanNutzung })}
+                >
                   {LAGEPLAN_NUTZUNGEN.map((x) => (
                     <option key={x.id} value={x.id}>
                       {x.label}
@@ -507,7 +517,12 @@ export function GrzGfzView() {
                 </select>
               </Field>
               <Field label="Versiegelung">
-                <select value={sel.versiegelung} disabled={sel.nachbar} onChange={(e) => updFlaeche(sel.id, { versiegelung: e.target.value as Versiegelung })}>
+                <select
+                  value={sel.versiegelung}
+                  disabled={sel.nachbar}
+                  title={sel.nachbar ? 'Erst „eigenes Grundstück“ wählen' : undefined}
+                  onChange={(e) => updFlaeche(sel.id, { versiegelung: e.target.value as Versiegelung })}
+                >
                   {VERSIEGELUNGEN.map((x) => (
                     <option key={x.id} value={x.id}>
                       {x.label}
@@ -567,6 +582,7 @@ export function GrzGfzView() {
                       <td>
                         <button
                           className="link"
+                          aria-pressed={selectedIds.includes(f.id)}
                           onClick={(e) => {
                             ausTabelle.current = true;
                             if (e.shiftKey || e.ctrlKey || e.metaKey) st.toggleSelect(f.id);
@@ -586,7 +602,7 @@ export function GrzGfzView() {
                         <select
                           value={f.nutzung}
                           aria-label={`Nutzung ${f.name || 'Fläche'}`}
-                          title={LAGEPLAN_NUTZUNGEN.find((x) => x.id === f.nutzung)?.label}
+                          title={f.nachbar ? NACHBAR_GRUND : LAGEPLAN_NUTZUNGEN.find((x) => x.id === f.nutzung)?.label}
                           disabled={f.nachbar}
                           onChange={(e) => updFlaeche(f.id, { nutzung: e.target.value as LageplanNutzung })}
                         >
@@ -599,7 +615,7 @@ export function GrzGfzView() {
                         <select
                           value={f.versiegelung}
                           aria-label={`Versiegelung ${f.name || 'Fläche'}`}
-                          title={VERSIEGELUNGEN.find((x) => x.id === f.versiegelung)?.label}
+                          title={f.nachbar ? NACHBAR_GRUND : VERSIEGELUNGEN.find((x) => x.id === f.versiegelung)?.label}
                           disabled={f.nachbar}
                           onChange={(e) => updFlaeche(f.id, { versiegelung: e.target.value as Versiegelung })}
                         >
@@ -679,8 +695,8 @@ export function GrzGfzView() {
           <div className="metric-row grz-kennzahlen">
             <KpiZeile titel={n.recht.baunvo === '1990' ? 'GRZ I' : 'GRZ'} k={n.grz} einheit="Grundfläche" kurz={n.recht.baunvo === '1990' ? 'GR I' : 'GR'} />
             {n.grz2 && <KpiZeile titel="GRZ II" k={n.grz2} einheit="mit § 19 Abs. 4" kurz="GR II" />}
-            <KpiZeile titel="GFZ" k={n.gfz} einheit="Geschossfläche" kurz="GF" offenText={`mit zu prüfenden ${gfOffenWas(n)} bis`} />
-            {n.bmz && <KpiZeile titel="BMZ" k={n.bmz} einheit="Baumasse" kurz="BM" />}
+            <KpiZeile titel="GFZ" k={n.gfz} einheit="Geschossfläche" kurz="GF" art={gfzArt(n)} />
+            {n.bmz && <KpiZeile titel="BMZ" k={n.bmz} einheit="Baumasse" kurz="BM" art={BMZ_ART} />}
             <div className={kachelKlasse(n.vollgeschosse.status)}>
               <div className="metric-kopf">
                 <span>Vollgeschosse</span>
@@ -962,7 +978,7 @@ function KantenLaengen({ pts, onChange }: { pts: Point[]; onChange: (pts: Point[
           const b = pts[(i + 1) % pts.length];
           const l = Math.hypot(b.x - a.x, b.y - a.y);
           return (
-            <Field key={i} label={`Kante ${i + 1}`}>
+            <Field key={i} label={`Kante ${i + 1} [m]`}>
               <NumberField value={runden(l, 4)} min={0.01} onChange={(v) => v !== undefined && onChange(kanteSetzen(pts, i, v))} />
             </Field>
           );
@@ -1051,8 +1067,7 @@ function TeilflaechenListe({ f }: { f: ReturnType<typeof rechenweg>['flaechen'][
 }
 
 /** erste Option der Einstufung: was die Prüfung ohne Festlegung ergibt */
-const autoVollgeschoss = (g: VollgeschossPruefung) =>
-  `${einstufungOffen(g) || (!g.automatisch && !g.vollgeschossAuto && (g.hoeheUnklar || g.bezugUnklar)) ? 'prüfen' : g.vollgeschossAuto ? 'ja' : 'nein'} (auto)`;
+const autoVollgeschoss = (g: VollgeschossPruefung) => `${g.autoOffen ? 'prüfen' : g.vollgeschossAuto ? 'ja' : 'nein'} (auto)`;
 
 /** Variante der Marke je Prüfergebnis (offen/fehlt: neutral) */
 const MARKE: Record<Status, '' | 'ok' | 'warnung' | 'fehler'> = { ok: 'ok', ueberschritten: 'fehler', unterschritten: 'fehler', pruefen: 'warnung', offen: '', fehlt: '' };
@@ -1082,9 +1097,10 @@ export function AnrechnungMarke({ a, regel, nutzung, baunvo }: { a: Anrechnung; 
   );
 }
 
-function KpiZeile({ titel, k, einheit, kurz, offenText = 'mit ungeklärten Flächen bis' }: { titel: string; k: Kennzahl; einheit: string; kurz: string; offenText?: string }) {
+function KpiZeile({ titel, k, einheit, kurz, art }: { titel: string; k: Kennzahl; einheit: string; kurz: string; art?: KennzahlArt }) {
+  const mass = art?.einheit ?? 'm²';
   // Vergleich der Flächen (ehrlicher als die gerundete Kennzahl) im Tooltip; der Rechenweg zeigt die Formel
-  const vergleich = flaechenVergleich(kurz, k);
+  const vergleich = flaechenVergleich(kurz, k, art);
   return (
     <div className={kachelKlasse(k.status)} title={vergleich}>
       <div className="metric-kopf">
@@ -1094,7 +1110,7 @@ function KpiZeile({ titel, k, einheit, kurz, offenText = 'mit ungeklärten Fläc
       <strong>{kennzahlWert(k)}</strong>
       <small>
         <span className="nowrap">
-          {einheit} {fmt2(k.flaeche)} m²
+          {einheit} {fmt2(k.flaeche)} {mass}
         </span>
       </small>
       <small>
@@ -1109,7 +1125,7 @@ function KpiZeile({ titel, k, einheit, kurz, offenText = 'mit ungeklärten Fläc
               <>
                 {' · '}
                 <span className="nowrap">
-                  {k.reserve >= 0 ? 'Reserve' : 'Überschreitung'} {fmt2(Math.abs(k.reserve))} m²
+                  {k.reserve >= 0 ? 'Reserve' : 'Überschreitung'} {fmt2(Math.abs(k.reserve))} {mass}
                 </span>
               </>
             )}
@@ -1118,7 +1134,7 @@ function KpiZeile({ titel, k, einheit, kurz, offenText = 'mit ungeklärten Fläc
       </small>
       {k.mitOffenen !== undefined && (
         <small className="grz-metric-offen">
-          {offenText} {kennzahlWert(k, k.mitOffenen)}
+          mit {art?.offen ?? 'ungeklärten Flächen'} bis {kennzahlWert(k, k.mitOffenen)}
         </small>
       )}
     </div>

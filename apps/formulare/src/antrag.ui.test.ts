@@ -654,14 +654,14 @@ describe('Bedingungen: Antragsmerkmale und Felder', () => {
     // Kästchen der zweiten Seite, falls vorhanden, sonst ein Merkmal
     await klick(knopf(panel(), 'Oder-Gruppe'));
     const gruppe = panel().querySelector<HTMLElement>('.bd-gruppe.tiefe-1')!;
-    await klick(knopf(gruppe, 'Bedingung'));
+    await klick(knopf(gruppe, 'Bedingung hinzufügen'));
     const wofuer = gruppe.querySelector<HTMLSelectElement>('select[aria-label="Wovon es abhängt"]')!;
     act(() => {
       wofuer.value = 'm:Sonderbau';
       wofuer.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await klick(gruppe.querySelector<HTMLButtonElement>('button[aria-label="Sonderbau ja"]')!);
-    await klick(knopf(gruppe, 'Bedingung'));
+    await klick(knopf(gruppe, 'Bedingung hinzufügen'));
     const zweite = [...gruppe.querySelectorAll<HTMLSelectElement>('select[aria-label="Wovon es abhängt"]')][1];
     act(() => {
       zweite.value = 'm:Verfahren';
@@ -702,7 +702,7 @@ describe('Bedingungen: Antragsmerkmale und Felder', () => {
     // die Auswahl blieb beim Feld, im Formular trägt es jetzt das Bedingungszeichen
     expect(host.querySelector('.fo-ein-feld[data-ein="0:Memo2"]')!.classList.contains('bedingt')).toBe(true);
     // „Mindestens eine“: Memo2 auch dann, wenn Gebäudeklasse 5
-    await klick(knopf(panel(), 'Bedingung'));
+    await klick(knopf(panel(), 'Bedingung hinzufügen'));
     await klick(knopf(panel(), 'Mindestens eine'));
     expect(useFormulare.getState().profile['nw019999|2026A'].bedingungen?.['0:Memo2']?.op).toBe('oder');
   });

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { anzahl } from '@core/format';
 import { saveBinaryFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Field, TextField } from '@core/ui/fields';
 import { bestaetigen } from '@core/ui/Rueckfrage';
 import { Flaeche, Karte } from '@core/ui/Karte';
@@ -345,14 +346,7 @@ export function VorlagenView() {
                             }}
                           />
                         </span>
-                        <button
-                          className="small danger icon"
-                          title="Zuordnung entfernen („Rückgängig“ holt sie zurück)"
-                          aria-label={`Zuordnung ${k + 1} entfernen`}
-                          onClick={() => zuordnungEntfernen(k)}
-                        >
-                          <Symbol name="muell" />
-                        </button>
+                        <EntfernenKnopf was={`Zuordnung ${k + 1}`} aktion={() => zuordnungEntfernen(k)} hinweis="„Rückgängig“ holt sie zurück" />
                       </div>
                       <div className="field-row">
                         <Field label="Zielordner im Projekt">

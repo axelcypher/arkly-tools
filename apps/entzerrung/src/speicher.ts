@@ -18,6 +18,8 @@ export interface Stand {
   dirty: boolean;
   /** Stand der Datei, von dem `doc` abweicht; fehlt in älteren Zwischenständen, null = unbekannt */
   basis?: Dokument | null;
+  /** Projekt für den Plankopf (siehe Zustand `projekt`); fehlt in älteren */
+  projekt?: string | null;
   /** Zeitpunkt des Zwischenstands (ISO); fehlt in älteren */
   zeit?: string;
 }

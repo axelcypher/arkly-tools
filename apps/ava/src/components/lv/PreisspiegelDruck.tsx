@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { anzahl } from '@core/format';
 import { rangfolge, summen, abstandText } from '../../lv/rechnen';
 import { euro } from '../../anzeige';
 import { useAva } from '../../store';
@@ -32,7 +33,7 @@ export function PreisspiegelDruck({ onClose, nurAbschnitte = false }: { onClose:
               <td>{r.rang}.</td>
               <td>
                 {lv.bieter.find((b) => b.id === r.id)?.name}
-                {r.unvollstaendig ? ` – unvollständig (${r.ohnePreis} fehlende Preise)` : ''}
+                {r.unvollstaendig ? ` – unvollständig (${anzahl(r.ohnePreis, 'fehlender Preis', 'fehlende Preise')})` : ''}
               </td>
               <td className="num">{euro(r.netto)}</td>
               <td className="num">{euro(s.bieter.get(r.id)?.brutto)}</td>

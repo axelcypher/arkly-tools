@@ -1535,4 +1535,54 @@ describe('Werkzeuge, Auswahl und offene Einstufung', () => {
     render(() => createElement(NachweisDruck, { onClose: () => undefined }));
     expect([...document.querySelectorAll('.report-table td.strong')].map((t) => t.textContent)).toContain('Vollgeschoss prüfen');
   });
+  it('BMZ: Baumasse in m³ in Kachel, Tooltip, Druck und Export; die Spanne nennt Geschosse', () => {
+    const p = createProject('Halle');
+    const st = (name: string, e: number, h: number, x0: number, x1: number) => ({ ...createStorey(name, h), elevation: e, shapes: [createOutline(rectPoints({ x: x0, y: 0 }, { x: x1, y: 10 }))] });
+    // OG ragt 0,50 m über die Garage: Einstufung offen, also Spanne
+    p.storeys = [st('Garage', -0.15, 2.8, 10, 14), st('EG', 0, 3, 0, 10), st('OG', 3, 3, 0, 10.5)];
+    p.meta.grundstueck.flaeche = 500;
+    p.massNutzung = { planDatum: '2020-05-01', bmz: 1.3 };
+    useGrz.getState().load(p);
+    const host = render(Ansicht);
+    const kachel = [...host.querySelectorAll('.grz-kennzahlen > .metric')].find((m) => m.querySelector('.metric-kopf > span')!.textContent === 'BMZ')!;
+    expect(kachel.textContent).toMatch(/Baumasse \d+,\d\d m³/);
+    expect(kachel.textContent).toContain('mit zu prüfenden Geschossen bis');
+    expect(kachel.getAttribute('title')).toMatch(/^BM \d+,\d\d m³ < 650,00 m³ zulässig; mit zu prüfenden Geschossen/);
+    expect(kachel.textContent + kachel.getAttribute('title')!).not.toContain('m²');
+    expect(buildGrzContext(p).scalars['bmz.vergleich']).toContain('650,00 m³ zulässig');
+    act(() => root?.unmount());
+    render(() => createElement(NachweisDruck, { onClose: () => undefined }));
+    const zeile = [...document.querySelectorAll('.report-table tr')].find((r) => r.querySelector('td')?.textContent === 'BMZ')!;
+    expect(zeile.textContent).toContain('m³');
+    expect(zeile.textContent).not.toContain('m²');
+  });
+
+  it('T2: nach Festlegung von Hand nennt die Automatik weiter „prüfen“', () => {
+    const p = createProject('Anbau');
+    const st = (name: string, e: number, h: number, x0: number, x1: number) => ({ ...createStorey(name, h), elevation: e, shapes: [createOutline(rectPoints({ x: x0, y: 0 }, { x: x1, y: 10 }))] });
+    p.storeys = [st('Anbau', -1.8, 1.8, 10, 16), st('EG', 0, 3, 0, 10)];
+    p.storeys[0].vollgeschoss = true;
+    p.massNutzung = { planDatum: '2020-05-01', gelaende: -0.2 };
+    useGrz.getState().load(p);
+    const wahl = render(Ansicht).querySelector<HTMLSelectElement>('select[aria-label="Vollgeschoss Anbau"]')!;
+    expect(wahl.value).toBe('ja');
+    expect(wahl.options[0].textContent).toBe('prüfen (auto)');
+  });
+
+  it('Flächentabelle: Auswahl als aria-pressed, Sperrgrund bei Nachbarflächen, Kanten mit Einheit; „?“ direkt nach dem Hinweis', () => {
+    const p = projekt();
+    p.lageplan!.flaechen[1].nachbar = true;
+    useGrz.getState().load(p);
+    const host = render(Ansicht);
+    const knoepfe = () => [...host.querySelectorAll<HTMLButtonElement>('.grz-flaechen-tabelle button.link')].map((b) => b.getAttribute('aria-pressed'));
+    expect(knoepfe().every((x) => x === 'false')).toBe(true);
+    act(() => useGrz.getState().selectMany(p.lageplan!.flaechen.slice(0, 2).map((f) => f.id)));
+    expect(knoepfe().slice(0, 2)).toEqual(['true', 'true']);
+    const gesperrt = [...host.querySelectorAll<HTMLSelectElement>('.grz-flaechen-tabelle select:disabled')];
+    expect(gesperrt.map((s) => s.title)).toEqual(['Erst „Nachbar“ abwählen', 'Erst „Nachbar“ abwählen']);
+    act(() => useGrz.getState().select(p.lageplan!.flaechen[1].id));
+    expect([...host.querySelectorAll<HTMLSelectElement>('.lp-eigenschaften select:disabled')].map((s) => s.title)).toEqual(['Erst „eigenes Grundstück“ wählen', 'Erst „eigenes Grundstück“ wählen']);
+    expect(host.querySelector('.lp-kanten')!.textContent).toContain('Kante 1 [m]');
+    expect(host.querySelector('.lp-hint')!.nextElementSibling!.classList.contains('kuerzel-knopf')).toBe(true);
+  });
 });

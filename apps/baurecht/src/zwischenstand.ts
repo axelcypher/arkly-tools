@@ -13,6 +13,7 @@ import { tauriProjektordner } from '@core/platform/projektordner';
 import { zwischenspeicher, zwischenstandAutomatik, zwischenstandLaden } from '@core/platform/zwischenstand';
 import { projektdateiRoh } from '@core/projektdatei';
 import { parseProjectData } from '@core/serialize';
+import { zwischenstandAnbieten } from '@core/ui/zwischenstandAnbieten';
 import type { Projektquelle, Zustand, Zwischenstand } from './store';
 import { istGeaendert, useBaurecht } from './store';
 
@@ -60,8 +61,18 @@ async function lesen(): Promise<unknown> {
 /** nur Eigenes löschen: Ein Zwischenstand, der (noch) nicht wiederhergestellt wurde, bleibt liegen */
 let eigener = false;
 
-/** Zwischenstand beim Start übernehmen – nie über ein inzwischen geöffnetes Projekt; liefert, ob übernommen wurde */
-export const zwischenstandHolen = (): Promise<boolean> =>
+/** von der App angemeldet: Rückfrage nach ungespeicherten Änderungen (true = weiter) */
+let verwerfenFrage: () => Promise<boolean> = async () => !istGeaendert(useBaurecht.getState());
+
+export function verwerfenFrageAnmelden(fn: () => Promise<boolean>): void {
+  verwerfenFrage = fn;
+}
+
+/**
+ * Zwischenstand beim Start übernehmen – nie über ein inzwischen geöffnetes Projekt; der Stand, der deshalb nicht geladen
+ * wird, wird angeboten (`entschieden`: danach). Liefert, ob übernommen wurde
+ */
+const zwischenstandHolen = (entschieden: () => void): Promise<boolean> =>
   zwischenstandLaden({
     app: DB,
     lesen,
@@ -70,6 +81,13 @@ export const zwischenstandHolen = (): Promise<boolean> =>
     uebernehmen: (z) => {
       eigener = true;
       useBaurecht.getState().wiederherstellen(z);
+    },
+    // `pruefen` lässt nur ungespeicherte Stände durch: jeder abgelehnte ist einer
+    abgelehnt: async (z, laden) => {
+      await zwischenstandAnbieten({ name: z.project.name, verwerfenOk: () => verwerfenFrage(), laden });
+      // geladen oder ausdrücklich verworfen: der Eintrag gehört ab jetzt dem offenen Projekt (ohne Änderungen: weg damit)
+      eigener = true;
+      entschieden();
     },
   });
 
@@ -88,8 +106,9 @@ async function schreiben(): Promise<void> {
       pruefungDatei,
       zeit: Date.now(),
     };
-    await speicher.schreiben(KEY, stand);
+    // schon vor dem Warten: eine Änderung, die währenddessen zurückgenommen wird, muss den Eintrag wieder löschen
     eigener = true;
+    await speicher.schreiben(KEY, stand);
   } else if (eigener) {
     await speicher.loeschen(KEY);
     eigener = false;
@@ -105,7 +124,7 @@ export function zwischenstandEinrichten(): { geholt: Promise<boolean>; beenden: 
     if (TEILE.some((k) => s[k] !== vorher[k]) && (eigener || istGeaendert(s))) automatik.planen();
   });
   return {
-    geholt: zwischenstandHolen(),
+    geholt: zwischenstandHolen(automatik.planen),
     beenden: () => {
       ab();
       automatik.beenden();

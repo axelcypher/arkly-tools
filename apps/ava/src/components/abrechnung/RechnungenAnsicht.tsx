@@ -143,7 +143,7 @@ export function RechnungenAnsicht({ gewerk }: { gewerk?: string }) {
             <th title="Rechnungsdatum">Rechn.-Datum</th>
             <th>Freigabe</th>
             <th className="num" title="Zahlungsfreigabe laut Rechnungsliste bzw. Prüfung">
-              Betrag €
+              Betrag [€]
             </th>
             <th>Stand</th>
             <th title="Wo die Rechnung vorkommt: Rechnungsliste, Gewerkblatt der Kostenkontrolle, PDF im Auftragsordner, Prüfung in der App">Quellen</th>

@@ -7,6 +7,9 @@ import { App } from './App';
 import { useEditor } from './store/store';
 
 const dialog = vi.hoisted(() => ({ geoeffnet: 0, bytes: null as Uint8Array | null, waehrend: null as (() => void) | null }));
+const plan = vi.hoisted(() => ({ name: 'Grundriss.pdf', waehrend: null as (() => void) | null }));
+/** kleinste gültige DXF-Datei: eine Linie */
+const DXF = vi.hoisted(() => ['0', 'SECTION', '2', 'ENTITIES', '0', 'LINE', '8', '0', '10', '0', '20', '0', '11', '5', '21', '0', '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
 const pdf = vi.hoisted(() => ({ gerendert: 0, geschlossen: 0, fertig: () => undefined as void }));
 vi.mock('@core/platform/projektDatei', async (original) => ({
   ...(await original<typeof import('@core/platform/projektDatei')>()),
@@ -14,7 +17,8 @@ vi.mock('@core/platform/projektDatei', async (original) => ({
 }));
 vi.mock('@core/platform/files', async (original) => ({
   ...(await original<typeof import('@core/platform/files')>()),
-  pickFile: async () => new File([new Uint8Array([1])], 'Grundriss.pdf'),
+  pickFile: async () => (plan.waehrend?.(), new File([plan.name.endsWith('.dxf') ? DXF : new Uint8Array([1])], plan.name)),
+  imageSize: async () => ({ width: 100, height: 50 }),
 }));
 vi.mock('@core/platform/pdfjs', () => ({
   pdfOeffnen: async () => ({ numPages: 1 }),
@@ -112,6 +116,64 @@ describe('PDF-Plan importieren', () => {
     expect(useEditor.getState().project.storeys[0].background).toMatchObject({ name: 'Grundriss.pdf', widthPx: 100, heightPx: 50, pdf: { metersPerPixelAt1: 0.0001 } });
     expect(useEditor.getState().pastAktionen.at(-1)).toBe('Plan laden');
     expect(pdf.geschlossen).toBe(1);
+  });
+});
+
+describe('Plan laden, inzwischen ein anderes Projekt offen (Q5)', () => {
+  const anderes = () => {
+    const p = createProject('Anderes Projekt');
+    useEditor.getState().loadProject(p, p, 'Anderes.oap');
+  };
+  const laden = async () => {
+    const { planLaden } = await import('./components/BackgroundPanel');
+    await act(async () => planLaden(useEditor.getState().project.storeys[0].id));
+  };
+  /** nichts im anderen Projekt gelandet, aber gemeldet */
+  const unberuehrt = async () => {
+    for (let i = 0; i < 10 && !document.querySelector('.modal.rf'); i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(document.querySelector('.modal.rf')?.textContent).toContain('Inzwischen ist ein anderes Projekt offen.');
+    const st = useEditor.getState();
+    expect(st).toMatchObject({ dirty: false, project: { name: 'Anderes Projekt' } });
+    expect(st.project.dateien ?? []).toEqual([]);
+    expect(st.project.storeys[0].background).toBeUndefined();
+  };
+  afterEach(() => {
+    plan.name = 'Grundriss.pdf';
+    plan.waehrend = null;
+  });
+
+  it('PDF: Wechsel während des Renderns und während der Seitenwahl', async () => {
+    starten();
+    const absenden = () => document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await laden();
+    act(() => void absenden());
+    act(anderes);
+    await act(async () => pdf.fertig());
+    await unberuehrt();
+    await meldungenSchliessen();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    const gerendert = pdf.gerendert;
+    await laden();
+    act(anderes);
+    await act(async () => void absenden());
+    await unberuehrt();
+    expect(pdf.gerendert).toBe(gerendert);
+  });
+
+  it.each(['Plan.pdf', 'Plan.dxf', 'Plan.png'])('%s: Wechsel während der Dateiwahl', async (name) => {
+    starten();
+    plan.name = name;
+    plan.waehrend = anderes;
+    await laden();
+    await unberuehrt();
+  });
+
+  it('Gegenprobe: ohne Wechsel landet das Bild im Geschoss', async () => {
+    starten();
+    plan.name = 'Plan.png';
+    await laden();
+    expect(useEditor.getState().project.storeys[0].background).toMatchObject({ type: 'raster', name: 'Plan.png' });
   });
 });
 

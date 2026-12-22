@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { Abschnitt, Lv, Position } from './modell';
 import { aendereElement, leeresLv, positionen } from './modell';
-import { nachtraegeSetzen, nachtraegeVon, nachtragAbschnittText, nachtragPositionNeu, nachtragPruefung, vertragsAenderung, vertragsPositionen } from './vertrag';
+import type { Nachtrag } from './modell';
+import {
+  nachtraegeAbgleichen,
+  nachtraegeSetzen,
+  nachtraegeVermerkEntfernen,
+  nachtraegeVon,
+  nachtragAbschnittText,
+  nachtragPositionNeu,
+  nachtragPruefung,
+  vertragsAenderung,
+  vertragsPositionen,
+} from './vertrag';
 
 const position = (id: string, oz: string, preise: Position['preise'], extra: Partial<Position> = {}): Position => ({
   id,
@@ -106,5 +117,36 @@ describe('Auftrags-LV festschreiben', () => {
     expect(neu[0]).toMatchObject({ zukunft: 1, nachtraege: [{ nr: 2 }] });
     expect(nachtraegeSetzen(neu, 'G2', 'b.aslv', [{ nr: 1, titel: 'z', status: 'angeboten' }])).toHaveLength(3);
     expect(nachtraegeSetzen(roh, 'G1', 'a.aslv', [])).toEqual(['kaputt']);
+  });
+});
+
+describe('Nachträge auf zwei Rechnern abgleichen', () => {
+  const nt = (nr: number, status: Nachtrag['status'] = 'angeboten', titel = `Nachtrag ${nr}`): Nachtrag => ({ nr, titel, status });
+
+  it('je Nummer: eigene und fremde Änderungen zusammen, neue von beiden Seiten', () => {
+    const basis = [nt(1), nt(2)];
+    const r = nachtraegeAbgleichen(basis, [nt(1), nt(2, 'beauftragt'), nt(4)], [nt(1, 'abgelehnt'), nt(2), nt(3)]);
+    expect(r.konflikte).toEqual([]);
+    expect(r.ergebnis).toEqual([nt(1, 'abgelehnt'), nt(2, 'beauftragt'), nt(3), nt(4)]);
+    expect(r.basis).toEqual([nt(1, 'abgelehnt'), nt(2), nt(3)]);
+  });
+
+  it('dieselbe Nummer verschieden geändert: Konflikt, die Grundlage bleibt; gleich geändert: keiner', () => {
+    const r = nachtraegeAbgleichen([nt(1)], [nt(1, 'beauftragt')], [nt(1, 'abgelehnt')]);
+    expect(r).toMatchObject({ konflikte: [1], ergebnis: [nt(1, 'beauftragt')], fremd: [nt(1, 'abgelehnt')], basis: [nt(1)] });
+    expect(nachtraegeAbgleichen([nt(1)], [nt(1, 'beauftragt')], [{ status: 'beauftragt', titel: 'Nachtrag 1', nr: 1 }]).konflikte).toEqual([]);
+    // beide haben Nummer 2 neu vergeben
+    expect(nachtraegeAbgleichen([], [nt(2, 'angeboten', 'meiner')], [nt(2, 'angeboten', 'anderer')]).konflikte).toEqual([2]);
+  });
+
+  it('unverändert bleibt dieselbe Liste', () => {
+    const eigen = [nt(1)];
+    expect(nachtraegeAbgleichen([nt(1)], eigen, [nt(1)]).ergebnis).toBe(eigen);
+  });
+
+  it('Vermerk entfernen: nur den eigenen, die Nachträge bleiben', () => {
+    const liste = nachtraegeSetzen([], 'G1', 'a.aslv', [nt(1)], { vorher: [], datei: 'x' });
+    expect(nachtraegeVermerkEntfernen(liste, 'G1', 'a.aslv', 'y')).toBe(liste);
+    expect(nachtraegeVermerkEntfernen(liste, 'G1', 'a.aslv', 'x')).toEqual([{ gewerk: 'G1', lv: 'a.aslv', nachtraege: [nt(1)] }]);
   });
 });

@@ -273,7 +273,10 @@ Unveränderte bleibt Byte für Byte erhalten. Was sich nicht verlustfrei zurück
 - **Speichern unter …** (Menü „Datei“, <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>S</kbd>, Desktop): das Formular
   (`.frmsjf`) mit den Eingaben als neue Datei. Die bisherige bleibt auf ihrem gespeicherten Stand; eine vorhandene Datei
   wird nie überschrieben. Liegt die neue bei den Formularen des Projekts, ist sie danach geöffnet, sonst bleibt es das
-  bisherige Formular samt Eingaben.
+  bisherige Formular samt Eingaben. Was im bisherigen noch eingegeben wird, während die neue gelesen wird, bleibt dort als
+  nicht gespeicherte Eingabe stehen; die Meldung nennt es.
+- **Rückmeldung:** Nach „Speichern“ steht unten rechts „Gespeichert“ (ohne Änderung „Gespeichert – keine Änderungen“) wie in
+  allen Apps – für Formular, Projektdaten und Dokumente.
 - **Öffnen einer falschen Datei** (z. B. keine `.frmsjf`): Die App prüft die Datei, bevor sie das geöffnete Formular
   schließt. Ist sie kein FORMA-Formular, meldet sie „Das ist kein FORMA-Formular (.frmsjf). Bitte eine Formulardatei
   aus dem FORMA-Projektordner wählen.“ – das geöffnete Formular bleibt offen, die technische Einzelheit steht im
@@ -314,9 +317,12 @@ Neustarts übersteht. In die FORMA-Datei kommt sie erst mit „Speichern“; Kol
   Formular öffnet erst, wenn fertig geschrieben ist (die Sperre fällt nicht vorher). Mehrere Formulare kurz
   nacheinander angeklickt: Offen ist das zuletzt angeklickte, die anderen lösen ihre schon gesetzte Sperre wieder – und
   die Liste wird danach neu gelesen, damit an ihnen kein Schloss „anderswo geöffnet“ stehen bleibt (auf dem
-  Netzlaufwerk kann das Lösen länger dauern als das Öffnen des anderen). Während eine PDF gespeichert wird,
-  nimmt ihre Ansicht keine Eingaben an. Bearbeitete Dokumente nehmen ihre ungespeicherten Bearbeitungen beim
-  Umbenennen mit; beim Löschen entfallen sie (die Rückfrage nennt sie).
+  Netzlaufwerk kann das Lösen länger dauern als das Öffnen des anderen). Während ein Dokument (PDF, Excel, Word)
+  gespeichert wird, nimmt seine Ansicht keine Eingaben an; „Neu laden“, Umbenennen und Löschen warten darauf.
+- **Dokument oder Formular angeklickt, das langsam lädt:** Es gilt das zuletzt Gewählte – ein anderes Dokument, Formular,
+  Projekt oder eine andere Ansicht macht das frühere hinfällig. Wird bis dahin in der offenen PDF geschrieben, kommt vor dem
+  Wechsel die Rückfrage.
+- Bearbeitete Dokumente nehmen ihre ungespeicherten Bearbeitungen beim Umbenennen mit; beim Löschen entfallen sie (die Rückfrage nennt sie).
 - Lässt sich **nicht mehr lokal sichern** (Speicher voll), meldet die App das einmal – dann bald speichern.
 - Der Verlauf der **Projektkarte** wird beim Lesen ebenso abgeglichen: Hat sie jemand anderes geändert, kommen die
   alten Schritte unter „Frühere Sitzung“, damit <kbd>Strg</kbd>+<kbd>Z</kbd> keine alten Werte über die fremde Änderung
@@ -1056,7 +1062,8 @@ Programm öffnen“). Bearbeitet wird so, dass alles, was nicht geändert wurde,
   Zahl- und Datumsformate), verbundenen Zellen und Spaltenbreiten. Zelle wählen und tippen (oder Doppelklick, F2),
   Enter/Tab übernimmt (<kbd>Strg</kbd>+<kbd>S</kbd> auch die Zelle, in der gerade getippt wird), Entf leert; Zahlen mit Komma, Formeln in Excel-Schreibweise mit „=“ (englische
   Funktionsnamen, z. B. `=SUM(B2:B5)`). Gespeichert werden nur die geänderten Zellen; Diagramme, Makros und
-  alles andere bleiben. Excel rechnet beim nächsten Öffnen neu.
+  alles andere bleiben. Excel rechnet beim nächsten Öffnen neu. Pfeiltasten und <kbd>Tab</kbd> bleiben im Blatt,
+  <kbd>Esc</kbd> führt hinaus auf den Reiter des Blatts (der Hinweis im Kopf sagt es).
 - **Word** (`.docx`): das Dokument wie auf Papier (Absätze, Überschriften, Aufzählungen, Tabellen, Platzhalter für
   Bilder). **Text bearbeiten** macht den vorhandenen Text direkt änderbar – für Korrekturen, Namen, Daten; neue
   Absätze oder Formatierungen gibt es nicht. Gespeichert werden nur die geänderten Textstücke.
@@ -1065,7 +1072,7 @@ Programm öffnen“). Bearbeitet wird so, dass alles, was nicht geändert wurde,
   für Dokumente wie für Formulare in der Werkzeugleiste. Hat jemand sie
   **seit dem Öffnen geändert**, wird nicht gespeichert – „Neu laden“ liest die neue Fassung, die eigenen
   Bearbeitungen in Excel und Word bleiben als Entwurf erhalten (bis zum Schließen der App; die Datei ist in der
-  Seitenleiste mit einem Punkt markiert).
+  Seitenleiste mit einem Punkt markiert). „Verwerfen“ fragt nach, denn Dokumente kennen kein Rückgängig.
 - **Ungespeicherte Bearbeitungen in Dokumenten** gelten nur für diese Sitzung: Die Titelleiste zeigt dann ●, und beim
   Beenden bzw. vor einem Update fragt die App nach. Eingaben in einer **PDF** hält nur die Ansicht – wer sie verlässt
   (andere Ansicht, anderes Dokument, Formular oder Projekt, „Neu laden“), wird gefragt: „Speichern / Nicht speichern /
@@ -1397,7 +1404,7 @@ solange die Seite ungespeicherte Änderungen hat). Im Notbetrieb ist die ganze S
 geöffneten Projekts aus der Liste „Formularprojekte“, wird das Projekt geschlossen. Antragsordner, Namensvorlage exportierter PDFs, fester Zielordner,
 Vorlagenordner der leeren Formulare und der Ort neuer Projektdateien stehen auf der Seite „Pfade und Benennung“ – im
 gemeinsamen Speicher statt wie bisher je Rechner; alte Werte werden übernommen (bei abweichenden Werten auf mehreren
-Rechnern fragt die Seite). Berechnungen als externe Antragsdokumente sucht PERMIO in den Berechnungsordnern von
+Rechnern fragt die Seite; Listen, die das Büro geleert hat, füllt ein Rechner mit alten Einträgen nicht wieder). Berechnungen als externe Antragsdokumente sucht PERMIO in den Berechnungsordnern von
 QUADRIO, TERRIO und NUMIO und in zusätzlich eingestellten Ordnern. Abweichungen je Projekt bleiben im Projekt. Siehe
 [suite.md](suite.md#einstellungen-aller-apps).
 

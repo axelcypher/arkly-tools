@@ -11,6 +11,7 @@ import { isTauri, pickFile, saveBinaryFile, saveMergedFile } from '../platform/f
 import { logger } from '../platform/log';
 import { excelAlsPdf, PDF_NUR_DESKTOP, pdfMoeglich } from '../platform/pdf';
 import { exportDateiname, exportOrdner } from '../platform/projektDatei';
+import { Auswahlkarten } from './Auswahlkarte';
 import { Modal } from './Dialog';
 import { fehlerText, fragen } from './Rueckfrage';
 import { ersetzenFragen } from '../excel/direktExport';
@@ -68,7 +69,10 @@ export function ExcelDialog(props: ExcelDialogProps) {
   const [rev, setRev] = useState(0);
   useEffect(() => speicher.beobachten(() => setRev((r) => r + 1)), [speicher]);
   const template = useMemo(() => speicher.aktuelle(project), [project, rev, speicher]);
-  const [mode, setModus] = useState<'default' | 'template'>(template ? 'template' : 'default');
+  /** null: noch nichts gewählt, weil erst zu lesen ist, ob das Büro eine Vorlage hinterlegt hat */
+  const [mode, setModus] = useState<'default' | 'template' | null>(template ? 'template' : null);
+  /** die hinterlegte Vorlage wird gerade frisch gelesen bzw. ließ sich nicht lesen */
+  const [lesen, setLesen] = useState<'laeuft' | 'fehler' | null>('laeuft');
   /** vom Nutzer gewählt: eine erst jetzt gelesene Vorlage stellt nicht mehr um */
   const gewaehlt = useRef(false);
   const setMode = (m: 'default' | 'template') => {
@@ -81,10 +85,17 @@ export function ExcelDialog(props: ExcelDialogProps) {
   useEffect(() => {
     let da = true;
     speicher.aktuelleLesen(project).then(
-      (v) => da && v && !gewaehlt.current && setModus('template'),
+      (v) => {
+        if (!da) return;
+        setLesen(null);
+        if (!gewaehlt.current) setModus(v ? 'template' : 'default');
+      },
       (e) => {
         log.warn('Hinterlegte Excel-Vorlage nicht lesbar', e);
-        if (da) setError(fehlerText(e));
+        if (!da) return;
+        // nichts vorwählen: Das Standardlayout statt der Bürovorlage ist dann eine ausdrückliche Wahl
+        setLesen('fehler');
+        setError(fehlerText(e));
       },
     );
     return () => {
@@ -262,8 +273,10 @@ export function ExcelDialog(props: ExcelDialogProps) {
   };
 
   const ohneVorlage = mode === 'template' && !template;
+  /** warum „Speichern“ noch wartet: erst wenn gelesen ist, steht fest, ob und welche Vorlage gilt (die des Projekts steht schon fest) */
+  const warten = lesen === 'laeuft' && mode !== 'default' && !template?.ausProjekt ? 'Die hinterlegte Vorlage wird gelesen' : mode === null ? 'Erst Standardlayout oder eigene Vorlage wählen' : null;
   const doExport = async () => {
-    if (busy || ohneVorlage || pdfGesperrt) return;
+    if (busy || ohneVorlage || pdfGesperrt || warten) return;
     setBusy(true);
     setError(null);
     try {
@@ -285,7 +298,7 @@ export function ExcelDialog(props: ExcelDialogProps) {
   };
 
   const vorlageKnoepfe = (
-    <div className="button-row indent">
+    <div className="button-row">
       <button type="button" className="small" onClick={() => void chooseTemplate()}>
         {template ? 'Andere Vorlage wählen …' : 'Vorlage wählen …'}
       </button>
@@ -321,33 +334,29 @@ export function ExcelDialog(props: ExcelDialogProps) {
             Die Berechnung wird wie beim Excel-Export gefüllt und dann über Microsoft Excel bzw. LibreOffice als PDF gespeichert – mit Druckbereich und Seitenformat der Blätter.
           </p>
         )}
-        <label className="radio-row">
-          <input type="radio" name="excel-art" checked={mode === 'default'} onChange={() => setMode('default')} />
-          <span>
-            <strong>Standardlayout</strong>
-            <br />
-            <span className="muted small-text">{props.standardText}</span>
-          </span>
-        </label>
-        <label className="radio-row">
-          <input type="radio" name="excel-art" checked={mode === 'template'} onChange={() => setMode('template')} />
-          <span>
-            <strong>Eigene Vorlage</strong>
-            <br />
-            {template ? (
-              <span className="small-text">
-                {template.name}{' '}
-                <span className="muted">
-                  ({template.ausProjekt ? 'im Projekt gespeichert' : 'für das Büro hinterlegt'} am {template.datum})
+        <Auswahlkarten
+          name="Layout"
+          wert={mode}
+          aendern={setMode}
+          optionen={[
+            { wert: 'default', titel: 'Standardlayout', text: props.standardText },
+            {
+              wert: 'template',
+              titel: 'Eigene Vorlage',
+              text: template ? (
+                `${template.name} (${template.ausProjekt ? 'im Projekt gespeichert' : 'für das Büro hinterlegt'} am ${template.datum})`
+              ) : (
+                <span id={keineVorlageId}>
+                  {lesen === 'laeuft'
+                    ? 'Die hinterlegte Vorlage wird gelesen …'
+                    : lesen === 'fehler'
+                      ? 'Die hinterlegte Vorlage ist nicht lesbar.'
+                      : 'Noch keine Vorlage hinterlegt – „Vorlage wählen …“.'}
                 </span>
-              </span>
-            ) : (
-              <span className="muted small-text" id={keineVorlageId}>
-                Noch keine Vorlage hinterlegt – „Vorlage wählen …“.
-              </span>
-            )}
-          </span>
-        </label>
+              ),
+            },
+          ]}
+        />
         {mode === 'template' && vorlageKnoepfe}
 
         {mode === 'template' && pruefung && (
@@ -396,7 +405,14 @@ export function ExcelDialog(props: ExcelDialogProps) {
           <button type="button" onClick={onClose}>
             {pruefung?.exportiert ? 'Schließen' : 'Abbrechen'}
           </button>
-          <button type="submit" className="primary" disabled={busy || ohneVorlage || pdfGesperrt} aria-describedby={pdfGesperrt ? pdfGesperrtId : ohneVorlage ? keineVorlageId : undefined}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || (ohneVorlage && !warten) || pdfGesperrt}
+            aria-disabled={warten ? true : undefined}
+            title={warten ?? undefined}
+            aria-describedby={pdfGesperrt ? pdfGesperrtId : ohneVorlage ? keineVorlageId : undefined}
+          >
             {busy ? (pdf ? 'Speichere PDF …' : 'Speichere …') : pdf ? 'PDF speichern' : 'Excel speichern'}
           </button>
         </div>

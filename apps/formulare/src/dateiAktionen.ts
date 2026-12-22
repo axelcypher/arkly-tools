@@ -22,7 +22,18 @@ import { sperreVergessen, sperreVermerken } from './eigeneSperren';
 import { profilSchluessel } from './profil';
 import type { FormularEintrag } from './projekte';
 import type { Meldung } from './store';
-import { ablageVon, dateiEntwurfVerschieben, dateiSchluessel, dateiVerlassen, formularLokalVergessen, formularLokalVerschieben, hatEntwurf, unterordnerAnbindung, useFormulare } from './store';
+import {
+  ablageVon,
+  dateiEntwurfVerschieben,
+  dateiSchluessel,
+  dateiSpeichernAbwarten,
+  dateiVerlassen,
+  formularLokalVergessen,
+  formularLokalVerschieben,
+  hatEntwurf,
+  unterordnerAnbindung,
+  useFormulare,
+} from './store';
 import { verbinde } from '@core/platform/pfade';
 
 interface Zwischenablage {
@@ -99,14 +110,21 @@ export async function umbenennen(basis: string, pfad: string, vorschlag?: string
   const neu = await frageText('Umbenennen', vorschlag ?? nameVon(pfad), 'Umbenennen', text);
   if (!neu || neu === nameVon(pfad)) return;
   if (/[<>:"/\\|?*]/.test(neu)) return fehler('Umbenennen', new Error('Diese Zeichen sind in Dateinamen nicht erlaubt: < > : " / \\ | ? *'));
+  let warOffen = false;
   try {
-    if (istGeoeffnet(basis, pfad) && !(await dateiVerlassen())) return;
+    await dateiSpeichernAbwarten({ root: basis, pfad });
+    warOffen = istGeoeffnet(basis, pfad);
+    if (warOffen && !(await dateiVerlassen())) return;
+    // vor dem Umbenennen schließen: Was dabei noch in eine PDF geschrieben würde, ginge mit ihrer Ansicht verloren
+    geoeffnetesSchliessen(basis, pfad);
     const ziel = zusammen(ordnerVon(pfad), neu);
     await ds.umbenennen(basis, pfad, ziel);
-    geoeffnetesSchliessen(basis, pfad);
     dateiEntwurfVerschieben(basis, pfad, ziel);
     geaendert();
   } catch (e) {
+    // nicht umbenannt: das Dokument wieder zeigen, sofern inzwischen nichts anderes gewählt ist
+    const s = useFormulare.getState();
+    if (warOffen && !s.datei && s.haupt === 'formular') await s.dateiAnsehen(basis, pfad);
     fehler('Umbenennen', e);
   }
 }
@@ -119,6 +137,8 @@ export async function loeschen(basis: string, pfad: string) {
   const text = `„${nameVon(pfad)}“ löschen? Eine Sicherungskopie bleibt im Ordner „Sicherungen“ der App.${entwurf ? ' Nicht gespeicherte Bearbeitungen gehen verloren.' : ''}`;
   if (!(await bestaetigen('Löschen', text, 'Löschen', true))) return;
   try {
+    // ein laufendes Speichern erst fertig werden lassen – es schriebe sonst in die gelöschte Datei
+    await dateiSpeichernAbwarten({ root: basis, pfad });
     await ds.loeschen(basis, pfad);
     geoeffnetesSchliessen(basis, pfad);
     dateiEntwurfVerschieben(basis, pfad, null);

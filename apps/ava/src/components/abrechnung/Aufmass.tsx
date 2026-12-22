@@ -367,7 +367,7 @@ export function AufmassAnsicht() {
           rang: 2,
           inhalt: (
             <button onClick={() => void standNeu()} title="Nächste Abschlags- bzw. die Schlussrechnung anlegen">
-              <Symbol name="plus" /> Abrechnungsstand
+              <Symbol name="plus" /> Abrechnungsstand hinzufügen
             </button>
           ),
           menue: { text: 'Neuer Abrechnungsstand', symbol: 'plus', aktion: () => void standNeu() },
@@ -415,7 +415,7 @@ export function AufmassAnsicht() {
                 </strong>
               </>
             ) : (
-              <span>{zeilen.filter((z) => z.ermittelt !== null).length} Positionen ermittelt</span>
+              <span>{anzahl(zeilen.filter((z) => z.ermittelt !== null).length, 'Position', 'Positionen')} ermittelt</span>
             )}
             {abrechnen && summe.ueberSchwelle > 0 && (
               <span className="marke warnung ava-fuss-neben" title={SCHWELLE_TEXT}>
@@ -664,8 +664,8 @@ function ZeilenPanel({
         )}
       </table>
       <div className="button-row">
-        <button type="button" onClick={onNeu} title="Aufmaßzeile hinzufügen">
-          <Symbol name="plus" /> Zeile
+        <button type="button" onClick={onNeu}>
+          <Symbol name="plus" /> Zeile hinzufügen
         </button>
       </div>
       <p className="muted small-text">Ansatz als Rechnung, z. B. „2 × 3,50 × 2,75“ oder „(4,20 + 3,10) * 2“; Abzüge mit Minus („-1,01 * 2,135“); erlaubt sind + − × * / : und Klammern.</p>

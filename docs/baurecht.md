@@ -28,7 +28,11 @@ Die Ampel steht nie nur als Farbe da, immer auch als Wort.
   (IndexedDB `arch-tools-baurecht`) und nach Absturz, Neuladen oder Update wiederhergestellt, mit der Meldung
   „Ungespeicherter Stand vom …“ (*Speichern* bzw. *Verwerfen …*). Das Projekt selbst wird dabei frisch aus der Datei
   gelesen; was inzwischen anderswo geändert wurde, führt das Speichern wie sonst je Eintrag zusammen. Vor dem Schließen
-  mit ungespeicherten Änderungen fragt die App nach.
+  mit ungespeicherten Änderungen fragt die App nach. „Neu“, „Öffnen …“, die Projektübersicht und ATLAS warten, bis der
+  alte Stand gelesen ist (höchstens 5 s); ist dann schon ein anderes Projekt offen, bietet LEXIO ihn an („Letzte Sitzung laden“ bzw.
+  „Änderungen verwerfen“) und überschreibt ihn bis zur Antwort nicht.
+- **Projektwechsel während des Speicherns:** Geschrieben wird der Stand vom Beginn des Speicherns, in die Datei, zu der er
+  gehört; ein inzwischen geöffnetes Projekt oder ein anderer Antrag bleibt davon unberührt.
 - **Projekt öffnen:** „Projekte“ in der Titelleiste (Desktop: Projektübersicht), „Datei → Öffnen …“ bzw. aus dem Projektbrowser von ATLAS. Die
   Angaben kommen aus der Projektdatei (.oap): Stammdaten, **Antragsmerkmale** des aktiven Antrags – gemeinsam mit PERMIO
   (Formulare), eine Änderung hier gilt dort und umgekehrt –, Festsetzungen aus TERRIO (GRZ-Nachweis), Geschosse, Räume
@@ -341,7 +345,7 @@ Angaben (n)“ mit dem Grund und im Prüfprotokoll („Ergibt sich aus anderen A
 | Nutzungseinheiten | 1 bzw. 2, nur ohne Räume für freie Berufe | solche Räume können eine eigene Nutzungseinheit sein |
 | Aufenthaltsräume | ja bei Gebäuden mit Wohnungen, nein bei „kein Gebäude“ | Wohnräume sind Aufenthaltsräume (§ 2 Abs. 5 BauO NRW) |
 | beheizt | nein bei „kein Gebäude“ | das GEG gilt nur für Gebäude |
-| land- oder forstwirtschaftlich genutzt | nein bei Wohngebäuden | bauordnungsrechtliche Nutzung, „ja“ wäre milder (das Betriebsleiter- bzw. Altenteilerwohnhaus nach § 35 BauGB bleibt unberührt) |
+| land- oder forstwirtschaftlich genutzt oder vergleichbare Nutzung (§ 2 Abs. 3 Nr. 1 b BauO NRW) | nein bei Wohngebäuden | bauordnungsrechtliche Nutzung, „ja“ wäre milder (das Betriebsleiter- bzw. Altenteilerwohnhaus nach § 35 BauGB bleibt unberührt) |
 | Stellplätze auf neuer Stellplatzfläche | 0 ohne Stellplätze oder Garagen | nur neue Flächen |
 | Neue oder wieder nutzbare Wohnungen | ja beim Neubau eines Gebäudes mit Wohnungen (Ein-, Zwei-, Mehrfamilienhaus, Wohn- und Geschäftshaus), nein bei „kein Gebäude“ | nicht bei Nutzungsänderung oder Nichtwohngebäude – dort eine Angabe |
 | Sonderregelung Wohnungsbau (§ 246e BauGB) | aus neuen Wohnungen, Abweichung und Lage, siehe „Fragen nach Tatsachen“ | ersetzte Frage |
@@ -601,8 +605,8 @@ dann auf „Drucken / PDF …“; jedes Speichern bei offenem Protokoll (auch St
 den Fokus zu verschieben. Eine abgelegte, noch nicht gespeicherte Prüfung ist auch nach dem Wiederöffnen erkennbar
 (Meldung mit „Jetzt speichern“, Eintrag „noch nicht in der Datei gespeichert“). Derselbe Stand (gleiche Ampeln,
 Fassungen, Regelpaket, Stichtag, Angaben, Merkmale und Festlegungen) wird nicht zweimal abgeschlossen; abgeschlossene Prüfungen stehen mit Datum und
-Uhrzeit. Mit „ohne „entfällt““ vermerkt das Ergebnis, dass diese Vorschriften im Ausdruck fehlen. Nach jedem Speichern
-steht im Kopf kurz „Gespeichert“ (bzw. „– keine Änderungen“), auch angesagt; einen Dialog beim Speichern gibt es nicht.
+Uhrzeit. Mit „ohne „entfällt““ vermerkt das Ergebnis, dass diese Vorschriften im Ausdruck fehlen. Nach
+„Speichern“ bzw. „Speichern unter …“ meldet es sonst wie in allen Apps ein Hinweis („Gespeichert“ bzw. „– keine Änderungen“); einen Dialog beim Speichern gibt es nicht.
 „Jetzt speichern“ ist während des Speicherns
 `aria-disabled` (fokussierbar, gesperrt dargestellt).
 

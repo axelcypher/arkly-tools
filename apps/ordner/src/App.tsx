@@ -4,7 +4,7 @@ import { LogDialog } from '@core/ui/LogDialog';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { TitleBar } from '@core/ui/TitleBar';
 import { dateiTeil, speichernTeil, type DateiMenueOptionen } from '@core/ui/dateiMenue';
-import { zeigeHinweis } from '@core/ui/Hinweis';
+import { gespeichertMelden } from '@core/ui/gespeichertMelden';
 import { useProjektApp } from '@core/ui/useProjektApp';
 import { MenueKnopf, type MenuePunkt } from '@core/ui/Menue';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
@@ -257,7 +257,7 @@ export function App() {
 
   /** Knopf „Speichern“ und Strg+S: gelungen sagt es ein Hinweis, sonst die Meldung, was noch offen ist */
   const speichernVonHand = async () => {
-    if (await speichernAufAnfrage()) zeigeHinweis({ id: 'gespeichert', text: 'Gespeichert' });
+    if (await speichernAufAnfrage()) gespeichertMelden();
   };
 
   useEffect(
@@ -377,7 +377,7 @@ export function App() {
         onProjekte={() => setAnsicht('start')}
       />
       <Werkzeugleiste
-        name="Ansichten"
+        name="Werkzeugleiste"
         teile={[
           dateiTeil(datei),
           // gespeichert wird in den gemeinsamen Einstellungen, auch im Browser – nie als Download

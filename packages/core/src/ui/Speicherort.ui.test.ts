@@ -230,8 +230,10 @@ describe('Speicherort der Einstellungen', () => {
     legeAn(`${KOPIE}/.herkunft.json`, { ordner: NAS, bereiche: ['allgemein'] });
     attrappe.nasErreichbar = false;
     await zeigen();
-    const warn = knopf('⚠ Einstellungen nur lesbar');
+    const warn = knopf('Einstellungen nur lesbar');
     expect(warn?.className).toContain('titlebar-notbetrieb');
+    // Symbol statt Schriftzeichen
+    expect(warn?.querySelector('svg.symbol')).not.toBeNull();
     expect(document.querySelector('.sp-zeile .warning')?.textContent).toContain('nur lesbar');
     await klick(warn);
     expect(dialog()!.querySelector('.sp-notbetrieb')?.textContent).toContain('nicht erreichbar');
@@ -242,7 +244,7 @@ describe('Speicherort der Einstellungen', () => {
     await klick(knopf('Erneut versuchen', dialog()!));
     expect(dialog()!.querySelector('.sp-notbetrieb')).toBeNull();
     expect(dialog()!.querySelector('.meldung')?.textContent).toContain('wieder erreichbar');
-    expect(knopf('⚠ Einstellungen nur lesbar')).toBeUndefined();
+    expect(knopf('Einstellungen nur lesbar')).toBeUndefined();
   });
 
   it('Titelleiste der Apps: Menü „Darstellung und Hilfe“ ohne Speicherort; die Warnung im Notbetrieb öffnet die Einstellungen auf „Allgemein“', async () => {
@@ -265,7 +267,7 @@ describe('Speicherort der Einstellungen', () => {
     expect(texte.some((t) => t.includes('Speicherort'))).toBe(false);
     expect(texte.some((t) => t.includes('Einstellungen'))).toBe(false);
     await esc();
-    const warn = knopf('⚠ Einstellungen nur lesbar', host);
+    const warn = knopf('Einstellungen nur lesbar', host);
     expect(warn).toBeTruthy();
     expect(warn!.title).toContain('Klick öffnet die Einstellungen.');
     await klick(warn);

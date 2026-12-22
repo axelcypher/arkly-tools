@@ -1012,9 +1012,7 @@ describe('Geschosse nebeneinander, absolute GR mit offenen Flächen', () => {
     expect(klar.gfz.status).toBe('ueberschritten');
   });
 
-  it('T1: überdeckt das obere Geschoss alles darunter, bleibt die Bezugsfläche eindeutig (EG über größerer Tiefgarage, OG über EG und Anbau)', () => {
-    const tg = massNachweis(bau('2020-05-01', geschoss('TG', -3, 3, 0, 20), geschoss('EG', 0, 3, 0, 10)));
-    expect(tg.geschosse.some((g) => g.bezugUnklar || g.hoeheUnklar)).toBe(false);
+  it('T1: überdeckt das obere Geschoss alles darunter, bleibt die Bezugsfläche eindeutig (OG über EG und Anbau)', () => {
     const og = massNachweis(bau('2020-05-01', geschoss('EG', 0, 3, 0, 10), geschoss('Anbau', 0.3, 2.7, 10, 16), geschoss('OG', 3, 3, 0, 16)));
     expect(og.geschosse.find((g) => g.name === 'OG')).toMatchObject({ vollgeschoss: true, bezugsflaeche: expect.closeTo(160, 6) });
   });
@@ -1047,6 +1045,75 @@ describe('Geschosse nebeneinander, absolute GR mit offenen Flächen', () => {
     expect(keller.gfz.flaecheMitOffenen).toBeUndefined();
     const anbau = massNachweis(bau('2020-05-01', geschoss('Anbau', -1.8, 2.9, 10, 16), geschoss('EG', 0, 3, 0, 10)));
     expect(anbau.geschosse.some((g) => g.hoeheUnklar)).toBe(false);
+  });
+
+  it('F2: EG über größerer Tiefgarage – ob sie Bezugsfläche ist, ist offen: Spanne und „prüfen“ statt „eingehalten“', () => {
+    const p = bau('2020-05-01', geschoss('TG', -3, 3, 0, 20), geschoss('EG', 0, 3, 0, 10));
+    p.massNutzung = { ...p.massNutzung, gfz: 0.1, vollgeschosseMax: 0 };
+    const n = massNachweis(p);
+    const [tg, eg] = n.geschosse;
+    expect([tg.bezugUnklar, tg.hoeheUnklar]).toEqual([undefined, undefined]);
+    expect(eg).toMatchObject({ vollgeschoss: false, bezugUnklar: true });
+    expect(eg.begruendung).toContain('größer und nicht oberirdisch');
+    expect(n.gf).toBe(0);
+    expect(n.gfz.flaecheMitOffenen).toBeCloseTo(100, 6);
+    expect(n.gfz.status).toBe('pruefen');
+    expect(n.hinweise.filter((h) => h.text.includes('Tiefgarage'))).toHaveLength(1);
+    expect(n.hinweise.some((h) => h.text.startsWith('Vollgeschoss nicht eindeutig'))).toBe(false);
+    // von Hand entschieden
+    p.storeys[1].vollgeschoss = false;
+    expect(massNachweis(p).gfz).toMatchObject({ status: 'ok', flaecheMitOffenen: undefined });
+    // Gegenproben: Staffelgeschoss (70 %) über oberirdischem Geschoss und BauO NRW 2000 sind eindeutig
+    const staffel = massNachweis(bau('2020-05-01', geschoss('EG', 0, 3, 0, 10), geschoss('SG', 3, 3, 0, 7)));
+    expect(staffel.geschosse[1]).toMatchObject({ vollgeschoss: false, bezugUnklar: undefined });
+    expect(staffel.gfz.flaecheMitOffenen).toBeUndefined();
+    expect(massNachweis(bau('2010-05-01', geschoss('TG', -3, 3, 0, 20), geschoss('EG', 0, 3, 0, 10))).geschosse[1]).toMatchObject({ vollgeschoss: true, bezugUnklar: undefined });
+  });
+
+  it('F1: Galerie über 20 % des EG – die Höhe bis zur Galerie ist nicht die des EG: „prüfen“ statt „eingehalten“ mit GF 0', () => {
+    for (const datum of ['2020-05-01', '2010-05-01', '1975-05-01']) {
+      const p = bau(datum, geschoss('EG', 0, 2.2, 0, 10), geschoss('Galerie', 2.2, 2.5, 0, 2));
+      p.massNutzung = { ...p.massNutzung, gfz: 0.1 };
+      const n = massNachweis(p);
+      expect([datum, n.geschosse[0].hoeheUnklar, n.gfz.status]).toEqual([datum, true, 'pruefen']);
+    }
+    // nach neuem Import mit der Wandhöhe: Decke auf 5 m, nicht am Fußboden der Galerie
+    const p = bau('2020-05-01', geschoss('EG', 0, 5, 0, 10), geschoss('Galerie', 2.5, 2.5, 0, 2));
+    const eg = massNachweis(p).geschosse[0];
+    expect(eg).toMatchObject({ vollgeschoss: true, hoeheUnklar: undefined });
+    expect(eg.ueberGelaende).toBeCloseTo(5.2, 6); // Gelände −0,20 m
+    expect(massNachweis(p).baumasse).toBeCloseTo(500, 6);
+  });
+
+  it('F1: Podest auf +1,20 m unter dem OG – EG-Höhe 1,20 m ist unklar', () => {
+    const p = bau('2020-05-01', geschoss('EG', 0, 1.2, 0, 10), geschoss('Podest', 1.2, 1.8, 0, 2), geschoss('OG', 3, 3, 0, 10));
+    p.massNutzung = { ...p.massNutzung, gfz: 0.3 };
+    const n = massNachweis(p);
+    expect(n.geschosse[0]).toMatchObject({ hoeheUnklar: true });
+    expect(n.geschosse[0].ueberGelaende).toBeCloseTo(3.2, 6);
+    expect(n.gfz.status).toBe('pruefen');
+  });
+
+  it('F1-Gegenproben: Kriechkeller, OG über dem ganzen EG und niedrige Tiefgarage unter kleinerem Haus sind nicht „unklar“', () => {
+    const offen = (...g: Storey[]) =>
+      massNachweis(bau('2020-05-01', ...g))
+        .geschosse.filter((x) => x.hoeheUnklar)
+        .map((x) => x.name);
+    expect(offen(geschoss('KK', -1.2, 1.2, 0, 10), geschoss('EG', 0, 3, 0, 10))).toEqual([]);
+    expect(offen(geschoss('EG', 0, 2.5, 0, 10), geschoss('OG', 2.5, 3, 0, 10))).toEqual([]);
+    expect(offen(geschoss('TG', -2.6, 2.6, 0, 30), geschoss('EG', 0, 3, 0, 10))).toEqual([]);
+    // Kriechkeller, der wenig herausragt: Die Decke liegt am EG, nicht am OG (BauO NW 1962/1970: sonst angerechnet)
+    const kk = massNachweis(bau('1975-05-01', geschoss('KK', -0.6, 1.2, 0, 10), geschoss('EG', 0.6, 3, 0, 10), geschoss('OG', 3.6, 3, 0, 10))).geschosse[0];
+    expect(kk).toMatchObject({ vollgeschoss: false });
+    expect(kk.ueberGelaende).toBeCloseTo(0.8, 6);
+  });
+
+  it('T2: autoOffen nennt das Ergebnis der Automatik auch nach einer Festlegung von Hand', () => {
+    const p = mitGarage(0.5);
+    const og = () => massNachweis(p).geschosse.find((g) => g.name === 'OG')!;
+    expect(og()).toMatchObject({ automatisch: true, autoOffen: true, vollgeschossAuto: false });
+    p.storeys.find((s) => s.name === 'OG')!.vollgeschoss = true;
+    expect(og()).toMatchObject({ automatisch: false, vollgeschoss: true, autoOffen: true, vollgeschossAuto: false, bezugUnklar: undefined });
   });
 
   it('absolute GR und GR II: mit offener Terrasse überschritten → „prüfen“', () => {

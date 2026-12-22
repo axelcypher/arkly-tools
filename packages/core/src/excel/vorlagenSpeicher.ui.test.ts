@@ -79,4 +79,30 @@ describe('vorlagenSpeicher', () => {
     attrappe.unlesbar.add(ZIEL);
     expect((await s.aktuelleLesen(s.setzen(p, 'Eigene.xlsx', new Uint8Array([1]))))?.name).toBe('Eigene.xlsx');
   });
+
+  it('ein älteres, langsames Lesen überholt kein neueres: die eben hinterlegte Vorlage gilt weiter', async () => {
+    legeAn(ZIEL, { 'vorlage-grz': alt('Alt.xlsx', 'A') });
+    const s = await speicher();
+    await vi.waitFor(() => expect(s.globale()?.name).toBe('Alt.xlsx'));
+    // das nächste Lesen der Datei bleibt mit seinem alten Inhalt unterwegs
+    const i = (window as unknown as { __TAURI_INTERNALS__: { invoke: (b: string, a: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const echt = i.invoke;
+    let weiter = () => {};
+    let halten = true;
+    i.invoke = async (b, a) => {
+      const r = await echt(b, a);
+      if (halten && b === 'read_binary_file' && a.path === ZIEL) {
+        halten = false;
+        await new Promise<void>((x) => (weiter = x));
+      }
+      return r;
+    };
+    const langsam = s.globaleLesen();
+    await vi.waitFor(() => expect(halten).toBe(false));
+    await s.hinterlegen('Neu.xlsx', new Uint8Array([1, 2]));
+    expect(s.globale()?.name).toBe('Neu.xlsx');
+    weiter();
+    await langsam;
+    expect(s.globale()?.name).toBe('Neu.xlsx');
+  });
 });

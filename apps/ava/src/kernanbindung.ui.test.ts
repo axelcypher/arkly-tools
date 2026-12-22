@@ -69,6 +69,25 @@ describe('Verlauf', () => {
 });
 
 describe('Rechnungseingang', () => {
+  it('Scan mit der Tastatur wählen und öffnen', async () => {
+    const { einstellungen } = useAva.getState();
+    const fs = useAva.getState().fs as SpeicherDateien;
+    fs.setze('S:/Scans', 'scan1.pdf', new Uint8Array([1]));
+    fs.setze('S:/Scans', 'scan2.pdf', new Uint8Array([2]));
+    useAva.setState({ einstellungen: { ...einstellungen, scan: { ...einstellungen.scan, ordner: 'S:/Scans' } } });
+    await zeige(createElement(Eingang));
+    const scans = () => [...host.querySelectorAll<HTMLButtonElement>('ul[aria-label="Scans"] .list-btn')];
+    await warte(() => scans().length === 2);
+    await act(async () => {
+      scans()[0].focus();
+      scans()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(scans()[1]);
+    expect(scans().map((b) => b.getAttribute('aria-current'))).toEqual([null, 'true']);
+    await act(async () => knopf('Öffnen')!.click());
+    expect(fs.geoeffnet).toEqual([`S:/Scans/${scans()[1].querySelector('.kuerzen')!.textContent}`]);
+  });
+
   it('lässt sich der Scan nicht löschen, bleibt eine Warnung mit dem Scanordner stehen', async () => {
     const { projekt, einstellungen } = useAva.getState();
     const fs = useAva.getState().fs as SpeicherDateien;

@@ -515,7 +515,7 @@ export function OrdnerEditor({
             </button>
             <button
               className="small"
-              title={grund ?? (einer ? 'Unterordner im gewählten Ordner (Strg+N)' : 'Erst einen Ordner markieren')}
+              title={grund ?? (einer ? 'Unterordner im gewählten Ordner anlegen' : 'Erst einen Ordner markieren')}
               disabled={!einer || gesperrt}
               onClick={() => einer && anlegen(einer.pfad)}
             >

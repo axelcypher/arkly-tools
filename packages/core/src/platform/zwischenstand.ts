@@ -17,6 +17,7 @@ import { zwischenstandErsetzt, zwischenstandLadenErlaubt, zwischenstandWirdGelad
  *   TERRIO   grz-nachweis             autosave        „projekt“                       { project, datei, basis, zeit }
  *   NUMIO    kostenermittlung         autosave        „projekt“                       { project, datei, basis, zeit }
  *   RECTIO   arch-tools-entzerrung    stand, fotos    „stand“ bzw. Kennung des Fotos  { doc, dateiname, dateiStand, dirty }
+ *   LEXIO    arch-tools-baurecht      zwischenstand   „stand“                         { quelle, project, roh, antrag, … }
  *   FABRIO   arch-tools-fabrio        zwischenstand   „<ordner>|<pfad>“ (klein)       { ordner, pfad, zeit, dateiStand, lv }
  */
 
@@ -291,7 +292,7 @@ export async function zwischenstandLaden<T>(o: {
   pruefen: (roh: unknown) => T | null;
   darf: () => boolean;
   uebernehmen: (stand: T) => void;
-  abgelehnt?: (stand: T, laden: () => void) => void | Promise<void>;
+  abgelehnt: (stand: T, laden: () => void) => void | Promise<void>;
 }): Promise<boolean> {
   if (!zwischenspeicherVorhanden() || !zwischenstandLadenErlaubt(o.app)) return false;
   let entschieden = () => {};
@@ -309,7 +310,7 @@ export async function zwischenstandLaden<T>(o: {
     };
     if (!o.darf()) {
       log.info(`Zwischenstand nicht geladen – inzwischen ist etwas anderes offen: ${o.app}`);
-      anbieten(() => o.abgelehnt?.(stand, laden));
+      anbieten(() => o.abgelehnt(stand, laden));
       return false;
     }
     laden();

@@ -92,20 +92,31 @@ export function kennzahlStellenVon(k: Kennzahl): number {
 /** Wert einer Kennzahl als Text, „–“ ohne Grundstücksfläche */
 export const kennzahlWert = (k: Kennzahl, v: number | undefined = k.wert) => (v === undefined ? '–' : zahlText(v, kennzahlStellenVon(k)));
 
-const m2 = (v: number) => `${zahlText(v, 2)} m²`;
+/** Einheit der Fläche einer Kennzahl und was in ihrer Spanne offen ist („mit …“) – Vorgabe: Fläche, „ungeklärten Flächen („prüfen“)“ */
+export interface KennzahlArt {
+  einheit?: 'm²' | 'm³';
+  offen?: string;
+}
+
+/** Baumassenzahl: Baumasse in m³ (§ 21 BauNVO); offen sind Geschosse, nicht Flächen */
+export const BMZ_ART: KennzahlArt = { einheit: 'm³', offen: 'zu prüfenden Geschossen' };
+
+/** Geschossflächenzahl: offen sind Aufenthaltsräume bzw. Geschosse */
+export const gfzArt = (n: Pick<Nachweis, 'raeume' | 'geschosse'>): KennzahlArt => ({ offen: `zu prüfenden ${gfOffenWas(n)}` });
 
 /**
- * Begründung der Ampel in m², z. B. „GF 307,28 m² > 306,25 m² zulässig“ – die Flächen sind ehrlicher als gerundete
+ * Begründung der Ampel in m² (BMZ: m³), z. B. „GF 307,28 m² > 306,25 m² zulässig“ – die Flächen sind ehrlicher als gerundete
  * Kennzahlen. kurz: GR, GR II bzw. GF
  */
-export function flaechenVergleich(kurz: string, k: Kennzahl): string | undefined {
+export function flaechenVergleich(kurz: string, k: Kennzahl, { einheit = 'm²', offen = 'ungeklärten Flächen („prüfen“)' }: KennzahlArt = {}): string | undefined {
   if (k.zulaessigFlaeche === undefined) return undefined;
   const z = k.zulaessigFlaeche;
+  const mass = (v: number, stellen = 2) => `${zahlText(v, stellen)} ${einheit}`;
   const op = (a: number) => (a > z + 1e-9 ? '>' : a < z - 1e-9 ? '<' : '=');
-  const zl = `${m2(z)} zulässig`;
-  let t = `${kurz} ${m2(k.flaeche)} ${op(k.flaeche)} ${zl}`;
-  if (zahlText(k.flaeche, 2) === zahlText(z, 2) && k.flaeche !== z) t = `${kurz} ${zahlText(k.flaeche, 4)} m² ${op(k.flaeche)} ${zahlText(z, 4)} m² zulässig`;
-  if (k.flaecheMitOffenen !== undefined) t += `; mit ungeklärten Flächen („prüfen“) ${m2(k.flaecheMitOffenen)}`;
+  const zl = `${mass(z)} zulässig`;
+  let t = `${kurz} ${mass(k.flaeche)} ${op(k.flaeche)} ${zl}`;
+  if (zahlText(k.flaeche, 2) === zahlText(z, 2) && k.flaeche !== z) t = `${kurz} ${mass(k.flaeche, 4)} ${op(k.flaeche)} ${mass(z, 4)} zulässig`;
+  if (k.flaecheMitOffenen !== undefined) t += `; mit ${offen} ${mass(k.flaecheMitOffenen)}`;
   return t;
 }
 

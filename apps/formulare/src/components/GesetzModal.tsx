@@ -89,7 +89,7 @@ export function GesetzModal() {
       {q && quellen.length > 1 && (
         <div className="tb-group fo-gesetz-reiter">
           {quellen.map((x, i) => (
-            <button key={i} className={i === aktiv ? 'active' : ''} onClick={() => setAktiv(i)}>
+            <button key={i} className={i === aktiv ? 'active' : ''} aria-pressed={i === aktiv} onClick={() => setAktiv(i)}>
               {quelleText(x)}
             </button>
           ))}

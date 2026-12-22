@@ -68,6 +68,34 @@ describe('QUADRIO: Flächenliste mit Mehrfachauswahl (B7)', () => {
   });
 });
 
+describe('QUADRIO: Geschoss umbenennen (F2)', () => {
+  const zeile = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.list-btn[aria-current]')!;
+  const taste = (el: Element, key: string) => act(() => void el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+
+  it.each(['Enter', 'Escape'])('%s: der Fokus kehrt auf die Zeile zurück', (key) => {
+    const host = render(haus().p);
+    act(() => zeile(host).focus());
+    taste(zeile(host), 'F2');
+    const feld = host.querySelector<HTMLInputElement>('.geschoss-umbenennen')!;
+    expect(document.activeElement).toBe(feld);
+    feld.value = 'Erdgeschoss';
+    taste(feld, key);
+    expect(host.querySelector('.geschoss-umbenennen')).toBeNull();
+    expect(document.activeElement).toBe(zeile(host));
+    expect(useEditor.getState().project.storeys[0].name).toBe(key === 'Enter' ? 'Erdgeschoss' : 'EG');
+  });
+
+  it('Gegenprobe: Klick woandershin übernimmt den Namen, ohne den Fokus zurückzuholen', () => {
+    const host = render(haus().p);
+    act(() => zeile(host).focus());
+    taste(zeile(host), 'F2');
+    const ziel = listenKnoepfe(host)[0];
+    act(() => ziel.focus());
+    expect(host.querySelector('.geschoss-umbenennen')).toBeNull();
+    expect(document.activeElement).toBe(ziel);
+  });
+});
+
 describe('QUADRIO: Raumtabelle (B3)', () => {
   const taste = (el: Element, key: string, shiftKey = false) => act(() => void el.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true })));
 

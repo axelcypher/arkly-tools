@@ -42,6 +42,30 @@ describe('IFC aktualisieren (gemeinsamer Ablauf)', () => {
     expect(meldungen).toEqual([]);
   });
 
+  it('geschätzte Geschosshöhen stehen auch beim Aktualisieren im Bericht', async () => {
+    const quader = (storey: number, x1: number, z0: number, z1: number) => {
+      const tris: number[] = [];
+      const e = [[0, 0], [x1, 0], [x1, 10], [0, 10]]; // prettier-ignore
+      e.forEach(([ax, ay], i) => {
+        const [bx, by] = e[(i + 1) % 4];
+        tris.push(ax, ay, z0, bx, by, z0, bx, by, z1, ax, ay, z0, bx, by, z1, ax, ay, z1);
+      });
+      for (const z of [z0, z1]) tris.push(0, 0, z, x1, 0, z, x1, 10, z, 0, 0, z, x1, 10, z, 0, 10, z);
+      return { type: 'IFCWALL', storey, tris: new Float32Array(tris) };
+    };
+    laden = async () =>
+      ({
+        ...extract,
+        storeys: [
+          { name: 'EG', elevation: 0, expressId: 1 },
+          { name: 'Galerie', elevation: 2.5, expressId: 2 },
+        ],
+        elements: [quader(0, 10, 0, 5), quader(1, 2, 2.5, 5)],
+      }) as unknown as IfcExtract;
+    expect(await los()).toBe(true);
+    expect(uebernehmen.mock.calls[0][0].bericht.join()).toContain('teilweise ein anderes Geschoss');
+  });
+
   it('während des Lesens geändert oder ein anderes Dokument geöffnet: nichts überschrieben, Meldung', async () => {
     laden = async () => ((stand = { ...stand, project: { ...stand.project, name: 'Neu' } }), extract);
     expect(await los()).toBe(false);

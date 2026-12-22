@@ -96,7 +96,7 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
     st.update((p) => addPositionen(p, [pos]), istRisiko(pos.kg) ? 'Kostenrisiko hinzufügen' : 'Position hinzufügen');
     fokussieren(pos.id);
   };
-  // Menü „Hinzufügen“: seltene Varianten neben dem Knopf „Position“ (docs/design.md, „Kopf- und Werkzeugleisten“)
+  // Menü „Weitere …“: seltene Varianten neben dem Knopf „Position hinzufügen“ (docs/design.md, „Kopf- und Werkzeugleisten“)
   const hinzufuegenPunkte = (): MenuePunkt[] => {
     const grob = fehlend('grob').length > 0;
     const fein = fehlend('fein').length > 0;
@@ -202,11 +202,11 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
       <FlaechenSpalte wachsend als="main">
         <Karte titel="Positionen" hilfe={<HilfeKnopf thema={['din276', 'kennwerte']} titel="Kostengruppen" />}>
           <div className="button-row">
-            <button className="small" title="Position hinzufügen – leere Zeile, Kostengruppe eintragen" onClick={() => neu(neuePosition(''))}>
-              <Symbol name="plus" /> Position
+            <button className="small" title="Leere Zeile anlegen, dann die Kostengruppe eintragen" onClick={() => neu(neuePosition(''))}>
+              <Symbol name="plus" /> Position hinzufügen
             </button>
             <MenueKnopf className="small" punkte={hinzufuegenPunkte} title="Weitere Einträge: Kostenrisiko, Gliederung 1. oder 2. Ebene">
-              <Symbol name="plus" /> Hinzufügen
+              Weitere …
             </MenueKnopf>
             <button className="small" onClick={onKatalog} title="Kennwerte aus dem Kennwertkatalog als Positionen übernehmen">
               Kennwertkatalog …

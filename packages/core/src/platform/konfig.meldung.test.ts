@@ -242,6 +242,41 @@ describe('Büroprofil, Umsatzsteuer, Benutzer, Rechner', () => {
 });
 
 describe('Bereich, dessen erstes Lesen scheitert', () => {
+  it.each(['konfigLesen', 'allgemeinAendern'] as const)('ein anderer Leser hat danach Erfolg (%s): useAllgemein folgt sofort, ohne Schleife', async (wie) => {
+    installieren();
+    legeAn(`${BASIS}/allgemein.json`, { buero: 'Musterbüro' });
+    attrappe.unlesbar.add(`${BASIS}/allgemein.json`);
+    const k = await laden();
+    const { useAllgemein } = await import('./konfigHooks');
+    let stand: { buero?: string; fehler: string | null } | null = null;
+    const Leser = () => {
+      const a = useAllgemein();
+      stand = { buero: a.wert.buero, fehler: a.fehler };
+      return null;
+    };
+    const root = createRoot(document.body.appendChild(document.createElement('div')));
+    const warten = () => new Promise((r) => setTimeout(r, 20));
+    await act(async () => {
+      root.render(createElement(Leser));
+      await warten();
+    });
+    expect(stand!.fehler).toContain('Zugriff verweigert');
+    attrappe.unlesbar.clear();
+    const gemeldet = vi.fn();
+    k.konfigBeobachten('allgemein', gemeldet);
+    await act(async () => {
+      await (wie === 'konfigLesen' ? k.konfigLesen('allgemein') : k.allgemeinAendern({}));
+      await warten();
+    });
+    expect(stand).toEqual({ buero: 'Musterbüro', fehler: null });
+    await act(async () => {
+      await k.konfigLesen('allgemein');
+      await warten();
+    });
+    expect(gemeldet).toHaveBeenCalledTimes(1);
+    act(() => root.unmount());
+  });
+
   it('wird beim Zurückkehren nachgelesen: useAllgemein bekommt die Einstellungen statt der Vorgaben, der Fehler verschwindet', async () => {
     installieren();
     legeAn(`${BASIS}/allgemein.json`, { buero: 'Musterbüro' });

@@ -121,7 +121,7 @@ die Werkzeugleiste des Tabs. Auf den Tabs Leistungsverzeichnis, Angebote, Auftra
 ein Menü „LV ▾“ mit den Befehlen für das ganze offene LV (LV-Eigenschaften, Neu nummerieren, Vorlagetexte). Neue LV (leer oder
 aus einer GAEB-Datei X81–X86), Exportieren und Drucken stehen unter „Datei“. „Speichern“ steht wie in allen Apps links oben neben
 „Datei“ (Strg+S; übernimmt auch die gerade laufende Eingabe; bei ungespeicherten Änderungen mit Punkt am Knopf und im
-Namen „Speichern – ungespeicherte Änderungen“; ohne offenes LV gesperrt – alles andere speichert FABRIO beim Verlassen
+Namen „Speichern – ungespeicherte Änderungen“; danach kurz der Hinweis „Gespeichert“; ohne offenes LV gesperrt – alles andere speichert FABRIO beim Verlassen
 des Felds). Beim Betreten öffnet sich das aktuellste LV. Wer mit ungespeicherten Änderungen das Gewerk
 oder Projekt wechselt, wird gefragt. Die Tabs lassen sich mit ←/→ wechseln; bei schmalem Fenster tragen sie
 kurze Namen (LV, Angebote, Auftrag, Aufmaß, Rechnungen, Dateien).
@@ -134,7 +134,15 @@ und kommen beim Öffnen wieder ins LV; ihre Positionen stehen in der LV-Datei. A
 umbenannten oder verschobenen LV-Datei meldet FABRIO wie beim Aufmaß und bietet „Diesem LV zuordnen“ an
 (`lv/verwaist.ts`). Beim Speichern einer .aslv bleibt der Dateiwert jeder Angabe stehen, die sich nicht geändert hat.
 Die Projektdatei wird vor der LV-Datei geschrieben; bis die LV-Datei steht, trägt der Eintrag den Vermerk `schwebend`
-mit dem Stand davor. Scheitert das Schreiben der LV-Datei, gilt beim nächsten Öffnen der Stand, der zu ihr passt.
+mit dem Stand davor und den Auftragssummen davor und danach. Scheitert das Schreiben der LV-Datei, gilt beim nächsten Öffnen der
+Stand, der zu ihr passt – auch wenn ein anderes Programm sie inzwischen noch einmal gespeichert hat.
+
+**Nachträge auf zwei Rechnern** (`nachtraegeAbgleichen` in `lv/vertrag.ts`): Ändert ein Kollege nur einen Nachtrag, bleibt die
+LV-Datei gleich. FABRIO gleicht deshalb beim Öffnen, beim Speichern und nach jedem Lesen der Projektdatei je Nummer mit deren frischem Stand
+ab: Änderungen an verschiedenen Nachträgen kommen zusammen (auch „beauftragt“ auf beiden Rechnern), unveränderte Nachträge
+folgen der Projektdatei, ohne dass das LV als geändert gilt. Haben beide denselben Nachtrag verschieden geändert, wird nichts gespeichert:
+FABRIO meldet die Nummer und zeigt den Stand des anderen Rechners, „Rückgängig“ holt den eigenen zurück. Hat ein anderer die
+LV-Datei selbst inhaltlich geändert, lässt sich ein geändertes LV weiterhin erst nach dem Neueinlesen speichern.
 
 **Zwischenspeicher nach Absturz:** Hat ein LV ungespeicherte Änderungen, sichert FABRIO drei Sekunden nach der
 letzten Änderung den Stand im Speicher des Programms auf diesem Rechner (IndexedDB, je LV-Datei ein Eintrag; nicht in
@@ -142,7 +150,7 @@ der Konfiguration, nicht im gemeinsamen Ordner, nicht im Projekt, `zwischenspeic
 schreiben (z. B. Speicher voll), wird ein älterer Stand derselben Datei gelöscht statt später veraltet angeboten. Öffnet man die Datei
 wieder und der Zwischenstand weicht von ihr ab, steht über dem LV „Ungespeicherte Änderungen vom … gefunden“ mit
 „Wiederherstellen“ (ungespeichert, Rückgängig führt zum Stand der Datei; wurde die Datei inzwischen anders
-gespeichert, sagt der Hinweis das) und „Verwerfen“ (mit Rückfrage). Speichern, Zurücknehmen bis zum Stand der Datei
+gespeichert, sagt der Hinweis das; Nachträge, die ein Kollege seitdem geändert hat, bleiben) und „Verwerfen“ (mit Rückfrage). Bis zu dieser Entscheidung wird der gefundene Stand weder überschrieben noch gelöscht. Speichern, Zurücknehmen bis zum Stand der Datei
 sowie Schließen, Wechseln des LV oder des Projekts ohne Speichern löschen den Zwischenstand. Wird das Fenster ohne
 Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
 
@@ -369,7 +377,7 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
   wo.
 - Nachträge mit Nummer, Bezeichnung, Datum, Status (angeboten, beauftragt, abgelehnt) und Betrag (leer = Summe
   der Positionen mit dieser Nachtragsnummer); beauftragte lassen sich ebenso in den Kostenanschlag übernehmen.
-  Einen Nachtrag gibt es erst nach der Vergabe. **„+ Position“** legt eine Position des Nachtrags im LV an – im
+  Einen Nachtrag gibt es erst nach der Vergabe. **„Position hinzufügen“** legt eine Position des Nachtrags im LV an – im
   Abschnitt „Nachtrag n: Bezeichnung“ am Ende des LV (wird angelegt; ohne Abschnitte am Ende) – und zeigt sie dort.
   **„Prüfen“** klappt die Nachtragsprüfung auf: je Position Menge, Einheitspreis und Gesamtbetrag laut Angebot des
   Auftragnehmers gegen den geprüften Preis, mit Differenz und Summen netto und brutto (ein vertraglich vereinbarter Nachlass ist nicht abgezogen). Beide Preise
@@ -394,7 +402,7 @@ Speichern geschlossen, bietet FABRIO ihn beim nächsten Öffnen noch einmal an.
 
 **Aufmaß und Abrechnung** (`abrechnung/aufmass.ts`, `components/abrechnung/Aufmass.tsx`): Mengenermittlung und Aufmaß
 je LV. In der Leiste der **Stand** – „Mengenermittlung fürs LV“ (vor der Vergabe) oder ein Abrechnungsstand
-(„+ Abrechnungsstand“ legt die nächste Abschlagsrechnung an; Datum daneben, Umbenennen, „Schlussrechnung“ – nur an
+(„Abrechnungsstand hinzufügen“ legt die nächste Abschlagsrechnung an; Datum daneben, Umbenennen, „Schlussrechnung“ – nur an
 einem Stand – und Löschen im Menü „Mehr“). Links alle Positionen mit Abschnitten als Gruppenzeilen: LV-Menge, bisher (Stände davor), dieser Stand,
 gesamt (kumuliert), Abweichung zur LV-Menge, Einheitspreis des Auftragnehmers (ohne Auftrag der Kostenansatz, mit
 Hinweis) und Betrag gesamt; in der Mengenermittlung LV-Menge, ermittelt und Abweichung. Rechts die **Aufmaßzeilen**
@@ -578,7 +586,7 @@ Gemeint ist die **Objektüberwachung nach HOAI, Leistungsphase 8** (Bauüberwach
 Büro) – nicht die Bauleitung nach § 56 BauO NRW 2018 (Bauleiterin/Bauleiter mit Erklärung gegenüber der
 Bauaufsicht).
 
-- **Bautagebuch:** ein Tagesbericht je Tag mit Nummer, Verfasser, **Wetter** und Temperatur („abrufen“: Open-Meteo
+- **Bautagebuch:** ein Tagesbericht je Tag mit Nummer, Verfasser, **Wetter** und Temperatur („Wetter abrufen“: Open-Meteo
   am Ort des Vorhabens – gesendet werden nur die Koordinaten aus den Stammdaten und das Datum, erst auf Knopfdruck),
   Firmen auf der Baustelle (aus Kostenkontrolle und Gewerken, mit Personen und Tätigkeit; ein neuer Bericht
   übernimmt die Firmen des letzten), ausgeführte Leistungen, Behinderungen, Anordnungen, Besucher und **Fotos des
@@ -614,7 +622,7 @@ Bauaufsicht).
 - **Mailverlauf:** alle Mails (`.eml`, `.msg`) aus den Korrespondenzordnern der Gewerke und den Mailordnern des
   Projekts, nach Datum, mit Gewerk, Suche in Betreff, Absender und Text (Esc leert), Vorschau mit Anhängen;
   Pfeiltasten wählen, Enter, Leertaste oder Doppelklick öffnet im Mailprogramm.
-- **Bedienung:** Listen (Tagesberichte, Protokolle) mit ↑/↓ wählbar; neue Einträge bekommen den Fokus; alle
+- **Bedienung:** Listen (Tagesberichte, Protokolle, Scans, erfasste Rechnungen) mit ↑/↓, Pos1 und Ende wählbar; „Öffnen“ an der Vorschau öffnet den Scan; neue Einträge bekommen den Fokus; alle
   Eingaben in Tabellen sind für Screenreader beschriftet. „PDF im Projekt ablegen“ meldet sich als Hinweis mit Pfad und „PDF öffnen“. Änderungen werden auf dem frischen Stand der
   Projektdatei gespeichert – zwei schnelle Eingaben hintereinander überschreiben sich nicht, und Nummern neuer
   Berichte und Protokolle werden erst beim Schreiben vergeben.
@@ -625,7 +633,7 @@ Seite **FABRIO** im zentralen Einstellungsdialog („Datei → Einstellungen …
 „Zentrale Einstellungen“ unten) mit den Abschnitten Ablage (Verweis), Rechnungen (Muster als Verweis, Erkennen
 ausprobieren, Rechnungsarten, Nummer und Deckblatt), Prüfung (Vorgaben für Umlage, Einbehalt der Abschläge,
 Sicherheit für Mängelansprüche bei Schlussrechnungen, Nachlass, Skonto; die Umsatzsteuer steht auf „Allgemein“ und gilt nur beim Anlegen – erfasste
-Rechnungen behalten ihren Satz), Deckblatt der Rechnungsprüfung (Verweis auf Büro, Logo und Briefbogen in „Allgemein“, Unterschrift ohne
+Rechnungen behalten ihren Satz, auch ohne Rechnungskorrektur), Deckblatt der Rechnungsprüfung (Verweis auf Büro, Logo und Briefbogen in „Allgemein“, Unterschrift ohne
 Bearbeiter im Projekt, Schlusstext), Scans (Dateiendungen; der Scanordner als Verweis auf „Pfade und Benennung“), Mailvorlagen,
 Leistungsverzeichnisse (Format neuer LV-Dateien; der Dateiname als Verweis), LV als PDF (Stil, Logo in der
 Kopfzeile, Fußzeile links, Felder für den Bieter, Erklärung des Bieters; ein fehlendes oder unbrauchbares Logo meldet
@@ -669,7 +677,7 @@ Gesamtbeträge werden wie in der App gerechnet (kaufmännisch auf Cent, Brutto =
 **Was eine LV-Datei nicht aufnimmt** (`ASLV_NICHT_GESPEICHERT` in `format/aslv.ts`): Auftragsdatum und -bemerkung, Status „ausgeschlossen“, Angebotsdatum, Anschrift, Skonto, Bemerkung und
 Kontakt der Bieter, geänderte Preisanteile, Grund-, Wahl- und Zulagepositionen. Für diese Angaben ist im Format kein
 bekanntes Feld vorhanden. Bilder, Objekte, Tabellen, Hoch-/Tiefstellung und Durchstreichung eines Langtexts bleiben, solange der
-Text unverändert ist; wird er geändert, entfallen sie – vor dem Speichern gewarnt. Beim Speichern als `.aslv` gehen sie verloren (`aslvVerluste` meldet, welche geändert
+Text unverändert ist; wird er geändert, entfallen sie – vor dem Speichern gewarnt (auch nach dem Wiederherstellen eines Zwischenstands). Hat ein Kurztext in der Datei weitere Zeilen, zeigt und ändert FABRIO nur die erste, die übrigen bleiben; wird er geleert, entfallen sie mit Warnung. Beim Speichern als `.aslv` gehen sie verloren (`aslvVerluste` meldet, welche geändert
 sind). Die Oberfläche sperrt bzw. kennzeichnet sie bei LV-Dateien; voll speicherbar sind sie im eigenen Format.
 Nachträge (Titel, Status, Datum, Betrag) speichert FABRIO bei einer LV-Datei in der Projektdatei (`ava.nachtraege`).
 
@@ -765,7 +773,7 @@ gekürzte Zeilen anderer Programme („ 910,25= 0001D0“) werden nach ihrem Aus
 
 `kostenkontrolle` (gewählte Mappe), `zahler`, `gewerke` (je Kennung Firma, Ansprechpartner, E-Mail, Telefon,
 Zahler, Kostengruppe), `rechnungen` (Prüfungen: Gewerk, Nummer, Art, laufende Nummer, Firma, Daten, Korrektur,
-Betrag, Datei, Status, Versand), `beteiligte`, `bautagebuch`, `protokolle`, `maengel`, `notizen`, `aufmasse` (je Gewerk und LV-Datei die
+Betrag, ohne Korrektur der Umsatzsteuersatz, Datei, Status, Versand), `beteiligte`, `bautagebuch`, `protokolle`, `maengel`, `notizen`, `aufmasse` (je Gewerk und LV-Datei die
 Abrechnungsstände mit Nummer, Bezeichnung, Datum, Schlussrechnung und die Aufmaßzeilen mit OZ, Stand, Ort und
 Rechenansatz), `vergaben` (je Gewerk und LV-Datei Öffnungstermin, je Bieter Eingang, Endbetrag laut Angebot,
 Nebenangebote, Anschrift, Kontakt, Bemerkung sowie der Vergabevorschlag), `nachtraege` (je Gewerk und LV-Datei im

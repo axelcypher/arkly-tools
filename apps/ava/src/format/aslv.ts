@@ -19,7 +19,7 @@ import { durchlaufen, neueId, positionen, STANDARD_OZ_MASKE } from '../lv/modell
 import type { Summen } from '../lv/rechnen';
 import { brutto, rund2, summen } from '../lv/rechnen';
 import type { Formattext } from './rtf';
-import { alsText, ersteZeile, gleicherText, istRtf, kurztextRtf, rtfLesen, rtfNichtGefuehrt, rtfSchreiben } from './rtf';
+import { absatzText, alsText, ersteZeile, gleicherText, istRtf, kurztextRtf, rtfLesen, rtfNichtGefuehrt, rtfSchreiben } from './rtf';
 import type { XDokument, XElement } from './xmlDom';
 import { attr, attrSetzen, elemente, erstes, kinderSetzen, kopie, neuesElement, tiefeVon, xmlParsen, xmlSchreiben } from './xmlDom';
 import { xmlSauber } from './xmlText';
@@ -51,6 +51,7 @@ export const ASLV_NICHT_GESPEICHERT = {
   pauschal: 'Pauschalpreise',
   preisBemerkung: 'Bemerkung zu Preisen',
   epAnteile: 'Aufteilung der Einheitspreise',
+  kurztextZeilen: 'weitere Zeilen geleerter Kurztexte',
   textInhalt: 'Bilder, Tabellen, Hoch-/Tiefstellung und Durchstreichungen in bearbeiteten Texten',
 } as const;
 
@@ -88,25 +89,40 @@ export function aslvVerluste(datei: Lv, lv: Lv, bytes?: Uint8Array): AslvNichtGe
     }
   }
   // Beim Schreiben eines bearbeiteten Texts entsteht sein RTF neu – was der Editor nicht führt, fiele dabei weg
-  if (bytes && textVerlust(bytes, datei, lv)) out.add('textInhalt');
+  if (bytes) for (const v of textVerlust(bytes, datei, lv)) out.add(v);
   return [...out];
 }
 
-/** trägt ein bearbeiteter Kurz- oder Langtext in der Datei Inhalte, die der Editor nicht führt? */
-function textVerlust(bytes: Uint8Array, datei: Lv, lv: Lv): boolean {
-  const alt = new Map([...durchlaufen(datei.elemente)].map(({ el }) => [el.id, el]));
+/** Was fällt weg, weil ein Kurz- oder Langtext bearbeitet wurde: Inhalte, die der Editor nicht führt, weitere Zeilen eines geleerten Kurztexts */
+function textVerlust(bytes: Uint8Array, datei: Lv, lv: Lv): AslvNichtGespeichert[] {
+  // über die Kennung in der Datei zuordnen – die des Modells vergibt jedes Öffnen neu, ein wiederhergestellter Zwischenstand
+  // trägt noch die alten
+  const nachModell = new Map([...durchlaufen(datei.elemente)].map(({ el }) => [el.id, el]));
+  const nachDatei = new Map([...durchlaufen(datei.elemente)].filter(({ el }) => el.xmlId !== undefined).map(({ el }) => [`${el.xmlId}|${el.xmlNr ?? 0}`, el]));
   const bearbeitet = [...durchlaufen(lv.elemente)].flatMap(({ el }) => {
-    const a = alt.get(el.id);
-    if (!a || a === el || el.xmlId === undefined) return [];
+    if (el.xmlId === undefined) return [];
+    const a = nachDatei.get(`${el.xmlId}|${el.xmlNr ?? 0}`) ?? nachModell.get(el.id);
+    if (!a || a === el) return [];
     return [{ el, kurz: a.kurztext.trim() !== el.kurztext.trim(), lang: !gleicherText(a.langtext, el.langtext) }].filter((x) => x.kurz || x.lang);
   });
-  if (!bearbeitet.length) return false;
+  if (!bearbeitet.length) return [];
   const nachId = nachKennung(erstes(aslvDokument(bytes).wurzel, 'LV')!);
-  return bearbeitet.some(({ el, kurz, lang }) => {
+  const aus = new Set<AslvNichtGespeichert>();
+  for (const { el, kurz, lang } of bearbeitet) {
     const x = nachId.get(el.xmlId!)?.[el.xmlNr ?? 0];
-    return (kurz && rtfNichtGefuehrt(param(x, 'Text1'))) || (lang && rtfNichtGefuehrt(param(x, 'Text2')));
-  });
+    if ((kurz && rtfNichtGefuehrt(param(x, 'Text1'))) || (lang && rtfNichtGefuehrt(param(x, 'Text2')))) aus.add('textInhalt');
+    if (kurz && !el.kurztext.trim() && textZeilen(param(x, 'Text1')) > 1) aus.add('kurztextZeilen');
+  }
+  return [...aus];
 }
+
+/** Zahl der beschriebenen Zeilen eines RTF-Texts */
+const textZeilen = (rtf: string | undefined) =>
+  istRtf(rtf)
+    ? alsText(rtfLesen(rtf!))
+        .split('\n')
+        .filter((z) => z.trim()).length
+    : 0;
 
 /* ---------- Datei ---------- */
 
@@ -385,6 +401,34 @@ function dokumentLesen(d: XDokument, zu: Zuordnung): AslvGelesen {
   };
 }
 
+/** Beträge des Hauptauftrags und des Gesamtauftrags mit allen Nachträgen (netto), wie sie in der Datei stehen */
+export interface Auftragssummen {
+  haupt: number | null;
+  gesamt: number | null;
+}
+
+export function auftragssummen(bytes: Uint8Array): Auftragssummen {
+  const orders = elemente(erstes(erstes(erstes(aslvDokument(bytes).wurzel, 'LV'), 'Ordering'), 'OrderList'), 'Order');
+  const betrag = (id: string) =>
+    zahl(
+      param(
+        orders.find((o) => attr(o, 'OrderID') === id),
+        'GB',
+      ),
+    );
+  return { haupt: betrag('0'), gesamt: betrag(ORDER_GESAMT) };
+}
+
+/**
+ * Lesen sich zwei Fassungen einer LV-Datei gleich? Dann hat sich nur geändert, was die App nicht führt (etwa der
+ * Gesamtauftrag, weil ein Kollege einen Nachtrag beauftragt hat) – ein geändertes LV lässt sich auf beide schreiben.
+ */
+export function gleicherLvInhalt(a: Uint8Array, b: Uint8Array): boolean {
+  // die Kennungen der Elemente (Text) vergibt jedes Lesen neu, die der Bieter (Zahl) stehen in der Datei
+  const inhalt = (x: Uint8Array) => JSON.stringify(aslvLesen(x).lv, (k, v: unknown) => (k === 'id' && typeof v === 'string' ? undefined : v));
+  return inhalt(a) === inhalt(b);
+}
+
 /* ---------- Schreiben ---------- */
 
 interface Schreiber {
@@ -451,10 +495,21 @@ function rtfTextSetzen(s: Schreiber, el: XElement, name: string, t: string | und
   return paramSetzen(s, el, name, istRtf(alt) || neu.includes('\n') ? rtfSchreiben(neu.split('\n').map((z) => ({ laeufe: z ? [{ text: z }] : [] })), alt) : neu);
 }
 
+/** erste beschriebene Zeile ersetzen, alles andere bleibt */
+function ersteZeileErsetzen(text: Formattext, neu: string): Formattext {
+  const i = text.findIndex((a) => absatzText(a).trim());
+  const [, ...rest] = absatzText(text[i]).trimStart().split('\n');
+  const zeile: Formattext = [neu.trim().replace(/\s*\n\s*/g, ' '), ...rest].map((z) => ({ laeufe: [{ text: z }] }));
+  return [...text.slice(0, i), ...zeile, ...text.slice(i + 1)];
+}
+
 function kurztextSetzen(s: Schreiber, el: XElement, kurztext: string): boolean {
   const alt = param(el, 'Text1');
   const altText = alt === undefined ? '' : istRtf(alt) ? ersteZeile(rtfLesen(alt)) : alt.trim();
   if (altText === kurztext.trim()) return false;
+  // Die App führt nur die erste Zeile: weitere Zeilen der Datei bleiben stehen. Geleert wird der ganze Text – sonst rückte
+  // die zweite Zeile als Kurztext nach (`aslvVerluste` warnt davor)
+  if (alt !== undefined && kurztext.trim() && textZeilen(alt) > 1) return paramSetzen(s, el, 'Text1', rtfSchreiben(ersteZeileErsetzen(rtfLesen(alt), kurztext), alt));
   return paramSetzen(s, el, 'Text1', istRtf(alt) || alt === undefined ? kurztextRtf(kurztext, alt) : kurztext);
 }
 

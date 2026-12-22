@@ -23,8 +23,8 @@ export function FotoLeiste() {
         titel="Fotos"
         hoehe="inhalt"
         aktionen={
-          <button className="small" onClick={() => void fotosHinzufuegen()} title="Fotos hinzufügen (JPEG, PNG, WebP)">
-            <Symbol name="plus" /> Foto …
+          <button className="small" onClick={() => void fotosHinzufuegen()} title="JPEG, PNG oder WebP">
+            <Symbol name="plus" /> Fotos hinzufügen …
           </button>
         }
       >
@@ -96,8 +96,8 @@ function EbenenListe({ foto }: { foto: Foto }) {
     <Karte
       titel="Ebenen"
       aktionen={
-        <button className="small" onClick={() => ebeneHinzufuegen(foto.id)} title="Ebene hinzufügen – weitere Ebene in diesem Foto, z. B. die zweite Fassadenseite an einer Gebäudeecke">
-          <Symbol name="plus" /> Ebene
+        <button className="small" onClick={() => ebeneHinzufuegen(foto.id)} title="Weitere Ebene in diesem Foto, z. B. die zweite Fassadenseite an einer Gebäudeecke">
+          <Symbol name="plus" /> Ebene hinzufügen
         </button>
       }
     >

@@ -24,7 +24,7 @@ Werkzeuge in **einem Programm und einem Fenster**. Sie kann nichts weiter, als z
 - **Herauslösen** (nur Desktop): „In eigenem Fenster öffnen“ im Kontextmenü des Tabs öffnet die App in einem
   **eigenen Fenster** (z. B. auf dem zweiten Bildschirm) – mit eigenen Fensterknöpfen. **„Andocken“** in dessen Titelleiste holt sie als Tab zurück. Die App
   startet dabei neu:
-  QUADRIO, TERRIO, NUMIO und RECTIO stellen ungespeicherte Eingaben aus ihrem
+  QUADRIO, TERRIO, NUMIO, RECTIO und LEXIO stellen ungespeicherte Eingaben aus ihrem
   Zwischenstand wieder her; PERMIO behält nicht gespeicherte Eingaben als Entwurf und zeigt sie beim erneuten
   Öffnen des Formulars wieder – nur ungespeicherte Bearbeitungen von PDF-, Excel- und Word-Dokumenten in der
   Dateiansicht gehen verloren. Bei ungespeicherten Änderungen fragt der Rahmen vor dem Herauslösen und das Fenster vor
@@ -58,7 +58,7 @@ Werkzeuge in **einem Programm und einem Fenster**. Sie kann nichts weiter, als z
   allen Tabs und Fenstern: Was die Apps zwischengespeichert haben (ATLAS: Struktur, Mails, Kataster; FABRIO:
   Einstellungen; QUADRIO: Raumkatalog; Büroname im Kopf der Ausdrucke), lesen sie neu (`konfigNeuLesen`) – ebenso, wenn
   das Netzlaufwerk wegfällt oder wieder da ist. Ist das Netzlaufwerk nicht erreichbar, zeigt die Kopfleiste
-  „⚠ Einstellungen nur lesbar“ (Notbetrieb mit der lokalen Kopie); ein Klick öffnet die Einstellungen auf „Allgemein“.
+  „Einstellungen nur lesbar“ mit Warnsymbol (Notbetrieb mit der lokalen Kopie); ein Klick öffnet die Einstellungen auf „Allgemein“.
 
 - **Einstellungen …** (im Menü „Einstellungen und Hilfe“ der Kopfleiste, Strg+,): der zentrale Einstellungsdialog
   aller Apps, siehe unten. Ist ein App-Tab aktiv, öffnet ihn die App auf ihrer Seite (Nachricht

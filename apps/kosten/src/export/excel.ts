@@ -16,7 +16,8 @@ import { NUMIO_SCHEMA } from './platzhalterSchema';
 const EURO = '#,##0 "€"';
 const ZAHL = '#,##0.00';
 const FAKTOR = '0.0000';
-const PROZENT = '0.## "%"';
+// „0.##“ zeigte bei ganzen Zahlen das Trennzeichen mit („19, %“)
+const PROZENT = 'General "%"';
 const SPALTEN = 8;
 const THIN = { style: 'thin' as const, color: { argb: 'FF1F2328' } };
 const GRAU = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFD9D9D9' } };

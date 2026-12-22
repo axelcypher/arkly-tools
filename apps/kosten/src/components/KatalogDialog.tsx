@@ -212,7 +212,7 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
             }}
           />
           <div className="ko-katalog">
-            <table className="summary-table text oben waehlbar">
+            <table className="summary-table text oben waehlbar fest">
               <thead>
                 <tr>
                   <th>

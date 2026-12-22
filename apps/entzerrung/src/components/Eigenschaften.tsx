@@ -348,7 +348,13 @@ function ObjektivPanel({ foto }: { foto: Foto }) {
         <button
           disabled={!linien.length}
           onClick={schaetzen}
-          title={linien.length >= 3 ? 'Krümmung aus den Hilfslinien ermitteln' : 'Krümmung aus den Hilfslinien ermitteln – mit drei oder mehr Linien genauer'}
+          title={
+            !linien.length
+              ? 'Erst eine Hilfslinie mit drei Punkten setzen'
+              : linien.length >= 3
+                ? 'Krümmung aus den Hilfslinien ermitteln'
+                : 'Krümmung aus den Hilfslinien ermitteln – mit drei oder mehr Linien genauer'
+          }
         >
           Verzeichnung schätzen
         </button>

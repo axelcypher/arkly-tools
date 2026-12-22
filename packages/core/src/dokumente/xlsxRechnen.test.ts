@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ZellInhalt } from './xlsx';
-import { datumZuExcel, rechenMappe, stilIstDatum, xlsxAendern, xlsxLesen } from './xlsx';
+import { datumZuExcel, formatieren, rechenMappe, stilIstDatum, xlsxAendern, xlsxLesen } from './xlsx';
 import { formelVerschieben, mappeBerechnen } from './xlsxRechnen';
 
 async function mappe(bauen: (wb: ExcelJS.Workbook) => void): Promise<Uint8Array> {
@@ -11,6 +11,15 @@ async function mappe(bauen: (wb: ExcelJS.Workbook) => void): Promise<Uint8Array>
   bauen(wb);
   return new Uint8Array(await wb.xlsx.writeBuffer());
 }
+
+describe('Zahlformate', () => {
+  it('Prozent: Excel rechnet nur das Formatzeichen % um, nicht das wörtliche "%"', () => {
+    expect(formatieren(0.19, '0%')).toBe('19 %');
+    expect(formatieren(0.195, '0.0%')).toBe('19,5 %');
+    expect(formatieren(19, 'General "%"')).toBe('19 %');
+    expect(formatieren(8.1, 'General "%"')).toBe('8,1 %');
+  });
+});
 
 describe('Formeln nachrechnen', () => {
   it('verschiebt geteilte Formeln nur in relativen Bezügen', () => {

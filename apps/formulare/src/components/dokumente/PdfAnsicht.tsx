@@ -143,7 +143,7 @@ function Seite({
   }, [doc, nr, massstab]);
   return (
     <div
-      className={`pdf-seite-rahmen${werkzeug ? ` werkzeug-${werkzeug}` : ''}`}
+      className={`pdf-seite-rahmen papier-hell${werkzeug ? ` werkzeug-${werkzeug}` : ''}`}
       onClickCapture={(e) => {
         if (!werkzeug || !ansicht.current) return;
         e.preventDefault();
@@ -152,7 +152,7 @@ function Seite({
         onKlick({ nr, x: (e.clientX - r.left) / massstab, y: (e.clientY - r.top) / massstab, ...ansicht.current });
       }}
     >
-      <div ref={huelle} className="pdf-seite papier-hell" data-seite-pdf={nr} />
+      <div ref={huelle} className="pdf-seite" data-seite-pdf={nr} />
       {vorgemerkt.map((v) => (
         <button
           key={v.id}
@@ -186,6 +186,8 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
   const [vorgemerkt, setVorgemerkt] = useState<Vormerk[]>([]);
   /** wird gerade gespeichert – die Fläche nimmt dann keine Eingaben an (sie gingen mit dem Neuaufbau danach verloren) */
   const [speichert, setSpeichert] = useState(false);
+  /** das laufende Speichern – wer währenddessen „Speichern“ wählt (Rückfrage beim Verlassen), wartet darauf */
+  const laufend = useRef<Promise<boolean> | null>(null);
   const flaeche = useRef<HTMLDivElement>(null);
   const zaehler = useRef(0);
 
@@ -246,17 +248,19 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
   };
 
   const speichern = useCallback(async (): Promise<boolean> => {
+    if (laufend.current) return laufend.current;
     if (!doc || !geaendert) return true;
-    if (speichert) return false;
     setSpeichert(true);
     setWerkzeug(null);
+    laufend.current = pdfSpeichern(() => doc.saveDocument(), dateiSpeichern, setGeaendert, setFehler);
     try {
-      return await pdfSpeichern(() => doc.saveDocument(), dateiSpeichern, setGeaendert, setFehler);
+      return await laufend.current;
     } finally {
+      laufend.current = null;
       setSpeichert(false);
     }
-  }, [doc, geaendert, speichert, dateiSpeichern]);
-  useSpeichernTaste(() => (geaendert || speichert ? void speichern() : schonGespeichert(datei)), true);
+  }, [doc, geaendert, dateiSpeichern]);
+  useSpeichernTaste(() => (geaendert || speichert ? void speichern() : schonGespeichert()), true);
 
   // Ungespeicherte Eingaben dem Store melden (● in der Titelleiste, Rückfrage beim Verlassen und Beenden); mit der
   // Ansicht verfallen sie – dann auch die Meldung

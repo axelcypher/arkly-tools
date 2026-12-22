@@ -311,16 +311,19 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
               <Field label="Netto-Freigabesumme (geprüft) *">
                 <NumberField value={pruefung.freigabeNetto} digits={2} onChange={(n) => p({ freigabeNetto: n ?? 0 })} ungueltig={versucht && !pruefung.freigabeNetto} />
               </Field>
-              <Field label="Nachlass %">
+              <Field label="Nachlass [%]">
                 <NumberField allowEmpty digits="frei" value={pruefung.nachlassProzent} onChange={(n) => p({ nachlassProzent: n ?? 0 })} />
               </Field>
-              <Field label="USt %">
+              <Field label="USt [%]">
                 <NumberField allowEmpty digits="frei" value={pruefung.mwstProzent} onChange={(n) => p({ mwstProzent: n ?? 0 })} />
               </Field>
-              <Field label="Gemeinkostenumlage %">
+              <Field label="Gemeinkostenumlage [%]">
                 <NumberField allowEmpty digits="frei" value={pruefung.umlageProzent} onChange={(n) => p({ umlageProzent: n ?? 0 })} />
               </Field>
-              <Field label={typ === 'schluss' || typ === 'teilschluss' ? 'Sicherheit für Mängelansprüche %' : 'Sicherheitseinbehalt %'} hint={typ === 'schluss' || typ === 'teilschluss' ? '§ 17 VOB/B, laut Vertrag' : pruefung.einbehaltText}>
+              <Field
+                label={typ === 'schluss' || typ === 'teilschluss' ? 'Sicherheit für Mängelansprüche [%]' : 'Sicherheitseinbehalt [%]'}
+                hint={typ === 'schluss' || typ === 'teilschluss' ? '§ 17 VOB/B, laut Vertrag' : pruefung.einbehaltText}
+              >
                 <NumberField
                   allowEmpty
                   digits="frei"
@@ -331,11 +334,11 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
                   }}
                 />
               </Field>
-              <Field label="Skonto %">
+              <Field label="Skonto [%]">
                 <NumberField allowEmpty digits="frei" value={pruefung.skontoProzent} onChange={(n) => p({ skontoProzent: n ?? 0 })} />
               </Field>
               {pruefung.skontoProzent ? (
-                <Field label="Skontofrist (Tage)" hint="steht auf dem Deckblatt">
+                <Field label="Skontofrist [Tage]" hint="steht auf dem Deckblatt">
                   <NumberField allowEmpty digits="frei" value={pruefung.skontoTage} onChange={(n) => p({ skontoTage: n ? Math.round(n) : undefined })} />
                 </Field>
               ) : null}
@@ -457,8 +460,8 @@ function BereitsErhalten({ liste, onChange, vorschlag }: { liste: VorigeZahlung[
         >
           aus der Kostenkontrolle
         </button>
-        <button type="button" className="small" onClick={() => onChange([...liste, { text: '', betrag: 0 }])} title="Zahlung hinzufügen" aria-label="Zahlung hinzufügen">
-          <Symbol name="plus" /> Zahlung
+        <button type="button" className="small" onClick={() => onChange([...liste, { text: '', betrag: 0 }])}>
+          <Symbol name="plus" /> Zahlung hinzufügen
         </button>
       </div>
       {liste.map((z, i) => (

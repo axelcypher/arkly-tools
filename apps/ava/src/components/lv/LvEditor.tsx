@@ -923,8 +923,8 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
         }
         fuss={
           <div className="ava-lv-fuss">
-            <span className="ava-fuss-neben" title={`${positionsZahl} Positionen`}>
-              {positionsZahl} Positionen
+            <span className="ava-fuss-neben" title={anzahl(positionsZahl, 'Position', 'Positionen')}>
+              {anzahl(positionsZahl, 'Position', 'Positionen')}
             </span>
             <span title="Kostenansatz netto">netto {euro(ka?.netto ?? 0)}</span>
             <span title={`Umsatzsteuer ${lv.kopf.mwst} %`}>

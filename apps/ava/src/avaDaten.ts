@@ -45,6 +45,8 @@ export interface RechnungsDatensatz {
   /** Tag der Freigabe (Prüfung) */
   freigabe?: string;
   pruefung?: Pruefung;
+  /** ohne Prüfung erfasst: Umsatzsteuersatz beim Erfassen (Deckblatt); fehlt in älteren Datensätzen */
+  mwstProzent?: number;
   /** Zahlungsfreigabe (brutto) – so in der Rechnungsliste */
   betrag: number;
   /** abgelegte Datei, relativ zum Projektordner */

@@ -274,3 +274,43 @@ describe('.aslv: Bilder, Tabellen und Hochstellung im Text', () => {
     expect(aslvVerluste(lv, bearbeitet(lv), b)).toEqual([]);
   });
 });
+
+describe('.aslv: Kurztext mit mehreren Zeilen', () => {
+  /** Kurztext der Position um eine zweite, fette Zeile ergänzen, wie sie ein anderes Programm schreiben könnte */
+  const zweizeilig = () => {
+    const kurz = pos(aslvLesen(datei()).lv, 'Fensterbank innen').kurztext;
+    return { kurz, b: datei((x) => ersetze(x, `${kurz}\\par`, `${kurz}\\par\n\\wpparid0\\plain\\fs20\\b Zusatzzeile\\par`)) };
+  };
+  const text1 = (b: Uint8Array) => /Name="Text1" Value="([^"]*Zusatzzeile[^"]*)"/.exec(aslvEntpacken(b))?.[1];
+
+  it('geändert wird nur die erste Zeile, die zweite bleibt mit ihrer Auszeichnung', () => {
+    const { b } = zweizeilig();
+    const { lv } = aslvLesen(b);
+    expect(aslvSchreiben(b, lv)).toBe(b);
+    const geaendert = aendere(lv, 'Fensterbank innen', (p) => ({ ...p, kurztext: 'Sohlbank' }));
+    expect(aslvVerluste(lv, geaendert, b)).toEqual([]);
+    const neu = aslvSchreiben(b, geaendert, JETZT);
+    expect(pos(aslvLesen(neu).lv, 'Sohlbank').kurztext).toBe('Sohlbank');
+    expect(text1(neu)).toMatch(/Sohlbank[^]*\\b\b[^]*Zusatzzeile/);
+    expect(text1(neu)).not.toContain('Fensterbank innen');
+    // noch einmal gespeichert: nichts zu tun
+    expect(aslvSchreiben(neu, aslvLesen(neu).lv, JETZT)).toBe(neu);
+  });
+
+  it('geleert entfällt der ganze Text – mit Warnung', () => {
+    const { b } = zweizeilig();
+    const { lv } = aslvLesen(b);
+    const leer = aendere(lv, 'Fensterbank innen', (p) => ({ ...p, kurztext: '' }));
+    expect(aslvVerluste(lv, leer, b)).toEqual(['kurztextZeilen']);
+  });
+});
+
+describe('.aslv: Warnung nach dem Wiederherstellen', () => {
+  it('auch ein LV mit den Kennungen einer früheren Öffnung (Zwischenstand) meldet verlorene Bilder', () => {
+    const kurz = pos(aslvLesen(datei()).lv, 'Fensterbank innen').kurztext;
+    const b = datei((x) => ersetze(x, `${kurz}\\par`, `${kurz} {\\pict\\wmetafile8 00}\\par`));
+    const frueher = aslvLesen(b).lv;
+    const zwischenstand = aendere(frueher, 'Fensterbank innen', (p) => ({ ...p, kurztext: 'Sohlbank' }));
+    expect(aslvVerluste(aslvLesen(b).lv, zwischenstand, b)).toEqual(['textInhalt']);
+  });
+});

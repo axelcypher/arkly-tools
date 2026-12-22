@@ -12,12 +12,28 @@ import { clippedPieces } from './roof';
 /** Quader als Dreiecke (Grundrisskoordinaten, z = Höhe) */
 function box(x0: number, y0: number, x1: number, y1: number, z0: number, z1: number): number[] {
   const v = [
-    [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
-    [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1],
+    [x0, y0, z0],
+    [x1, y0, z0],
+    [x1, y1, z0],
+    [x0, y1, z0],
+    [x0, y0, z1],
+    [x1, y0, z1],
+    [x1, y1, z1],
+    [x0, y1, z1],
   ];
   const f = [
-    [0, 1, 2], [0, 2, 3], [4, 6, 5], [4, 7, 6],
-    [0, 4, 5], [0, 5, 1], [1, 5, 6], [1, 6, 2], [2, 6, 7], [2, 7, 3], [3, 7, 4], [3, 4, 0],
+    [0, 1, 2],
+    [0, 2, 3],
+    [4, 6, 5],
+    [4, 7, 6],
+    [0, 4, 5],
+    [0, 5, 1],
+    [1, 5, 6],
+    [1, 6, 2],
+    [2, 6, 7],
+    [2, 7, 3],
+    [3, 7, 4],
+    [3, 4, 0],
   ];
   return f.flatMap((t) => t.flatMap((i) => v[i]));
 }
@@ -97,7 +113,7 @@ describe('IFC: Dach über mehrere Geschosse', () => {
     // DG: außerhalb des Streifens bis zum Dach, im Streifen (10 × 2 m) bis 5,5 m
     // Dachhöhe über DG-Fußboden: h(y) = 1 + 0,75·min(y, 8 − y); im Streifen y 3..5 auf 2,5 m begrenzt
     const strip = 10 * (2 * 2.5 - 0); // Streifen y 3..5 mit Höhe 2,5
-    const outside = 200 - 10 * (2 * 1 + 0.75 * 2 * (3 + 4) / 2 * 2 / 2); // 200 − Volumen im Streifen
+    const outside = 200 - 10 * (2 * 1 + (((0.75 * 2 * (3 + 4)) / 2) * 2) / 2); // 200 − Volumen im Streifen
     const expected = outside + strip;
     expect(Math.abs(res.storeys[1].bri.total - expected) / expected).toBeLessThan(0.01);
   });
@@ -117,7 +133,11 @@ describe('IFC: BGF-Umriss', () => {
         part('IFCDOOR', 0, box(3, -0.1, 5, 0.4, 0, 3)),
         // Fenster mit Fensterbank 15 cm vor der Fassade
         part('IFCWINDOW', 0, box(7, -0.15, 8, 0.3, 0.9, 2.1)),
-        part('IFCWINDOW', 0, box(0.3, 3, 0.45, 4, 0.9, 2.1).map((v, i) => (i % 3 === 0 ? v - 0.45 : v))),
+        part(
+          'IFCWINDOW',
+          0,
+          box(0.3, 3, 0.45, 4, 0.9, 2.1).map((v, i) => (i % 3 === 0 ? v - 0.45 : v)),
+        ),
       ],
       offset: { x: 0, y: 0 },
     };
@@ -203,10 +223,11 @@ describe('IFC: Geschossschnitt als Plan', () => {
     expect(bg.layers.map((l) => l.name)).toEqual(['Wände']);
     const xs: number[] = [];
     const ys: number[] = [];
-    for (const p of bg.polylines) for (let i = 0; i < p.pts.length; i += 2) {
-      xs.push(p.pts[i]);
-      ys.push(p.pts[i + 1]);
-    }
+    for (const p of bg.polylines)
+      for (let i = 0; i < p.pts.length; i += 2) {
+        xs.push(p.pts[i]);
+        ys.push(p.pts[i + 1]);
+      }
     expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([0, 10, 0, 8]);
     // jeder Punkt liegt auf einer Außen- oder Innenfläche der Wände
     const onFace = (v: number, faces: number[]) => faces.some((f) => Math.abs(v - f) < 1e-6);
@@ -301,7 +322,16 @@ function mitZonen(zonen: { name: string; longName: string; storey: number; netFl
     spaces: zonen.map((z, i) => {
       const [x0, y0, x1, y1] = z.box ?? [0.3 + i * 2, 0.3, 0.3 + i * 2 + 1.8, 3];
       const z0 = z.storey * 3;
-      return { expressId: 100 + i, globalId: `Z${i}`, name: z.name, longName: z.longName, storey: z.storey, tris: Float32Array.from(box(x0, y0, x1, y1, z0, z0 + 2.5)), netFloorArea: z.netFloorArea, kategorie: z.kategorie };
+      return {
+        expressId: 100 + i,
+        globalId: `Z${i}`,
+        name: z.name,
+        longName: z.longName,
+        storey: z.storey,
+        tris: Float32Array.from(box(x0, y0, x1, y1, z0, z0 + 2.5)),
+        netFloorArea: z.netFloorArea,
+        kategorie: z.kategorie,
+      };
     }),
     elements: [part('IFCWALL', 0, ring(0, 3)), part('IFCWALL', 1, ring(3, 6))],
     offset: { x: 0, y: 0 },
@@ -313,8 +343,7 @@ describe('IFC-Import: Wohnung (F-02/FR-15)', () => {
     { name: '0.01', longName: 'Wohnen', storey: 0 },
     { name: '1.01', longName: 'Schlafen', storey: 1, kategorie: 'WE 02' },
   ];
-  const wohnungen = (o: Parameters<typeof buildFromIfc>[1]) =>
-    buildFromIfc(mitZonen(zonen), o).storeys.flatMap((s) => s.shapes.flatMap((x) => (x.kind === 'room' ? [x.wofl.wohnung] : [])));
+  const wohnungen = (o: Parameters<typeof buildFromIfc>[1]) => buildFromIfc(mitZonen(zonen), o).storeys.flatMap((s) => s.shapes.flatMap((x) => (x.kind === 'room' ? [x.wofl.wohnung] : [])));
   const basis = { rooms: true, outlines: false, roof: false, wohnflaeche: true };
 
   it('Vorgabe: eine Wohnung für alle Geschosse', () => {
@@ -388,26 +417,134 @@ describe('IFC-Import: normative Korrekturen (FR-02, FR-06, FR-16, FR-17)', () =>
 describe('IFC-Import: Geschosshöhe bei Geschossen nebeneinander', () => {
   const wand = (storey: number, x0: number, x1: number, z0: number, z1: number) =>
     part('IFCWALL', storey, [...box(x0, 0, x1, 0.3, z0, z1), ...box(x0, 9.7, x1, 10, z0, z1), ...box(x0, 0.3, x0 + 0.3, 9.7, z0, z1), ...box(x1 - 0.3, 0.3, x1, 9.7, z0, z1)]);
-  const hoehen = (geschosse: [string, number][], elements: IfcMeshPart[]) => {
+  const einlesen = (geschosse: [string, number][], elements: IfcMeshPart[]) => {
     const x: IfcExtract = { ...extract(false), storeys: geschosse.map(([name, elevation], i) => ({ name, elevation, expressId: i + 1 })), elements };
     const r = buildFromIfc(x, { rooms: false, outlines: true, roof: false, wohnflaeche: false });
-    return Object.fromEntries(r.storeys.map((s) => [s.name, s.hoehe]));
+    return { hoehen: Object.fromEntries(r.storeys.map((s) => [s.name, s.hoehe])), teil: r.report.filter((z) => z.includes('teilweise ein anderes Geschoss')) };
   };
+  const hoehen = (geschosse: [string, number][], elements: IfcMeshPart[]) => einlesen(geschosse, elements).hoehen;
 
   it('Anbau daneben mit +0,30 m: das EG bleibt geschosshoch (nicht 0,30 m)', () => {
-    expect(hoehen([['EG', 0], ['Anbau', 0.3]], [wand(0, 0, 10, 0, 3), wand(1, 10, 16, 0.3, 3.3)])).toEqual({ EG: 3, Anbau: 3 });
+    expect(
+      hoehen(
+        [
+          ['EG', 0],
+          ['Anbau', 0.3],
+        ],
+        [wand(0, 0, 10, 0, 3), wand(1, 10, 16, 0.3, 3.3)],
+      ),
+    ).toEqual({ EG: 3, Anbau: 3 });
   });
 
   it('Garage daneben auf −0,15 m; das OG liegt nur über dem Haus', () => {
-    expect(hoehen([['Garage', -0.15], ['EG', 0], ['OG', 2.9]], [wand(0, 10, 16, -0.15, 2.6), wand(1, 0, 10, 0, 2.7), wand(2, 0, 10, 2.9, 5.4)])).toEqual({ Garage: 2.75, EG: 2.9, OG: 2.5 });
+    expect(
+      hoehen(
+        [
+          ['Garage', -0.15],
+          ['EG', 0],
+          ['OG', 2.9],
+        ],
+        [wand(0, 10, 16, -0.15, 2.6), wand(1, 0, 10, 0, 2.7), wand(2, 0, 10, 2.9, 5.4)],
+      ),
+    ).toEqual({ Garage: 2.75, EG: 2.9, OG: 2.5 });
   });
 
   it('Das OG ragt nur etwas über die Garage: es ist kein Geschoss über der Garage', () => {
     // Überdeckung 1 m von 6 m Garagenbreite: vorher Garagenhöhe 3,05 m (Abstand zum OG) statt Wandhöhe
-    expect(hoehen([['Garage', -0.15], ['EG', 0], ['OG', 2.9]], [wand(0, 10, 16, -0.15, 2.6), wand(1, 0, 10, 0, 2.7), wand(2, 0, 11, 2.9, 5.4)])).toEqual({ Garage: 2.75, EG: 2.9, OG: 2.5 });
+    expect(
+      hoehen(
+        [
+          ['Garage', -0.15],
+          ['EG', 0],
+          ['OG', 2.9],
+        ],
+        [wand(0, 10, 16, -0.15, 2.6), wand(1, 0, 10, 0, 2.7), wand(2, 0, 11, 2.9, 5.4)],
+      ),
+    ).toEqual({ Garage: 2.75, EG: 2.9, OG: 2.5 });
   });
 
   it('Gegenprobe: niedriger Kriechkeller unter dem EG endet am EG, Dachspitze ohne Wände über dem DG zählt', () => {
-    expect(hoehen([['Kriechkeller', -1.2], ['EG', 0], ['Dachspitze', 2.8]], [wand(0, 0, 10, -1.2, -0.2), wand(1, 0, 10, 0, 4)])).toMatchObject({ Kriechkeller: 1.2, EG: 2.8 });
+    expect(
+      hoehen(
+        [
+          ['Kriechkeller', -1.2],
+          ['EG', 0],
+          ['Dachspitze', 2.8],
+        ],
+        [wand(0, 0, 10, -1.2, -0.2), wand(1, 0, 10, 0, 4)],
+      ),
+    ).toMatchObject({ Kriechkeller: 1.2, EG: 2.8 });
+  });
+
+  it('Galerie über einem Teil des EG: Höhe aus den Wänden, mit Zeile im Bericht', () => {
+    const r = einlesen(
+      [
+        ['EG', 0],
+        ['Galerie', 2.5],
+      ],
+      [wand(0, 0, 10, 0, 5), wand(1, 0, 2, 2.5, 5)],
+    );
+    expect(r.hoehen.EG).toBe(5);
+    expect(r.teil).toHaveLength(1);
+    expect(r.teil[0]).toMatch(/^EG: .*Galerie über 20 %.*Geschosshöhe 5,00 m.*prüfen/);
+  });
+
+  it('Podest auf +1,20 m unter dem OG: Höhe bis zum OG, mit Zeile im Bericht', () => {
+    const r = einlesen(
+      [
+        ['EG', 0],
+        ['Podest', 1.2],
+        ['OG', 3],
+      ],
+      [wand(0, 0, 10, 0, 2.7), wand(1, 0, 2, 1.2, 2.7), wand(2, 0, 10, 3, 5.7)],
+    );
+    expect(r.hoehen.EG).toBe(3);
+    expect(r.teil).toHaveLength(1);
+    expect(r.teil[0]).toContain('Podest über 20 %');
+  });
+
+  it('Gegenprobe: normales OG und Kriechkeller ohne Berichtszeile; kleines Haus auf großer Tiefgarage und OG in zwei Hälften bis zum Fußboden', () => {
+    const og = einlesen(
+      [
+        ['Kriechkeller', -1.2],
+        ['EG', 0],
+        ['OG', 3],
+      ],
+      [wand(0, 0, 10, -1.2, -0.2), wand(1, 0, 10, 0, 2.7), wand(2, 0, 10, 3, 5.7)],
+    );
+    expect(og.hoehen).toMatchObject({ Kriechkeller: 1.2, EG: 3 });
+    expect(og.teil).toEqual([]);
+    expect(
+      hoehen(
+        [
+          ['TG', -3],
+          ['EG', 0],
+        ],
+        [wand(0, 0, 30, -3, -0.3), wand(1, 0, 10, 0, 2.7)],
+      ).TG,
+    ).toBe(3);
+    expect(
+      hoehen(
+        [
+          ['EG', 0],
+          ['OG links', 3],
+          ['OG rechts', 3.01],
+        ],
+        [wand(0, 0, 20, 0, 2.7), wand(1, 0, 9, 3, 5.7), wand(2, 11, 20, 3.01, 5.7)],
+      ).EG,
+    ).toBe(3);
+  });
+
+  it('leere Zwischenebene ohne Grundriss (z. B. Podesthöhe) zählt nicht, wenn die Wände bis zum OG reichen', () => {
+    expect(
+      hoehen(
+        [
+          ['EG', 0],
+          ['Zwischenebene', 2],
+          ['OG', 3],
+        ],
+        [wand(0, 0, 10, 0, 2.7), wand(1, 0, 10, 3, 5.7)].map((e, i) => ({ ...e, storey: i * 2 })),
+      ).EG,
+    ).toBe(3);
   });
 });

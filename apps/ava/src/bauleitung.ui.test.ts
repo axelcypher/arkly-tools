@@ -62,7 +62,7 @@ describe('Bautagebuch', () => {
     await warten(() => useAva.getState().projekt!.ava.bautagebuch.length === 1);
     // neuer Bericht: Fokus steht in „Ausgeführte Leistungen“, Liste per Tastatur erreichbar
     expect(document.activeElement?.getAttribute('aria-label') ?? (document.activeElement as HTMLElement).closest('label')?.textContent).toContain('Ausgeführte Leistungen');
-    expect(host.querySelector('[role="listbox"] [role="option"][aria-selected="true"]')?.getAttribute('tabindex')).toBe('0');
+    expect(host.querySelector('.list .list-btn[aria-current="true"]')?.textContent).toContain('Nr. 1');
     waehlen(host.querySelector<HTMLSelectElement>('select[aria-label="Firma hinzufügen"]')!, '-');
     await warten(() => useAva.getState().projekt!.ava.bautagebuch[0].firmen.length === 1);
     const taetigkeit = host.querySelector<HTMLInputElement>('input[aria-label^="Tätigkeit"]')!;
@@ -160,7 +160,7 @@ describe('Rückmeldungen und leere Listen', () => {
   it('leere Liste als Leerzustand, nicht als Listeneintrag', async () => {
     const host = await zeigen(Protokolle);
     expect(host.querySelector('.leerzustand')?.textContent).toContain('Noch keine Protokolle');
-    expect(host.querySelector('[role="listbox"]')?.children).toHaveLength(0);
+    expect(host.querySelector('ul.list')?.children).toHaveLength(0);
   });
 
   it('Notiz ohne Text: „Hinzufügen“ gesperrt mit Grund', async () => {

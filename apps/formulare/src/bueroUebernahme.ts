@@ -253,7 +253,7 @@ export function bueroUebernahmenAnmelden(): void {
       titel: `PERMIO: ${s.titel}`,
       bereich: BEREICH,
       feld: [s.feld],
-      alt,
+      alt: async () => (await wennNichtGeleert(s.feld, [s.feld])()) as Objekt[] | undefined,
       ergaenzen: (_, gemeinsam) => (Array.isArray(gemeinsam) ? [...gemeinsam, ...eigene().filter((e) => !finde(gemeinsam, s.schluessel, s.schluessel(e)))] : null),
     });
     for (const e of eigene()) {
