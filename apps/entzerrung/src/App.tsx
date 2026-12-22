@@ -17,7 +17,7 @@ import { Symbol } from '@core/ui/Symbol';
 import { TitleBar } from '@core/ui/TitleBar';
 import { useProjektApp } from '@core/ui/useProjektApp';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
-import { naechsterSchritt, naechsteWiederholung } from '@core/verlauf';
+import { naechsteWiederholung } from '@core/verlauf';
 import { abbrechen, abschliessen, ansichtUmschalten, auswahlLoeschen, einpassen, letztenPunktEntfernen } from './aktionen';
 import { Arbeitsflaeche } from './components/Arbeitsflaeche';
 import { Eigenschaften, WerkzeugKnopf } from './components/Eigenschaften';
@@ -26,8 +26,9 @@ import { FotoWahl } from './components/FotoWahl';
 import type { Format } from './export/export';
 import { entzerrung } from './geo/ebene';
 import { ablegen, fotoImProjektOeffnen, fotosHinzufuegen, neu, oeffnen, speichern, zwischenspeicherStarten, zwischenstandVerwerfen } from './projekt';
-import { aktuell, useEntz } from './store';
+import { aktuell, rueckgaengigName, useEntz } from './store';
 import { kuerzelErlaubt } from './tastatur';
+import { werkzeugPerTaste } from './werkzeuge';
 
 const rueckgaengig = () => useEntz.getState().rueckgaengig();
 const wiederholen = () => useEntz.getState().wiederholen();
@@ -39,7 +40,7 @@ export function App() {
   const dirty = useEntz((s) => s.dirty);
   const dateiname = useEntz((s) => s.dateiname);
   const ansicht = useEntz((s) => s.ansicht);
-  const zurueckName = useEntz(naechsterSchritt);
+  const zurueckName = useEntz(rueckgaengigName);
   const vorName = useEntz(naechsteWiederholung);
   const wiederhergestellt = useEntz((s) => s.wiederhergestellt);
   const mitBasis = useEntz((s) => !!s.basis?.fotos.length);
@@ -89,6 +90,7 @@ export function App() {
       if (e.key === 'Escape') abbrechen();
       else if (k === 'f') einpassen();
       else if (k === 'e') ansichtUmschalten();
+      else if (!e.repeat && !e.shiftKey && k.length === 1 && werkzeugPerTaste(k)) return;
       if (!kuerzelErlaubt(e)) return;
       if (e.key === 'Enter') abschliessen();
       else if (e.key === 'Backspace') {
@@ -179,7 +181,7 @@ export function App() {
               </div>
             ),
           },
-          ...(foto ? [{ id: 'auswahl', gruppe: true, inhalt: <WerkzeugKnopf w="auswahl" title="Auswählen, Punkte ziehen, Ansicht verschieben (Esc); Werkzeuge stehen rechts" /> }] : []),
+          ...(foto ? [{ id: 'auswahl', gruppe: true, inhalt: <WerkzeugKnopf w="auswahl" leiste title="Auswählen, Punkte ziehen, Ansicht verschieben; Werkzeuge stehen rechts" /> }] : []),
           // in schmalen Fenstern wandert „Ansicht“ ins Menü „Mehr“
           { id: 'ansicht', rang: 1, inhalt: <MenueKnopf punkte={ansichtPunkte}>Ansicht</MenueKnopf>, menue: { text: 'Ansicht', unter: ansichtPunkte() } },
           { abstand: true },

@@ -5,6 +5,7 @@ import { entzerrung } from '../geo/ebene';
 import type { Foto } from '../model';
 import { fotosHinzufuegen } from '../projekt';
 import { bestaetigen } from '@core/ui/Rueckfrage';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Symbol } from '@core/ui/Symbol';
 import { FlaechenSpalte, Karte } from '@core/ui/Karte';
 import { BenannteListe } from './BenannteListe';
@@ -72,9 +73,7 @@ function FotoEintrag({ foto, aktiv }: { foto: Foto; aktiv: boolean }) {
           <span className="kuerzen muted small-text">{anzahl(foto.ebenen.length, 'Ebene', 'Ebenen')}</span>
         </span>
       </button>
-      <button className="icon small danger ef-entfernen" title={`Foto „${foto.name}“ entfernen (Entf)`} aria-label={`Foto ${foto.name} entfernen`} onClick={() => void loeschen()}>
-        <Symbol name="muell" />
-      </button>
+      <EntfernenKnopf was={`Foto „${foto.name}“`} aktion={() => void loeschen()} />
     </li>
   );
 }

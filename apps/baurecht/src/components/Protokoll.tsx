@@ -11,7 +11,7 @@ import { DruckKopf } from '@core/ui/DruckKopf';
 import { FOKUSSIERBAR } from '@core/ui/dialoge';
 import { benutzer } from '../benutzer';
 import type { Pruefstand } from '../pruefung';
-import { aktuelleLage, anUngespeichertem, OHNE_LAGEBEZUG, verwendeteFassungen } from '../pruefung';
+import { aktuelleLage, anUngespeichertem, gleicheFassungen, OHNE_LAGEBEZUG, verwendeteFassungen } from '../pruefung';
 import { istGeaendert, offeneBestaetigungen, offeneFestlegungen, PLANUNGSRECHT, useBaurecht } from '../store';
 import { AMPEL_TEXT, aufzaehlen, datum, nb, uhrzeit } from './Ampel';
 import { rueckfrageOffen } from './Angaben';
@@ -280,15 +280,14 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
   // derselbe Stand ist schon abgeschlossen (gleiche Ampeln, Regelpaket, Stichtag): keine zweite, gleiche Ablage
   const zuletzt = protokolle[protokolle.length - 1];
   // … und dieselben Fassungen (eine neue Fassung bei gleichen Ampeln ist ein neuer Stand)
-  const fassungenJetzt = verwendeteFassungen(a);
-  const gleicheFassungen = !!zuletzt && Object.keys(fassungenJetzt).length === Object.keys(zuletzt.fassungen).length && Object.entries(fassungenJetzt).every(([k, v]) => zuletzt.fassungen[k] === v);
+  const fassungenGleich = !!zuletzt && gleicheFassungen(verwendeteFassungen(a), zuletzt.fassungen);
   // … und dieselben Angaben, Merkmale und Festlegungen, auch wenn sie keine Ampel ändern (ältere Protokolle ohne Prüfsumme
   // lassen sich nicht vergleichen – dann ist ein erneutes Abschließen möglich)
   const inhalt = inhaltKennung(a.fakten, merkmale, Object.fromEntries(vonHand.map((p) => [p.id, p.festlegung!])));
   const schonAbgeschlossen =
     !!zuletzt &&
     zuletzt.inhalt === inhalt &&
-    gleicheFassungen &&
+    fassungenGleich &&
     zuletzt.paket === paket.version &&
     zuletzt.einreichung === pruefstand.einreichung &&
     a.paragrafen.every((p) => zuletzt.ampeln[p.id] === p.ampel) &&

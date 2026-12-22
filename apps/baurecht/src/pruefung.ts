@@ -342,7 +342,7 @@ export async function texteLaden(module: Modul[], stichtag: string, o: { aktuali
         if (r.ablageFehler) log.warn('Gesetzestext nicht abgelegt – gilt nur in dieser Sitzung', { norm: n.key, fehler: r.ablageFehler });
         if (nr !== lauf) return;
         if (r.ablageFehler) useBaurecht.setState({ ablageFehler: { anzahl: ++nichtAbgelegt, grund: useBaurecht.getState().ablageFehler?.grund ?? r.ablageFehler } });
-        eingetroffen(n.key, { fassung: r.fassung, ...(r.vorige ? { vorige: r.vorige } : {}), ...(r.fehler ? { fehler: r.fehler } : {}), ...(r.kuenftige ? { kuenftige: r.kuenftige } : {}), ...(r.geprueft ? { geprueft: r.geprueft } : {}), ...(r.ueberholtAb ? { ueberholtAb: r.ueberholtAb } : {}), stichtag });
+        eingetroffen(n.key, { fassung: r.fassung, ...(r.vorige ? { vorige: r.vorige } : {}), ...(r.fehler ? { fehler: r.fehler } : {}), ...(r.kuenftige ? { kuenftige: r.kuenftige } : {}), ...(r.geprueft ? { geprueft: r.geprueft } : {}), ...(r.ueberholtAb ? { ueberholtAb: r.ueberholtAb } : {}), ...(r.geaendertInDatei ? { geaendertInDatei: r.geaendertInDatei } : {}), stichtag });
       } catch (e) {
         log.warn('Text nicht geholt', { norm: n.key, fehler: String(e) });
         eingetroffen(n.key, { fassung: null, fehler: e instanceof Error ? e.message : String(e) });
@@ -358,7 +358,21 @@ export async function texteLaden(module: Modul[], stichtag: string, o: { aktuali
   if (nr === lauf && isTauri()) useBaurecht.getState().rechtsstandGeprueftSetzen(new Date().toISOString());
 }
 
-/** Fassungen (Gültig ab; bei Quellen ohne Datum der Tag des Abrufs, so benannt) aller Normen – für das Protokoll */
+const DATEISTAND = 'Stand der Datei ';
+
+/** Fassungen (Gültig ab; bei Quellen ohne „gültig ab“ der Tag des Abrufs bzw. der Datei, so benannt) aller Normen – für das Protokoll */
 export function verwendeteFassungen(a: Auswertung): Record<string, string> {
-  return Object.fromEntries(a.normen.filter((n) => n.fassung).map((n) => [n.id, n.fassung!.datumUnbekannt ? `Datum unbekannt, abgerufen ${n.fassung!.gueltigAb}` : n.fassung!.gueltigAb]));
+  return Object.fromEntries(
+    a.normen.flatMap((n) => {
+      if (!n.fassung) return [];
+      const { gueltigAb, datumUnbekannt, dateistand } = n.fassung;
+      return [[n.id, datumUnbekannt ? `Datum unbekannt, abgerufen ${gueltigAb}` : dateistand ? `${DATEISTAND}${gueltigAb}` : gueltigAb]];
+    }),
+  );
+}
+
+/** dieselben Fassungen? Ältere Protokolle nennen beim Stand der Datei nur das Datum */
+export function gleicheFassungen(a: Record<string, string>, b: Record<string, string>): boolean {
+  const nur = (s: string | undefined) => (s?.startsWith(DATEISTAND) ? s.slice(DATEISTAND.length) : s);
+  return Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => nur(v) === nur(b[k]));
 }

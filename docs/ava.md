@@ -74,7 +74,7 @@ Gewerk – in Ordnern, Blattnamen und der Rechnungsliste. Auftrags- und Mailordn
   Kostenschätzung (nur für vergebene Gewerke – ein Gewerk ohne Auftrag erscheint nicht als Einsparung),
   **Zahlungsfreigaben** (Summe der geprüften Freigaben, nach Einbehalt, Umlagen und Skonto), offen (rot, wenn mehr
   freigegeben als beauftragt) und ein Balken „freigegeben“; Kennzahlen oben („noch auszuzahlen“), darunter die
-  **Hinweise** (siehe Abrechnung). Ein Klick auf die Zeile (oder Enter) führt zu den Rechnungen des Gewerks, der
+  **Hinweise** (siehe Abrechnung). Ein Klick auf die Zeile (oder Enter bzw. Leertaste) führt zu den Rechnungen des Gewerks, der
   Knopf mit der Kennung öffnet das Gewerk. „Kostenkontrolle öffnen“ im Kopf öffnet die Excel-Datei mit dem
   Standardprogramm.
 - **Kosten nach DIN 276** (`abrechnung/kostengruppen.ts`, `components/Kostengruppen.tsx`): Kostenverfolgung über
@@ -133,6 +133,8 @@ Nachträge (Nummer, Bezeichnung, Datum, Status, Betrag) einer .aslv stehen in de
 und kommen beim Öffnen wieder ins LV; ihre Positionen stehen in der LV-Datei. Angaben zur Vergabe und Nachträge einer
 umbenannten oder verschobenen LV-Datei meldet FABRIO wie beim Aufmaß und bietet „Diesem LV zuordnen“ an
 (`lv/verwaist.ts`). Beim Speichern einer .aslv bleibt der Dateiwert jeder Angabe stehen, die sich nicht geändert hat.
+Die Projektdatei wird vor der LV-Datei geschrieben; bis die LV-Datei steht, trägt der Eintrag den Vermerk `schwebend`
+mit dem Stand davor. Scheitert das Schreiben der LV-Datei, gilt beim nächsten Öffnen der Stand, der zu ihr passt.
 
 **Zwischenspeicher nach Absturz:** Hat ein LV ungespeicherte Änderungen, sichert FABRIO drei Sekunden nach der
 letzten Änderung den Stand im Speicher des Programms auf diesem Rechner (IndexedDB, je LV-Datei ein Eintrag; nicht in
@@ -482,7 +484,7 @@ Deckblatt scannen, im Auftragsordner ablegen, an den Zahler weiterleiten – in 
    gespeichert, wird nichts geschrieben. Lässt sich nach dem Eintrag in die Mappe nur die Projektdatei nicht
    speichern, meldet die App das als Teilerfolg mit der vergebenen Nummer und bietet „Projektdatei erneut
    speichern“ an – nicht neu erfassen, sonst stünde die Rechnung doppelt in der Mappe.
-2. **Rechnungseingang:** links die Scans aus dem Scanordner (neueste zuerst, alle 10 s neu gelesen), in der Mitte
+2. **Rechnungseingang:** links die Scans aus dem Scanordner („Pfade und Benennung“; neueste zuerst, alle 10 s neu gelesen), in der Mitte
    die Vorschau, rechts die erfassten Rechnungen ohne Scan (Listen mit ↑/↓ und Enter bedienbar). Die Rechnung wird
    ausdrücklich gewählt – nur bei genau einer offenen ist sie vorbelegt. **„Zuordnen und ablegen …“** benennt den Scan
    nach dem Muster (unzulässige Zeichen wie `/ : ?` fallen weg) und verschiebt ihn in den Auftragsordner des Gewerks
@@ -611,9 +613,9 @@ Bauaufsicht).
   Beteiligte der Stammdaten, Auftragnehmer); wer die Rechnungen zahlt (Vorgabe für alle Gewerke).
 - **Mailverlauf:** alle Mails (`.eml`, `.msg`) aus den Korrespondenzordnern der Gewerke und den Mailordnern des
   Projekts, nach Datum, mit Gewerk, Suche in Betreff, Absender und Text (Esc leert), Vorschau mit Anhängen;
-  Pfeiltasten wählen, Enter oder Doppelklick öffnet im Mailprogramm.
+  Pfeiltasten wählen, Enter, Leertaste oder Doppelklick öffnet im Mailprogramm.
 - **Bedienung:** Listen (Tagesberichte, Protokolle) mit ↑/↓ wählbar; neue Einträge bekommen den Fokus; alle
-  Eingaben in Tabellen sind für Screenreader beschriftet. Änderungen werden auf dem frischen Stand der
+  Eingaben in Tabellen sind für Screenreader beschriftet. „PDF im Projekt ablegen“ meldet sich als Hinweis mit Pfad und „PDF öffnen“. Änderungen werden auf dem frischen Stand der
   Projektdatei gespeichert – zwei schnelle Eingaben hintereinander überschreiben sich nicht, und Nummern neuer
   Berichte und Protokolle werden erst beim Schreiben vergeben.
 
@@ -624,13 +626,14 @@ Seite **FABRIO** im zentralen Einstellungsdialog („Datei → Einstellungen …
 ausprobieren, Rechnungsarten, Nummer und Deckblatt), Prüfung (Vorgaben für Umlage, Einbehalt der Abschläge,
 Sicherheit für Mängelansprüche bei Schlussrechnungen, Nachlass, Skonto; die Umsatzsteuer steht auf „Allgemein“ und gilt nur beim Anlegen – erfasste
 Rechnungen behalten ihren Satz), Deckblatt der Rechnungsprüfung (Verweis auf Büro, Logo und Briefbogen in „Allgemein“, Unterschrift ohne
-Bearbeiter im Projekt, Schlusstext), Scanordner (Pfad, Endungen), Mailvorlagen,
+Bearbeiter im Projekt, Schlusstext), Scans (Dateiendungen; der Scanordner als Verweis auf „Pfade und Benennung“), Mailvorlagen,
 Leistungsverzeichnisse (Format neuer LV-Dateien; der Dateiname als Verweis), LV als PDF (Stil, Logo in der
 Kopfzeile, Fußzeile links, Felder für den Bieter, Erklärung des Bieters; ein fehlendes oder unbrauchbares Logo meldet
 der Dialog, das PDF entsteht dann ohne) und Vorgabe („Alles auf die Vorgabe …“ nach Rückfrage). Gespeichert wie bisher im
 gemeinsamen Konfigurationsordner (`ava.json`), also für das ganze Büro – erst mit „Übernehmen“; Esc, „Abbrechen“
 fragen bei Änderungen nach, im Notbetrieb ist die Seite gesperrt. Hat ein anderer Rechner die Einstellungen
-inzwischen gespeichert, überschreibt FABRIO sie nicht, sondern meldet es im Dialog und lädt den neuen Stand. Wechselt
+inzwischen gespeichert, führt FABRIO beide Änderungen zusammen; nur wenn beide dieselbe Angabe betreffen, überschreibt es
+nichts, sondern meldet es im Dialog und zeigt dort den neuen Stand. Wechselt
 der Speicherort, verwirft die Seite ihren Entwurf und sagt es.
 
 ## Dateiformate
@@ -660,12 +663,13 @@ Start-Tag bleibt, wie er war) und nur geändert, was im Modell anders ist. Texte
 ändert – dann RTF im Stil des Originals mit dessen Kopf (Schriften, Farben); Zahlen nur, wenn sich der Wert ändert,
 nicht die Schreibweise; **Summen** (Positionen, Abschnitte, Bieter) nur, wo sich Preise, Mengen oder Nachlass
 geändert haben. Neue Elemente bekommen den Aufbau des Originals, eine neue ID, Anlage-/Änderungsdatum und eine
-Kennung wie „APNSBVTNVFOUTUCD“; geänderte Elemente ein neues ChangeDate. Komprimiert wird mit zlib (fflate).
+Kennung wie „APNSBVTNVFOUTUCD“ (steht eine ID mehrfach in der Datei, ordnet FABRIO nach der Reihenfolge ihres Vorkommens zu); geänderte Elemente ein neues ChangeDate. Komprimiert wird mit zlib (fflate).
 Gesamtbeträge werden wie in der App gerechnet (kaufmännisch auf Cent, Brutto = Netto + USt je auf Cent).
 
 **Was eine LV-Datei nicht aufnimmt** (`ASLV_NICHT_GESPEICHERT` in `format/aslv.ts`): Auftragsdatum und -bemerkung, Status „ausgeschlossen“, Angebotsdatum, Anschrift, Skonto, Bemerkung und
 Kontakt der Bieter, geänderte Preisanteile, Grund-, Wahl- und Zulagepositionen. Für diese Angaben ist im Format kein
-bekanntes Feld vorhanden; beim Speichern als `.aslv` gehen sie verloren (`aslvVerluste` meldet, welche geändert
+bekanntes Feld vorhanden. Bilder, Objekte, Tabellen, Hoch-/Tiefstellung und Durchstreichung eines Langtexts bleiben, solange der
+Text unverändert ist; wird er geändert, entfallen sie – vor dem Speichern gewarnt. Beim Speichern als `.aslv` gehen sie verloren (`aslvVerluste` meldet, welche geändert
 sind). Die Oberfläche sperrt bzw. kennzeichnet sie bei LV-Dateien; voll speicherbar sind sie im eigenen Format.
 Nachträge (Titel, Status, Datum, Betrag) speichert FABRIO bei einer LV-Datei in der Projektdatei (`ava.nachtraege`).
 

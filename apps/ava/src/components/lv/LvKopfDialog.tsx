@@ -46,114 +46,121 @@ export function LvKopfDialog({ onClose }: { onClose: () => void }) {
   };
   return (
     <Modal kopf titel="LV-Eigenschaften" onClose={() => void abbrechen()} breit klickDaneben={false}>
-      <div className="feldraster">
-        <Field label="Bezeichnung" breite="breit">
-          <TextField value={k.bezeichnung} onChange={(bezeichnung) => p({ bezeichnung })} />
-        </Field>
-        <Field label="LV-Nummer">
-          <TextField value={k.nummer ?? ''} onChange={(nummer) => p({ nummer: nummer || undefined })} />
-        </Field>
-        <Field label="Datum des LV">
-          <DatumField value={k.datum} onChange={(datum) => p({ datum })} />
-        </Field>
-        <Field label="Vergabeart">
-          <TextField value={k.vergabeart ?? ''} onChange={(vergabeart) => p({ vergabeart: vergabeart || undefined })} list="ava-vergabearten" />
-          <datalist id="ava-vergabearten">
-            {VERGABEARTEN.map((v) => (
-              <option key={v} value={v} />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          uebernehmen();
+        }}
+      >
+        <div className="feldraster">
+          <Field label="Bezeichnung" breite="breit">
+            <TextField value={k.bezeichnung} onChange={(bezeichnung) => p({ bezeichnung })} />
+          </Field>
+          <Field label="LV-Nummer">
+            <TextField value={k.nummer ?? ''} onChange={(nummer) => p({ nummer: nummer || undefined })} />
+          </Field>
+          <Field label="Datum des LV">
+            <DatumField value={k.datum} onChange={(datum) => p({ datum })} />
+          </Field>
+          <Field label="Vergabeart">
+            <TextField value={k.vergabeart ?? ''} onChange={(vergabeart) => p({ vergabeart: vergabeart || undefined })} list="ava-vergabearten" />
+            <datalist id="ava-vergabearten">
+              {VERGABEARTEN.map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="Angebotsabgabe (Datum)">
+            <DatumField value={k.eroeffnung?.slice(0, 10)} onChange={(d) => p({ eroeffnung: d ? `${d}${k.eroeffnung?.slice(10) ?? ''}` : undefined })} />
+          </Field>
+          <Field label="Uhrzeit">
+            <input type="time" value={k.eroeffnung?.slice(11, 16) ?? ''} onChange={(e) => p({ eroeffnung: k.eroeffnung ? `${k.eroeffnung.slice(0, 10)}${e.target.value ? `T${e.target.value}` : ''}` : undefined })} disabled={!k.eroeffnung} title={k.eroeffnung ? undefined : 'Erst das Datum der Angebotsabgabe eintragen'} />
+          </Field>
+          <Field label="Bindefrist bis">
+            <DatumField value={k.bindefrist} onChange={(bindefrist) => p({ bindefrist })} />
+          </Field>
+          <Field label="Ausführung von">
+            <DatumField value={k.ausfuehrungVon} onChange={(ausfuehrungVon) => p({ ausfuehrungVon })} />
+          </Field>
+          <Field label="Ausführung bis">
+            <DatumField value={k.ausfuehrungBis} onChange={(ausfuehrungBis) => p({ ausfuehrungBis })} />
+          </Field>
+          <Field label="Projekt (Name)" breite="breit">
+            <TextField value={k.projektName ?? ''} onChange={(projektName) => p({ projektName: projektName || undefined })} />
+          </Field>
+          <Field label="Projektbezeichnung" breite="breit">
+            <TextField mehrzeilig value={k.projekt ?? ''} onChange={(projekt) => p({ projekt: projekt || undefined })} />
+          </Field>
+          <Field label="Auftraggeber">
+            <TextField mehrzeilig value={k.auftraggeber ?? ''} onChange={(auftraggeber) => p({ auftraggeber: auftraggeber || undefined })} />
+          </Field>
+          <Field label="Aufgestellt von">
+            <TextField mehrzeilig value={k.ersteller ?? ''} onChange={(ersteller) => p({ ersteller: ersteller || undefined })} />
+          </Field>
+          <Field label="Ort der Angebotsabgabe" breite="breit">
+            <TextField mehrzeilig zeilen={2} value={k.abgabeort ?? ''} onChange={(abgabeort) => p({ abgabeort: abgabeort || undefined })} />
+          </Field>
+          <Field label="Umsatzsteuer %">
+            <NumberField digits="frei" value={k.mwst}  onChange={(n) => p({ mwst: n ?? 19 })} />
+          </Field>
+          <Field label="Währung">
+            <TextField value={k.waehrung} onChange={(waehrung) => p({ waehrung: waehrung || 'EUR' })} />
+          </Field>
+          <Field label="Preisanteile" hint={offen.format === 'aslv' ? 'wird in LV-Dateien (.aslv) nicht gespeichert – im eigenen Format (.oalv) möglich' : 'durch Komma getrennt'} breite="breit">
+            {offen.format === 'aslv' ? <input value={anteile} disabled /> : <TextField value={anteile} onChange={setAnteile} />}
+          </Field>
+        </div>
+        <h4>OZ-Maske</h4>
+        <table className="summary-table text felder ava-oz-maske">
+          <thead>
+            <tr>
+              <th>Ebene</th>
+              <th>Name</th>
+              <th className="num">Stellen</th>
+              <th className="num">Schritt</th>
+              <th>aktiv</th>
+            </tr>
+          </thead>
+          <tbody>
+            {m.ebenen.map((e, i) => (
+              <tr key={i}>
+                <td>{i + 1}</td>
+                <td>
+                  <input aria-label={`Name Ebene ${i + 1}`} value={e.name} onChange={(x) => setM({ ...m, ebenen: m.ebenen.map((y, j) => (j === i ? { ...y, name: x.target.value } : y)) })} />
+                </td>
+                <td className="num">
+                  <input aria-label={`Stellen Ebene ${i + 1}`} type="number" min={1} max={6} value={e.stellen} onChange={(x) => setM({ ...m, ebenen: m.ebenen.map((y, j) => (j === i ? { ...y, stellen: Number(x.target.value) || 1 } : y)) })} />
+                </td>
+                <td className="num">
+                  <input aria-label={`Schritt Ebene ${i + 1}`} type="number" min={1} max={100} value={e.schritt} onChange={(x) => setM({ ...m, ebenen: m.ebenen.map((y, j) => (j === i ? { ...y, schritt: Number(x.target.value) || 1 } : y)) })} />
+                </td>
+                <td>
+                  <input aria-label={`Ebene ${i + 1} aktiv`} type="checkbox" checked={e.aktiv} onChange={(x) => setM({ ...m, ebenen: m.ebenen.map((y, j) => (j === i ? { ...y, aktiv: x.target.checked } : y)) })} />
+                </td>
+              </tr>
             ))}
-          </datalist>
-        </Field>
-        <Field label="Angebotsabgabe (Datum)">
-          <DatumField value={k.eroeffnung?.slice(0, 10)} onChange={(d) => p({ eroeffnung: d ? `${d}${k.eroeffnung?.slice(10) ?? ''}` : undefined })} />
-        </Field>
-        <Field label="Uhrzeit">
-          <input type="time" value={k.eroeffnung?.slice(11, 16) ?? ''} onChange={(e) => p({ eroeffnung: k.eroeffnung ? `${k.eroeffnung.slice(0, 10)}${e.target.value ? `T${e.target.value}` : ''}` : undefined })} disabled={!k.eroeffnung} />
-        </Field>
-        <Field label="Bindefrist bis">
-          <DatumField value={k.bindefrist} onChange={(bindefrist) => p({ bindefrist })} />
-        </Field>
-        <Field label="Ausführung von">
-          <DatumField value={k.ausfuehrungVon} onChange={(ausfuehrungVon) => p({ ausfuehrungVon })} />
-        </Field>
-        <Field label="Ausführung bis">
-          <DatumField value={k.ausfuehrungBis} onChange={(ausfuehrungBis) => p({ ausfuehrungBis })} />
-        </Field>
-        <Field label="Projekt (Name)" breite="breit">
-          <TextField value={k.projektName ?? ''} onChange={(projektName) => p({ projektName: projektName || undefined })} />
-        </Field>
-        <Field label="Projektbezeichnung" breite="breit">
-          <TextField mehrzeilig value={k.projekt ?? ''} onChange={(projekt) => p({ projekt: projekt || undefined })} />
-        </Field>
-        <Field label="Auftraggeber">
-          <TextField mehrzeilig value={k.auftraggeber ?? ''} onChange={(auftraggeber) => p({ auftraggeber: auftraggeber || undefined })} />
-        </Field>
-        <Field label="Aufgestellt von">
-          <TextField mehrzeilig value={k.ersteller ?? ''} onChange={(ersteller) => p({ ersteller: ersteller || undefined })} />
-        </Field>
-        <Field label="Ort der Angebotsabgabe" breite="breit">
-          <TextField mehrzeilig zeilen={2} value={k.abgabeort ?? ''} onChange={(abgabeort) => p({ abgabeort: abgabeort || undefined })} />
-        </Field>
-        <Field label="Umsatzsteuer %">
-          <NumberField digits="frei" value={k.mwst}  onChange={(n) => p({ mwst: n ?? 19 })} />
-        </Field>
-        <Field label="Währung">
-          <TextField value={k.waehrung} onChange={(waehrung) => p({ waehrung: waehrung || 'EUR' })} />
-        </Field>
-        <Field label="Preisanteile" hint={offen.format === 'aslv' ? 'wird in LV-Dateien (.aslv) nicht gespeichert – im eigenen Format (.oalv) möglich' : 'durch Komma getrennt'} breite="breit">
-          {offen.format === 'aslv' ? <input value={anteile} disabled /> : <TextField value={anteile} onChange={setAnteile} />}
-        </Field>
-      </div>
-      <h3>OZ-Maske</h3>
-      <table className="summary-table text felder ava-oz-maske">
-        <thead>
-          <tr>
-            <th>Ebene</th>
-            <th>Name</th>
-            <th className="num">Stellen</th>
-            <th className="num">Schritt</th>
-            <th>aktiv</th>
-          </tr>
-        </thead>
-        <tbody>
-          {m.ebenen.map((e, i) => (
-            <tr key={i}>
-              <td>{i + 1}</td>
-              <td>
-                <input aria-label={`Name Ebene ${i + 1}`} value={e.name} onChange={(x) => setM({ ...m, ebenen: m.ebenen.map((y, j) => (j === i ? { ...y, name: x.target.value } : y)) })} />
+            <tr>
+              <td>Position</td>
+              <td />
+              <td className="num">
+                <input aria-label="Stellen der Positionen" type="number" min={1} max={6} value={m.position.stellen} onChange={(x) => setM({ ...m, position: { ...m.position, stellen: Number(x.target.value) || 4 } })} />
               </td>
               <td className="num">
-                <input aria-label={`Stellen Ebene ${i + 1}`} type="number" min={1} max={6} value={e.stellen} onChange={(x) => setM({ ...m, ebenen: m.ebenen.map((y, j) => (j === i ? { ...y, stellen: Number(x.target.value) || 1 } : y)) })} />
-              </td>
-              <td className="num">
-                <input aria-label={`Schritt Ebene ${i + 1}`} type="number" min={1} max={100} value={e.schritt} onChange={(x) => setM({ ...m, ebenen: m.ebenen.map((y, j) => (j === i ? { ...y, schritt: Number(x.target.value) || 1 } : y)) })} />
+                <input aria-label="Schritt der Positionen" type="number" min={1} max={100} value={m.position.schritt} onChange={(x) => setM({ ...m, position: { ...m.position, schritt: Number(x.target.value) || 10 } })} />
               </td>
               <td>
-                <input aria-label={`Ebene ${i + 1} aktiv`} type="checkbox" checked={e.aktiv} onChange={(x) => setM({ ...m, ebenen: m.ebenen.map((y, j) => (j === i ? { ...y, aktiv: x.target.checked } : y)) })} />
+                <Symbol name="haken" titel="immer aktiv" />
               </td>
             </tr>
-          ))}
-          <tr>
-            <td>Position</td>
-            <td />
-            <td className="num">
-              <input aria-label="Stellen der Positionen" type="number" min={1} max={6} value={m.position.stellen} onChange={(x) => setM({ ...m, position: { ...m.position, stellen: Number(x.target.value) || 4 } })} />
-            </td>
-            <td className="num">
-              <input aria-label="Schritt der Positionen" type="number" min={1} max={100} value={m.position.schritt} onChange={(x) => setM({ ...m, position: { ...m.position, schritt: Number(x.target.value) || 10 } })} />
-            </td>
-            <td>
-              <Symbol name="haken" titel="immer aktiv" />
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <div className="dialog-buttons">
-        <button onClick={() => void abbrechen()}>Abbrechen</button>
-        <button className="primary" onClick={uebernehmen}>
-          Übernehmen
-        </button>
-      </div>
+          </tbody>
+        </table>
+        <div className="dialog-buttons">
+          <button type="button" onClick={() => void abbrechen()}>Abbrechen</button>
+          <button type="submit" className="primary">
+            Übernehmen
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }

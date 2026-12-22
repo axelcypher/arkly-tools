@@ -22,7 +22,7 @@ export interface DirektExportProps {
   deaktiviert?: boolean;
   /** … mit diesem Grund, z. B. „Erst Positionen anlegen“ */
   hinweisDeaktiviert?: string;
-  /** kurzer Grund neben dem Menüpunkt in „Mehr“ – derselbe wie in „Datei → Exportieren“, z. B. „Kein Gebäude“ */
+  /** kurzer Grund neben dem Menüpunkt in „Mehr“ – derselbe wie in „Datei → Exportieren“, z. B. „Erst einen Raum zeichnen“ */
   hinweisKurz?: string;
 }
 
@@ -67,7 +67,7 @@ export function useDirektExport(p: DirektExportProps) {
 
 /** kurzer Grund neben dem Menüpunkt (der volle steht im Tooltip) */
 const kurzGrund = (grund?: string) =>
-  grund === GRUND_WEB ? 'nur Desktop-App' : grund === GRUND_UNGESPEICHERT ? 'Projekt erst speichern' : grund === GRUND_KEIN_PROJEKTORDNER ? 'kein Berechnungsordner' : grund;
+  grund === GRUND_WEB ? 'Nur in der Desktop-App' : grund === GRUND_UNGESPEICHERT ? 'Erst das Projekt speichern' : grund === GRUND_KEIN_PROJEKTORDNER ? 'Erst im Projektordner speichern' : grund;
 
 export function DirektExportKnopf({ laeuft, ausfuehren, zustand }: { laeuft: boolean; ausfuehren: () => void; zustand: { bereit: boolean; titel: string } }) {
   const text = laeuft ? 'Exportiere …' : 'Exportieren';
@@ -92,7 +92,7 @@ export function exportUntermenue(o: { dialogOeffnen: (start: ExportDialogStart) 
         symbol: 'formular',
         titel: pdfMoeglich() ? 'Die gefüllte Excel-Vorlage als PDF speichern (über Microsoft Excel bzw. LibreOffice)' : 'PDF aus der Excel-Vorlage gibt es nur in der Desktop-App',
         aktion: () => o.dialogOeffnen({ art: 'pdf' }),
-        ...(pdfMoeglich() ? {} : { deaktiviert: true, hinweis: 'nur Desktop-App' }),
+        ...(pdfMoeglich() ? {} : { deaktiviert: true, hinweis: 'Nur in der Desktop-App' }),
       },
       ...(o.csv ? [{ text: 'CSV …', symbol: 'export' as const, titel: 'Als CSV-Datei speichern (z. B. für andere Programme)', aktion: o.csv }] : []),
     ],

@@ -20,7 +20,8 @@ Die Ampel steht nie nur als Farbe da, immer auch als Wort.
 - **Datei:** Das Menü „Datei“ hat wie in allen Apps **Neu** (Strg+N, leeres Projekt – den Ort fragt das erste
   Speichern ab), **Öffnen …** (Strg+O), **Speichern unter …** (Strg+Umschalt+S, Desktop: das Projekt samt den Teilen
   der anderen Apps in eine neue Datei, die danach die offene ist; eine ersetzte fremde Datei kommt als Sicherungskopie
-  in den App-Ordner) und „Einstellungen …“; gedruckt wird über den Hauptknopf „Prüfprotokoll …“ (Strg+P). Auf dem Desktop speichert
+  in den App-Ordner; wählt man dort die geöffnete Datei selbst, wird wie beim Speichern zusammengeführt), **Drucken …**
+  (Strg+P, dasselbe wie der Hauptknopf „Prüfprotokoll …“) und „Einstellungen …“. Auf dem Desktop speichert
   **Speichern** eine geöffnete Datei an ihrem Ort, im Browser lädt es sie herunter. Eine ältere JSON-Projektdatei lässt
   sich öffnen und bekommt beim Speichern als .oap einen neuen Ort; das Original bleibt.
 - **Zwischenstand:** Ungespeicherte Merkmale, Angaben und Festlegungen werden laufend im Browser-Speicher der App gesichert
@@ -492,10 +493,15 @@ Enter den Hauptknopf aus; Pflichtfelder gibt es dort keine; der Titel steht im K
   seit **14 Tagen** nicht mehr an der Quelle bestätigt (oder nie), wird aus „entfällt“ ein „prüfen“.
 - **Fassungsdatum unbekannt:** Nennt die Quelle kein Datum (meist Ortsrecht als PDF), erfindet die App keines, sondern
   zeigt „Fassungsdatum unbekannt, abgerufen am …“. Liegt der Abruf nach dem Stichtag, wird aus „entfällt“ ein „prüfen“.
+- **Stand der Datei (gesetze-im-internet.de):** Die XML-Dateien des Bundes nennen nur, wann die Datei erzeugt wurde, nicht
+  seit wann ihr Text gilt. LEXIO zeigt dieses Datum deshalb als „Stand der Datei …“, nie als „gültig ab“ und nie als
+  neue Fassung. Liegt der Stichtag davor, gilt der Text mit dem Vorbehalt „Stand der Datei … – ob der Text zum Stichtag
+  galt, ist offen“ (aus „entfällt“ wird „prüfen“); nennt die Datei selbst eine letzte Änderung („Zuletzt geändert durch
+  … v. …“), steht sie dabei.
 - **Neu einlesen:** Ändert sich, wie die App eine Quelle einliest (`EINLESEN` in `recht/quellen.ts` erhöhen), oder die
   Adresse bzw. der mitgelieferte Text im Regelpaket, wird der Text ohne bedingte Abfrage neu geholt.
 - **Ablage nicht beschreibbar oder nicht lesbar:** Geholte Texte gelten in dieser Sitzung und werden beim nächsten
-  Abruf nachgetragen; ein nicht lesbares Verzeichnis wird nicht überschrieben. Der Fehler steht im Fehlerprotokoll.
+  Abruf nachgetragen; ein nicht lesbares oder beschädigtes Verzeichnis wird nicht überschrieben. Der Fehler steht im Fehlerprotokoll.
 - Die Texte werden zu viert parallel geholt und kommen **gebündelt** in die Ansicht: höchstens alle 250 ms ein
   Zwischenstand, am Ende der Rest – nicht je Text eine neue Auswertung (`TEXTE_BUENDELN_MS` in `pruefung.ts`).
 - **Stichtag:** Eine Fassung mit bekanntem Ende vor der Einreichung deckt den Stichtag nicht; gilt zum Stichtag laut
@@ -714,5 +720,5 @@ Entwurfsverfassenden (§ 54 BauO NRW).
 
 ## Zentrale Einstellungen
 
-Links in der Kopfleiste steht „Datei“ mit „Einstellungen …“ (Strg+,) für die Einstellungen aller Apps (Speicherort,
+Im Menü „Datei“ links in der Kopfleiste steht „Einstellungen …“ (Strg+,) für die Einstellungen aller Apps (Speicherort,
 Büro, Pfade und Benennung). Siehe [suite.md](suite.md#einstellungen-aller-apps).

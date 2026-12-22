@@ -6,9 +6,9 @@ import { RueckfrageHost } from '@core/ui/Rueckfrage';
 import { GewerkAnsicht } from './components/GewerkAnsicht';
 import { demoLaden } from './demo';
 import type { SpeicherDateien } from './dateien';
-import { aslvLesen, aslvNeu } from './format/aslv';
+import { aslvEntpacken, aslvLesen, aslvNeu } from './format/aslv';
 import { musterLv } from './__fixtures__/muster';
-import { nachtraegeVon } from './lv/vertrag';
+import { nachtraegeSchwebend, nachtraegeVon } from './lv/vertrag';
 import { gewerkOrdner, lvGeaendert, useAva } from './store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -60,6 +60,69 @@ describe('LV speichern', () => {
     await expect(st().lvSpeichern()).rejects.toThrow('Netzlaufwerk weg');
     fs.ersetzen = ersetzen;
     expect(await st().lvSpeichern()).toBe(true);
+  });
+});
+
+describe('Gesamtauftrag der .aslv nach gescheitertem Speichern', () => {
+  const nachtrag = { nr: 1, titel: 'Mehrmengen', status: 'beauftragt' as const, betrag: 1000 };
+  const schwebt = () => nachtraegeSchwebend(st().projekt!.ava.nachtraege, 'G8', st().lv!.datei.pfad);
+  /** Betrag des Gesamtauftrags (alle Nachträge) in der Datei */
+  const gesamt = async () => {
+    const xml = aslvEntpacken((await st().fs.lies(st().projekt!.ordner, st().lv!.datei.pfad))!.daten);
+    return Number(/Name="GB" Value="([^"]*)"/.exec(xml.slice(xml.lastIndexOf('OrderID="2147483647"')))![1]);
+  };
+  const beauftragt = async () => {
+    const fs = st().fs as SpeicherDateien;
+    fs.setze(st().projekt!.ordner, st().lv!.datei.pfad, aslvNeu({ ...musterLv(), auftrag: { bieterId: 10 } }));
+    await st().lvOeffnen('G8', st().lv!.datei);
+    return fs;
+  };
+
+  it('LV-Datei nicht geschrieben, neu geöffnet: das nächste Speichern holt den Nachtrag nach – und nur einmal', async () => {
+    const fs = await beauftragt();
+    expect(await gesamt()).toBe(12296.45);
+    st().lvAendern((l) => ({ ...l, nachtraege: [nachtrag] }));
+    const ersetzen = fs.ersetzen;
+    fs.ersetzen = async () => {
+      throw new Error('Netzlaufwerk weg');
+    };
+    await expect(st().lvSpeichern()).rejects.toThrow('Netzlaufwerk weg');
+    fs.ersetzen = ersetzen;
+    await st().lvOeffnen('G8', st().lv!.datei);
+    expect(st().lv!.lv.nachtraege).toHaveLength(1);
+    expect(await gesamt()).toBe(12296.45);
+    vergabeart('Freihändige Vergabe');
+    await st().lvSpeichern();
+    expect(await gesamt()).toBe(13296.45);
+    expect(schwebt()).toBe(false);
+    await st().lvOeffnen('G8', st().lv!.datei);
+    vergabeart('Direktauftrag');
+    await st().lvSpeichern();
+    expect(await gesamt()).toBe(13296.45);
+  });
+
+  it('LV-Datei geschrieben, nur der Vermerk blieb stehen: der Nachtrag zählt nicht doppelt', async () => {
+    await beauftragt();
+    st().lvAendern((l) => ({ ...l, nachtraege: [nachtrag] }));
+    const echt = st().avaAendern;
+    let aufrufe = 0;
+    useAva.setState({ avaAendern: (f) => (++aufrufe === 1 ? echt(f) : Promise.reject(new Error('Projektdatei gesperrt'))) });
+    expect(await st().lvSpeichern()).toBe(true);
+    useAva.setState({ avaAendern: echt });
+    expect(schwebt()).toBe(true);
+    await st().lvOeffnen('G8', st().lv!.datei);
+    vergabeart('Direktauftrag');
+    await st().lvSpeichern();
+    expect(await gesamt()).toBe(13296.45);
+    expect(schwebt()).toBe(false);
+  });
+
+  it('LV-Datei inzwischen anderswo geändert: die Nachträge in der Projektdatei bleiben unberührt', async () => {
+    const fs = await beauftragt();
+    st().lvAendern((l) => ({ ...l, nachtraege: [nachtrag] }));
+    fs.setze(st().projekt!.ordner, st().lv!.datei.pfad, aslvNeu({ ...musterLv(), auftrag: { bieterId: 10 }, kopf: { ...musterLv().kopf, bezeichnung: 'anderer Rechner' } }));
+    await expect(st().lvSpeichern()).rejects.toThrow('inzwischen geändert');
+    expect(nachtraegeVon(st().projekt!.ava.nachtraege, 'G8', st().lv!.datei.pfad)).toEqual([]);
   });
 });
 

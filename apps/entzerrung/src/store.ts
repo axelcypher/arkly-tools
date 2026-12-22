@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { DateiStand } from '@core/platform/projektordner';
-import { leererVerlauf, verlauf, weichtAb } from '@core/verlauf';
+import { leererVerlauf, naechsterSchritt, verlauf, weichtAb } from '@core/verlauf';
+import { gleich } from '@core/zusammenfuehren';
 import type { Schritt, VerlaufStand } from '@core/verlauf';
 import type { Pt } from './geo/mat';
 import { neueEbene, neuesFoto } from './model';
@@ -68,9 +69,10 @@ interface Zustand extends VerlaufStand<Dokument> {
   /** „Datei → Exportieren“: Exportdialog mit diesem Format öffnen (die Karte „Bild“ greift das auf) */
   exportWunsch: Format | null;
 
-  /** Dokument ändern; `aktion` benennt den Schritt für Rückgängig („Ecke gesetzt“); `schritt: false` für Zwischenschritte beim Ziehen (vorher `merken()`) */
+  /** Dokument ändern, ohne inhaltliche Änderung geschieht nichts; `aktion` benennt den Schritt für Rückgängig („Ecke gesetzt“); `schritt: false` für Zwischenschritte beim Ziehen (vorher `merken()`) */
   aendern: (f: (d: Dokument) => Dokument, o?: { aktion?: string; schritt?: boolean }) => void;
   merken: (aktion?: string) => void;
+  /** beim Zeichnen den letzten Punkt zurücknehmen, sonst den letzten fertigen Schritt */
   rueckgaengig: () => void;
   wiederholen: () => void;
   setze: (p: Partial<Pick<Zustand, 'ansicht' | 'werkzeug' | 'auswahl' | 'entwurf' | 'korrigiert' | 'projekt' | 'fokus' | 'exportWunsch'>>) => void;
@@ -108,11 +110,13 @@ export const useEntz = create<Zustand>((set, get) => ({
     set((s) => {
       const doc = f(s.doc);
       if (!schritt) return doc === s.doc ? {} : { doc, dirty: true };
+      // derselbe Wert noch einmal gewählt: weder ein Schritt noch „ungespeichert“
+      if (gleich(doc, s.doc)) return {};
       const r = v.aendern(s, s.doc, doc, { aktion });
       return r ? { ...r.verlauf, doc: r.wert, dirty: true } : {};
     }),
   merken: (aktion) => set((s) => v.festhalten(s, s.doc, aktion)),
-  rueckgaengig: () => set((s) => nachSchritt(s, v.rueckgaengig(s, s.doc))),
+  rueckgaengig: () => set((s) => (s.entwurf.length ? { entwurf: s.entwurf.slice(0, -1) } : nachSchritt(s, v.rueckgaengig(s, s.doc)))),
   wiederholen: () => set((s) => nachSchritt(s, v.wiederholen(s, s.doc))),
   setze: (p) => set(p),
   waehleFoto: (id) => {
@@ -149,11 +153,15 @@ function nachSchritt(s: Zustand, r: Schritt<Dokument> | null): Partial<Zustand> 
   return r ? { ...r.verlauf, doc: r.wert, dirty: weichtAb(r.wert, s.basis), ...gueltigeAuswahl(r.wert, s) } : {};
 }
 
-/** nach Rückgängig: Auswahl von Foto und Ebene gültig halten */
+/** Name des Schritts, den Rückgängig als Nächstes zurücknimmt: beim Zeichnen der letzte Punkt */
+export const rueckgaengigName = (s: Zustand): string | null => (s.entwurf.length ? 'letzter Punkt' : naechsterSchritt(s));
+
+/** nach Rückgängig bzw. Wiederholen: Auswahl von Foto und Ebene gültig halten; ein Entwurf bleibt, solange beide bleiben */
 function gueltigeAuswahl(doc: Dokument, s: Zustand): Partial<Zustand> {
   const foto = doc.fotos.find((f) => f.id === s.fotoId) ?? doc.fotos[0];
   const ebene = foto?.ebenen.find((e) => e.id === s.ebeneId) ?? foto?.ebenen[0];
-  return { fotoId: foto?.id ?? null, ebeneId: ebene?.id ?? null, auswahl: null, entwurf: [] };
+  const dieselbe = !!foto && !!ebene && foto.id === s.fotoId && ebene.id === s.ebeneId;
+  return { fotoId: foto?.id ?? null, ebeneId: ebene?.id ?? null, auswahl: null, ...(dieselbe ? {} : { entwurf: [] }) };
 }
 
 // ---------- Hilfen für unveränderliche Änderungen ----------

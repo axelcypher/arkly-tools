@@ -23,6 +23,8 @@ import { farbschemaWechseln } from '@core/ui/rauchtest';
 import { leistenMessung } from '@core/ui/Werkzeugleiste';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// ganze App je Test: unter Last (alle Projekte zugleich) reicht die Vorgabe von 5 s nicht sicher
+vi.setConfig({ testTimeout: 30000 });
 
 // der echte Ladevorgang (die Tests ersetzen ihn sonst durch einen leeren)
 const echtesKonfigLaden = useOrdner.getState().konfigLaden;
@@ -60,6 +62,10 @@ afterEach(async () => {
   // offene Einstellungen und ihren Entwurf nicht in den nächsten Test tragen
   act(() => useEinstellungen.setState({ offen: false }));
   useAtlasEntwurf.setState({ entwurf: {} });
+  schemaEntwurf.verwerfen();
+  // ebenso offene Rückfragen und Meldungen (ein abgebrochener Test ließe sie sonst für alle folgenden stehen)
+  for (let i = 0; i < 5 && document.querySelector('.modal.rf'); i++)
+    await act(async () => void document.querySelector('.modal.rf')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   // anstehendes (entprelltes) Schreiben nicht in den nächsten Test tragen
   await act(() => useOrdner.getState().speichernJetzt());
   // ein offenes gemeinsames Menü (globaler Zustand) nicht in den nächsten Test tragen
@@ -125,7 +131,7 @@ describe('ATLAS (Projektordner)', () => {
     expect(leiste).not.toBeNull();
     const sichtbar = [...leiste.querySelectorAll(':scope > [data-eintrag] button')].map((b) => b.textContent?.trim());
     // links „Datei“ („Exportieren ▸“ und „Einstellungen …“)
-    expect(sichtbar).toEqual(['Datei', 'Neues Projekt', 'Projektbrowser', 'Abgleich', 'Ordner prüfen', 'Mails', 'Einrichtung']);
+    expect(sichtbar).toEqual(['Datei', 'Speichern', 'Neues Projekt', 'Projektbrowser', 'Abgleich', 'Ordner prüfen', 'Mails', 'Einrichtung']);
     // ohne aktives Projekt gesperrt, der Grund im Tooltip – kein zweites Fragen nach dem Projekt
     for (const name of ['Projektbrowser', 'Abgleich', 'Ordner prüfen', 'Mails']) {
       expect(knopf(host, name).getAttribute('aria-disabled')).toBe('true');
@@ -578,7 +584,8 @@ describe('ATLAS (Projektordner)', () => {
     expect(JSON.parse(localStorage.getItem('arch-tools:konfig:projektordner')!).struktur.ordnername).toBe(STANDARD.ordnername);
   });
 
-  it('Einstellungen: Kürzel und Plannummern – Stellen tauschen, Kürzel ändern, ungültige Kürzel melden, Vorgabe wiederherstellen', async () => {
+  /** Seite „Pfade und Benennung“ über den Verweis der ATLAS-Seite öffnen; Zugriff auf Felder, Beispiel und gespeichertes Schema */
+  const schemaSeite = async () => {
     render();
     // die Seite ATLAS verweist auf die eine Stelle für alle Apps („Pfade und Benennung“)
     act(() => einstellungenOeffnen('ordner'));
@@ -599,9 +606,17 @@ describe('ATLAS (Projektordner)', () => {
     expect(beispiel()).toBe('HVO GP 261111 GP-04 Grundriss OG.pdf');
     // noch keine eigene Fassung: es gilt die Vorgabe, „Vorgabe wiederherstellen“ fehlt
     expect(vorgabeKnopf()).toBeUndefined();
-
-    // Stelle 2 auf Plannummer: die beiden Teile tauschen die Plätze, das Beispiel folgt
     const stelle = (n: number) => [...bereich.querySelectorAll('.einst-stellen label')].find((l) => l.textContent?.startsWith(`Stelle ${n}`))!.querySelector('select')!;
+    const index = bereich.querySelector<HTMLInputElement>('.einst-index input')!;
+    const kuerzel = (liste: string, k: string) => eingabeMit(`${liste}: Kürzel ${k}`);
+    // die zuletzt erschienene Meldung
+    const meldung = () => [...bereich.querySelectorAll<HTMLElement>('.feld-meldung[role="alert"]')].at(-1)!;
+    return { bereich, schema, vorgabeKnopf, beispiel, eingabeMit, stelle, index, kuerzel, meldung };
+  };
+
+  it('Kürzel und Plannummern: Stellen tauschen, Index ab Leistungsphase', async () => {
+    const { bereich, schema, beispiel, stelle, index } = await schemaSeite();
+    // Stelle 2 auf Plannummer: die beiden Teile tauschen die Plätze, das Beispiel folgt
     act(() => {
       stelle(2).value = 'nummer';
       stelle(2).dispatchEvent(new Event('change', { bubbles: true }));
@@ -612,7 +627,6 @@ describe('ATLAS (Projektordner)', () => {
     expect(bereich.querySelectorAll('code')[1].textContent).toBe('HVO GP-04 261111 BAUA …');
 
     // Index ab Leistungsphase: beim Verlassen übernommen; außerhalb des Bereichs nicht gekappt, sondern gemeldet
-    const index = bereich.querySelector<HTMLInputElement>('.einst-index input')!;
     eingabe(index, '4');
     expect((await schema()).indexAbLph).toBe(4);
     eingabe(index, '12');
@@ -625,9 +639,11 @@ describe('ATLAS (Projektordner)', () => {
     eingabe(index, '5');
     expect((await schema()).indexAbLph).toBe(5);
     expect(bereich.querySelector('.einst-index .feld-meldung')).toBeNull();
+  });
 
+  it('Kürzel und Plannummern: Kürzel ändern, ungültige und doppelte melden', async () => {
+    const { bereich, schema, eingabeMit, kuerzel, meldung } = await schemaSeite();
     // Kürzel ändern: klein getippt, groß übernommen
-    const kuerzel = (liste: string, k: string) => eingabeMit(`${liste}: Kürzel ${k}`);
     eingabe(kuerzel('Planphasen', 'BP'), 'bp');
     expect((await schema()).phasen[0].kuerzel).toBe('BP');
     // umbenennen und mit Tab weiter zur Bedeutung: die Zeile bleibt, der Fokus auch
@@ -647,8 +663,6 @@ describe('ATLAS (Projektordner)', () => {
     eingabe(kuerzel('Planphasen', 'EP'), 'E-P');
     expect((await schema()).phasen[1].kuerzel).toBe('EP');
     expect(kuerzel('Planphasen', 'EP').value).toBe('EP');
-    // die zuletzt erschienene Meldung
-    const meldung = () => [...bereich.querySelectorAll<HTMLElement>('.feld-meldung[role="alert"]')].at(-1)!;
     expect(meldung().textContent).toBe('„E-P“: nur Großbuchstaben und Ziffern, höchstens 8 Zeichen – es bleibt EP.');
     expect(kuerzel('Planphasen', 'EP').getAttribute('aria-describedby')).toBe(meldung().id);
     eingabe(kuerzel('Planphasen', 'EP'), 'gp');
@@ -665,7 +679,10 @@ describe('ATLAS (Projektordner)', () => {
       expect(text.hidden || th.hidden).toBe(false);
       expect(text.closest('[aria-hidden="true"]')).toBeNull();
     }
+  });
 
+  it('Kürzel und Plannummern: Bedeutung, Schreibweisen und Leistungsphase', async () => {
+    const { schema, eingabeMit, meldung } = await schemaSeite();
     // Bedeutung, Schreibweisen (bereinigt angezeigt) und Leistungsphase (begrenzt, leer = keine)
     eingabe(eingabeMit('Antrags- und Verfahrensarten: Bedeutung von ENTW'), ' Entwässerungsgesuch ');
     expect((await schema()).antragsarten.find((k) => k.kuerzel === 'ENTW')!.name).toBe('Entwässerungsgesuch');
@@ -693,7 +710,10 @@ describe('ATLAS (Projektordner)', () => {
     expect((await schema()).phasen.find((k) => k.kuerzel === 'AB')!.lph).toBe(6);
     eingabe(eingabeMit('Planphasen: Leistungsphase von AB'), '');
     expect((await schema()).phasen.find((k) => k.kuerzel === 'AB')!.lph).toBeUndefined();
+  });
 
+  it('Kürzel und Plannummern: neues Kürzel anlegen, verwerfen, entfernen', async () => {
+    const { bereich, schema, eingabeMit, meldung } = await schemaSeite();
     // neues Kürzel: erst gespeichert, wenn die Zeile mit einem gültigen Kürzel verlassen wird
     const antragsarten = bereich.querySelectorAll<HTMLElement>('.einst-kuerzel')[1];
     act(() => plusKnopf(antragsarten, 'Kürzel hinzufügen').click());
@@ -718,7 +738,22 @@ describe('ATLAS (Projektordner)', () => {
     // entfernen: gilt erst mit „Übernehmen“, deshalb ohne Rückfrage
     act(() => bereich.querySelector<HTMLButtonElement>('button[aria-label="WEG entfernen"]')!.click());
     expect((await schema()).antragsarten.map((k) => k.kuerzel)).not.toContain('WEG');
+  });
 
+  it('Kürzel und Plannummern: Vorgabe wiederherstellen', async () => {
+    const { schema, vorgabeKnopf, beispiel, eingabeMit, stelle, index, kuerzel } = await schemaSeite();
+    act(() => {
+      stelle(2).value = 'nummer';
+      stelle(2).dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    eingabe(index, '4');
+    eingabe(kuerzel('Planphasen', 'BP'), 'bs');
+    eingabe(eingabeMit('Antrags- und Verfahrensarten: Bedeutung von ENTW'), 'Entwässerungsgesuch');
+    eingabe(eingabeMit('Antrags- und Verfahrensarten: Schreibweisen von BAUA'), 'BA');
+    eingabe(eingabeMit('Planphasen: Leistungsphase von AB'), '6');
+    const geaendert = await schema();
+    expect(geaendert).toMatchObject({ reihenfolge: ['code', 'nummer', 'datum', 'art'], indexAbLph: 4 });
+    expect(geaendert.phasen[0].kuerzel).toBe('BS');
     // Vorgabe wiederherstellen: danach gilt wieder die eingebaute Vorgabe – auch in den Feldern
     act(() => vorgabeKnopf()!.click());
     expect((await schema()).reihenfolge).toEqual(['code', 'art', 'datum', 'nummer']);

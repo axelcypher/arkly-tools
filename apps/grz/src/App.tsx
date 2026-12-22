@@ -6,6 +6,7 @@ import { ifcAktualisierenAblauf } from '@core/platform/ifcAktualisieren';
 import { useState } from 'react';
 import { isTauri } from '@core/platform/files';
 import { logger } from '@core/platform/log';
+import { zwischenstandAbwarten } from '@core/platform/zwischenstand';
 import { LogDialog } from '@core/ui/LogDialog';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import { DirektExportKnopf, exportUntermenue, useDirektExport } from '@core/ui/DirektExportKnopf';
@@ -25,9 +26,37 @@ import { GrzGfzView } from './components/GrzGfzView';
 import { NachweisDruck } from './components/NachweisDruck';
 import type { IfcBericht } from './datei';
 import { IFC_OPTIONEN, ifcBericht, oeffnen, speichern } from './datei';
-import { hatLageplan, useGrz } from './store';
+import { useWerkzeugTeile } from './components/Werkzeuge';
+import { hatLageplan, useGrz, verwerfenFrageAnmelden } from './store';
 
 const log = logger('app');
+
+/** liefert true, wenn gespeichert wurde */
+async function projektSpeichern(unter = false): Promise<boolean> {
+  eingabeAbschliessen();
+  await speichernAbwarten(); // Strg+S während eines Speicherns: danach den aktuellen Stand speichern
+  const { project, datei, basis, dokument } = useGrz.getState();
+  try {
+    const r = await speichern(project, datei, basis, unter);
+    // während des Speicherns weitergearbeitet? Dann bleibt der neue Stand ungespeichert (mit den Änderungen aus der Datei).
+    if (r) useGrz.getState().markSaved(r.datei, r.project, project, dokument);
+    return !!r;
+  } catch (e) {
+    log.error('Speichern fehlgeschlagen', e instanceof Error ? e.message : String(e));
+    await meldung('Speichern fehlgeschlagen', 'Das Projekt ließ sich nicht speichern. Die Änderungen bleiben in der App erhalten.', e);
+    return false;
+  }
+}
+
+/** vor Öffnen/Neu: ungespeicherte Änderungen speichern, verwerfen oder abbrechen */
+async function verwerfenOk(): Promise<boolean> {
+  // erst wenn der Zwischenstand der letzten Sitzung gelesen ist, stimmt „ungespeichert“
+  await zwischenstandAbwarten();
+  eingabeAbschliessen();
+  return !useGrz.getState().dirty || (await aenderungenSpeichern(useGrz.getState().project.name, () => projektSpeichern()));
+}
+
+verwerfenFrageAnmelden(verwerfenOk);
 
 export function App() {
   const name = useGrz((s) => s.project.name);
@@ -60,19 +89,14 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [bericht, setBericht] = useState<IfcBericht | null>(null);
 
-  /** vor Öffnen/Neu: ungespeicherte Änderungen speichern, verwerfen oder abbrechen */
-  const weiterNachRueckfrage = async () => {
-    eingabeAbschliessen();
-    return !useGrz.getState().dirty || (await aenderungenSpeichern(useGrz.getState().project.name, () => onSave()));
-  };
-
   // Ansicht statt Einstieg: nach „Neues Projekt“ und nach jedem Öffnen – auch bei einem Projekt ohne Gebäude und Flächen
   const [neuBegonnen, setNeuBegonnen] = useState(false);
-  // Einstiegskarte statt Ansicht: noch nichts geöffnet oder begonnen – ein wiederhergestellter ungespeicherter Stand bleibt sichtbar
-  const einstieg = !hatGebaeude && !mitLageplan && !neuBegonnen && !dirty;
+  // Einstiegskarte statt Ansicht: noch nichts geöffnet oder begonnen – ein nach dem Neustart offenes Projekt (datei) und ein wiederhergestellter ungespeicherter Stand bleibt sichtbar
+  const einstieg = !hatGebaeude && !mitLageplan && !neuBegonnen && !dirty && !datei;
+  const werkzeuge = useWerkzeugTeile(einstieg ? 'Erst Projekt öffnen oder neu beginnen' : undefined);
   /** Projekt aus der Projektübersicht bzw. aus dem Projektbrowser von ATLAS übernehmen – false, wenn abgebrochen */
   const projektGewaehlt = async (g: GewaehltesProjekt) => {
-    if (!(await weiterNachRueckfrage())) return false;
+    if (!(await verwerfenOk())) return false;
     useGrz.getState().load(g.project, g.datei, g.project);
     setBericht(null);
     setNeuBegonnen(true);
@@ -81,7 +105,7 @@ export function App() {
   };
   useProjektdateiAusAtlas(APP_NAMEN.grz.name, projektGewaehlt);
   const onNeu = async () => {
-    if (!(await weiterNachRueckfrage())) return;
+    if (!(await verwerfenOk())) return;
     useGrz.getState().load(createProject());
     setBericht(null);
     setNeuBegonnen(true);
@@ -89,14 +113,14 @@ export function App() {
   };
 
   const onOpen = async () => {
-    if (!(await weiterNachRueckfrage())) return;
+    if (!(await verwerfenOk())) return;
     const vorher = useGrz.getState();
     try {
       const r = await oeffnen(setBusy, vorher.datei);
       if (r) {
         // während der Dateiwahl bzw. des Lesens weitergearbeitet: erst nach Rückfrage ersetzen
         const jetzt = useGrz.getState();
-        if ((jetzt.dokument !== vorher.dokument || jetzt.project !== vorher.project) && !(await weiterNachRueckfrage())) return;
+        if ((jetzt.dokument !== vorher.dokument || jetzt.project !== vorher.project) && !(await verwerfenOk())) return;
         useGrz.getState().load(r.project, r.datei, r.basis);
         setBericht(r.basis === null ? ifcBericht(r.project, r.bericht, 'import') : null);
         setNeuBegonnen(true);
@@ -120,23 +144,6 @@ export function App() {
       fortschritt: setBusy,
     });
 
-  /** liefert true, wenn gespeichert wurde */
-  const onSave = async (unter = false): Promise<boolean> => {
-    eingabeAbschliessen();
-    await speichernAbwarten(); // Strg+S während eines Speicherns: danach den aktuellen Stand speichern
-    const { project, datei, basis, dokument } = useGrz.getState();
-    try {
-      const r = await speichern(project, datei, basis, unter);
-      // während des Speicherns weitergearbeitet? Dann bleibt der neue Stand ungespeichert (mit den Änderungen aus der Datei).
-      if (r) useGrz.getState().markSaved(r.datei, r.project, project, dokument);
-      return !!r;
-    } catch (e) {
-      log.error('Speichern fehlgeschlagen', e instanceof Error ? e.message : String(e));
-      await meldung('Speichern fehlgeschlagen', 'Das Projekt ließ sich nicht speichern. Die Änderungen bleiben in der App erhalten.', e);
-      return false;
-    }
-  };
-
   const geaendert = useProjektApp({
     app: APP_NAMEN.grz.name,
     name,
@@ -145,8 +152,8 @@ export function App() {
       neu: busy ? undefined : () => void onNeu(),
       oeffnen: busy ? undefined : () => void onOpen(),
       // auf dem Startbildschirm gibt es nichts zu speichern (wie der gesperrte Knopf)
-      speichern: einstieg ? undefined : () => void onSave(),
-      speichernUnter: einstieg ? undefined : () => void onSave(true),
+      speichern: einstieg ? undefined : () => void projektSpeichern(),
+      speichernUnter: einstieg ? undefined : () => void projektSpeichern(true),
       drucken: hatGebaeude ? () => setDruckOpen(true) : undefined,
       rueckgaengig: () => useGrz.getState().undo(),
       wiederholen: () => useGrz.getState().redo(),
@@ -155,7 +162,15 @@ export function App() {
 
   return (
     <div className="app">
-      <TitleBar app={APP_NAMEN.grz.name} name={name} dirty={geaendert} onOpenLog={() => setLogOpen(true)} regeln="grz" onProjekte={() => setProjekteOffen(true)} onSpeichern={() => onSave()} />
+      <TitleBar
+        app={APP_NAMEN.grz.name}
+        name={name}
+        dirty={geaendert}
+        onOpenLog={() => setLogOpen(true)}
+        regeln="grz"
+        onProjekte={() => setProjekteOffen(true)}
+        onSpeichern={() => projektSpeichern()}
+      />
       <Werkzeugleiste
         name="Werkzeugleiste"
         teile={[
@@ -163,7 +178,7 @@ export function App() {
           dateiTeil({
             neu: { aktion: () => void onNeu(), titel: 'Neues, leeres Projekt (fragt bei ungespeicherten Änderungen nach)' },
             oeffnen: { aktion: () => void onOpen(), titel: 'Projekt (.oap) oder IFC-Modell öffnen' },
-            speichernUnter: { aktion: () => void onSave(true), gesperrt: einstieg && 'Erst Projekt öffnen oder neu beginnen' },
+            speichernUnter: { aktion: () => void projektSpeichern(true), gesperrt: einstieg && 'Erst Projekt öffnen oder neu beginnen' },
             eigene: [
               {
                 text: 'IFC aktualisieren …',
@@ -178,7 +193,7 @@ export function App() {
             drucken: { aktion: () => setDruckOpen(true), gesperrt: !hatGebaeude && 'Erst Gebäude öffnen', titel: 'Druckbarer Nachweis – über den Druckdialog auch als PDF' },
             beschaeftigt: !!busy,
           }),
-          speichernTeil({ geaendert, aktion: () => void onSave(), gesperrt: einstieg && 'Erst Projekt öffnen oder neu beginnen' }),
+          speichernTeil({ geaendert, aktion: () => void projektSpeichern(), gesperrt: einstieg && 'Erst Projekt öffnen oder neu beginnen' }),
           verlaufTeil({
             zurueck: () => useGrz.getState().undo(),
             vor: () => useGrz.getState().redo(),
@@ -187,6 +202,7 @@ export function App() {
             zurueckName: undoName,
             vorName: redoName,
           }),
+          ...werkzeuge,
           ...statusTeil(busy),
           { abstand: true },
           {
@@ -202,16 +218,17 @@ export function App() {
                 className="primary"
                 onClick={() => setDruckOpen(true)}
                 disabled={!hatGebaeude}
+                aria-label="Nachweis drucken …"
                 title={hatGebaeude ? 'Druckbarer Nachweis – über den Druckdialog auch als PDF (Strg+P)' : gesperrt}
               >
-                <Symbol name="drucken" /> Nachweis drucken …
+                <Symbol name="drucken" /> <span className="tb-text">Nachweis drucken …</span>
               </button>
             ),
           },
         ]}
       />
       {wiederhergestellt !== null && dirty && (
-        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void onSave()} onVerwerfen={() => useGrz.getState().verwerfen()} />
+        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void projektSpeichern()} onVerwerfen={() => useGrz.getState().verwerfen()} />
       )}
       {bericht && <Bericht titel={bericht.titel} zusammenfassung={bericht.zusammenfassung} zeilen={bericht.zeilen} warnung={bericht.zeilen.length > 0} onSchliessen={() => setBericht(null)} />}
       {!einstieg && !hatGebaeude && (

@@ -13,6 +13,7 @@
  * Prüfung gegen das Schema; Lesen ist großzügig (auch gekürzte Zeilen anderer Programme).
  */
 
+import { anzahl } from '@core/format';
 import { APP_NAMEN } from '@core/appNamen';
 import type { XmlElement } from '@core/dokumente/xml';
 import { xmlLesen } from '@core/dokumente/xml';
@@ -310,8 +311,8 @@ export function gaebAufmassLesen(bytes: Uint8Array): GaebAufmassGelesen {
     }
   };
   rek(boq, []);
-  if (unbekannteFormel) hinweise.push(`${unbekannteFormel} Zeile(n) mit einer REB-Formel außer der freien Formel 91 – als Text übernommen, ohne Menge. Bitte den Ansatz nachtragen.`);
-  if (hilfswerte) hinweise.push(`${hilfswerte} Hilfswert-Zeile(n) (Kennzeichen H) übergangen; Zeilen, die darauf verweisen, rechnen dann nicht.`);
+  if (unbekannteFormel) hinweise.push(`${anzahl(unbekannteFormel, 'Zeile', 'Zeilen')} mit einer REB-Formel außer der freien Formel 91 – als Text übernommen, ohne Menge. Bitte den Ansatz nachtragen.`);
+  if (hilfswerte) hinweise.push(`${anzahl(hilfswerte, 'Hilfswert-Zeile', 'Hilfswert-Zeilen')} (Kennzeichen H) übergangen; Zeilen, die darauf verweisen, rechnen dann nicht.`);
   let rechnung: GaebAufmassGelesen['rechnung'];
   if (dp === 89) {
     const t = (namen: string[]) => text(suche(gaeb, namen)).trim() || undefined;

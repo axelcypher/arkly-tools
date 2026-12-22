@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { einstiegsAktionen, farbschemaWechseln, stammdatenAendern } from '@core/ui/rauchtest';
 import { dialogVerhaltenEinrichten } from '@core/ui/dialoge';
-import { createProject } from '@core/model';
+import { rectPoints } from '@core/geometry';
+import { createOutline, createProject } from '@core/model';
 import { useEditor } from './store/store';
 import { App } from './App';
 
@@ -247,9 +248,50 @@ describe('QUADRIO: Befehle, die einen Dialog öffnen, enden auf „ …“ (Begr
     expect(host.querySelector('button[aria-label="Geschoss nach unten"]')?.textContent?.trim()).toBe('');
     expect(useEditor.getState().project.storeys).toHaveLength(1);
 
-    const kuerzel = [...host.querySelectorAll<HTMLButtonElement>('.hud-hint-knopf')].find((b) => /Tastenkürzel …/.test(b.textContent ?? '') || b.getAttribute('aria-label') === 'Alle Tastenkürzel …')!;
-    expect(kuerzel).toBeDefined();
+    const kuerzel = host.querySelector<HTMLButtonElement>('.zeichen-fuss button[aria-label="Alle Tastenkürzel …"]')!;
+    expect(kuerzel).not.toBeNull();
     act(() => kuerzel.click());
     expect(document.querySelector('.modal')?.textContent).toMatch(/Tastenkürzel der Zeichenfläche/);
+  });
+});
+
+describe('QUADRIO: Tasten und gesperrte Knöpfe', () => {
+  const taste = (init: KeyboardEventInit) => {
+    const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+    act(() => void window.dispatchEvent(e));
+    return e;
+  };
+
+  it('Strg+P auf dem Einstieg druckt nicht die Startseite; „?“ öffnet die Kürzelübersicht der Zeichenfläche genau einmal', () => {
+    useEditor.setState({ begonnen: false, datei: null, dirty: false, project: createProject() });
+    const host = render();
+    expect(host.querySelector('.zeichen-karte')).toBeNull();
+    expect(taste({ key: 'p', ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(useEditor.getState().reportOpen).toBe(false);
+    act(() => useEditor.getState().newProject());
+    taste({ key: '?' });
+    expect(document.querySelectorAll('.modal')).toHaveLength(1);
+    expect(document.querySelector('.modal .kuerzel-tabelle')?.textContent).toContain('Strg+C');
+  });
+
+  it('Eckpunkt entfernen: bei drei Punkten gesperrt mit Grund, sonst ein Punkt weniger', () => {
+    const p = createProject('Haus');
+    const dreieck = createOutline([
+      { x: 0, y: 0 },
+      { x: 4, y: 0 },
+      { x: 0, y: 3 },
+    ]);
+    const viereck = createOutline(rectPoints({ x: 6, y: 0 }, { x: 9, y: 4 }));
+    p.storeys[0].shapes.push(dreieck, viereck);
+    useEditor.getState().loadProject(p, p, 'Haus.oap');
+    const host = render();
+    const knopf = () => host.querySelector<HTMLButtonElement>('button[aria-label="Punkt 1 entfernen"]')!;
+    act(() => useEditor.getState().select(dreieck.id));
+    expect(knopf().getAttribute('aria-disabled')).toBe('true');
+    act(() => knopf().click());
+    expect(useEditor.getState().project.storeys[0].shapes[0].points).toHaveLength(3);
+    act(() => useEditor.getState().select(viereck.id));
+    act(() => knopf().click());
+    expect(useEditor.getState().project.storeys[0].shapes[1].points).toHaveLength(3);
   });
 });

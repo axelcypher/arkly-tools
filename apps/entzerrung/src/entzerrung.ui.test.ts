@@ -88,8 +88,8 @@ describe('RECTIO (Entzerrung)', () => {
     const { foto, ebene } = aktuell(s);
     act(() => s.aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, rechteck: { ...e.rechteck, ecken: ECKEN } }))));
     expect(host.querySelector('.ef-fehlt')?.textContent).toContain('Breite und Höhe');
-    eingabe(feld(host, 'Breite (m)'), '1,26');
-    eingabe(feld(host, 'Höhe (m)'), '1,51');
+    eingabe(feld(host, 'Breite [m]'), '1,26');
+    eingabe(feld(host, 'Höhe [m]'), '1,51');
     expect(aktuell(useEntz.getState()).ebene!.rechteck).toMatchObject({ breite: 1.26, hoehe: 1.51 });
     expect(karte(host, 'Referenz')!.querySelector('.meldung.ok')?.textContent).toContain('entzerrbar');
     expect(host.querySelector('li .statuspunkt.ok')).not.toBeNull();
@@ -135,7 +135,7 @@ describe('RECTIO (Entzerrung)', () => {
     const taste = (ziel: EventTarget, key: string) => act(() => void ziel.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
     // Entf auf einem Knopf bzw. in einem Feld: nichts gelöscht
     taste(knopf(host, 'Foto …')!, 'Delete');
-    taste(feld(host, 'Breite (m)'), 'Delete');
+    taste(feld(host, 'Breite [m]'), 'Delete');
     expect(aktuell(useEntz.getState()).ebene!.messungen).toHaveLength(1);
     // offener Dialog: nichts gelöscht
     const dialog = document.createElement('div');
@@ -232,10 +232,10 @@ describe('RECTIO (Entzerrung)', () => {
     const host = render();
     act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
     const taste = (ziel: EventTarget, key: string, ctrlKey = false) => act(() => void ziel.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true })));
-    eingabe(feld(host, 'Breite (m)'), '2');
+    eingabe(feld(host, 'Breite [m]'), '2');
     expect(aktuell(useEntz.getState()).ebene!.rechteck.breite).toBe(2);
     // im Textfeld: Rückgängig des Felds, nicht der App
-    taste(feld(host, 'Höhe (m)'), 'z', true);
+    taste(feld(host, 'Höhe [m]'), 'z', true);
     expect(aktuell(useEntz.getState()).ebene!.rechteck.breite).toBe(2);
     // auf einem Knopf: Rückgängig der App
     taste(knopf(host, 'Foto …')!, 'z', true);
@@ -349,7 +349,7 @@ describe('RECTIO (Entzerrung)', () => {
     act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
     const { foto, ebene } = aktuell(useEntz.getState());
     act(() => useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, rechteck: { ...e.rechteck, ecken: ECKEN } }))));
-    const breite = feld(host, 'Breite (m)');
+    const breite = feld(host, 'Breite [m]');
     const tippen = (wert: string) =>
       act(() => {
         breite.focus();
@@ -423,7 +423,7 @@ describe('RECTIO (Entzerrung)', () => {
     taste(window, 'f');
     taste(window, 'Home');
     expect(eingepasst).toBe(3);
-    taste(feld(host, 'Breite (m)'), 'f');
+    taste(feld(host, 'Breite [m]'), 'f');
     window.removeEventListener('entz:einpassen', zaehlen);
     expect(eingepasst).toBe(3);
   });
@@ -571,7 +571,7 @@ describe('RECTIO (Entzerrung)', () => {
     );
     // wechselt in die entzerrte Ansicht und öffnet den Dialog mit PDF
     expect(useEntz.getState().ansicht).toBe('entzerrt');
-    const pdf = document.querySelector<HTMLInputElement>('input[name="ef-format"][value="pdf"]');
+    const pdf = document.querySelector<HTMLInputElement>('.auswahlkarten[aria-label="Format"] input[value="pdf"]');
     expect(pdf?.checked).toBe(true);
     expect(useEntz.getState().exportWunsch).toBeNull();
   });
@@ -599,13 +599,30 @@ describe('RECTIO (Entzerrung)', () => {
     waehle('PDF …');
     expect(useEntz.getState().ansicht).toBe('entzerrt');
     expect(useEntz.getState().exportWunsch).toBeNull();
-    expect(document.querySelector('input[name="ef-format"]')).toBeNull();
+    expect(document.querySelector('.auswahlkarten')).toBeNull();
     expect(host.textContent).toContain('Der Ausschnitt ist ungültig');
     // „Automatisch“ heilt den Ausschnitt – der Dialog darf nicht von selbst aufgehen
     act(() => knopf(host, 'Automatisch')!.click());
-    expect(document.querySelector('input[name="ef-format"]')).toBeNull();
+    expect(document.querySelector('.auswahlkarten')).toBeNull();
     // Gegenprobe: jetzt öffnet „JPEG …“ den Dialog mit JPEG
     waehle('JPEG …');
-    expect(document.querySelector<HTMLInputElement>('input[name="ef-format"][value="jpeg"]')?.checked).toBe(true);
+    expect(document.querySelector<HTMLInputElement>('.auswahlkarten[aria-label="Format"] input[value="jpeg"]')?.checked).toBe(true);
+  });
+
+  it('„?“ zeigt alle Tasten; Werkzeugknöpfe haben Symbol, Erklärung und Taste', () => {
+    const host = render();
+    act(() => useEntz.getState().fotoHinzufuegen('f1', 'Fassade', 'image/jpeg', 3000, 2000, new Uint8Array(4)));
+    const ecken = knopf(host, 'Ecken setzen')!;
+    expect(ecken.querySelector('svg')).not.toBeNull();
+    expect(ecken.title).toMatch(/links unten.*\(R\)$/);
+    act(() => useEntz.getState().setze({ werkzeug: 'auswahl' }));
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true })));
+    expect(useEntz.getState().werkzeug).toBe('ecken');
+    // im Eingabefeld ist R ein Buchstabe
+    act(() => useEntz.getState().setze({ werkzeug: 'auswahl' }));
+    act(() => void feld(host, 'Breite [m]').dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true })));
+    expect(useEntz.getState().werkzeug).toBe('auswahl');
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true })));
+    expect(document.querySelector('.modal .kuerzel-tabelle')?.textContent).toContain('Ecken setzen');
   });
 });

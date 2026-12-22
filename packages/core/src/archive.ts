@@ -1,5 +1,6 @@
 import type { Unzipped, ZipOptions } from 'fflate';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { base64ToBytes, bytesToBase64 } from './base64';
 import type { ArchivEintrag, Project } from './model';
 import { benutzteDateien, istVorlage } from './model';
 import type { DateiArt } from './model';
@@ -203,20 +204,6 @@ function bytesToFloat64(bytes: Uint8Array): Float64Array {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, n * 8);
   const out = new Float64Array(n);
   for (let i = 0; i < n; i++) out[i] = dv.getFloat64(i * 8, true);
-  return out;
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let s = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  return btoa(s);
-}
-
-function base64ToBytes(b64: string): Uint8Array {
-  const s = atob(b64);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out;
 }
 

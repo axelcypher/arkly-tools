@@ -409,7 +409,7 @@ describe('Hinweis bei nicht lesbarer Bürostruktur', () => {
     expect(host.textContent).not.toContain('Bürostruktur ist nicht lesbar');
     // die Ansichten in der Werkzeugleiste sind Umschalter (ohne Menüknöpfe wie „Datei“): auf der Startseite ist keiner
     // gedrückt, danach genau einer
-    const ansichten = () => [...host.querySelectorAll('.toolbar button:not([aria-haspopup])')];
+    const ansichten = () => [...host.querySelectorAll('.toolbar button:not([aria-haspopup])')].filter((b) => !b.closest('[data-eintrag="speichern"]'));
     expect(ansichten().every((b) => b.hasAttribute('aria-pressed'))).toBe(true);
     expect(ansichten().filter((b) => b.getAttribute('aria-pressed') === 'true')).toHaveLength(0);
     act(() => knopf(host, 'Neues Projekt').click());
@@ -697,6 +697,25 @@ describe('Rahmen-App Arkly: ungespeicherte Änderungen melden und auf Anfrage sp
     expect(dirty()).toBe(false);
     // Gegenprobe: ohne Ungespeichertes kein eigener Satz
     expect(satz()).toBeUndefined();
+  });
+
+  it('Knopf „Speichern“ in der Leiste: hervorgehoben bei Ungespeichertem, nie gesperrt; schreibt und meldet es', async () => {
+    const host = render();
+    await warten();
+    const speichern = () => host.querySelector<HTMLButtonElement>('[data-eintrag="speichern"] button')!;
+    expect(speichern().disabled).toBe(false);
+    expect(speichern().className).not.toContain('ungespeichert');
+    konfigMock.schreibenScheitert = true;
+    act(() => useOrdner.getState().setStruktur({ ...STANDARD, name: 'Über den Knopf' }));
+    await act(() => useOrdner.getState().speichernJetzt());
+    expect(speichern().className).toContain('ungespeichert');
+    expect(speichern().title).toContain('Ordnerstruktur speichern (Strg+S)');
+    konfigMock.schreibenScheitert = false;
+    act(() => speichern().click());
+    await warten();
+    expect(localStorage.getItem('arch-tools:konfig:projektordner')).toContain('Über den Knopf');
+    expect(speichern().className).not.toContain('ungespeichert');
+    expect(document.querySelector('.hinweise')?.textContent).toContain('Gespeichert');
   });
 
   it('gescheiterte allgemeine Einstellungen: Meldung wie bisher, aber nicht „ungespeichert“ und keine Struktur-Meldung', async () => {

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 import type { Holen, NetzAntwort } from './netz';
 import { fassungZumStichtag, Rechtsstand, speicherImArbeitsspeicher } from './rechtsstand';
@@ -338,5 +340,57 @@ describe('Rechtsstand: Dateien des Ortsrechts', () => {
     uhr = new Date('2026-11-16T08:00:00Z');
     await rs.fuer(ortsrecht, '2026-11-16');
     expect(z.bedingt).toBe(1);
+  });
+});
+
+describe('Rechtsstand: gesetze-im-internet.de (nur der laufende Text, ohne „gültig ab“)', () => {
+  const xml = readFileSync(new URL('./__fixtures__/gii-baunvo.xml', import.meta.url), 'utf8');
+  const baunvo = { id: 'baunvo', kurz: 'BauNVO', titel: '', quelle: { art: 'gii' as const, pfad: 'baunvo' } };
+  function gii() {
+    const z = { xml };
+    const h: Holen = async (url) => ({ status: 200, url, daten: zipSync({ 'BJNR.xml': strToU8(z.xml) }) });
+    return { h, z };
+  }
+
+  it('Stichtag vor dem Tag der Datei: der Text liegt vor, der Tag gilt nicht als künftige Fassung', async () => {
+    const { h } = gii();
+    const rs = new Rechtsstand(speicherImArbeitsspeicher(), h, { jetzt: () => new Date('2026-11-12T08:00:00Z') });
+    const r = await rs.fuer(baunvo, '2020-01-01');
+    expect(r.fassung).toMatchObject({ gueltigAb: '2026-05-06', fassung: expect.stringMatching(/^Stand der Datei 06\.05\.2026/) });
+    expect(r.kuenftige).toBeUndefined();
+    expect(r.geaendertInDatei).toBeUndefined();
+    expect(r.fehler).toBeUndefined();
+  });
+
+  it('neu erzeugte Datei: gleicher Text meldet nichts, geänderter Text einen Vorbehalt – nie eine künftige Fassung', async () => {
+    const { h, z } = gii();
+    let uhr = new Date('2026-05-10T08:00:00Z');
+    const rs = new Rechtsstand(speicherImArbeitsspeicher(), h, { jetzt: () => uhr });
+    await rs.fuer(baunvo, '2026-06-01');
+    z.xml = xml.replaceAll('20260506', '20260701');
+    uhr = new Date('2026-07-02T08:00:00Z');
+    const gleich = await rs.fuer(baunvo, '2026-06-01');
+    expect(gleich.fassung?.gueltigAb).toBe('2026-05-06');
+    expect([gleich.kuenftige, gleich.geaendertInDatei]).toEqual([undefined, undefined]);
+    z.xml = xml.replaceAll('20260506', '20260801').replace('gibt an, wieviel Quadratmeter Grundfläche', 'sagt, wieviel Quadratmeter Grundfläche');
+    uhr = new Date('2026-08-02T08:00:00Z');
+    const anders = await rs.fuer(baunvo, '2026-06-01');
+    expect(anders.fassung?.gueltigAb).toBe('2026-05-06');
+    expect(anders.kuenftige).toBeUndefined();
+    expect(anders.geaendertInDatei).toBe('2026-08-01');
+    // früher als jede Datei: die älteste
+    expect((await rs.fuer(baunvo, '2020-01-01')).fassung?.gueltigAb).toBe('2026-05-06');
+  });
+});
+
+describe('Rechtsstand: beschädigtes Verzeichnis', () => {
+  it('kein Verzeichnis (falscher Aufbau): gilt nicht als leer und wird nicht überschrieben', async () => {
+    const { h } = nrw();
+    const sp = speicherImArbeitsspeicher();
+    await sp.schreiben('recht/g/verzeichnis', { kaputt: true });
+    const r = await new Rechtsstand(sp, h).fuer(norm, '2026-11-12');
+    expect(r.fassung?.gueltigAb).toBe('2026-10-30');
+    expect(r.ablageFehler).toMatch(/beschädigt/);
+    expect(await sp.lesen('recht/g/verzeichnis')).toEqual({ kaputt: true });
   });
 });

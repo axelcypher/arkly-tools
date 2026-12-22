@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { indexedDbNachbau } from '../__fixtures__/indexedDb';
 import { schliessenVorbereiten } from './rahmen';
-import { verzoegertesSchreiben, zwischenspeicher, zwischenstandAutomatik, zwischenstandLaden } from './zwischenstand';
+import { ABWARTEN_MAX_MS, verzoegertesSchreiben, zwischenspeicher, zwischenstandAbwarten, zwischenstandAutomatik, zwischenstandLaden } from './zwischenstand';
 
 let n = indexedDbNachbau();
 beforeEach(() => {
@@ -153,5 +153,82 @@ describe('Beim Start wiederherstellen', () => {
     const r = laden({ app: 'a3', roh: 'x' });
     expect(await r.ergebnis).toBe(false);
     expect(r.uebernehmen).not.toHaveBeenCalled();
+  });
+});
+
+describe('Neues Projekt, bevor der alte Zwischenstand gelesen ist', () => {
+  /** Projekt A ungespeichert in der Datenbank; `offen` ist das Projekt der App */
+  async function app(kennung: string, abgelehnt?: (stand: string, laden: () => void) => void | Promise<void>) {
+    const s = zwischenspeicher({ db: kennung, stores: ['autosave'] });
+    await s.schreiben('projekt', 'A');
+    const z = { offen: 'leer', gelesen: () => {} };
+    const bereit = new Promise<void>((r) => (z.gelesen = r));
+    const geholt = zwischenstandLaden({
+      app: kennung,
+      lesen: async () => (await bereit, s.lesen('projekt')),
+      pruefen: String,
+      darf: () => z.offen === 'leer',
+      uebernehmen: (x) => (z.offen = x),
+      abgelehnt,
+    });
+    const automatik = zwischenstandAutomatik({ app: kennung, schreiben: () => s.schreiben('projekt', z.offen), ms: 1 });
+    return { s, z, geholt, automatik };
+  }
+
+  it('zwischenstandAbwarten endet erst nach dem Laden – die Rückfrage sieht die ungespeicherte Arbeit; ohne Lesen sofort', async () => {
+    await zwischenstandAbwarten();
+    const { z, geholt, automatik } = await app('w1');
+    let gewartet = false;
+    const warten = zwischenstandAbwarten().then(() => (gewartet = true));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(gewartet).toBe(false);
+    z.gelesen();
+    await warten;
+    expect(z.offen).toBe('A');
+    expect(await geholt).toBe(true);
+    automatik.beenden();
+  });
+
+  it('wartet nicht endlos auf ein hängendes Lesen', async () => {
+    const { z, geholt, automatik } = await app('w2');
+    vi.useFakeTimers();
+    const warten = zwischenstandAbwarten();
+    await vi.advanceTimersByTimeAsync(ABWARTEN_MAX_MS);
+    await warten;
+    vi.useRealTimers();
+    z.gelesen();
+    await geholt;
+    automatik.beenden();
+  });
+
+  it('ein abgelehnter Stand wird angeboten und bis zur Antwort nicht überschrieben, danach wird nachgeholt', async () => {
+    let antworten = () => {};
+    const abgelehnt = vi.fn((_stand: string, _laden: () => void) => new Promise<void>((r) => (antworten = r)));
+    const { s, z, geholt, automatik } = await app('w3', abgelehnt);
+    z.offen = 'B';
+    automatik.planen();
+    await new Promise((r) => setTimeout(r, 10)); // das Schreiben ist fällig, der alte Stand noch ungelesen
+    expect(await s.lesen('projekt')).toBe('A');
+    z.gelesen();
+    expect(await geholt).toBe(false);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(abgelehnt).toHaveBeenCalledWith('A', expect.any(Function));
+    expect(z.offen).toBe('B');
+    expect(await s.lesen('projekt')).toBe('A');
+    expect(await automatik.jetzt()).toBe(false); // vor dem Schließen: B ist noch nicht gesichert
+    antworten();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(await s.lesen('projekt')).toBe('B');
+    automatik.beenden();
+  });
+
+  it('„laden“ übernimmt den abgelehnten Stand doch noch', async () => {
+    const { z, geholt, automatik } = await app('w4', (_stand, laden) => laden());
+    z.offen = 'B';
+    z.gelesen();
+    await geholt;
+    await new Promise((r) => setTimeout(r, 5));
+    expect(z.offen).toBe('A');
+    automatik.beenden();
   });
 });

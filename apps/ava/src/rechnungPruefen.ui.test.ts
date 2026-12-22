@@ -103,6 +103,18 @@ describe('Neue Rechnung prüfen: Gewerk- und Artwechsel', () => {
     expect(dialog.textContent!.split('Neue Rechnung prüfen').length - 1).toBe(1);
   });
 
+  it('Formular: Enter löst den Hauptknopf aus, er steht rechts außen; alle anderen Knöpfe senden nicht ab', async () => {
+    zeigen();
+    const form = document.querySelector<HTMLFormElement>('.modal form')!;
+    const knoepfe = [...form.querySelectorAll<HTMLButtonElement>('.dialog-buttons button')];
+    expect(knoepfe[knoepfe.length - 1].type).toBe('submit');
+    expect([...form.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.type === 'submit')).toHaveLength(1);
+    // ohne Pflichtangaben wird beim Absenden nichts erfasst, die Lücken werden markiert
+    await act(async () => form.requestSubmit());
+    expect(useAva.getState().projekt!.ava.rechnungen).toHaveLength(0);
+    expect(form.querySelector('[aria-invalid="true"]')).not.toBeNull();
+  });
+
   it('zeigt sichtbar, was fehlt, und fragt vor dem Verwerfen eingegebener Angaben', async () => {
     const onClose = zeigen();
     expect(document.querySelector('.ava-fehlt')?.textContent).toContain('Netto-Freigabesumme');

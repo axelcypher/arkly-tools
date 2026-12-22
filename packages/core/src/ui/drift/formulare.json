@@ -66,6 +66,12 @@
       "datei": "styles.css",
       "muster": "^(body \\.app( > \\.(titlebar|toolbar))?|\\.modal-backdrop)$",
       "grund": "Druck der Formularblätter: hebt die Druckregel des Kerns (nur Berichte) für das Formular auf"
+    },
+    {
+      "regel": "felder",
+      "datei": "components/SeitenAnsicht.tsx",
+      "muster": "^<label$",
+      "grund": "Kästchen auf dem Formularblatt: Lage, Schrift und Größe gibt der amtliche Vordruck vor."
     }
   ]
 }

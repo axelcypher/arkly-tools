@@ -10,7 +10,15 @@ import type { SpeicherProjektordner } from '@core/platform/projektordner';
 import { projektdateiAendern, projektdateiRoh } from '@core/projektdatei';
 import type { SaveMergedOptions } from '@core/platform/files';
 
-const d = vi.hoisted(() => ({ fs: null as unknown, oeffnen: null as string | null, ziel: null as string | null, dialoge: 0, sicherung: [] as boolean[], fehler: [] as string[] }));
+const d = vi.hoisted(() => ({
+  fs: null as unknown,
+  oeffnen: null as string | null,
+  ziel: null as string | null,
+  dialoge: 0,
+  beiDialog: null as (() => void) | null,
+  sicherung: [] as boolean[],
+  fehler: [] as string[],
+}));
 const fs = () => d.fs as SpeicherProjektordner;
 vi.mock('@core/platform/projektordner', async (original) => {
   const o = await original<typeof import('@core/platform/projektordner')>();
@@ -22,11 +30,20 @@ vi.mock('@core/platform/files', async (original) => ({
   isTauri: () => true,
   openFileWithPath: async () => (d.oeffnen ? { name: d.oeffnen.split('/').pop()!, pfad: d.oeffnen, bytes: fs().eintraege.get(d.oeffnen)! } : null),
   saveMergedFile: async (o: SaveMergedOptions) => {
-    d.dialoge++;
-    if (!d.ziel) return null;
-    const daten = o.build(fs().eintraege.get(d.ziel) ?? null);
+    const ziel = o.pfad!;
+    const daten = o.build(fs().eintraege.get(ziel) ?? null);
     d.sicherung.push(!!o.sicherung?.());
-    fs().setze(d.ziel, daten);
+    fs().setze(ziel, daten);
+    return ziel;
+  },
+}));
+// Speichern-Dialog: `beiDialog` = was währenddessen geschieht (eine andere App speichert)
+vi.mock('@tauri-apps/api/core', async (original) => ({
+  ...(await original<typeof import('@tauri-apps/api/core')>()),
+  invoke: async (befehl: string) => {
+    if (befehl !== 'pick_save_path') return null;
+    d.dialoge++;
+    d.beiDialog?.();
     return d.ziel;
   },
 }));
@@ -51,7 +68,7 @@ const einreichung = (pfad: string) => baurechtAusRoh(inDatei(pfad)).pruefungen['
 beforeEach(() => {
   fs().eintraege.clear();
   fs().setze('/p/Haus/Haus.oap', beispielOap());
-  Object.assign(d, { oeffnen: '/p/Haus/Haus.oap', ziel: null, dialoge: 0, sicherung: [], fehler: [] });
+  Object.assign(d, { oeffnen: '/p/Haus/Haus.oap', ziel: null, dialoge: 0, beiDialog: null, sicherung: [], fehler: [] });
   st().schliessen();
 });
 
@@ -103,6 +120,37 @@ describe('LEXIO auf dem Desktop: Projektdatei', () => {
     expect(d.sicherung).toEqual([false, true]);
     await speichern();
     expect(st().gespeichertMeldung?.text).toBe('Gespeichert – keine Änderungen');
+  });
+
+  it('Speichern unter auf dieselbe Datei führt zusammen: was eine andere App bei offenem Dialog speichert, bleibt', async () => {
+    await dateiOeffnen();
+    st().einreichungSetzen('2027-03-01');
+    d.ziel = '\\p\\haus\\HAUS.oap';
+    // Windows findet die Datei auch in dieser Schreibweise
+    const andereApp = () => {
+      const neu = projektdateiAendern(fs().eintraege.get('/p/Haus/Haus.oap')!, (roh) => ({ ...roh, andereApp: 'gespeichert' }))!;
+      fs().setze('/p/Haus/Haus.oap', neu);
+      fs().setze(d.ziel!, neu);
+    };
+    d.beiDialog = andereApp;
+    expect(await speichern(true)).toBe(true);
+    const roh = inDatei(d.ziel);
+    expect(roh.andereApp).toBe('gespeichert');
+    expect(einreichung(d.ziel)).toBe('2027-03-01');
+    expect(d.sicherung).toEqual([false]);
+    // auch zwischen Lesen und Schreiben: es gilt der Inhalt, den das Schreiben vorfindet
+    d.beiDialog = null;
+    st().einreichungSetzen('2027-04-01');
+    const lies = fs().liesMitStand.bind(fs());
+    const spion = vi.spyOn(fs(), 'liesMitStand').mockImplementationOnce(async (root, pfad) => {
+      const r = await lies(root, pfad);
+      fs().setze(d.ziel!, projektdateiAendern(fs().eintraege.get(d.ziel!)!, (x) => ({ ...x, andereApp: 'noch einmal' }))!);
+      return r;
+    });
+    expect(await speichern(true)).toBe(true);
+    spion.mockRestore();
+    expect(inDatei(d.ziel).andereApp).toBe('noch einmal');
+    expect(einreichung(d.ziel)).toBe('2027-04-01');
   });
 
   it('Speichern unter, wenn die offene Datei inzwischen fehlt: das Projekt entsteht aus dem offenen Stand', async () => {

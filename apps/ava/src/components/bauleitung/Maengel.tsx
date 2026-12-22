@@ -1,3 +1,4 @@
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { useMemo, useState } from 'react';
 import { AnsichtKarte } from '../AnsichtKarte';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
@@ -12,7 +13,7 @@ import { neueId } from '../../lv/modell';
 import { useAva } from '../../store';
 import { DatumField, TextField } from '@core/ui/fields';
 import { datumDE } from '../../anzeige';
-import { berichtAblegen, berichtKopf, mitPdfMailen, pdfZeigen, speichern, verfasserNeu } from './gemeinsam';
+import { berichtAblegenMitHinweis, berichtKopf, mitPdfMailen, pdfZeigen, speichern, verfasserNeu } from './gemeinsam';
 
 const STATUS: MangelStatus[] = ['offen', 'angezeigt', 'erledigt', 'abgenommen'];
 
@@ -55,6 +56,10 @@ export function Maengel() {
     setze(m.id, { status });
   };
 
+  const entfernen = async (m: Mangel) => {
+    if (await bestaetigen('Mangel entfernen?', m.beschreibung || `Nr. ${m.nr}`, 'Entfernen', true)) await speichern((a) => ({ ...a, maengel: a.maengel.filter((x) => x.id !== m.id) }));
+  };
+
   const neu = () => {
     const id = neueId('m');
     setNeuerMangel(id);
@@ -71,7 +76,7 @@ export function Maengel() {
       const name = `${projekt.meta.projektcode} ${heuteIso().replace(/-/g, '').slice(2)} ${titel}`;
       if (ziel === 'zeigen') return pdfZeigen(name, daten);
       if (ziel === 'ablegen') {
-        await meldung('Abgelegt', await berichtAblegen(name, daten, 'Mängel'));
+        await berichtAblegenMitHinweis(name, daten, 'Mängel');
         return;
       }
       const ohneFrist = offeneListe.filter((m) => !m.frist).length;
@@ -157,17 +162,17 @@ export function Maengel() {
         {
           id: 'anzeige',
           rang: 2,
-          menue: { text: 'Mängelanzeige mailen …', deaktiviert: !offeneListe.length || !gewerk, hinweis: !gewerk ? 'Erst Gewerk wählen' : offeneListe.length ? undefined : 'Keine offenen Mängel', titel: 'Mängelanzeige mit den offenen Mängeln an die Firma des Gewerks (Mailentwurf mit PDF)', aktion: () => void pdf('mail') },
+          menue: { text: 'Mängelanzeige mailen …', deaktiviert: !offeneListe.length || !gewerk, hinweis: !gewerk ? 'Erst Gewerk wählen' : offeneListe.length ? undefined : 'Erst einen offenen Mangel erfassen', titel: 'Mängelanzeige mit den offenen Mängeln an die Firma des Gewerks (Mailentwurf mit PDF)', aktion: () => void pdf('mail') },
           inhalt: (
-            <button className="primary" onClick={() => void pdf('mail')} disabled={!offeneListe.length || !gewerk} title={!gewerk ? 'Erst Gewerk wählen' : offeneListe.length ? 'Mängelanzeige mit den offenen Mängeln an die Firma des Gewerks (Mailentwurf mit PDF)' : 'Keine offenen Mängel'}>
+            <button className="primary" onClick={() => void pdf('mail')} disabled={!offeneListe.length || !gewerk} title={!gewerk ? 'Erst Gewerk wählen' : offeneListe.length ? 'Mängelanzeige mit den offenen Mängeln an die Firma des Gewerks (Mailentwurf mit PDF)' : 'Erst einen offenen Mangel erfassen'}>
               Mängelanzeige mailen …
             </button>
           ),
         },
       ]}
       mehr={() => [
-        { text: 'PDF ansehen / drucken', symbol: 'drucken', deaktiviert: !liste.length, hinweis: liste.length ? undefined : 'Keine Mängel', titel: 'Mängelliste als PDF ansehen bzw. drucken', aktion: () => void pdf('zeigen') },
-        { text: 'PDF im Projekt ablegen', deaktiviert: !liste.length, hinweis: liste.length ? undefined : 'Keine Mängel', titel: 'Mängelliste als PDF im Projektordner ablegen', aktion: () => void pdf('ablegen') },
+        { text: 'PDF ansehen / drucken', symbol: 'drucken', deaktiviert: !liste.length, hinweis: liste.length ? undefined : 'Erst einen Mangel erfassen', titel: 'Mängelliste als PDF ansehen bzw. drucken', aktion: () => void pdf('zeigen') },
+        { text: 'PDF im Projekt ablegen', deaktiviert: !liste.length, hinweis: liste.length ? undefined : 'Erst einen Mangel erfassen', titel: 'Mängelliste als PDF im Projektordner ablegen', aktion: () => void pdf('ablegen') },
       ]}
     />
   );
@@ -220,16 +225,7 @@ export function Maengel() {
                 {m.angezeigtAm && m.status !== 'offen' && <div className="muted small-text">angezeigt am {datumDE(m.angezeigtAm)}</div>}
               </td>
               <td>
-                <button
-                  className="small icon"
-                  title="Mangel entfernen"
-                  aria-label={`Mangel ${m.nr} entfernen`}
-                  onClick={async () => {
-                    if (await bestaetigen('Mangel entfernen?', m.beschreibung || `Nr. ${m.nr}`, 'Entfernen', true)) await speichern((a) => ({ ...a, maengel: a.maengel.filter((x) => x.id !== m.id) }));
-                  }}
-                >
-                  <Symbol name="schliessen" />
-                </button>
+                <EntfernenKnopf was={`Mangel ${m.nr}`} aktion={() => void entfernen(m)} />
               </td>
             </tr>
           ))}

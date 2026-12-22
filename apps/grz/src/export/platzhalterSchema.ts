@@ -191,7 +191,7 @@ export const TERRIO_SCHEMA: PlatzhalterSchema = {
         { name: 'flaeche_hoch', text: 'Fläche mit der geforderten Höhe', einheit: 'm²' },
         { name: 'bezugsflaeche', text: 'Bezugsfläche der Anteilsregel', einheit: 'm²' },
         { name: 'vollgeschoss', text: '„ja“ bei Vollgeschossen' },
-        { name: 'ergebnis', text: '„Vollgeschoss“ bzw. „kein Vollgeschoss“' },
+        { name: 'ergebnis', text: '„Vollgeschoss“, „kein Vollgeschoss“ oder „Vollgeschoss prüfen“ (Einstufung offen)' },
         { name: 'festlegung', text: '„automatisch“ oder „festgelegt“' },
         { name: 'begruendung', text: 'Begründung der Vollgeschossprüfung' },
         { name: 'gf', text: 'Geschossfläche des Geschosses', einheit: 'm²' },

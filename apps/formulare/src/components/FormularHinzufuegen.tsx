@@ -12,7 +12,6 @@ import { datumText } from '@core/datum';
 /** Offener Dialog „Formular hinzufügen“ */
 export const useHinzufuegenDialog = create<{ offen: boolean; setOffen: (o: boolean) => void }>((set) => ({ offen: false, setOffen: (offen) => set({ offen }) }));
 
-
 /**
  * Formular ins Projekt aufnehmen: Auswahl aus dem Vorlagenordner (Einstellungen › Pfade und Benennung) und den
  * Formularen der anderen FORMA-Projekte – je Formular der neueste Stand. Angelegt wird eine Kopie mit geleerten
@@ -55,44 +54,54 @@ export function FormularHinzufuegenDialog({ onClose }: { onClose: () => void }) 
 
   return (
     <Modal titel="Formular hinzufügen" kopf onClose={onClose} breit className="fh">
-      <p className="muted small-text">
-        Aus {vorlagenordner ? 'dem Vorlagenordner und ' : ''}den Formularen der anderen Projekte – je Formular der neueste Stand. Angelegt wird eine Kopie mit geleerten
-        Eingaben.{!vorlagenordner && ' Leere Vorlagen lassen sich unter Datei › Einstellungen › Pfade und Benennung als Vorlagenordner angeben.'}
-      </p>
-      <input type="search" placeholder="Formular suchen …" value={suche} onChange={(e) => setSuche(e.target.value)} aria-label="Formular suchen" />
-      {!vorlagen && <p className="muted small-text">Formulare werden gesucht …</p>}
-      {vorlagen && !liste.length && <Leerzustand klein>Keine passenden Formulare gefunden.</Leerzustand>}
-      {!!liste.length && (
-        <ul className="list fh-liste" aria-label="Verfügbare Formulare">
-          {liste.map((v) => (
-            <ListenEintrag
-              key={`${v.root}|${v.pfad}`}
-              aktiv={wahl === v}
-              onWahl={() => setWahl(v)}
-              onDoppelklick={() => {
-                setWahl(v);
-                void los(v);
-              }}
-              symbol="formular"
-              zusatz={`${v.datei} · ${v.herkunft}${v.geaendert ? ` · ${datumText(v.geaendert)}` : ''}`}
-              rechts={vorhanden.has(v.name.toLowerCase()) && <span className="marke">schon im Projekt</span>}
-            >
-              {v.name}
-            </ListenEintrag>
-          ))}
-        </ul>
-      )}
-      {umfangDa && (
-        <label className="ex-hinweis small-text">
-          <input type="checkbox" checked={inUmfang} onChange={(e) => setInUmfang(e.target.checked)} /> in den Antragsumfang aufnehmen
-        </label>
-      )}
-      <div className="dialog-buttons">
-        <button onClick={onClose}>Abbrechen</button>
-        <button className="primary" disabled={!wahl || laeuft} onClick={() => void los()}>
-          {laeuft ? 'Lege an …' : 'Hinzufügen'}
-        </button>
-      </div>
+      <form
+        className="fo-dialog-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void los();
+        }}
+      >
+        <p className="muted small-text">
+          Aus {vorlagenordner ? 'dem Vorlagenordner und ' : ''}den Formularen der anderen Projekte – je Formular der neueste Stand. Angelegt wird eine Kopie mit geleerten Eingaben.
+          {!vorlagenordner && ' Leere Vorlagen lassen sich unter Datei › Einstellungen › Pfade und Benennung als Vorlagenordner angeben.'}
+        </p>
+        <input type="search" placeholder="Formular suchen …" value={suche} onChange={(e) => setSuche(e.target.value)} aria-label="Formular suchen" />
+        {!vorlagen && <p className="muted small-text">Formulare werden gesucht …</p>}
+        {vorlagen && !liste.length && <Leerzustand klein>Keine passenden Formulare gefunden.</Leerzustand>}
+        {!!liste.length && (
+          <ul className="list fh-liste" aria-label="Verfügbare Formulare">
+            {liste.map((v) => (
+              <ListenEintrag
+                key={`${v.root}|${v.pfad}`}
+                aktiv={wahl === v}
+                onWahl={() => setWahl(v)}
+                onDoppelklick={() => {
+                  setWahl(v);
+                  void los(v);
+                }}
+                symbol="formular"
+                zusatz={`${v.datei} · ${v.herkunft}${v.geaendert ? ` · ${datumText(v.geaendert)}` : ''}`}
+                rechts={vorhanden.has(v.name.toLowerCase()) && <span className="marke">schon im Projekt</span>}
+              >
+                {v.name}
+              </ListenEintrag>
+            ))}
+          </ul>
+        )}
+        {umfangDa && (
+          <label className="toggle block">
+            <input type="checkbox" checked={inUmfang} onChange={(e) => setInUmfang(e.target.checked)} /> <span>in den Antragsumfang aufnehmen</span>
+          </label>
+        )}
+        <div className="dialog-buttons">
+          <button type="button" onClick={onClose}>
+            Abbrechen
+          </button>
+          <button type="submit" className="primary" disabled={!wahl || laeuft}>
+            {laeuft ? 'Lege an …' : 'Hinzufügen'}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }

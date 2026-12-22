@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Project } from '@core/model';
 import { storeyElevations } from '@core/model';
-import { fmt2 } from '@core/format';
+import { anzahl, fmt2 } from '@core/format';
 import { useTheme } from '@core/platform/theme';
 import type { Flaeche3, MengeNachweis, Nachweis, Teil } from '../nachweis';
 
@@ -238,7 +238,7 @@ export default function Mengen3D({
     <Ansicht3D
       className="m3d"
       flaeche={hostRef}
-      name={`3D-Modell der Menge mit ${menge.teile.length} ${menge.teile.length === 1 ? 'Teil' : 'Teilen'}, an- und abwählen im Rechenweg`}
+      name={`3D-Modell der Menge mit ${anzahl(menge.teile.length, 'Teil', 'Teilen')}, an- und abwählen im Rechenweg`}
       onEinpassen={fit}
       fehler={fehler ? 'Die 3D-Ansicht steht auf diesem Gerät nicht zur Verfügung (WebGL fehlt). Die Grundrisse und der Rechenweg zeigen dieselben Teile.' : null}
       steuerung={
@@ -247,7 +247,6 @@ export default function Mengen3D({
           Geschosse auseinanderziehen
         </label>
       }
-      legende={<span className="muted">Klick auf ein Teil: an- oder abwählen · Linke Maus: drehen · rechte Maus: verschieben · Rad: zoomen · ±0,00 liegt auf dem Raster</span>}
     >
       {etikett && (
         <div className="m3d-etikett" aria-live="polite">

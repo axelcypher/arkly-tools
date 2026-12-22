@@ -1,10 +1,11 @@
+import { anzahl } from '@core/format';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Aenderungen, Stil, Zelle } from '@core/dokumente/xlsx';
 import { alsZahl, formatieren, spaltenName, xlsxAendern, xlsxLesen, zellName } from '@core/dokumente/xlsx';
 import type { OffeneDatei } from '../../store';
 import { dateiSchluessel, useFormulare } from '../../store';
-import { DateiKopf, useSpeichernTaste } from './DateiAnsicht';
+import { DateiKopf, schonGespeichert, useSpeichernTaste } from './DateiAnsicht';
 import { Ungespeichert } from '../Ungespeichert';
 
 /** höchstens so viele Zeilen/Spalten anzeigen (große Tabellen bleiben bedienbar) */
@@ -90,13 +91,13 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
     // die Zelle, in der gerade getippt wird (Strg+S ohne Enter), gehört dazu
     const alle = bearbeiten ? setzen(bearbeiten, eingabe) : aenderungen;
     if (bearbeiten) setBearbeiten(null);
-    if (![...alle.values()].some((m) => m.size)) return;
+    if (![...alle.values()].some((m) => m.size)) return schonGespeichert(datei);
     try {
       await dateiSpeichern(xlsxAendern(datei.bytes, alle));
     } catch (e) {
       setFehler(e instanceof Error ? e.message : String(e));
     }
-  }, [aenderungen, bearbeiten, datei.bytes, dateiSpeichern, eingabe, setzen]);
+  }, [aenderungen, bearbeiten, datei, dateiSpeichern, eingabe, setzen]);
   useSpeichernTaste(() => void speichern(), bearbeitbar);
 
   useEffect(() => {
@@ -172,8 +173,7 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
         // auch eine Zelle, in der gerade getippt wird, lässt sich speichern
         geaendert={geaendertAnzahl > 0 || (!!bearbeiten && eingabe !== eingabeVon(bearbeiten))}
         bearbeitbar={bearbeitbar}
-        hinweis={datei.inOffice ? 'Nur ansehen: Die Mappe ist gerade in Excel geöffnet.' : fehler || (geaendertAnzahl ? `${geaendertAnzahl} Zelle(n) geändert – Formeln rechnet Excel beim nächsten Öffnen neu.` : undefined)}
-        onSpeichern={() => void speichern()}
+        hinweis={datei.inOffice ? 'Nur ansehen: Die Mappe ist gerade in Excel geöffnet.' : fehler || (geaendertAnzahl ? `${anzahl(geaendertAnzahl, 'Zelle', 'Zellen')} geändert – Formeln rechnet Excel beim nächsten Öffnen neu.` : undefined)}
         onVerwerfen={() => setDateiEntwurf(null)}
       />
       <div className="xl-leiste">
@@ -192,7 +192,7 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
           onBlur={() => bearbeiten && uebernehmen()}
         />
       </div>
-      <div className="dok-flaeche xl-flaeche" ref={tabelle} onKeyDown={tasten}>
+      <div className="dok-flaeche xl-flaeche papier-hell" ref={tabelle} onKeyDown={tasten}>
         <table className="xl-tabelle">
           <colgroup>
             <col style={{ width: 44 }} />

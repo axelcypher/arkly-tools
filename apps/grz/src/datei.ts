@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { ARCHIV_ENDUNG, readProjectFile } from '@core/archive';
 import { APP_NAMEN } from '@core/appNamen';
 import { buildFromIfc } from '@core/ifcImport';
@@ -77,7 +78,7 @@ export function ifcBericht(p: Project, zeilen: string[], art: 'import' | 'abglei
   const lp = p.lageplan?.flaechen.length ?? 0;
   return {
     titel: art === 'import' ? 'IFC-Import' : 'IFC-Abgleich',
-    zusammenfassung: `Lageplan: ${lp} ${lp === 1 ? 'Fläche' : 'Flächen'}, Geländemodell: ${p.gelaendeModell ? 'ja' : 'nein'}, Geschosse: ${geschosse.join(', ') || 'keine'}`,
+    zusammenfassung: `Lageplan: ${anzahl(lp, 'Fläche', 'Flächen')}, Geländemodell: ${p.gelaendeModell ? 'ja' : 'nein'}, Geschosse: ${geschosse.join(', ') || 'keine'}`,
     zeilen: zeilen.filter((z) => !NUR_FLAECHENRECHNER.test(z)),
   };
 }

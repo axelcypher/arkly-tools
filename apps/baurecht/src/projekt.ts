@@ -143,25 +143,44 @@ async function ausgangsstand(q: Projektquelle): Promise<Uint8Array> {
   return r?.daten ?? writeArchive(useBaurecht.getState().project!, { app: APP });
 }
 
+/** Desktop: Ziel im Speichern-Dialog wählen (null = abgebrochen) – vorab, damit bekannt ist, ob es die offene Datei selbst ist */
+async function zielWaehlen(defaultName: string, defaultDir: string | null): Promise<string | null> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string | null>('pick_save_path', { defaultName, defaultDir, filterName: DATEITYP.filterName, extensions: [DATEITYP.extension] });
+}
+
+/** derselbe Pfad unter Windows: Groß-/Kleinschreibung und Schreibweise der Trenner zählen nicht */
+const gleicherPfad = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
+
 /** Desktop: Ziel im Speichern-Dialog wählen, danach ist es die offene Datei. Web: Datei herunterladen. */
 async function inNeueDatei(q: Projektquelle, konflikte: string[], unter: boolean): Promise<boolean> {
+  const name = q.art === 'ordner' ? dateiname(q.datei) : q.name;
+  const ziel = isTauri() ? await zielWaehlen(name, q.art === 'ordner' ? ordnerVon(q.datei) : null) : null;
+  if (isTauri() && !ziel) return false;
+  // erst nach der Wahl lesen: bei offenem Dialog kann eine andere App gespeichert haben
   const basis = await ausgangsstand(q);
   const seit = standJetzt();
-  const bytes = projektdateiAendern(basis, (roh) => aenderungenAnwenden(roh, konflikte)) ?? basis;
-  const name = q.art === 'ordner' ? dateiname(q.datei) : q.name;
-  if (!isTauri()) {
+  const zusammengefuehrt = (stand: Uint8Array) => {
+    konflikte.length = 0;
+    return projektdateiAendern(stand, (roh) => aenderungenAnwenden(roh, konflikte)) ?? stand;
+  };
+  let bytes = zusammengefuehrt(basis);
+  if (!ziel) {
     const ok = await saveBinaryFile({ data: bytes, defaultName: name, ...DATEITYP });
     if (ok) useBaurecht.getState().gespeichert(projektdateiRoh(bytes), { art: 'datei', name, bytes }, seit);
     return ok;
   }
+  // die offene Datei selbst gewählt: wie „Speichern“ mit ihrem jetzigen Inhalt zusammenführen, nicht ersetzen
+  const dieselbe = q.art === 'ordner' && gleicherPfad(ziel, q.datei);
   let ersetzt = false;
   const pfad = await saveMergedFile({
+    pfad: ziel,
     defaultName: name,
-    defaultDir: q.art === 'ordner' ? ordnerVon(q.datei) : null,
     ...DATEITYP,
     // eine andere Datei zu ersetzen hat der Dialog bestätigen lassen; ihr Inhalt kommt vorher in den App-Ordner
     sicherung: () => ersetzt,
     build: (vorhanden) => {
+      if (dieselbe && vorhanden) return (bytes = zusammengefuehrt(vorhanden));
       ersetzt = !!vorhanden && !gleich(vorhanden, basis);
       return bytes;
     },

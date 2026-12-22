@@ -10,7 +10,7 @@ import type { OffeneDatei } from '../../store';
 import { PDF_ENTWURF, pdfAnbindung, useFormulare } from '../../store';
 import { pdfSpeichern } from '../../dokumente/pdfSpeichern';
 import { anzahl } from '@core/format';
-import { DateiKopf, useSpeichernTaste } from './DateiAnsicht';
+import { DateiKopf, schonGespeichert, useSpeichernTaste } from './DateiAnsicht';
 
 /** Verweise in der PDF: externe im Browser, interne werden ignoriert (kein Blättern über Links) */
 const verweise = {
@@ -152,7 +152,7 @@ function Seite({
         onKlick({ nr, x: (e.clientX - r.left) / massstab, y: (e.clientY - r.top) / massstab, ...ansicht.current });
       }}
     >
-      <div ref={huelle} className="pdf-seite" data-seite-pdf={nr} />
+      <div ref={huelle} className="pdf-seite papier-hell" data-seite-pdf={nr} />
       {vorgemerkt.map((v) => (
         <button
           key={v.id}
@@ -256,7 +256,7 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
       setSpeichert(false);
     }
   }, [doc, geaendert, speichert, dateiSpeichern]);
-  useSpeichernTaste(() => void speichern(), true);
+  useSpeichernTaste(() => (geaendert || speichert ? void speichern() : schonGespeichert(datei)), true);
 
   // Ungespeicherte Eingaben dem Store melden (● in der Titelleiste, Rückfrage beim Verlassen und Beenden); mit der
   // Ansicht verfallen sie – dann auch die Meldung
@@ -295,7 +295,6 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
         bearbeitbar
         beschaeftigt={speichert}
         hinweis={speichert ? 'Wird gespeichert …' : hinweis}
-        onSpeichern={() => void speichern()}
         onVerwerfen={() => {
           setGeaendert(false);
           setWerkzeug(null);

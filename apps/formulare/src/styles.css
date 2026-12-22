@@ -272,7 +272,6 @@ li.active > .nav-eintrag .symbol {
 }
 li.active > .nav-eintrag .nav-zeit {
   color: inherit;
-  opacity: 0.8;
 }
 .nav-schloss {
   display: inline-flex;
@@ -513,9 +512,9 @@ button.icon.fo-gl-auf {
   align-items: center;
   justify-content: space-between;
   gap: var(--s2);
-  padding: var(--s1) var(--s3);
-  border-width: 0 0 1px;
-  border-radius: 0;
+  /* Karte wie der Bericht nach einem Einlesen (Bericht.tsx): eigene Fläche mit Abstand, nicht randlos an der Leiste */
+  flex: none;
+  margin: var(--spalt) var(--spalt) 0;
 }
 
 /* ---------- Verlauf ---------- */
@@ -545,8 +544,9 @@ button.icon.fo-gl-auf {
   border-left-color: var(--accent);
   background: var(--accent-soft);
 }
-.fo-verlauf-schritt.zurueck {
-  opacity: 0.5;
+.fo-verlauf-schritt.zurueck,
+.fo-verlauf-schritt.zurueck * {
+  color: var(--muted);
 }
 .fo-verlauf-zeit {
   color: var(--muted);
@@ -793,9 +793,6 @@ button.icon.fo-gl-auf {
   font-size: var(--fs-s);
   color: var(--muted);
 }
-.pk-einheit {
-  opacity: 0.8;
-}
 .pk-feld input[type='text'],
 .pk-feld select,
 .pk-feld textarea {
@@ -816,7 +813,7 @@ button.icon.fo-gl-auf {
   box-shadow: inset 3px 0 0 var(--sel);
 }
 .pk-feld.geaendert .pk-feld-titel {
-  color: var(--sel);
+  color: var(--text);
 }
 .pk-feld.warnung input[type='text'] {
   border-color: var(--warn-border);
@@ -864,8 +861,8 @@ button.icon.fo-gl-auf {
 .pk-feld-auge:hover {
   color: var(--text);
 }
-.pk-feld.ausgeblendet {
-  opacity: 0.6;
+.pk-feld.ausgeblendet :is(.pk-feld-titel, input, select, textarea, button, span) {
+  color: var(--muted);
 }
 .pk-eintraege-mehr {
   margin-top: var(--s2);
@@ -884,16 +881,6 @@ button.icon.fo-gl-auf {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s2) var(--s4);
-}
-.pk-kreuz {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s2);
-  cursor: pointer;
-}
-.pk-kreuz input {
-  width: auto;
-  margin: 0;
 }
 .pk-vorschau {
   position: sticky;
@@ -1327,19 +1314,12 @@ button.icon.fo-gl-auf {
   gap: 2px;
   max-height: 55vh;
   overflow-y: auto;
-  margin: var(--s2) 0;
 }
 .fo-ausfuellen-zeile {
-  display: flex;
   gap: var(--s2);
-  align-items: flex-start;
-  padding: var(--s1) var(--s1);
+  margin: 0;
+  padding: var(--s1);
   border-bottom: 1px solid var(--line-soft);
-  cursor: pointer;
-}
-.fo-ausfuellen-zeile input {
-  width: auto;
-  margin-top: 3px;
 }
 .fo-ausfuellen-text {
   display: flex;
@@ -1748,43 +1728,6 @@ button.icon.fo-gl-auf {
   flex-direction: column;
   gap: var(--s2);
 }
-.ex-feld {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.ex-feld input {
-  width: 100%;
-  font-size: var(--fs-m);
-}
-.ex-ziele {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-}
-.ex-ziel {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s2);
-  padding: var(--s2) var(--s3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  cursor: pointer;
-}
-.ex-ziel.aktiv {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-}
-.ex-ziel input {
-  width: auto;
-  margin: 3px 0 0;
-}
-.ex-ziel > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
 .ex-pfad {
   display: flex;
   align-items: center;
@@ -1803,16 +1746,6 @@ button.icon.fo-gl-auf {
   border-radius: var(--radius-s);
   background: var(--bg);
   font-size: var(--fs-s);
-}
-.ex-hinweis {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  margin: 0;
-}
-.ex-hinweis input {
-  width: auto;
-  margin: 0;
 }
 .ex .dialog-buttons .ex-links {
   margin-right: auto;
@@ -2067,10 +2000,6 @@ button.icon.fo-gl-auf {
   font-weight: 600;
   color: var(--text);
 }
-.pk-ohne-karte {
-  margin-top: var(--s5);
-  text-align: left;
-}
 
 /* ---------- Einstellungen: Antrag & Export ---------- */
 
@@ -2083,11 +2012,6 @@ button.icon.fo-gl-auf {
   justify-self: start;
 }
 /* Text eines Optionsfelds mit Pfad: Titel und Pfad untereinander */
-.es-radio-text {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
 /* Kataloge (gemeinsame Zahlentabelle mit Feldern): Felder füllen ihre Spalte */
 .es-katalog input,
 .es-katalog select {
@@ -2102,10 +2026,8 @@ button.icon.fo-gl-auf {
   margin-left: var(--s1);
 }
 .pk-oap-wahl {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
   max-width: 520px;
+  margin: var(--s2) 0;
 }
 .pk-alt {
   margin-top: var(--s3);
@@ -2165,9 +2087,6 @@ button.icon.fo-gl-auf {
   gap: var(--s2);
   flex-wrap: wrap;
 }
-.bd-gruppe-weg {
-  margin-left: auto;
-}
 .bd-teile {
   display: flex;
   flex-direction: column;
@@ -2224,9 +2143,6 @@ button.icon.fo-gl-auf {
 .bd-leer {
   margin: 0;
 }
-.bd-regel-weg {
-  margin-left: auto;
-}
 .bd-text {
   width: 120px;
 }
@@ -2235,26 +2151,6 @@ button.icon.fo-gl-auf {
   flex-wrap: wrap;
   gap: 3px;
   flex-basis: 100%;
-}
-.bd-wert {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px var(--s2) 1px var(--s1);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  cursor: pointer;
-  background: var(--panel);
-}
-.bd-wert.an {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-.bd-wert input {
-  width: auto;
-  margin: 0;
 }
 .bd-knoepfe {
   display: flex;
@@ -2455,8 +2351,9 @@ button.icon.fo-gl-auf {
   width: 100%;
   resize: vertical;
 }
-.pu-zeile.entfaellt {
-  opacity: 0.6;
+.pu-zeile.entfaellt,
+.pu-zeile.entfaellt * {
+  color: var(--muted);
   border-left-style: dashed;
 }
 .pu-bedingung {
@@ -2492,11 +2389,6 @@ button.icon.fo-gl-auf {
   flex-shrink: 0;
   white-space: nowrap;
 }
-.pu-merkmal {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
 
 /* ---------- Formular hinzufügen ---------- */
 
@@ -2509,6 +2401,20 @@ button.icon.fo-gl-auf {
   margin: 0;
 }
 /* Kopf in Dialogen mit eigenem Abstand (gap): der Abstand darunter kommt allein aus dem gap */
+/* Inhalt eines Dialogs mit Hauptknopf: ein <form>, damit Enter ihn auslöst */
+.fo-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.fo-dialog-form > p {
+  margin: 0;
+}
+.fo-dialog-form > .field,
+:is(.pu-vorlage, .es-dok-kopf, .pu-status-wahl) > .field {
+  flex: none;
+  margin-bottom: 0;
+}
 .ex > .modal-kopf,
 .fh > .modal-kopf {
   margin-bottom: 0;
@@ -2527,11 +2433,6 @@ button.icon.fo-gl-auf {
 
 /* ---------- Neues Dokument aus Vorlage (Liste und Zeilen wie „Formular hinzufügen“) ---------- */
 
-.nd-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-}
 .nd .meldung > p + button {
   margin-top: var(--s2);
 }
@@ -2578,11 +2479,6 @@ button.icon.fo-gl-auf {
 .sg-liste li > .small-text {
   margin-left: auto;
   white-space: nowrap;
-}
-.sg-liste label {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
 }
 .sg-import {
   display: flex;
@@ -2688,11 +2584,6 @@ button.icon.fo-gl-auf {
   gap: var(--s2);
   flex-wrap: wrap;
 }
-.pu-vorlage label {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
 /* Antragsdokumente: Liste mit Kurzbeschreibung, Angaben aufklappbar (DokumenteEinstellungen) */
 .es-dok-kopf {
   display: flex;
@@ -2700,11 +2591,6 @@ button.icon.fo-gl-auf {
   flex-wrap: wrap;
   gap: var(--s2) var(--s3);
   margin-bottom: var(--s2);
-}
-.es-dok-kopf label {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 .es-dok-kopf select {
   min-width: 200px;
@@ -2730,22 +2616,15 @@ button.icon.fo-gl-auf {
 }
 /* Haken einer Vorlage: Klickfläche 28 × 28 px */
 .es-dok-haken {
-  display: flex;
-  align-items: center;
   justify-content: center;
-  flex: 0 0 auto;
+  flex: none;
   width: 28px;
   height: 28px;
+  margin: 0;
   border-radius: var(--radius-xs);
-  cursor: pointer;
 }
 .es-dok-haken:hover {
   background: var(--hover);
-}
-.es-dok-haken input {
-  width: auto;
-  margin: 0;
-  cursor: pointer;
 }
 .es-dok-knopf {
   display: flex;
@@ -2808,11 +2687,6 @@ button.icon.fo-gl-auf {
   background: var(--bg);
   border-top: 1px solid var(--border);
 }
-.es-dok-feld {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
 /* Feldraster aus core, Spalten ab 240px */
 .es-dok-felder {
   --feld-min: 240px;
@@ -2830,53 +2704,10 @@ button.icon.fo-gl-auf {
   margin-bottom: var(--s1);
   padding: 0;
 }
-.es-dok-arten {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: var(--s2);
-}
-.es-dok-art {
-  display: flex;
-  flex-direction: row;
-  align-items: flex-start;
-  gap: var(--s2);
-  padding: var(--s1) var(--s2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  background: var(--panel);
-  cursor: pointer;
-}
-.es-dok-art.gewaehlt {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.es-dok-art input,
-.es-dok-vorlagen input {
-  flex: 0 0 auto;
-  width: auto;
-  margin: 2px 0 0;
-  cursor: pointer;
-}
-.es-dok-art > span {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
 .es-dok-vorlagen {
   display: flex;
   flex-wrap: wrap;
   gap: 2px var(--s4);
-}
-.es-dok-vorlagen label {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: var(--s2);
-  min-height: 24px;
-  cursor: pointer;
-}
-.es-dok-vorlagen input {
-  margin: 0;
 }
 .es-dok-fuss {
   justify-content: space-between;
@@ -2925,7 +2756,7 @@ button.icon.fo-gl-auf {
   color: var(--muted);
 }
 .fo-ein-zeile.versteckt .fo-ein-name {
-  opacity: 0.55;
+  color: var(--muted);
 }
 
 .fo-ein-gilt {
@@ -2983,40 +2814,6 @@ button.icon.fo-gl-auf {
 }
 .fo-ein-eingabe {
   width: 100%;
-}
-.fo-ein-schalter {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  cursor: pointer;
-}
-.fo-ein-regeln {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-}
-.fo-ein-regel {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s2);
-  padding: var(--s1) var(--s2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  cursor: pointer;
-}
-.fo-ein-regel.an {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-.fo-ein-regel span {
-  display: flex;
-  flex-direction: column;
-}
-.fo-ein-regel input,
-.fo-ein-schalter input {
-  flex: 0 0 auto;
-  width: auto;
-  margin: 3px 0 0;
 }
 .fo-ein-liste {
   list-style: none;
@@ -3102,16 +2899,6 @@ button.icon.fo-gl-auf {
 .fo-memo.fixiert {
   box-shadow: inset 2px 0 0 var(--p-fixiert);
 }
-.fo-ausfuellen-haken {
-  display: flex;
-  gap: var(--s2);
-  align-items: baseline;
-  margin: 0 0 var(--s2);
-}
-.fo-ausfuellen-haken input {
-  flex: 0 0 auto;
-  width: auto;
-}
 .fo-ausfuellen-art {
   font-size: var(--fs-xs);
   padding: 0 var(--s1);
@@ -3167,14 +2954,8 @@ button.icon.fo-gl-auf {
   width: 11px;
   height: 11px;
 }
-/* auf dem Papier zurückhaltend: geringe Deckkraft, beim Zeigen und mit dem Fokus voll */
 .fo-papier .fo-entfall-info {
   margin: calc(-1 * var(--s1));
-  opacity: 0.55;
-}
-.fo-papier .fo-entfall-info:hover,
-.fo-papier .fo-entfall-info:focus-visible {
-  opacity: 1;
 }
 /* Hinweise (U-04, U-05): gelb; Widerspruch rot */
 .fo-entfall-info.warnung {
@@ -3183,9 +2964,6 @@ button.icon.fo-gl-auf {
 }
 .fo-entfall-info.warnung.fehler {
   color: var(--danger);
-}
-.fo-papier .fo-entfall-info.warnung {
-  opacity: 0.9;
 }
 .fo-tipp {
   position: fixed;
@@ -3411,7 +3189,8 @@ button.icon.fo-gl-auf {
 }
 .fo-lesefehler button[aria-disabled='true'],
 .fo-lesefehler button[aria-disabled='true']:hover {
-  opacity: 0.65;
+  opacity: 1;
+  color: var(--muted);
   cursor: progress;
   background: var(--input-bg);
 }
@@ -3423,7 +3202,8 @@ button.icon.fo-gl-auf {
 }
 .pu-status-knoepfe button[aria-disabled='true'],
 .pu-status-knoepfe button[aria-disabled='true']:hover {
-  opacity: 0.65;
+  opacity: 1;
+  color: var(--muted);
   cursor: not-allowed;
   background: var(--input-bg);
 }
@@ -3630,14 +3410,6 @@ button.icon.fo-gl-auf {
   gap: var(--s2);
   flex-wrap: wrap;
 }
-.pu-status-wahl label {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.pu.gesperrt .pu-liste .pu-zeile {
-  opacity: 0.92;
-}
 /* Inhalt der Antragsdaten – eine Ebene nur für „wird geöffnet“ (ohne eigenes Kästchen, die Abstände bleiben) */
 .pu-inhalt {
   display: contents;
@@ -3646,7 +3418,7 @@ button.icon.fo-gl-auf {
   transition: opacity 0.15s;
 }
 .pu-inhalt.laedt > * {
-  opacity: 0.55;
+  opacity: 0.7;
 }
 /* „Antrag … wird geöffnet …“ unter der Fassungswahl, außerhalb des Flusses (immer da als Live-Region) – nichts bricht
    neu um, nichts springt */
@@ -3673,11 +3445,6 @@ button.icon.fo-gl-auf {
 }
 .pu-merkmale .av-abschnitt {
   padding: var(--s2) var(--s4) var(--s3);
-}
-.pu-merkmale .pu-merkmal {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 .pk-eigen .av-abschnitt {
   background: var(--panel);

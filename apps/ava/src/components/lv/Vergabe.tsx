@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { useMemo, useState } from 'react';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import type { Lv } from '../../lv/modell';
@@ -51,7 +52,7 @@ export async function vergabeVermerken(z: PruefZeile, nurAslv: boolean) {
   const gruende = [
     z.verspaetet && 'Das Angebot ist nach Ablauf der Angebotsfrist eingegangen.',
     z.ausgeschlossen && 'Das Angebot wird nicht gewertet.',
-    z.rang?.unvollstaendig && `Im Angebot fehlen ${z.rang.ohnePreis} Preis(e).`,
+    z.rang?.unvollstaendig && `Im Angebot ${z.rang.ohnePreis === 1 ? 'fehlt' : 'fehlen'} ${anzahl(z.rang.ohnePreis, 'Preis', 'Preise')}.`,
   ].filter(Boolean);
   if (
     gruende.length &&
@@ -174,6 +175,7 @@ export function VergabeAnsicht() {
                       aria-label={`Uhrzeit des Eingangs, ${z.name}`}
                       value={z.angaben?.eingang?.slice(11, 16) ?? ''}
                       disabled={!z.angaben?.eingang}
+                      title={z.angaben?.eingang ? undefined : 'Erst das Datum des Eingangs eintragen'}
                       onChange={(e) => bieter(z, { eingang: `${z.angaben!.eingang!.slice(0, 10)}${e.target.value ? `T${e.target.value}` : ''}` })}
                     />
                   </span>
@@ -278,7 +280,7 @@ export function VergabeAnsicht() {
             />
           </Field>
           <div className="button-row feldraster-breit">
-            <button type="button" onClick={() => vorschlagSetzen({ begruendung: begruendungVorschlag(zeilen, vorschlag) })} disabled={vorschlag === null}>
+            <button type="button" onClick={() => vorschlagSetzen({ begruendung: begruendungVorschlag(zeilen, vorschlag) })} disabled={vorschlag === null} title={vorschlag === null ? 'Erst den Bieter für den Vorschlag wählen' : undefined}>
               Begründung vorschlagen
             </button>
             {vz && lv.auftrag?.bieterId !== vz.id && (

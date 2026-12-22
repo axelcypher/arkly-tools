@@ -33,7 +33,7 @@ const { App, speichern } = await import('./App');
 const { beispielOap } = await import('./beispiel.test');
 const { dateiOeffnen } = await import('./projekt');
 const { lageAbfragen } = await import('./lage');
-const { aktuelleLage, pruefstandBerechnen, verwendeteFassungen } = await import('./pruefung');
+const { aktuelleLage, pruefstandBerechnen, gleicheFassungen, verwendeteFassungen } = await import('./pruefung');
 const { istGeaendert, offeneBestaetigungen, offeneFestlegungen, useBaurecht } = await import('./store');
 const { Detail, Gegenueberstellung } = await import('./components/Detail');
 
@@ -209,8 +209,12 @@ describe('Prüfprotokoll', () => {
   });
 
   it('Fassung ohne Datum steht nicht als „gültig ab“ im Protokoll', () => {
-    const a = { normen: [{ id: 'a/b', fassung: { gueltigAb: '2026-11-12', datumUnbekannt: true } }, { id: 'a/c', fassung: { gueltigAb: '2024-01-01' } }] };
-    expect(verwendeteFassungen(a as never)).toEqual({ 'a/b': 'Datum unbekannt, abgerufen 2026-11-12', 'a/c': '2024-01-01' });
+    const a = { normen: [{ id: 'a/b', fassung: { gueltigAb: '2026-11-12', datumUnbekannt: true } }, { id: 'a/c', fassung: { gueltigAb: '2024-01-01' } }, { id: 'a/d', fassung: { gueltigAb: '2026-05-06', dateistand: true } }] };
+    const f = verwendeteFassungen(a as never);
+    expect(f).toEqual({ 'a/b': 'Datum unbekannt, abgerufen 2026-11-12', 'a/c': '2024-01-01', 'a/d': 'Stand der Datei 2026-05-06' });
+    // ältere Protokolle nennen beim Stand der Datei nur das Datum – das ist kein neuer Stand
+    expect(gleicheFassungen(f, { ...f, 'a/d': '2026-05-06' })).toBe(true);
+    expect(gleicheFassungen(f, { ...f, 'a/d': '2026-05-07' })).toBe(false);
   });
 });
 

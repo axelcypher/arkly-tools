@@ -129,13 +129,13 @@ describe('Kopf (Desktop): Menü „Mehr“ und Sammelmarke', () => {
     expect(speichern().getAttribute('aria-label')).toBe('Speichern – ungespeicherte Änderungen');
   });
 
-  it('Menü „Datei“: Neu, Öffnen …, Speichern unter … und Einstellungen – mit ihren Kürzeln (gedruckt wird über den Hauptknopf)', () => {
+  it('Menü „Datei“: Neu, Öffnen …, Speichern unter …, Drucken … und Einstellungen – mit ihren Kürzeln', () => {
     const aufrufe: string[] = [];
     const host = render(aufrufe);
     const datei = () => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Datei')!;
     klick(datei());
-    expect(punkte().map((p) => p.textContent)).toEqual(['NeuStrg+N', 'Öffnen …Strg+O', 'Speichern unter …Strg+Umschalt+S', 'Einstellungen …Strg+,']);
-    for (const [i, erwartet] of ['neu', 'oeffnen', 'unter'].entries()) {
+    expect(punkte().map((p) => p.textContent)).toEqual(['NeuStrg+N', 'Öffnen …Strg+O', 'Speichern unter …Strg+Umschalt+S', 'Drucken …Strg+P', 'Einstellungen …Strg+,']);
+    for (const [i, erwartet] of ['neu', 'oeffnen', 'unter', 'protokoll'].entries()) {
       if (!menue()) klick(datei());
       act(() => punkte()[i].click());
       expect(aufrufe.at(-1)).toBe(erwartet);
@@ -158,7 +158,7 @@ describe('Kopf (Desktop): Menü „Mehr“ und Sammelmarke', () => {
     klick(mehr());
     const [lage, rechtsstand] = punkte();
     expect(lage.getAttribute('aria-disabled')).toBe('true');
-    expect(lage.textContent).toContain('läuft');
+    expect(lage.textContent).toContain('Vorgang läuft');
     // die laufende Abfrage steht in der stehenden Live-Region der Leiste
     expect(host.querySelector('.br-kopf > [data-eintrag="rechtsstand"] .br-rechtsstand')!.textContent).toBe('Lage wird abgefragt …');
     expect(rechtsstand.getAttribute('aria-disabled')).toBeNull();
@@ -182,7 +182,7 @@ describe('Kopf (Desktop): Menü „Mehr“ und Sammelmarke', () => {
     const leiste = host.querySelector<HTMLElement>('.br-kopf')!;
     expect(leiste.classList.contains('werkzeugleiste'), 'Werkzeugleiste').toBe(true);
     expect(leiste.getAttribute('role')).toBe('group');
-    expect(leiste.getAttribute('aria-label')).toBe('Prüfung');
+    expect(leiste.getAttribute('aria-label')).toBe('Werkzeugleiste');
     const eintraege = [...leiste.querySelectorAll<HTMLElement>(':scope > [data-eintrag]')].map((e) => e.dataset.eintrag);
     // links „Datei“ (nur „Einstellungen …“), dann „Speichern“
     expect(eintraege.slice(0, 2)).toEqual(['datei', 'speichern']);

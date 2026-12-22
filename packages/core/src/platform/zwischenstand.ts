@@ -4,11 +4,12 @@ import { zwischenstandErsetzt, zwischenstandLadenErlaubt, zwischenstandWirdGelad
 
 /**
  * Automatischer Zwischenstand (IndexedDB) – gemeinsam für alle Apps: ungespeicherte Arbeit übersteht Absturz, Neuladen,
- * Andocken und Update. Drei Teile, die jede App mit ihren bisherigen Namen verwendet:
+ * Andocken und Update. Teile, die jede App mit ihren bisherigen Namen verwendet:
  *
  *   zwischenspeicher({ db, stores })   Lesen, Schreiben, Löschen in der Datenbank der App
  *   zwischenstandLaden({ … })          beim Start wiederherstellen (mit Startschutz, nie über geöffnete Arbeit)
  *   zwischenstandAutomatik({ … })      nach Änderungen verzögert schreiben, vor dem Schließen sofort
+ *   zwischenstandAbwarten()            vor „Neu“, „Öffnen“ und Übernehmen: erst muss der alte Stand gelesen sein
  *
  * Datenbank, Store und Schlüssel je App bleiben, wie sie sind – sonst gingen beim Update Zwischenstände verloren:
  *
@@ -197,6 +198,37 @@ export function verzoegertesSchreiben(schreiben: () => Promise<unknown>, ms = VE
   };
 }
 
+/* ---------- Der alte Stand geht vor ---------- */
+
+/** so lange wartet `zwischenstandAbwarten` höchstens – ein hängendes Lesen sperrte sonst „Neu“ und „Öffnen“ */
+export const ABWARTEN_MAX_MS = 5_000;
+
+/** der Zwischenstand der letzten Sitzung wird gerade gelesen; endet mit der Entscheidung (geladen, abgelehnt, keiner da) */
+let lesend: Promise<void> | null = null;
+/** ein abgelehnter Stand wird gerade angeboten (`abgelehnt`); endet mit der Antwort */
+let angeboten: Promise<void> | null = null;
+
+/** `true`, wenn `p` innerhalb von `ms` endet */
+function endetBinnen(p: Promise<unknown>, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const uhr = setTimeout(() => resolve(false), ms);
+    const fertig = () => {
+      clearTimeout(uhr);
+      resolve(true);
+    };
+    p.then(fertig, fertig);
+  });
+}
+
+/**
+ * Vor jeder Aktion, die das offene Projekt ersetzt (am Anfang von `verwerfenOk`): wartet, bis der Zwischenstand der
+ * letzten Sitzung gelesen und geladen oder abgelehnt ist – erst dann stimmt „ungespeichert“. Höchstens
+ * `ABWARTEN_MAX_MS`; danach schützt `abgelehnt` den Stand. Ohne laufendes Lesen sofort fertig.
+ */
+export async function zwischenstandAbwarten(): Promise<void> {
+  if (lesend) await endetBinnen(lesend, ABWARTEN_MAX_MS);
+}
+
 export interface ZwischenstandAutomatik extends VerzoegertesSchreiben {
   /** abmelden (Tests, Vite-HMR) */
   beenden: () => void;
@@ -207,12 +239,22 @@ export interface ZwischenstandAutomatik extends VerzoegertesSchreiben {
  * den dann aktuellen Stand selbst. Vor dem Schließen, Andocken und Update-Neustart (`vorDemSchliessen`) wird sofort
  * geschrieben und abgewartet – gelingt es nicht, fragt die App nach; beim Verlassen der Seite (`pagehide`) wird es noch
  * angestoßen. `app` ist die Kennung für den Startschutz. Ohne IndexedDB ohne Wirkung.
+ *
+ * Solange der alte Stand gelesen oder angeboten wird, überschreibt ihn nichts: Das Schreiben gilt dann als gescheitert
+ * und wird nach der Entscheidung nachgeholt.
  */
 export function zwischenstandAutomatik(o: { app: string; schreiben: () => Promise<unknown>; ms?: number }): ZwischenstandAutomatik {
   const v = verzoegertesSchreiben(async () => {
+    if (lesend && !(await endetBinnen(lesend, SCHREIBEN_MAX_MS))) return zurueckstellen(lesend);
+    if (angeboten) return zurueckstellen(angeboten);
     await o.schreiben();
     zwischenstandErsetzt(o.app);
   }, o.ms);
+  /** nachholen, sobald entschieden ist (ohne Ausstehendes tut `jetzt` nichts) */
+  const zurueckstellen = (bis: Promise<void>): never => {
+    void bis.then(() => v.jetzt());
+    throw new Error('Der Zwischenstand der letzten Sitzung ist noch nicht gelesen bzw. noch nicht entschieden');
+  };
   const abmelden = vorDemSchliessen(v.jetzt);
   const verlassen = () => void v.jetzt();
   const fenster = typeof window === 'undefined' ? null : window;
@@ -237,6 +279,11 @@ export function zwischenstandAutomatik(o: { app: string; schreiben: () => Promis
  * `pruefen` macht aus dem Rohwert den Stand (wirft oder liefert null, wenn er nicht brauchbar ist); `darf` wird
  * unmittelbar vor dem Übernehmen gefragt: Hat der Nutzer inzwischen etwas geöffnet oder bearbeitet, bleibt das.
  * Liefert, ob übernommen wurde; Fehler werden protokolliert, nicht geworfen.
+ *
+ * `abgelehnt` bekommt den Stand, den `darf` nicht zugelassen hat: Ist er ungespeichert, dem Nutzer anbieten
+ * (`zwischenstandAnbieten` aus ui/, dorthin auch `laden`). Bis das Versprechen endet, schreibt die Automatik nicht darüber:
+ *
+ *   abgelehnt: (r, laden) => (ungespeichert(r) ? zwischenstandAnbieten({ name: r.project.name, verwerfenOk, laden }) : undefined)
  */
 export async function zwischenstandLaden<T>(o: {
   app: string;
@@ -244,19 +291,45 @@ export async function zwischenstandLaden<T>(o: {
   pruefen: (roh: unknown) => T | null;
   darf: () => boolean;
   uebernehmen: (stand: T) => void;
+  abgelehnt?: (stand: T, laden: () => void) => void | Promise<void>;
 }): Promise<boolean> {
   if (!zwischenspeicherVorhanden() || !zwischenstandLadenErlaubt(o.app)) return false;
+  let entschieden = () => {};
+  const dieses = new Promise<void>((resolve) => (entschieden = resolve));
+  lesend = dieses;
   try {
     const roh = await o.lesen();
     if (roh === undefined || roh === null) return false;
     const stand = o.pruefen(roh);
-    if (stand === null || !o.darf()) return false;
-    zwischenstandWirdGeladen(o.app);
-    o.uebernehmen(stand);
-    log.info(`Zwischenstand wiederhergestellt: ${o.app}`);
+    if (stand === null) return false;
+    const laden = () => {
+      zwischenstandWirdGeladen(o.app);
+      o.uebernehmen(stand);
+      log.info(`Zwischenstand wiederhergestellt: ${o.app}`);
+    };
+    if (!o.darf()) {
+      log.info(`Zwischenstand nicht geladen – inzwischen ist etwas anderes offen: ${o.app}`);
+      anbieten(() => o.abgelehnt?.(stand, laden));
+      return false;
+    }
+    laden();
     return true;
   } catch (e) {
     log.warn('Zwischenstand konnte nicht gelesen werden', e);
     return false;
+  } finally {
+    if (lesend === dieses) lesend = null;
+    entschieden();
   }
+}
+
+/** abgelehnten Stand der App übergeben und bis zu ihrer Antwort vor dem Überschreiben schützen */
+function anbieten(abgelehnt: () => void | Promise<void>): void {
+  const dieses: Promise<void> = Promise.resolve()
+    .then(abgelehnt)
+    .catch((e: unknown) => log.warn('Abgelehnter Zwischenstand ließ sich nicht anbieten', e))
+    .finally(() => {
+      if (angeboten === dieses) angeboten = null;
+    });
+  angeboten = dieses;
 }

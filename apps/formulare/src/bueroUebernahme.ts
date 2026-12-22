@@ -206,6 +206,12 @@ const LISTEN: (Sammlung & { schluessel: (e: Objekt) => string; geprueft: (roh: u
 
 const finde = (liste: readonly unknown[], schluessel: (e: Objekt) => string, k: string) => liste.find((e) => istObjekt(e) && schluessel(e) === k);
 
+/** früherer Wert einer Liste – nicht, wenn sie gemeinsam bewusst geleert ist (der Kern hielte sie für „noch nichts eingestellt“) */
+const wennNichtGeleert = (feld: string, ort: readonly string[]) => async () => {
+  const gemeinsam = ort.reduce<unknown>((o, k) => objekt(o)[k], await konfigLesen(BEREICH));
+  return Array.isArray(gemeinsam) && !gemeinsam.length ? undefined : ALT[feld]();
+};
+
 /** alle Übernahmen anmelden – beliebig oft; Einträge kommen aus dem jeweils aktuellen alten Stand */
 export function bueroUebernahmenAnmelden(): void {
   for (const s of NACH_SCHLUESSEL) {
@@ -226,7 +232,9 @@ export function bueroUebernahmenAnmelden(): void {
         titel: s.eintrag(k, alt()[k]),
         bereich: BEREICH,
         feld: [s.feld, k],
-        alt: () => alt()[k],
+        // gibt es den Eintrag gemeinsam nicht (mehr) – etwa auf die Vorgabe zurückgesetzt –, ist nichts zu entscheiden:
+        // Fehlendes ergänzt nur die Übernahme der ganzen Sammlung, und die nur einmal
+        alt: async () => (k in objekt(objekt(await konfigLesen(BEREICH))[s.feld]) ? alt()[k] : undefined),
         gleich: (a, gemeinsam) => gleich(a, (gegen = s.geprueft({ [k]: gemeinsam })[k])),
         beschreiben: (w) => {
           const hier = alt()[k];
@@ -290,8 +298,8 @@ export function bueroUebernahmenAnmelden(): void {
       return [...da, ...alt.filter((p) => !da.some((d) => d.toLowerCase() === p.toLowerCase()))];
     },
   });
-  lokaleUebernahmeAnmelden({ id: kennung('vorgabeAuswahl'), titel: 'PERMIO: angezeigte Pfade im Projektordner', bereich: BEREICH, feld: ['vorgabeAuswahl'], alt: ALT.vorgabeAuswahl, beschreiben: (w) => texte(w).join(', ') });
-  lokaleUebernahmeAnmelden({ id: kennung('antrag.arten'), titel: 'PERMIO: Antragsarten', bereich: BEREICH, feld: ['antrag', 'arten'], alt: ALT['antrag.arten'], beschreiben: (w) => texte(w).join(', ') });
+  lokaleUebernahmeAnmelden({ id: kennung('vorgabeAuswahl'), titel: 'PERMIO: angezeigte Pfade im Projektordner', bereich: BEREICH, feld: ['vorgabeAuswahl'], alt: wennNichtGeleert('vorgabeAuswahl', ['vorgabeAuswahl']), beschreiben: (w) => texte(w).join(', ') });
+  lokaleUebernahmeAnmelden({ id: kennung('antrag.arten'), titel: 'PERMIO: Antragsarten', bereich: BEREICH, feld: ['antrag', 'arten'], alt: wennNichtGeleert('antrag.arten', ['antrag', 'arten']), beschreiben: (w) => texte(w).join(', ') });
   lokaleUebernahmeAnmelden({
     id: kennung('antrag.ziel'),
     titel: 'PERMIO: Ziel des Exports',

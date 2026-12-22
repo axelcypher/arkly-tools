@@ -95,16 +95,15 @@ function umrissTeile(x: IfcExtract, storey: number): { teile: Float32Array[]; oe
 const GESCHOSSHOCH = 1.5;
 
 /**
- * Liegt ein um `abstand` höheres Geschoss über dem anderen – oder daneben (Anbau, Garage, Split-Level)? Geschosshoch
- * auseinander genügt eine Überdeckung von 10 % des kleineren Grundrisses (mehr als eine gemeinsame Außenwand); darunter
- * muss es überwiegend darüber liegen (Kriechkeller). Ohne Grundriss (Dachspitze ohne Wände) entscheidet der Abstand.
+ * Liegt ein um `abstand` höheres Geschoss über dem anderen – oder daneben (Anbau, Garage, Split-Level)? Es muss
+ * den kleineren Grundriss überwiegend überdecken; ein paar überkragende Quadratmeter machen aus dem Nachbargeschoss kein
+ * Geschoss darüber. Ohne Grundriss (Dachspitze ohne Wände) entscheidet der Abstand.
  */
 function liegtDarueber(unten: Point[][], oben: Point[][], abstand: number): boolean {
-  const hoch = abstand > GESCHOSSHOCH;
-  if (!unten.length || !oben.length) return hoch;
+  if (!unten.length || !oben.length) return abstand > GESCHOSSHOCH;
   const [a, b] = [unionAll(unten), unionAll(oben)];
   const kleiner = Math.min(areaMP(a), areaMP(b));
-  return kleiner > 1e-6 && areaMP(intersectMP(a, b)) >= (hoch ? 0.1 : 0.5) * kleiner;
+  return kleiner > 1e-6 && areaMP(intersectMP(a, b)) >= 0.5 * kleiner;
 }
 
 export function buildFromIfc(x: IfcExtract, o: IfcImportOptions): IfcImportResult {

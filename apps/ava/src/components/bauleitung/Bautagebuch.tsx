@@ -1,3 +1,6 @@
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
+import { anzahl } from '@core/format';
 import { useEffect, useMemo, useState } from 'react';
 import { dateiname } from '@core/platform/pfade';
 import { usePfadWert } from '@core/einstellungen/pfade';
@@ -16,7 +19,7 @@ import { useAva } from '../../store';
 import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
 import { datumDE } from '../../anzeige';
 import { listenTaste } from '../tastatur';
-import { berichtAblegen, berichtKopf, pdfZeigen, speichern, verfasserNeu } from './gemeinsam';
+import { berichtAblegenMitHinweis, berichtKopf, pdfZeigen, speichern, verfasserNeu } from './gemeinsam';
 
 /** Bautagebuch: ein Tagesbericht je Tag mit Wetter, Firmen, Leistungen, Behinderungen, Anordnungen, Fotos */
 export function Bautagebuch() {
@@ -62,7 +65,8 @@ export function Bautagebuch() {
             </button>
           }
         >
-          <ul className="list ava-liste-zweizeilig" role="listbox" aria-label="Tagesberichte">
+          {!liste.length && <Leerzustand klein>Noch keine Tagesberichte.</Leerzustand>}
+          <ul className="list ava-liste-zweizeilig" role="listbox" aria-label="Tagesberichte" hidden={!liste.length}>
             {liste.map((x) => (
               <li
                 key={x.id}
@@ -83,14 +87,13 @@ export function Bautagebuch() {
                 <div>
                   <strong>{datumDE(x.datum)}</strong> {x.nr ? <span className="muted">Nr. {x.nr}</span> : null}
                 </div>
-                <span className="muted small-text">{[x.wetter, `${x.firmen.length} Firma(en)`].filter(Boolean).join(' · ')}</span>
+                <span className="muted small-text">{[x.wetter, anzahl(x.firmen.length, 'Firma', 'Firmen')].filter(Boolean).join(' · ')}</span>
               </li>
             ))}
-            {!liste.length && <li className="muted">Noch keine Tagesberichte.</li>}
           </ul>
         </Karte>
       </BreitenLeiste>
-      <Karte als="main" titel={t ? `Tagesbericht ${datumDE(t.datum)}` : 'Tagesbericht'}>{t ? <Bericht key={t.id} t={t} neu={t.id === neuerBericht} /> : <p className="muted">Mit „Tagesbericht“ beginnen.</p>}</Karte>
+      <Karte als="main" titel={t ? `Tagesbericht ${datumDE(t.datum)}` : 'Tagesbericht'}>{t ? <Bericht key={t.id} t={t} neu={t.id === neuerBericht} /> : <Leerzustand>Mit „Tagesbericht“ beginnen.</Leerzustand>}</Karte>
     </>
   );
 }
@@ -151,8 +154,7 @@ function Bericht({ t, neu }: { t: Tagesbericht; neu: boolean }) {
       const daten = await tagesberichtPdf(berichtKopf(), t);
       const name = `${projekt.meta.projektcode} ${t.datum.replace(/-/g, '').slice(2)} Bautagebuch${t.nr ? ` ${String(t.nr).padStart(3, '0')}` : ''}`;
       if (ablegen) {
-        const pfad = await berichtAblegen(name, daten, 'Bautagebuch');
-        await meldung('Abgelegt', pfad);
+        await berichtAblegenMitHinweis(name, daten, 'Bautagebuch');
       } else await pdfZeigen(name, daten);
     } catch (e) {
       await meldung('PDF nicht erzeugt', String(e instanceof Error ? e.message : e), e);
@@ -208,9 +210,7 @@ function Bericht({ t, neu }: { t: Tagesbericht; neu: boolean }) {
                 <TextField value={f.taetigkeit ?? ''} onChange={(x) => firma(i, { taetigkeit: x })} label={`Tätigkeit ${f.firma || `Firma ${i + 1}`}`} />
               </td>
               <td>
-                <button className="small icon" title="Firma entfernen" aria-label={`${f.firma || `Firma ${i + 1}`} entfernen`} onClick={() => setze((x) => ({ firmen: x.firmen.filter((_, j) => j !== i) }))}>
-                  <Symbol name="schliessen" />
-                </button>
+                <EntfernenKnopf was={f.firma || `Firma ${i + 1}`} aktion={() => setze((x) => ({ firmen: x.firmen.filter((_, j) => j !== i) }))} />
               </td>
             </tr>
           ))}

@@ -38,45 +38,51 @@ export function SperreAufhebenDialog({
   onClose: () => void;
 }) {
   const [laeuft, setLaeuft] = useState(false);
+  const aufheben = async () => {
+    if (laeuft) return;
+    setLaeuft(true);
+    try {
+      await onAufheben();
+    } finally {
+      onClose();
+    }
+  };
   return (
     // während des Aufhebens nicht schließbar
     <Modal titel="Sperre aufheben?" kopf onClose={laeuft ? undefined : onClose} breit>
-      <dl className="fo-sperr-daten">
-        <dt>Formular</dt>
-        <dd>{name}</dd>
-        <dt>Geöffnet von</dt>
-        <dd>{wer(sperre)}</dd>
-        <dt>Seit</dt>
-        <dd>{sperre.angemeldet || 'unbekannt'}</dd>
-        <dt>Zustand</dt>
-        <dd>
-          <ZustandMarke art={bewertung.art} /> {bewertung.grund}
-        </dd>
-      </dl>
-      <p className={bewertung.art === 'verwaist' ? 'muted small-text' : 'warning small-text'}>
-        {bewertung.art === 'verwaist'
-          ? 'Die Sperrdatei wird gelöscht. Danach lässt sich das Formular wieder bearbeiten – hier oder in einem anderen Programm.'
-          : `Nur aufheben, wenn sicher ist, dass das Formular bei ${sperre.benutzer || 'der anderen Person'} nicht mehr geöffnet ist. Sonst arbeiten zwei Leute gleichzeitig daran, und wer zuletzt speichert, überschreibt den anderen.`}
-      </p>
-      <div className="dialog-buttons">
-        <button disabled={laeuft} onClick={onClose}>
-          Abbrechen
-        </button>
-        <button
-          className={bewertung.art === 'verwaist' ? 'primary' : 'danger'}
-          disabled={laeuft}
-          onClick={async () => {
-            setLaeuft(true);
-            try {
-              await onAufheben();
-            } finally {
-              onClose();
-            }
-          }}
-        >
-          {oeffnen ? 'Sperre aufheben und bearbeiten' : 'Sperre aufheben'}
-        </button>
-      </div>
+      <form
+        className="fo-dialog-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void aufheben();
+        }}
+      >
+        <dl className="fo-sperr-daten">
+          <dt>Formular</dt>
+          <dd>{name}</dd>
+          <dt>Geöffnet von</dt>
+          <dd>{wer(sperre)}</dd>
+          <dt>Seit</dt>
+          <dd>{sperre.angemeldet || 'unbekannt'}</dd>
+          <dt>Zustand</dt>
+          <dd>
+            <ZustandMarke art={bewertung.art} /> {bewertung.grund}
+          </dd>
+        </dl>
+        <p className={bewertung.art === 'verwaist' ? 'muted small-text' : 'warning small-text'}>
+          {bewertung.art === 'verwaist'
+            ? 'Die Sperrdatei wird gelöscht. Danach lässt sich das Formular wieder bearbeiten – hier oder in einem anderen Programm.'
+            : `Nur aufheben, wenn sicher ist, dass das Formular bei ${sperre.benutzer || 'der anderen Person'} nicht mehr geöffnet ist. Sonst arbeiten zwei Leute gleichzeitig daran, und wer zuletzt speichert, überschreibt den anderen.`}
+        </p>
+        <div className="dialog-buttons">
+          <button type="button" disabled={laeuft} onClick={onClose}>
+            Abbrechen
+          </button>
+          <button type="submit" className={bewertung.art === 'verwaist' ? 'primary' : 'danger'} disabled={laeuft}>
+            {oeffnen ? 'Sperre aufheben und bearbeiten' : 'Sperre aufheben'}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }
@@ -98,8 +104,7 @@ export function SperrenDialog({ onClose }: { onClose: () => void }) {
     <>
       <Modal titel={projekt ? `Sperren in ${projekt.ordner}` : 'Sperren'} kopf onClose={onClose} breit className="fo-sperren">
         <p className="muted small-text">
-          Eine Sperrdatei (<code>.frmtmp</code>) zeigt, dass ein Formular geöffnet ist. Nach einem Absturz bleibt sie liegen und sperrt das Formular für alle – hier lässt sie sich
-          aufheben.
+          Eine Sperrdatei (<code>.frmtmp</code>) zeigt, dass ein Formular geöffnet ist. Nach einem Absturz bleibt sie liegen und sperrt das Formular für alle – hier lässt sie sich aufheben.
         </p>
         {!liste && <p className="muted">Wird geprüft …</p>}
         {liste && !liste.length && <p>Keine Sperren – alle Formulare sind frei.</p>}

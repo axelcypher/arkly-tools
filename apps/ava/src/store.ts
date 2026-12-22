@@ -24,10 +24,10 @@ import { einstellungenLaden, einstellungenSpeichern, VORGABE } from './einstellu
 import { konfigBeobachten, konfigNeuLesen, umsatzsteuerVorgabe } from '@core/platform/konfig';
 import { aslvLesen, aslvNeu, aslvSchreiben } from './format/aslv';
 import { eigenLesen, eigenSchreiben } from './format/eigen';
-import type { Lv } from './lv/modell';
+import type { Lv, Nachtrag } from './lv/modell';
 import { leeresLv, xmlIdsUebernehmen } from './lv/modell';
 import { lvAngabenZuordnen } from './lv/verwaist';
-import { nachtraegeSetzen, nachtraegeVon, VERTRAG_HINWEIS, vertragsAenderung } from './lv/vertrag';
+import { inhaltKennzeichen, nachtraegeInDatei, nachtraegeSchwebend, nachtraegeSetzen, nachtraegeVon, VERTRAG_HINWEIS, vertragsAenderung } from './lv/vertrag';
 import { meldung } from '@core/ui/Rueckfrage';
 import type { Zwischenstand } from './zwischenspeicher';
 import { schluessel, ZWISCHENSPEICHER_MS, zwischenstandLesen, zwischenstandLoeschen, zwischenstandSchreiben } from './zwischenspeicher';
@@ -78,6 +78,8 @@ export interface OffenesLv extends VerlaufStand<Lv> {
   lv: Lv;
   /** zuletzt gespeicherter Stand */
   basis: Lv;
+  /** .aslv: Nachträge, die im Gesamtauftrag der Datei stecken – weicht nach einem gescheiterten Speichern von `basis` ab */
+  nachtraegeInDatei?: Nachtrag[];
   roh?: Record<string, unknown>;
   programmVersion?: string;
 }
@@ -285,7 +287,7 @@ export const useAva = create<AvaZustand>((set, get) => ({
         // Nachträge kann die .aslv nicht halten: sie stehen in der Projektdatei
         const nachtraege = nachtraegeVon(projekt.ava.nachtraege, gewerk, datei.pfad);
         const lv = nachtraege.length && !g.lv.nachtraege.length ? { ...g.lv, nachtraege } : g.lv;
-        set({ vertragFrei: false, lv: { gewerk, datei, format: 'aslv', bytes: r.daten, stand: r.stand, lv, basis: lv, ...leererVerlauf<Lv>(), programmVersion: g.programmVersion }, auswahl: null, markierung: [] });
+        set({ vertragFrei: false, lv: { gewerk, datei, format: 'aslv', bytes: r.daten, stand: r.stand, lv, basis: lv, nachtraegeInDatei: nachtraegeInDatei(projekt.ava.nachtraege, gewerk, datei.pfad, r.daten), ...leererVerlauf<Lv>(), programmVersion: g.programmVersion }, auswahl: null, markierung: [] });
       } else {
         const g = eigenLesen(r.daten);
         set({ vertragFrei: false, lv: { gewerk, datei, format: 'oalv', bytes: r.daten, stand: r.stand, lv: g.lv, basis: g.lv, ...leererVerlauf<Lv>(), roh: g.roh }, auswahl: null, markierung: [] });
@@ -353,12 +355,32 @@ export const useAva = create<AvaZustand>((set, get) => ({
       const offen = get();
       if (offen.lv && offen.projekt?.ordner === projekt.ordner && offen.lv.datei.pfad === lv.datei.pfad) ({ projekt, lv } = offen as { projekt: OffenesProjekt; lv: OffenesLv });
       else if (lv.lv === zuletztGespeichert) return true;
-      const daten = lv.format === 'aslv' ? aslvSchreiben(lv.bytes, lv.lv, new Date(), lv.basis.nachtraege) : eigenSchreiben(lv.lv, lv.roh);
-      // Nachträge einer .aslv zuerst in die Projektdatei: scheitert das, bleibt die LV-Datei unverändert und ein
-      // neuer Versuch schreibt beides (umgekehrt hinge das LV am geänderten Stand der Datei fest)
-      if (lv.format === 'aslv' && JSON.stringify(nachtraegeVon(projekt.ava.nachtraege, lv.gewerk, lv.datei.pfad)) !== JSON.stringify(lv.lv.nachtraege))
-        await get().avaAendern((a) => ({ ...a, nachtraege: nachtraegeSetzen(a.nachtraege, lv.gewerk, lv.datei.pfad, lv.lv.nachtraege) }));
-      if (daten !== lv.bytes) await fs.ersetzen(projekt.ordner, lv.datei.pfad, daten, lv.stand);
+      const { gewerk, datei } = lv;
+      const { nachtraege } = lv.lv;
+      const inDatei = lv.nachtraegeInDatei ?? lv.basis.nachtraege;
+      const daten = lv.format === 'aslv' ? aslvSchreiben(lv.bytes, lv.lv, new Date(), inDatei) : eigenSchreiben(lv.lv, lv.roh);
+      const dateiNeu = daten !== lv.bytes;
+      const gleich = (a: Nachtrag[], b: Nachtrag[]) => JSON.stringify(a) === JSON.stringify(b);
+      // Nachträge einer .aslv zuerst in die Projektdatei: scheitert das, bleibt die LV-Datei unverändert und ein neuer
+      // Versuch schreibt beides (umgekehrt hinge das LV am geänderten Stand der Datei fest). Bis die LV-Datei geschrieben
+      // ist, hält ein Vermerk fest, welche Nachträge ihr Gesamtauftrag enthält – sonst fehlten sie dort nach einem
+      // gescheiterten Schreiben auf Dauer.
+      const schwebend = lv.format === 'aslv' && dateiNeu && !gleich(inDatei, nachtraege);
+      const alt = projekt.ava.nachtraege;
+      if (lv.format === 'aslv' && (schwebend || !gleich(nachtraegeVon(alt, gewerk, datei.pfad), nachtraege) || nachtraegeSchwebend(alt, gewerk, datei.pfad))) {
+        // LV-Datei von jemand anderem geändert: abbrechen, bevor dessen Nachträge in der Projektdatei überschrieben sind
+        const jetzt = dateiNeu ? await fs.lies(projekt.ordner, datei.pfad) : null;
+        if (jetzt && (jetzt.stand.groesse !== lv.stand.groesse || jetzt.stand.geaendert !== lv.stand.geaendert))
+          throw new Error(`${datei.pfad}: wurde inzwischen geändert – bitte neu einlesen und erneut versuchen`);
+        const vermerk = schwebend ? { vorher: inDatei, datei: inhaltKennzeichen(daten) } : undefined;
+        await get().avaAendern((a) => ({ ...a, nachtraege: nachtraegeSetzen(a.nachtraege, gewerk, datei.pfad, nachtraege, vermerk) }));
+      }
+      if (dateiNeu) await fs.ersetzen(projekt.ordner, datei.pfad, daten, lv.stand);
+      // Bleibt der Vermerk hier stehen, erkennt ihn das nächste Öffnen am Inhalt der Datei als erledigt
+      if (schwebend)
+        await get()
+          .avaAendern((a) => ({ ...a, nachtraege: nachtraegeSetzen(a.nachtraege, gewerk, datei.pfad, nachtraege) }))
+          .catch((e) => log.warn('Vermerk zum Speichern der Nachträge nicht entfernt', e));
       zuletztGespeichert = lv.lv;
       const r = await fs.lies(projekt.ordner, lv.datei.pfad);
       const aktuell = get().lv;
@@ -369,7 +391,7 @@ export const useAva = create<AvaZustand>((set, get) => ({
           const gelesen = aslvLesen(r.daten).lv;
           const basis = xmlIdsUebernehmen(lv.lv, lv.lv, gelesen);
           const jetzt = aktuell.lv === lv.lv ? basis : xmlIdsUebernehmen(aktuell.lv, lv.lv, gelesen);
-          set({ lv: { ...aktuell, bytes: r.daten, stand: r.stand, basis, lv: jetzt, ...verlaufAbbilden(aktuell, (v) => xmlIdsUebernehmen(v, lv.lv, gelesen)) } });
+          set({ lv: { ...aktuell, bytes: r.daten, stand: r.stand, basis, nachtraegeInDatei: nachtraege, lv: jetzt, ...verlaufAbbilden(aktuell, (v) => xmlIdsUebernehmen(v, lv.lv, gelesen)) } });
         } else set({ lv: { ...aktuell, bytes: r.daten, stand: r.stand, basis: lv.lv } });
       }
       log.info('LV gespeichert', lv.datei.pfad);
@@ -393,7 +415,7 @@ export const useAva = create<AvaZustand>((set, get) => ({
     // derselbe Stand bleibt dasselbe Objekt – „geändert“ und Rückgängig vergleichen gegen den gespeicherten
     const basis: Lv = { ...offen.basis, nachtraege };
     const mit = (l: Lv): Lv => (l === offen.basis ? basis : { ...l, nachtraege });
-    set({ lv: { ...offen, basis, lv: mit(offen.lv), ...verlaufAbbilden(offen, mit) } });
+    set({ lv: { ...offen, basis, nachtraegeInDatei: nachtraegeInDatei(projekt.ava.nachtraege, lv.gewerk, pfad, offen.bytes), lv: mit(offen.lv), ...verlaufAbbilden(offen, mit) } });
   },
   lvNeu(g, gewerk, format, bezeichnung, vorlage) {
     return schreibend(

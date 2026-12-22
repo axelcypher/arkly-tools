@@ -68,9 +68,30 @@ export function ExcelDialog(props: ExcelDialogProps) {
   const [rev, setRev] = useState(0);
   useEffect(() => speicher.beobachten(() => setRev((r) => r + 1)), [speicher]);
   const template = useMemo(() => speicher.aktuelle(project), [project, rev, speicher]);
-  const [mode, setMode] = useState<'default' | 'template'>(template ? 'template' : 'default');
+  const [mode, setModus] = useState<'default' | 'template'>(template ? 'template' : 'default');
+  /** vom Nutzer gewählt: eine erst jetzt gelesene Vorlage stellt nicht mehr um */
+  const gewaehlt = useRef(false);
+  const setMode = (m: 'default' | 'template') => {
+    gewaehlt.current = true;
+    setModus(m);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // frisch lesen: Beim Start der App kann das Lesen gescheitert sein – „keine Vorlage“ wäre dann falsch
+  useEffect(() => {
+    let da = true;
+    speicher.aktuelleLesen(project).then(
+      (v) => da && v && !gewaehlt.current && setModus('template'),
+      (e) => {
+        log.warn('Hinterlegte Excel-Vorlage nicht lesbar', e);
+        if (da) setError(fehlerText(e));
+      },
+    );
+    return () => {
+      da = false;
+    };
+    // einmal beim Öffnen
+  }, []);
   const [hinweis, setHinweis] = useState<string | null>(null);
   const keineVorlageId = useId();
   const pdfGesperrtId = useId();
@@ -137,7 +158,14 @@ export function ExcelDialog(props: ExcelDialogProps) {
   };
 
   const removeTemplate = async () => {
-    const buero = speicher.globale();
+    let buero: Vorlage | null;
+    try {
+      buero = await speicher.globaleLesen();
+    } catch (e) {
+      log.warn('Hinterlegte Excel-Vorlage nicht lesbar', e);
+      setError(`Nicht entfernt: ${fehlerText(e)}`);
+      return;
+    }
     const imProjekt = !!template?.ausProjekt;
     let auchBuero = false;
     if (buero) {

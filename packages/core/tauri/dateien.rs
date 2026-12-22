@@ -133,10 +133,9 @@ fn dokument_umbenennen(quelle: &std::path::Path, ziel: &std::path::Path) -> Resu
     Ok(())
 }
 
-/// Ersetzt ein vorhandenes Dokument atomar: nur, wenn es noch den Stand vom Lesen hat (falls angegeben), nicht, solange
-/// Excel oder Word es geöffnet hat, und erst nach einer Sicherungskopie im App-Ordner. Ob die Datei ersetzt werden darf
-/// (Endung, Ordner), prüft der Aufrufer.
-async fn dokument_ersetzen(app: &tauri::AppHandle, p: &std::path::Path, bytes: Vec<u8>, stand: Option<ErwarteterStand>) -> Result<(), String> {
+/// Darf das Dokument ersetzt werden? Nur, wenn es das gibt, es noch den Stand vom Lesen hat (falls angegeben) und Excel
+/// bzw. Word es nicht geöffnet hat.
+fn ersetzbar(p: &std::path::Path, stand: Option<ErwarteterStand>) -> Result<(), String> {
     if !p.is_file() {
         return Err(format!("{}: Datei nicht gefunden", p.display()));
     }
@@ -146,16 +145,36 @@ async fn dokument_ersetzen(app: &tauri::AppHandle, p: &std::path::Path, bytes: V
     if office_offen(p) {
         return Err(format!("{}: Die Datei ist gerade in Excel bzw. Word geöffnet – bitte dort schließen", p.display()));
     }
-    let kopie = projekt_sicherung(app, p)?;
-    let ziel = p.to_path_buf();
+    Ok(())
+}
+
+/// Prüfen, sichern, noch einmal prüfen, schreiben: Die Sicherung kann dauern (große Datei, Netzlaufwerk) – wurde das
+/// Dokument währenddessen geändert oder geöffnet, bleibt es unberührt. Ergebnis: der Pfad der Sicherung.
+fn gesichert_ersetzen(
+    p: &std::path::Path,
+    bytes: &[u8],
+    stand: Option<ErwarteterStand>,
+    sichern: impl FnOnce() -> Result<std::path::PathBuf, String>,
+) -> Result<std::path::PathBuf, String> {
+    ersetzbar(p, stand)?;
+    let kopie = sichern()?;
+    ersetzbar(p, stand)?;
+    write_atomic(p, bytes).map_err(|e| {
+        log::error!("Speichern fehlgeschlagen: {}: {}", p.display(), e);
+        datei_fehler(p, &e)
+    })?;
+    Ok(kopie)
+}
+
+/// Ersetzt ein vorhandenes Dokument atomar: nur, wenn es noch den Stand vom Lesen hat (falls angegeben), nicht, solange
+/// Excel oder Word es geöffnet hat, und erst nach einer Sicherungskopie im App-Ordner (`gesichert_ersetzen`). Ob die Datei ersetzt werden darf
+/// (Endung, Ordner), prüft der Aufrufer.
+async fn dokument_ersetzen(app: &tauri::AppHandle, p: &std::path::Path, bytes: Vec<u8>, stand: Option<ErwarteterStand>) -> Result<(), String> {
+    let (app, ziel) = (app.clone(), p.to_path_buf());
     let laenge = bytes.len();
-    tauri::async_runtime::spawn_blocking(move || write_atomic(&ziel, &bytes))
+    let kopie = tauri::async_runtime::spawn_blocking(move || gesichert_ersetzen(&ziel, &bytes, stand, || projekt_sicherung(&app, &ziel)))
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| {
-            log::error!("Speichern fehlgeschlagen: {}: {}", p.display(), e);
-            datei_fehler(p, &e)
-        })?;
+        .map_err(|e| e.to_string())??;
     log::info!("Ersetzt: {} ({} Bytes, Sicherung {})", p.display(), laenge, kopie.display());
     Ok(())
 }
@@ -184,6 +203,37 @@ mod dateien_tests {
     fn stand(p: &std::path::Path) -> ErwarteterStand {
         let m = std::fs::metadata(p).unwrap();
         ErwarteterStand { groesse: m.len(), geaendert: projekt_ms(&m) }
+    }
+
+    #[test]
+    fn ersetzen_prueft_nach_der_sicherung_noch_einmal() {
+        let d = ordner("ersetzen");
+        let p = d.join("a.xlsx");
+        let kopie = d.join("kopie");
+        std::fs::write(&p, b"alt").unwrap();
+        let gelesen = stand(&p);
+        // jemand speichert, während die Sicherung läuft: dessen Stand bleibt
+        let e = gesichert_ersetzen(&p, b"neu", Some(gelesen), || {
+            std::fs::write(&p, b"von aussen").unwrap();
+            Ok(kopie.clone())
+        });
+        assert!(e.unwrap_err().contains(DATEI_GEAENDERT));
+        assert_eq!(std::fs::read(&p).unwrap(), b"von aussen");
+        // Excel öffnet die Datei während der Sicherung
+        let besitzer = d.join("~$a.xlsx");
+        let e = gesichert_ersetzen(&p, b"neu", None, || {
+            std::fs::write(&besitzer, b"").unwrap();
+            Ok(kopie.clone())
+        });
+        assert!(e.unwrap_err().contains("geöffnet"));
+        assert_eq!(std::fs::read(&p).unwrap(), b"von aussen");
+        // ohne Störung wird ersetzt; ohne Sicherung nicht
+        std::fs::remove_file(&besitzer).unwrap();
+        assert!(gesichert_ersetzen(&p, b"neu", Some(stand(&p)), || Err("voll".into())).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), b"von aussen");
+        assert_eq!(gesichert_ersetzen(&p, b"neu", Some(stand(&p)), || Ok(kopie.clone())), Ok(kopie.clone()));
+        assert_eq!(std::fs::read(&p).unwrap(), b"neu");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     // nur Linux: macOS (APFS) unterscheidet Groß-/Kleinschreibung standardmäßig nicht

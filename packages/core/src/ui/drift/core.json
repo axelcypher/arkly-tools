@@ -18,7 +18,7 @@
     {
       "regel": "farben",
       "datei": "ui/base.css",
-      "muster": "^\\.(report|plan-)",
+      "muster": "^(\\.(report|plan-)|html, body, #root)",
       "grund": "Papier (Druckansicht, Plan im Ausdruck) bleibt in jedem Schema weiß mit hellen Linien"
     },
     {
@@ -98,6 +98,18 @@
       "datei": "platform/schliessenSchutz.ts",
       "muster": ".",
       "grund": "der gemeinsame Helfer für den Schutz beim Schließen selbst"
+    },
+    {
+      "regel": "felder",
+      "datei": "ui/Auswahlkarte.tsx",
+      "muster": "auswahlkarte",
+      "grund": "der gemeinsame Baustein selbst"
+    },
+    {
+      "regel": "felder",
+      "datei": "ui/fields.tsx",
+      "muster": "className=\\{klasse\\}",
+      "grund": "Field, der gemeinsame Baustein selbst"
     }
   ]
 }

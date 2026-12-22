@@ -22,6 +22,7 @@
  * (Projektkürzel, Titel), das Deckblatt mit seinen Überschriften und die Seitenzahl.
  */
 
+import { base64ToBytes } from '@core/base64';
 import { zahlText } from '@core/format';
 import type { PDFFont, PDFImage, PDFPage, RGB } from 'pdf-lib';
 import { PDFDocument, rgb, setCharacterSpacing, StandardFonts } from 'pdf-lib';
@@ -289,10 +290,7 @@ interface Poppins {
 }
 
 function ausDatenUrl(url: string): Uint8Array {
-  const bin = atob(url.slice(url.indexOf(',') + 1));
-  const b = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
-  return b;
+  return base64ToBytes(url.slice(url.indexOf(',') + 1));
 }
 
 async function poppinsEinbetten(doc: PDFDocument): Promise<Poppins> {

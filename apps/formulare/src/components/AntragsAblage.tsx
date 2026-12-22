@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import type { AblageOrdner } from '../ablage';
 import { dateiArt } from '../ablage';
 import type { Bereitschaft } from '../antrag';
@@ -16,7 +17,7 @@ import {
   standBezug,
   standFestgehaltenText,
 } from '../antrag';
-import { aktiveFassung, antragSperre, antragsOrdner, artVonFassung, dokumentZu, namensschemaVon, projektCodes, reihenfolgeBueroVon, useAntrag, wechselLaeuft, zeilenFassung } from '../antragStore';
+import { SPERR_HANDLUNG, aktiveFassung, antragSperre, antragsOrdner, artVonFassung, dokumentZu, namensschemaVon, projektCodes, reihenfolgeBueroVon, useAntrag, wechselLaeuft, zeilenFassung } from '../antragStore';
 import { umbenennen } from '../dateiAktionen';
 import { oeffnePfad } from '../dateisystem';
 import { dateiArtVon, useFormulare } from '../store';
@@ -159,7 +160,7 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
   };
   // Quick-Add: eine Datei ohne Dokument im Antragsumfang als neues aufnehmen bzw. mit einem fehlenden verknüpfen – für
   // die Fassung der Liste beim Öffnen des Menüs; eingereicht bzw. gerade geöffnet: gesperrt, mit Grund
-  const sperrHinweis = gesperrt ? { hinweis: 'Antrag eingereicht' } : wechsel ? { hinweis: 'Antrag wird geöffnet' } : {};
+  const sperrHinweis = gesperrt ? { hinweis: SPERR_HANDLUNG } : wechsel ? { hinweis: 'Antrag wird geöffnet' } : {};
   // verknüpfen lässt sich ein Dokument ohne Datei (ein Plansatz sammelt seine Pläne selbst)
   const ohneDatei = fehlend.filter((x) => !x.plansatz);
   const verknuepfenMitFehlendem = async (pfad: string, eintrag: { id: string; titel: string }, ansicht: string) => {
@@ -167,7 +168,7 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
     // Rückmeldung wie beim Aufnehmen – nur, wenn die Verknüpfung jetzt so im Store steht
     const st = useAntrag.getState().projektdatei;
     if (info.geschrieben && useFormulare.getState().projekt === projekt && st?.ansicht === ansicht && st.umfang?.find((u) => u.id === eintrag.id)?.dateien?.[ansicht] === pfad)
-      useFormulare.getState().setMeldung({ art: 'info', text: `„${pfad}“ mit „${eintrag.titel}“ verknüpft.` });
+      useFormulare.getState().setMeldung({ art: 'ok', text: `„${pfad}“ mit „${eintrag.titel}“ verknüpft.` });
   };
   const aufnehmenMenue = (pfad: string): MenuePunkt[] => {
     const ansicht = zeilenFassung(useAntrag.getState(), projekt);
@@ -202,7 +203,7 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
       // Befehl mit wechselndem Text, kein Umschalter: ohne Haken (der stünde im Menü für „an“)
       text: zustand === 'bereit' || zustand === 'geaendert' ? 'Nicht mehr bereit' : 'Als bereit markieren',
       deaktiviert: gesperrt || wechsel,
-      ...(gesperrt ? { hinweis: 'Antrag eingereicht' } : wechsel ? { hinweis: 'Antrag wird geöffnet' } : fehler ? { hinweis: 'Namensformat passt nicht' } : {}),
+      ...(gesperrt ? { hinweis: SPERR_HANDLUNG } : wechsel ? { hinweis: 'Antrag wird geöffnet' } : fehler ? { hinweis: 'Namensformat passt nicht' } : {}),
       aktion: bereitAktion(pfad),
     },
     // nur, wenn der Vorschlag etwas ändert (fehlt bloß die Bezeichnung, ist er der Name selbst)
@@ -247,7 +248,7 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
               {bereit} von {liste.length}
             </strong>{' '}
             bereit
-            {umfangDa && fehlend.length + fehlendePlaene.length > 0 && ` · ${fehlend.length + fehlendePlaene.length} ${fehlend.length + fehlendePlaene.length === 1 ? 'fehlt' : 'fehlen'}`}
+            {umfangDa && fehlend.length + fehlendePlaene.length > 0 && ` · ${anzahl(fehlend.length + fehlendePlaene.length, 'fehlt', 'fehlen')}`}
           </span>
           <Balken wert={liste.length ? bereit / liste.length : 0} name="Bereite Dokumente" />
           {vollstaendig && <span className="fo-bereit-fertig">Alles bereit</span>}

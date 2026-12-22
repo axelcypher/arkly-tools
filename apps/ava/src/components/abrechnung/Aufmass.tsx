@@ -1,3 +1,6 @@
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
+import { anzahl } from '@core/format';
 import { useMemo, useRef, useState } from 'react';
 import { bestaetigen, fragen, frageText, meldung } from '@core/ui/Rueckfrage';
 import { openFileWithPath, saveBinaryFile } from '@core/platform/files';
@@ -43,7 +46,6 @@ const STAND_HINWEIS = 'Erst einen Abrechnungsstand wählen';
 const abweichungText = (d: number) => (Math.abs(d) < 0.005 ? 'Keine Abweichung' : `Abweichung: Rechnung liegt ${euro(Math.abs(d))} ${d > 0 ? 'über' : 'unter'} dem Aufmaß`);
 
 /** „1 Zeile“, „3 Zeilen“ */
-const anzahl = (n: number, eins: string, mehr: string) => `${n} ${n === 1 ? eins : mehr}`;
 const positionenText = (n: number) => anzahl(n, 'Position', 'Positionen');
 
 /** Datum aus „TT.MM.JJJJ“ (auch „T.M.JJ“) bzw. „JJJJ-MM-TT“; null = ungültig */
@@ -432,7 +434,7 @@ export function AufmassAnsicht() {
             )}
             {abrechnen && summe.pauschalen > 0 && (
               <span className="marke warnung ava-fuss-neben" title={PAUSCHAL_TEXT}>
-                {summe.pauschalen} {summe.pauschalen === 1 ? 'Pauschale' : 'Pauschalen'} prüfen
+                {anzahl(summe.pauschalen, 'Pauschale', 'Pauschalen')} prüfen
               </span>
             )}
             {ohnePosition.length > 0 && (
@@ -638,9 +640,7 @@ function ZeilenPanel({
                 </td>
                 <td className="num">{n === null ? '' : zahlDE(n, 3)}</td>
                 <td>
-                  <button type="button" className="icon small" onClick={() => onLoeschen(x)} title="Zeile löschen" aria-label={`Zeile ${i + 1} löschen`}>
-                    <Symbol name="muell" />
-                  </button>
+                  <EntfernenKnopf was={`Zeile ${i + 1}`} aktion={() => onLoeschen(x)} />
                 </td>
               </tr>
             );
@@ -704,7 +704,7 @@ function AnsatzFeld({
 function OhnePositionPanel({ zeilen, onAendern, onLoeschen }: { zeilen: AufmassZeile[]; onAendern: (id: string, patch: Partial<AufmassZeile>) => void; onLoeschen: (z: AufmassZeile) => void }) {
   return (
     <div className="ava-panel ava-aufmass-panel">
-      <p className="muted">Links eine Position wählen – hier stehen dann ihre Aufmaßzeilen.</p>
+      <Leerzustand klein>Links eine Position wählen – hier stehen dann ihre Aufmaßzeilen.</Leerzustand>
       {zeilen.length > 0 && (
         <>
           <div className="meldung warnung">
@@ -728,9 +728,7 @@ function OhnePositionPanel({ zeilen, onAendern, onLoeschen }: { zeilen: AufmassZ
                   </td>
                   <td title={x.text}>{x.ansatz}</td>
                   <td>
-                    <button type="button" className="icon small" onClick={() => onLoeschen(x)} title="Zeile löschen" aria-label={`Zeile ${i + 1} löschen`}>
-                      <Symbol name="muell" />
-                    </button>
+                    <EntfernenKnopf was={`Zeile ${i + 1}`} aktion={() => onLoeschen(x)} />
                   </td>
                 </tr>
               ))}

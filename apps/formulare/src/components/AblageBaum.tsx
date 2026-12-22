@@ -7,7 +7,7 @@ import { dateiArt, ebenenSchluessel, nachReihenfolge, sichtbarkeit } from '../ab
 import { istHilfsdatei } from '../antrag';
 import { oeffnePfad } from '../dateisystem';
 import { dateiArtVon, dateiSchluessel, useFormulare } from '../store';
-import { aktiveFassung, antragsOrdner, antragSperre, useAntrag, wechselLaeuft } from '../antragStore';
+import { SPERR_HANDLUNG, aktiveFassung, antragsOrdner, antragSperre, useAntrag, wechselLaeuft } from '../antragStore';
 import { duplizieren, einfuegen, loeschen, ordnerNeu, umbenennen, useDateiAktionen, verknuepfen } from '../dateiAktionen';
 import type { MenuePunkt } from '@core/ui/Menue';
 import { zeigeMenue } from '@core/ui/Menue';
@@ -53,7 +53,7 @@ export function dateiMenue(basis: string, pfad: string): MenuePunkt[] {
             symbol: 'link' as const,
             // eingereicht bzw. gerade geöffnet: gesperrt (wie die übrigen Änderungen am Antrag), mit Grund
             deaktiviert: !!antragSperre(st, projekt) || !!wechselLaeuft(st, projekt),
-            ...(antragSperre(st, projekt) ? { hinweis: 'Antrag eingereicht' } : wechselLaeuft(st, projekt) ? { hinweis: 'Antrag wird geöffnet' } : {}),
+            ...(antragSperre(st, projekt) ? { hinweis: SPERR_HANDLUNG } : wechselLaeuft(st, projekt) ? { hinweis: 'Antrag wird geöffnet' } : {}),
             unter: umfang.map((u) => ({
               text: u.titel,
               // Einfachauswahl: das Dokument, mit dem diese Datei schon verknüpft ist
@@ -80,7 +80,7 @@ function ordnerMenue(basis: string, pfad: string): MenuePunkt[] {
       text: z ? `„${z.pfad.split('/').pop()}“ einfügen` : 'Einfügen',
       symbol: 'einfuegen',
       deaktiviert: !z || z.basis !== basis,
-      ...(!z ? { hinweis: 'nichts kopiert' } : z.basis !== basis ? { hinweis: 'aus anderem Ordner' } : {}),
+      ...(!z ? { hinweis: 'Erst eine Datei kopieren' } : z.basis !== basis ? { hinweis: 'Erst eine Datei aus diesem Projekt kopieren' } : {}),
       aktion: () => void einfuegen(basis, pfad),
     },
     { text: 'Neuer Ordner …', symbol: 'plus', aktion: () => void ordnerNeu(basis, pfad) },
@@ -88,7 +88,7 @@ function ordnerMenue(basis: string, pfad: string): MenuePunkt[] {
     { trenner: true },
     {
       text: 'Reihenfolge dieser Ebene zurücksetzen',
-      hinweis: gemerkt ? 'alphabetisch' : 'schon alphabetisch',
+      hinweis: gemerkt ? 'alphabetisch' : 'Schon alphabetisch',
       deaktiviert: !gemerkt,
       aktion: () => useFormulare.getState().ordnerReihenfolgeSetzen(ebenenSchluessel(pfad.slice(0, Math.max(0, pfad.lastIndexOf('/')))), []),
     },

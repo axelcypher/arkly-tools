@@ -5,6 +5,7 @@ import { antragSperre, useAntrag } from '../antragStore';
 import { Karte } from '@core/ui/Karte';
 import { Symbol } from '@core/ui/Symbol';
 import { uhrzeit } from '@core/datum';
+import { anzahl } from '@core/format';
 
 const zeit = (ms: number) => {
   const d = new Date(ms);
@@ -32,7 +33,7 @@ export function VerlaufLeiste({ offen }: { offen: OffenesFormular }) {
         {kurz(s.aenderungen[0].vorher)} → {kurz(s.aenderungen[0].nachher)}
       </span>
     ) : (
-      <span className="fo-verlauf-werte kuerzen">{s.aenderungen.length} Felder</span>
+      <span className="fo-verlauf-werte kuerzen">{anzahl(s.aenderungen.length, 'Feld', 'Felder')}</span>
     );
 
   return (

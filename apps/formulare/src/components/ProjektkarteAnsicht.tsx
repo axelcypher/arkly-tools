@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PkEintrag, PkGruppe, PkWert } from '../forma/projektkarte';
@@ -315,7 +316,7 @@ function Navigation({
             title="Leere Gruppen mit den Vorgaben je Rolle (Datei › Einstellungen › PERMIO) füllen"
             onClick={() => {
               karteMehrere(vorschlag, 'Vorgaben eingetragen');
-              setMeldung({ art: 'info', text: `Vorgaben in ${vorgabeGruppen} ${vorgabeGruppen === 1 ? 'Gruppe' : 'Gruppen'} eingetragen – Strg+Z nimmt es zurück.` });
+              setMeldung({ art: 'ok', text: `Vorgaben in ${anzahl(vorgabeGruppen, 'Gruppe', 'Gruppen')} eingetragen – Strg+Z nimmt es zurück.` });
             }}
           >
             <Symbol name="buero" /> Vorgaben eintragen ({vorgabeGruppen})
@@ -384,7 +385,7 @@ function EigeneNavEintrag({ aktiv, onClick }: { aktiv: boolean; onClick: () => v
   const n = felderDerAnsicht(ansicht).length;
   return (
     <ul className="list pk-nav-reihe">
-      <ListenEintrag aktiv={aktiv} onWahl={onClick} symbol="liste" zusatz={n ? `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} auf einer Seite` : 'noch leer – zusammenstellen'}>
+      <ListenEintrag aktiv={aktiv} onWahl={onClick} symbol="liste" zusatz={n ? `${anzahl(n, 'Eintrag', 'Einträge')} auf einer Seite` : 'noch leer – zusammenstellen'}>
         Eigene Ansicht
       </ListenEintrag>
     </ul>
@@ -510,7 +511,7 @@ function GruppenEditor({
       werte = eintraege.filter((e) => String(e.id) in a.werte).map((e) => ({ gruppe: gruppe.id, id: e.id, wert: a.werte[String(e.id)] }));
     }
     karteMehrere(werte, `${gruppe.text}: übernommen von ${von}`);
-    setMeldung({ art: 'info', text: `${gruppe.text}: Angaben von „${von}“ übernommen – Strg+Z nimmt es zurück.` });
+    setMeldung({ art: 'ok', text: `${gruppe.text}: Angaben von „${von}“ übernommen – Strg+Z nimmt es zurück.` });
   };
 
   /** diese Adresse als Vorgabe für die Rolle festlegen (und ins Adressbuch aufnehmen, falls neu) */
@@ -519,7 +520,7 @@ function GruppenEditor({
     if (!a) return;
     adressbuchErgaenzen([a]);
     setRollenVorgabe(gruppe.id, a.schluessel);
-    setMeldung({ art: 'info', text: `„${adressName(a)}“ ist jetzt die Vorgabe für ${gruppe.text} (Datei › Einstellungen › PERMIO › Vorgaben je Rolle).` });
+    setMeldung({ art: 'ok', text: `„${adressName(a)}“ ist jetzt die Vorgabe für ${gruppe.text} (Datei › Einstellungen › PERMIO › Vorgaben je Rolle).` });
   };
   const istVorgabe = !!vorgabeSchluessel && vorgabeSchluessel === adressSchluessel(Object.fromEntries(eintraege.map((e) => [String(e.id), text(e.id)])));
 
@@ -530,7 +531,7 @@ function GruppenEditor({
       // nur diese Gruppe – verknüpfte Felder anderer Gruppen bleiben
       { ohneVerknuepfungen: true },
     );
-    setMeldung({ art: 'info', text: `${gruppe.text} geleert – Strg+Z nimmt es zurück.` });
+    setMeldung({ art: 'ok', text: `${gruppe.text} geleert – Strg+Z nimmt es zurück.` });
   };
 
   // Enter in einzeiligen Feldern: zum nächsten Feld
@@ -623,7 +624,7 @@ function GruppenEditor({
           </AusblendenKontext.Provider>
           {ausgeblendetZahl > 0 && (
             <button className="pk-nav-mehr pk-eintraege-mehr" aria-expanded={zeigeAus} onClick={() => setZeigeAus(!zeigeAus)}>
-              {ausgeblendetZahl} {ausgeblendetZahl === 1 ? 'Eintrag' : 'Einträge'} ausgeblendet – {zeigeAus ? 'verbergen' : 'zeigen'}
+              {anzahl(ausgeblendetZahl, 'Eintrag', 'Einträge')} ausgeblendet – {zeigeAus ? 'verbergen' : 'zeigen'}
             </button>
           )}
         </div>
@@ -718,7 +719,7 @@ function Zelle({
       <div className="pk-feld-kopf">
         <label className="pk-feld-titel kuerzen" htmlFor={htmlFor} title={titel}>
           {titel}
-          {hinweis && <span className="pk-einheit"> [{hinweis}]</span>}
+          {hinweis && <span className="muted"> [{hinweis}]</span>}
         </label>
         {geaendert && onZurueck && (
           <button className="pk-zurueck" title="Auf den gespeicherten Wert zurücksetzen" aria-label={`${titel} zurücksetzen`} onClick={onZurueck}>
@@ -795,9 +796,9 @@ function Eintrag({
     }
     return (
       <Zelle ids={[eintrag.id]} unter={unter} breite={breite} titel={titel} geaendert={geaendert} onZurueck={zurueck}>
-        <div className="segment pk-optionen" role="radiogroup" aria-label={titel}>
+        <div className="segment pk-optionen" role="group" aria-label={titel}>
           {moeglich.map((m, i) => (
-            <button key={i} role="radio" aria-checked={wert === i} data-pk={i === 0 ? s : undefined} className={wert === i ? 'active' : ''} onClick={() => setzen(wert === i ? null : i)}>
+            <button key={i} type="button" aria-pressed={wert === i} data-pk={i === 0 ? s : undefined} onClick={() => setzen(wert === i ? null : i)}>
               {m}
             </button>
           ))}
@@ -932,9 +933,9 @@ function Kreuze({ karte, eintraege, titelText, unter }: { karte: OffeneKarte; ei
     <Zelle breite={12} titel={titelText || feldTitel(eintraege[0].titel)} geaendert={geaendert} ids={eintraege.map((e) => e.id)} unter={unter}>
       <div className="pk-kreuze">
         {eintraege.map((e) => (
-          <label key={e.id} className="pk-kreuz">
+          <label key={e.id} className="toggle">
             <input type="checkbox" data-pk={pkSchluessel(e.gruppe, e.id)} checked={karteWert(karte, e.gruppe, e.id) === 1} onChange={(ev) => karteSetzen(e.gruppe, e.id, ev.target.checked ? 1 : 0)} />
-            {e.text}
+            <span>{e.text}</span>
           </label>
         ))}
       </div>
@@ -1012,7 +1013,7 @@ function ProjektdatenAbgleich({ karte }: { karte: OffeneKarte }) {
         </p>
       )}
       {oap && oap !== 'fehlt' && oap.kandidaten.length > 1 && (
-        <label className="pk-text pk-oap-wahl">
+        <label className="field pk-oap-wahl">
           <span className="field-label">Mehrere Projektdateien im Projektordner – verwendet wird:</span>
           <select value={oap.pfad} onChange={(e) => void oapWaehlen(e.target.value)} aria-label="Projektdatei">
             {oap.kandidaten.map((k) => (
@@ -1071,7 +1072,7 @@ function ProjektdatenAbgleich({ karte }: { karte: OffeneKarte }) {
           <strong>Projektdaten.xlsx (bisher)</strong>
           <span className="muted small-text">
             {xlsx.pfad} – wird nicht mehr beschrieben.{' '}
-            {alt.length ? `${alt.length === 1 ? '1 Angabe weicht' : `${alt.length} Angaben weichen`} von den Projektdaten ab.` : 'Alle erkannten Angaben stimmen mit den Projektdaten überein.'}
+            {alt.length ? `${anzahl(alt.length, 'Angabe weicht', 'Angaben weichen')} von den Projektdaten ab.` : 'Alle erkannten Angaben stimmen mit den Projektdaten überein.'}
           </span>
           <span className="pk-alt-knoepfe">
             {alt.length > 0 && (

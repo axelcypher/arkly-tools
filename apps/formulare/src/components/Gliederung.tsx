@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { useMemo, useState } from 'react';
 import { bedingungText, fehlendeMerkmale } from '@core/bedingung';
 import { useEinrichten } from '../einrichten';
@@ -146,7 +147,7 @@ export function Gliederung({ offen }: { offen: OffenesFormular }) {
                 {(liste.length > 0 || hinweise.length > 0) && `${fehlen} offen`}
                 {liste.length > fehlen && <span className="marke warnung fo-gl-offen">{liste.length - fehlen} ungeklärt</span>}
                 {hinweise.length > 0 && (
-                  <span className={`marke pille fo-gl-hinweise ${hinweise.some((h) => h.art === 'fehler') ? 'fehler' : 'warnung'}`}>{hinweise.length === 1 ? '1 Hinweis' : `${hinweise.length} Hinweise`}</span>
+                  <span className={`marke pille fo-gl-hinweise ${hinweise.some((h) => h.art === 'fehler') ? 'fehler' : 'warnung'}`}>{anzahl(hinweise.length, 'Hinweis', 'Hinweise')}</span>
                 )}
                 {ausgenommen > 0 && <span className="marke info fo-gl-ausgenommen">{ausgenommen} ausgenommen</span>}
               </button>

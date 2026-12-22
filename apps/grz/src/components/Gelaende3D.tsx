@@ -8,9 +8,9 @@ import { useTheme } from '@core/platform/theme';
 import { Ansicht3D, Legende } from '@core/ui/Ansicht3D';
 import { disposeGroup, facesToGeometry, fitCamera, outlineFaces, prismaGeometrie, unterbauKoerper } from '@core/ui/three3d';
 import type { Nachweis } from '../massNutzung';
-import { flaechenDerVariante } from '../massNutzung';
+import { einstufungOffen, flaechenDerVariante } from '../massNutzung';
 import { flaechenStufen, STUFE_M } from '../flaechen3d';
-import { GELAENDE, GELAENDE_MITTEL, KEIN_VOLLGESCHOSS, VOLLGESCHOSS } from '../planFarben';
+import { GELAENDE, GELAENDE_MITTEL, KEIN_VOLLGESCHOSS, VOLLGESCHOSS, VOLLGESCHOSS_OFFEN } from '../planFarben';
 import { useGrz } from '../store';
 
 /**
@@ -117,7 +117,7 @@ export default function Gelaende3D({ project, n }: { project: Project; n: Nachwe
       project.storeys.forEach((st, i) => {
         const g = vg.get(st.id);
         if (!g) return;
-        const farbe = g.vollgeschoss ? VOLLGESCHOSS : KEIN_VOLLGESCHOSS;
+        const farbe = g.vollgeschoss ? VOLLGESCHOSS : einstufungOffen(g) ? VOLLGESCHOSS_OFFEN : KEIN_VOLLGESCHOSS;
         for (const s of st.shapes) {
           if (s.kind !== 'outline' || s.points.length < 3) continue;
           const geo = facesToGeometry(outlineFaces(s, project, elev[i], st.hoehe, st), elev[i]);
@@ -246,6 +246,7 @@ export default function Gelaende3D({ project, n }: { project: Project; n: Nachwe
           eintraege={[
             { farbe: VOLLGESCHOSS, text: 'Vollgeschoss' },
             { farbe: KEIN_VOLLGESCHOSS, text: 'kein Vollgeschoss' },
+            ...(n.geschosse.some(einstufungOffen) ? [{ farbe: VOLLGESCHOSS_OFFEN, text: 'Vollgeschoss prüfen' }] : []),
             ...(project.gelaendeModell ? [{ farbe: GELAENDE, text: 'Gelände (IFC)' }] : []),
             { farbe: `color-mix(in srgb, ${GELAENDE_MITTEL} 35%, transparent)`, text: 'Gelände im Mittel' },
           ]}

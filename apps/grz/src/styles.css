@@ -64,8 +64,9 @@
 .grz-vg-tabelle td .small-text {
   white-space: normal;
 }
-.grz-tabelle tr.nachbar td {
-  opacity: 0.55;
+/* Nachbar bzw. andere Variante: gedämpfte Schrift statt Deckkraft, die Felder bleiben bedienbar */
+.grz-tabelle tr.nachbar :is(td, select) {
+  color: var(--muted);
 }
 /* Auswahlen in den dichten Tabellen: einheitlich --fs-s, so breit wie die Spalte (lange Einträge gekürzt, voller Stand im
    Tooltip); Nutzung und Versiegelung stehen in der Flächentabelle untereinander, damit beide ganz lesbar bleiben */
@@ -131,7 +132,13 @@
   display: flex;
   flex-direction: column;
 }
-/* Leiste über dem Plan: Werkzeuge | Nutzung | Unterlage | genaue Maße */
+/* Nutzung neuer Flächen in der Werkzeugleiste (Werkzeuge.tsx) */
+.lp-nutzung {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+/* Leisten über dem Plan: Unterlage | genaue Maße bzw. Flurstücke */
 .lp-tools {
   display: flex;
   flex: none;

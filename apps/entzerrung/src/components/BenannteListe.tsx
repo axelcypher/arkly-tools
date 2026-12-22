@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { ListenEintrag } from '@core/ui/ListenEintrag';
 import { Symbol } from '@core/ui/Symbol';
 
@@ -79,14 +80,10 @@ export function BenannteListe({ art, zeilen }: { /** „Ebene“, „Messung“ 
             rechts={z.rechts}
             aktionen={
               <>
-                <button className="icon small ef-entfernen" title={`${art} „${z.name}“ umbenennen (F2)`} aria-label={`${art} ${z.name} umbenennen`} onClick={() => setUmbenennen(z.id)}>
+                <button className="icon small" title={`${art} „${z.name}“ umbenennen (F2)`} aria-label={`${art} ${z.name} umbenennen`} onClick={() => setUmbenennen(z.id)}>
                   <Symbol name="stift" />
                 </button>
-                {z.onEntfernen && (
-                  <button className="icon small danger ef-entfernen" title={`${art} „${z.name}“ entfernen (Entf)`} aria-label={`${art} ${z.name} entfernen`} onClick={z.onEntfernen}>
-                    <Symbol name="muell" />
-                  </button>
-                )}
+                {z.onEntfernen && <EntfernenKnopf was={`${art} „${z.name}“`} aktion={z.onEntfernen} />}
               </>
             }
           >

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { musterLv } from '../__fixtures__/muster';
 import type { Lv, Nachtrag, Position } from '../lv/modell';
-import { aendereElement, positionen } from '../lv/modell';
+import { aendereElement, entferneElement, positionen, xmlIdsUebernehmen } from '../lv/modell';
 import { rund2, summen } from '../lv/rechnen';
 import { aslvEntpacken, aslvLesen, aslvNeu, aslvPacken, aslvSchreiben, aslvVerluste } from './aslv';
 import { xmlParsen } from './xmlDom';
@@ -190,5 +190,87 @@ describe('.aslv: Verluste und unzulässige Zeichen', () => {
     expect(neu).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/);
     expect(neu).toContain('Bank innen');
     expect(() => xmlParsen(neu)).not.toThrow();
+  });
+});
+
+describe('.aslv: doppelte Kennungen', () => {
+  /** „Fensterbank innen“ trägt dieselbe Kennung wie „Baustelleneinrichtung“ */
+  const doppelt = () =>
+    datei((x) => {
+      const id = (kurz: string) => {
+        const i = x.lastIndexOf('<Point', x.indexOf(kurz));
+        return { i, id: / ID="(\d+)"/.exec(x.slice(i))![1] };
+      };
+      const [a, b] = [id('Baustelleneinrichtung f'), id('Fensterbank innen')];
+      return x.slice(0, b.i) + x.slice(b.i).replace(` ID="${b.id}"`, ` ID="${a.id}"`);
+    });
+
+  it('ohne Änderung byte-gleich', () => {
+    const b = doppelt();
+    expect(aslvSchreiben(b, aslvLesen(b).lv, JETZT)).toBe(b);
+  });
+
+  it('eine andere Angabe lässt beide Positionen und die Summen stehen; geändert wird die richtige', () => {
+    const b = doppelt();
+    const { lv } = aslvLesen(b);
+    expect(pos(lv, 'Fensterbank innen').xmlId).toBe(pos(lv, 'Baustelleneinrichtung für').xmlId);
+    const neu = aslvSchreiben(b, { ...lv, kopf: { ...lv.kopf, nummer: '77' } }, JETZT);
+    expect(anders(b, neu)).toEqual(['<Parameter Name="LVNr" Value="77"/>']);
+    const zurueck = aslvLesen(
+      aslvSchreiben(
+        b,
+        aendere(lv, 'Fensterbank innen', (p) => ({ ...p, einheit: 'lfm' })),
+        JETZT,
+      ),
+    ).lv;
+    expect(pos(zurueck, 'Fensterbank innen')).toMatchObject({ einheit: 'lfm', menge: pos(lv, 'Fensterbank innen').menge });
+    expect(pos(zurueck, 'Baustelleneinrichtung für').einheit).toBe(pos(lv, 'Baustelleneinrichtung für').einheit);
+    expect(summen(zurueck).bieter.get(10)!.netto).toBe(summen(lv).bieter.get(10)!.netto);
+  });
+
+  it('erste gelöscht und gespeichert: die zweite wird danach weiter richtig zugeordnet', () => {
+    const b = doppelt();
+    const { lv } = aslvLesen(b);
+    const weg = pos(lv, 'Baustelleneinrichtung für').id;
+    const ohne = (l: Lv): Lv => ({ ...l, elemente: entferneElement(l.elemente, weg) });
+    const neu = aslvSchreiben(b, ohne(lv), JETZT);
+    const nach = xmlIdsUebernehmen(ohne(lv), ohne(lv), aslvLesen(neu).lv);
+    expect(pos(nach, 'Fensterbank innen').xmlNr).toBeUndefined();
+    expect(aslvSchreiben(neu, nach, JETZT)).toBe(neu);
+    // Rückgängig: die gelöschte Position kommt als neues Element zurück, die andere behält ihres
+    const wieder = aslvLesen(aslvSchreiben(neu, xmlIdsUebernehmen(lv, ohne(lv), aslvLesen(neu).lv), JETZT)).lv;
+    expect(summen(wieder).bieter.get(10)!.netto).toBe(summen(lv).bieter.get(10)!.netto);
+    expect(pos(wieder, 'Fensterbank innen').xmlId).toBe(pos(nach, 'Fensterbank innen').xmlId);
+  });
+});
+
+describe('.aslv: Bilder, Tabellen und Hochstellung im Text', () => {
+  const mitText = (l: Lv): Lv => aendere(l, 'Fensterbank innen', (p) => ({ ...p, langtext: [{ laeufe: [{ text: 'alter Text' }] }] }));
+  const bearbeitet = (l: Lv) => aendere(l, 'Fensterbank innen', (p) => ({ ...p, langtext: [{ laeufe: [{ text: 'neuer Text' }] }] }));
+  const vorlage = aslvLesen(datei()).lv;
+  const quelle = (rtf: string) => {
+    const b = aslvSchreiben(datei(), mitText(vorlage), JETZT);
+    const xml = aslvEntpacken(b);
+    const i = xml.indexOf('Name="Text2"', xml.indexOf('Fensterbank innen'));
+    return aslvPacken(xml.slice(0, i) + ersetze(xml.slice(i), 'alter Text', `${rtf}alter Text`));
+  };
+
+  it.each([
+    ['Bild', '{\\pict\\wmetafile8 010009}'],
+    ['Tabelle', '\\trowd\\cellx1000 a\\cell\\row '],
+    ['Hochstellung', 'm{\\super 2} '],
+  ])('%s: beim Bearbeiten gemeldet, sonst nicht', (_name, rtf) => {
+    const b = quelle(rtf);
+    const { lv } = aslvLesen(b);
+    expect(aslvVerluste(lv, lv, b)).toEqual([]);
+    const anderer = aendere(lv, 'Baustelleneinrichtung für', (p) => ({ ...p, langtext: [{ laeufe: [{ text: 'x' }] }] }));
+    expect(aslvVerluste(lv, anderer, b)).toEqual([]);
+    expect(aslvVerluste(lv, bearbeitet(lv), b)).toEqual(['textInhalt']);
+  });
+
+  it('gewöhnlicher Text meldet nichts, auch mit ausgeschalteter Hochstellung und maskiertem Rückstrich', () => {
+    const b = quelle('\\nosupersub\\up0 C:\\\\pict ');
+    const { lv } = aslvLesen(b);
+    expect(aslvVerluste(lv, bearbeitet(lv), b)).toEqual([]);
   });
 });

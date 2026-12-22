@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { useEffect, useMemo, useState } from 'react';
 import { prozentText } from '@core/format';
 import type { KostenStand } from '@core/model';
@@ -92,7 +93,7 @@ export function Kostengruppen() {
               onChange={(e) => setStandId(e.target.value || null)}
               disabled={!geladen?.staende.length}
               aria-label="Vergleichsgrundlage"
-              title="Festgehaltener Stand der Kostenermittlung (NUMIO) als Vergleichsgrundlage"
+              title={geladen?.staende.length ? 'Festgehaltener Stand der Kostenermittlung (NUMIO) als Vergleichsgrundlage' : 'Erst in NUMIO einen Stand der Kostenermittlung festhalten'}
             >
               {!geladen?.staende.length && <option value="">keine festgehaltene Kostenermittlung</option>}
               {geladen?.staende.map((s) => (
@@ -216,7 +217,7 @@ export function Kostengruppen() {
           )}
           {v.ohneKg.positionen > 0 && (
             <div className="meldung warnung ava-kosten-hinweis" role="status">
-              {v.ohneKg.positionen === 1 ? '1 Position hat' : `${v.ohneKg.positionen} Positionen haben`} keine Kostengruppe. Kostengruppe an der Position eintragen oder für das ganze Gewerk unter
+              {anzahl(v.ohneKg.positionen, 'Position hat', 'Positionen haben')} keine Kostengruppe. Kostengruppe an der Position eintragen oder für das ganze Gewerk unter
               „Auftrag und Nachträge“ › Auftragnehmer und Zahlung.
               {v.summe.unsicher && ' Gehören sie zu einer Gruppe ohne LV, zählen Prognose und Abweichung in der Summe doppelt.'}
             </div>
@@ -261,7 +262,7 @@ export function Kostengruppen() {
                 <tr className="gruppe">
                   <td className="ava-kg">–</td>
                   <td>
-                    ohne Kostengruppe <span className="marke warnung ava-nach-text">{v.ohneKg.positionen === 1 ? '1 Position' : `${v.ohneKg.positionen} Positionen`}</span>
+                    ohne Kostengruppe <span className="marke warnung ava-nach-text">{anzahl(v.ohneKg.positionen, 'Position', 'Positionen')}</span>
                   </td>
                   {mitStand && <td />}
                   <td className="num">{betrag(v.ohneKg.kv)}</td>
@@ -302,7 +303,7 @@ export function Kostengruppen() {
             </p>
           )}
           <details className="ava-kosten-grundlagen small-text">
-            <summary>Grundlage: {geladen!.quellen.length === 1 ? '1 LV-Datei' : `${geladen!.quellen.length} LV-Dateien`} (ohne Archiv)</summary>
+            <summary>Grundlage: {anzahl(geladen!.quellen.length, 'LV-Datei', 'LV-Dateien')} (ohne Archiv)</summary>
             <ul>
               {geladen!.quellen.map((q) => (
                 <li key={q.name}>

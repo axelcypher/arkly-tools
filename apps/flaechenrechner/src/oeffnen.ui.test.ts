@@ -6,11 +6,11 @@ import { createProject } from '@core/model';
 import { App } from './App';
 import { useEditor } from './store/store';
 
-const dialog = vi.hoisted(() => ({ geoeffnet: 0 }));
+const dialog = vi.hoisted(() => ({ geoeffnet: 0, bytes: null as Uint8Array | null, waehrend: null as (() => void) | null }));
 const pdf = vi.hoisted(() => ({ gerendert: 0, geschlossen: 0, fertig: () => undefined as void }));
 vi.mock('@core/platform/projektDatei', async (original) => ({
   ...(await original<typeof import('@core/platform/projektDatei')>()),
-  projektDateiWaehlen: async () => (++dialog.geoeffnet, { name: 'Haus kaputt.oap', pfad: null, bytes: new TextEncoder().encode('{kaputt') }),
+  projektDateiWaehlen: async () => (++dialog.geoeffnet, dialog.waehrend?.(), { name: 'Haus kaputt.oap', pfad: null, bytes: dialog.bytes ?? new TextEncoder().encode('{kaputt') }),
 }));
 vi.mock('@core/platform/files', async (original) => ({
   ...(await original<typeof import('@core/platform/files')>()),
@@ -112,5 +112,32 @@ describe('PDF-Plan importieren', () => {
     expect(useEditor.getState().project.storeys[0].background).toMatchObject({ name: 'Grundriss.pdf', widthPx: 100, heightPx: 50, pdf: { metersPerPixelAt1: 0.0001 } });
     expect(useEditor.getState().pastAktionen.at(-1)).toBe('Plan laden');
     expect(pdf.geschlossen).toBe(1);
+  });
+});
+
+describe('Öffnen und ungespeicherte Änderungen', () => {
+  it('kommt während des Dateidialogs etwas dazu, wird erneut gefragt; „Abbrechen“ behält es (Q1)', async () => {
+    const p = createProject('Bestand');
+    useEditor.getState().loadProject(p, p, 'Bestand.oap');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    act(() => {
+      root = createRoot(host);
+      root.render(createElement(App));
+    });
+    const { serializeProject } = await import('@core/serialize');
+    dialog.bytes = new TextEncoder().encode(serializeProject(createProject('Neu geöffnet')));
+    dialog.waehrend = () => useEditor.getState().update((q) => ({ ...q, name: 'Bestand, bearbeitet' }));
+    const { projektDateiOeffnen } = await import('./components/Toolbar');
+    let lauf!: Promise<void>;
+    await act(async () => void (lauf = projektDateiOeffnen()));
+    for (let i = 0; i < 10 && !document.querySelector('.modal.rf'); i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+    const abbrechen = [...document.querySelectorAll<HTMLButtonElement>('.modal.rf button')].find((b) => b.textContent === 'Abbrechen')!;
+    expect(abbrechen).toBeDefined();
+    await act(async () => abbrechen.click());
+    await act(async () => lauf);
+    expect(useEditor.getState().project.name).toBe('Bestand, bearbeitet');
+    dialog.bytes = null;
+    dialog.waehrend = null;
   });
 });

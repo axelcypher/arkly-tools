@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { datumText } from '@core/datum';
 import { alleKuerzel, wirksamesNamensschema } from '@core/namensschema';
 import { PHASE_FEHLT } from '@core/planphase';
@@ -182,7 +183,7 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
   if (nichtBeurteilbar.length)
     befunde.push({
       art: 'hinweis',
-      titel: `${nichtBeurteilbar.length} ${nichtBeurteilbar.length === 1 ? 'Ordner der Struktur ist' : 'Ordner der Struktur sind'} nicht beurteilbar`,
+      titel: `${anzahl(nichtBeurteilbar.length, 'Ordner der Struktur ist', 'Ordner der Struktur sind')} nicht beurteilbar`,
       text: `${ohneAnlagedatum} Diese Ordner werden weder geprüft noch angelegt.`,
       pfade: nichtBeurteilbar,
     });
@@ -201,7 +202,7 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
   if (lose.length)
     befunde.push({
       art: 'hinweis',
-      titel: `${lose.length} ${lose.length === 1 ? 'Datei liegt' : 'Dateien liegen'} lose im Projektordner`,
+      titel: `${anzahl(lose.length, 'Datei liegt', 'Dateien liegen')} lose im Projektordner`,
       text: 'Dateien gehören in einen Ordner der Struktur.',
       pfade: lose,
     });
@@ -212,7 +213,7 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
   if (falscheMails.length)
     befunde.push({
       art: 'warnung',
-      titel: `${falscheMails.length} von ${mails.length} ${mails.length === 1 ? 'Mail heißt' : 'Mails heißen'} nicht nach dem Schema`,
+      titel: `${falscheMails.length} von ${anzahl(mails.length, 'Mail heißt', 'Mails heißen')} nicht nach dem Schema`,
       text: `Schema: ${MAIL_SCHEMA} (Projektcode ${projekt!.nummer}). „Mails benennen …“ schlägt die richtigen Namen aus den Mails vor.`,
       pfade: falscheMails,
       aktion: 'mailsBenennen',
@@ -246,7 +247,7 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
     if (abweichend.length)
       befunde.push({
         art: 'warnung',
-        titel: `${abweichend.length} von ${geprueft.length} ${geprueft.length === 1 ? 'Datei' : 'Dateien'} ${abweichend.length === 1 ? 'folgt' : 'folgen'} nicht dem Dateinamenschema`,
+        titel: `${abweichend.length} von ${anzahl(geprueft.length, 'Datei', 'Dateien')} ${abweichend.length === 1 ? 'folgt' : 'folgen'} nicht dem Dateinamenschema`,
         text: `Schema: ${schema}${projekt?.nummer ? ` (mit Projektnummer ${projekt.nummer})` : ''}`,
         pfade: abweichend,
       });
@@ -258,7 +259,7 @@ export function pruefe(ordnerName: string, eintraege: Eintrag[], struktur: Struk
   if (lang.length)
     befunde.push({
       art: 'warnung',
-      titel: `${lang.length} ${lang.length === 1 ? 'Pfad ist' : 'Pfade sind'} sehr lang`,
+      titel: `${anzahl(lang.length, 'Pfad ist', 'Pfade sind')} sehr lang`,
       text: `Mehr als ${PFAD_LANG} Zeichen ab dem Projektordner – mit Laufwerk und Stammordner kann die Windows-Grenze von 260 Zeichen überschritten werden.`,
       pfade: lang,
     });

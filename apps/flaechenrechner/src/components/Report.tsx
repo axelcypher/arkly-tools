@@ -141,7 +141,7 @@ export function Report() {
           {einstellung.vorlage !== 'vollstaendig' && (
             <details className="bericht-ausklapper">
               <summary>
-                Abschnitte ({gewaehlt.length} von {ABSCHNITTE.length}){entfallen.length ? ` · ${entfallen.length} entfällt` : ''}
+                Abschnitte ({gewaehlt.length} von {ABSCHNITTE.length}){entfallen.length ? ` · ${entfallen.length} ${entfallen.length === 1 ? 'entfällt' : 'entfallen'}` : ''}
               </summary>
               <div className="bericht-ausklapper-inhalt">
                 {ABSCHNITTE.map((a) => {
@@ -180,7 +180,7 @@ export function Report() {
                 <input type="checkbox" checked={anzeige.rechenweg} onChange={(e) => setAnzeige({ ...anzeige, rechenweg: e.target.checked })} />
                 Rechenweg je Raum (Maße, Putzabzug, Abzugsflächen, Anrechnung)
               </label>
-              <p className="muted small-text">Wird auf diesem Rechner gemerkt.</p>
+              <p className="field-hint">Wird auf diesem Rechner gemerkt.</p>
             </div>
           </details>
         </span>

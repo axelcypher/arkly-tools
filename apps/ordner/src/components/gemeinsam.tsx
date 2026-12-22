@@ -1,3 +1,4 @@
+import { anzahl as mitAnzahl } from '@core/format';
 import { PfadeVerweis } from '@core/ui/Einstellungen';
 import { useState } from 'react';
 import { Symbol } from '@core/ui/Symbol';
@@ -139,7 +140,7 @@ export function VorlagenordnerZeile({ leerText = 'keiner – es entstehen nur Or
         <div>
           <span className="field-label">
             Vorlagenordner
-            {gewaehlt && <span className="muted"> – {vorlagenLaden ? 'wird gelesen …' : `${anzahl} ${anzahl === 1 ? 'Datei' : 'Dateien'}`}</span>}
+            {gewaehlt && <span className="muted"> – {vorlagenLaden ? 'wird gelesen …' : `${mitAnzahl(anzahl, 'Datei', 'Dateien')}`}</span>}
           </span>
           {gewaehlt ? (
             <code className="kuerzen" title={vorlagenordner}>
@@ -209,7 +210,7 @@ export function PresetAuswahl({
   return (
     <div className="po-presetwahl">
       {struktur.presets.map((p) => (
-        <label key={p.name} className="toggle" title={`${p.eintraege.length} ${p.eintraege.length === 1 ? 'Zuordnung' : 'Zuordnungen'}${p.standard ? ' – bei neuen Projekten vorausgewählt' : ''}`}>
+        <label key={p.name} className="toggle" title={`${mitAnzahl(p.eintraege.length, 'Zuordnung', 'Zuordnungen')}${p.standard ? ' – bei neuen Projekten vorausgewählt' : ''}`}>
           <input type="checkbox" checked={gewaehlt.has(p.name)} onChange={() => umschalten(p.name)} />
           {p.name}
           {p.standard && <span className="muted"> (Standard)</span>}
@@ -234,7 +235,7 @@ export function abweichungText(a: PresetAbweichung, konjunktiv = true): string {
   const teile: string[] = [];
   if (a.fremd.length)
     teile.push(`${a.fremd.length} Ordner ${konjunktiv ? (a.fremd.length === 1 ? 'läge' : 'lägen') : a.fremd.length === 1 ? 'liegt' : 'liegen'} außerhalb der Struktur (${a.fremd.join(', ')})`);
-  if (a.lose.length) teile.push(`${a.lose.length} ${a.lose.length === 1 ? 'Datei' : 'Dateien'} lose im Projektstamm`);
+  if (a.lose.length) teile.push(`${mitAnzahl(a.lose.length, 'Datei', 'Dateien')} lose im Projektstamm`);
   return teile.join(', ');
 }
 
@@ -247,9 +248,7 @@ export function PresetAbweichungen({ a }: { a: PresetAbweichung }) {
     <div className="meldung po-abweichung">
       {a.fremd.length > 0 && (
         <details>
-          <summary>
-            {a.fremd.length} {a.fremd.length === 1 ? 'Ordner liegt' : 'Ordner liegen'} außerhalb der Struktur
-          </summary>
+          <summary>{mitAnzahl(a.fremd.length, 'Ordner liegt', 'Ordner liegen')} außerhalb der Struktur</summary>
           <ul>
             {a.fremd.map((p) => (
               <li key={p}>{p}</li>
@@ -259,9 +258,7 @@ export function PresetAbweichungen({ a }: { a: PresetAbweichung }) {
       )}
       {a.lose.length > 0 && (
         <details>
-          <summary>
-            {a.lose.length} {a.lose.length === 1 ? 'Datei liegt' : 'Dateien liegen'} lose im Projektstamm
-          </summary>
+          <summary>{mitAnzahl(a.lose.length, 'Datei liegt', 'Dateien liegen')} lose im Projektstamm</summary>
           <ul>
             {a.lose.map((p) => (
               <li key={p}>{p}</li>
@@ -284,7 +281,7 @@ export function ErgebnisAnzeige({ ordner, liste, children }: { ordner: string; l
   return (
     <div className={`meldung ${fehlgeschlagen.length ? 'warnung' : 'ok'} po-ergebnis`}>
       <strong>
-        {angelegt} {angelegt === 1 ? 'Eintrag' : 'Ordner und Dateien'} angelegt{ergaenzt ? ', Projektdatei ergänzt' : ''}
+        {mitAnzahl(angelegt, 'Eintrag', 'Ordner und Dateien')} angelegt{ergaenzt ? ', Projektdatei ergänzt' : ''}
         {unveraendert ? `, ${unveraendert} schon vorhanden` : ''}
         {fehlgeschlagen.length ? `, ${fehlgeschlagen.length} fehlgeschlagen` : ''}
       </strong>

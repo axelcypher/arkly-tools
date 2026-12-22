@@ -1,8 +1,12 @@
+import { Massstabsleiste } from '@core/ui/Massstabsleiste';
+import { KuerzelKnopf } from '@core/ui/KuerzelHilfe';
+import type { KuerzelZeile } from '@core/ui/KuerzelHilfe';
 import { Symbol } from '@core/ui/Symbol';
 import { zeichenKuerzelErlaubt } from '@core/platform/eingabe';
 import { useLokal } from '@core/platform/lokal';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ZeichenFussInhalt } from '@core/ui/Karte';
+import { zeigeHinweis } from '@core/ui/Hinweis';
 import type { Point } from '@core/geometry';
 import {
   bounds,
@@ -125,7 +129,6 @@ export function Canvas() {
   // Bedienhinweise unten: einmal eingeklappt, bleiben sie eingeklappt (F-24)
   const [hinweisZu, setHinweisZu] = useLokal<1 | null>(HINWEIS_KEY, (roh) => (roh === 1 ? 1 : null));
   const [spaceDown, setSpaceDown] = useState(false);
-  const [kuerzelOffen, setKuerzelOffen] = useState(false);
   /** Rückmeldung während des Ziehens (Statuszeile): Versatz bzw. Punktverschiebung */
   const [ziehInfo, setZiehInfo] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
@@ -423,8 +426,7 @@ export function Canvas() {
       // Strg+C kopiert die Messung (F-19)
       if (ctrl && e.key.toLowerCase() === 'c' && tool === 'measure' && mess && mess.punkte.length >= 2) {
         e.preventDefault();
-        void navigator.clipboard?.writeText(messText(messung(mess.punkte, mess.geschlossen))).catch(() => undefined);
-        melde('Messung in die Zwischenablage kopiert.', 'ok');
+        void messungKopieren(messText(messung(mess.punkte, mess.geschlossen)));
         return;
       }
       if (ctrl && tool === 'select' && !e.shiftKey && !e.altKey) {
@@ -438,11 +440,6 @@ export function Canvas() {
         if (k === 'c' || k === 'v' || k === 'd') return;
       }
       if (ctrl) return;
-      if (e.key === '?') {
-        e.preventDefault();
-        setKuerzelOffen(true);
-        return;
-      }
       // Tab / Umschalt+Tab: nächste bzw. vorige Fläche wählen (nur, wenn die Zeichenfläche den Fokus hat)
       if (e.key === 'Tab' && tool === 'select' && !draft.length && document.activeElement === svgRef.current) {
         const v = st.view;
@@ -1402,21 +1399,20 @@ export function Canvas() {
       {mainView === '2d' && (
         <ZeichenFussInhalt>
           <div className="hud-zeile">
-            {hinweisZu || !hint ? (
-              <button className="hud-hint-knopf" onClick={() => (hint ? setHinweisZu(null) : setKuerzelOffen(true))} title={hint ? 'Bedienhinweise einblenden' : 'Tastenkürzel anzeigen … (?)'}>
-                {hint ? '? Hinweise' : '? Tastenkürzel …'}
-              </button>
-            ) : (
-              <span className="hud-hint" title={hint}>
-                <span className="hud-hint-text">{hint}</span>
-                <button className="hud-hint-knopf" onClick={() => setKuerzelOffen(true)} title="Alle Tastenkürzel … (?)" aria-label="Alle Tastenkürzel …">
-                  ?
+            {hint &&
+              (hinweisZu ? (
+                <button className="hud-hint-knopf" onClick={() => setHinweisZu(null)} title="Bedienhinweise einblenden">
+                  Hinweise
                 </button>
-                <button className="hud-hint-knopf" onClick={() => setHinweisZu(1)} title="Bedienhinweise ausblenden (bleibt so)" aria-label="Bedienhinweise ausblenden">
-                  <Symbol name="schliessen" />
-                </button>
-              </span>
-            )}
+              ) : (
+                <span className="hud-hint" title={hint}>
+                  <span className="hud-hint-text">{hint}</span>
+                  <button className="hud-hint-knopf" onClick={() => setHinweisZu(1)} title="Bedienhinweise ausblenden (bleibt so)" aria-label="Bedienhinweise ausblenden">
+                    <Symbol name="schliessen" />
+                  </button>
+                </span>
+              ))}
+            <KuerzelKnopf kuerzel={KUERZEL} />
           </div>
           {numBuf && <span className="hud-input">Eingabe: {numBuf}▏</span>}
           {/* Koordinaten wie im Plan: y nach oben positiv (wie Messen und die Eingabe dx;dy) */}
@@ -1447,7 +1443,6 @@ export function Canvas() {
           Direkt zeichnen (R: Rechteck, P: Polygon) oder mit einem Plan bzw. Gebäudemodell beginnen.
         </Leerzustand>
       )}
-      {kuerzelOffen && <KuerzelDialog onClose={() => setKuerzelOffen(false)} />}
       {/* Ansichtsoptionen, Werkzeugoptionen und Meldung untereinander rechts oben – brechen in schmalen Fenstern um,
           ohne sich zu überdecken */}
       <div className="canvas-oben">
@@ -1513,57 +1508,31 @@ export function Canvas() {
 }
 
 /** alle Tastenkürzel der Zeichenfläche (Taste ?) – die Hinweiszeile zeigt nur das Nötigste */
-const KUERZEL: [string, string][] = [
-  ['V · P · R · E · M · K', 'Auswählen · Polygon · Rechteck · Erkennen · Messen · Kalibrieren'],
-  ['B · N', 'neue Fläche als BGF-Umriss · als Raum'],
-  ['F · Pos1', 'einpassen: alles zeigen'],
-  ['Mausrad · Leertaste/mittlere Maustaste + Ziehen', 'zoomen · Ansicht verschieben'],
-  ['Strg+Z · Strg+Y', 'rückgängig (beim Zeichnen zuerst der letzte Punkt) · wiederholen'],
-  ['Esc', 'Eingabe, Entwurf, Messung bzw. Werkzeug verwerfen; zuletzt Auswahl aufheben'],
-  ['Zahl + Enter', 'Polygon: Länge in Mausrichtung · Rechteck: Maß, z. B. 4,5x3,2'],
-  ['dx;dy + Enter', 'Polygon: Punkt relativ, nach rechts und oben positiv'],
-  ['Enter · Doppelklick', 'Polygon schließen bzw. Messung beenden'],
-  ['Alt · Umschalt', 'ohne Fang · entlang der Gebäudeachse'],
-  ['Tab · Umschalt+Tab', 'nächste bzw. vorige Fläche wählen'],
-  ['Pfeiltasten (Umschalt)', 'Auswahl um 1 cm (10 cm) verschieben'],
-  ['Umschalt/Strg+Klick · Umschalt+Rahmen · Strg+A', 'Flächen zur Auswahl hinzufügen · alle wählen'],
-  ['Strg+C · Strg+V · Strg+D', 'kopieren · einfügen · duplizieren (Messen: Strg+C kopiert die Messung)'],
-  ['Entf · Rücktaste', 'Auswahl löschen · letzten Entwurfspunkt löschen'],
-  ['Punkt ziehen · ◇ ziehen', 'Punkt ändern · Punkt einfügen'],
-  ['Rechtsklick (oder Kontextmenütaste)', 'Menü: Punkt löschen, Flächen kopieren, duplizieren, einfügen, löschen'],
+const KUERZEL: KuerzelZeile[] = [
+  { tasten: 'V · P · R · E · M · K', text: 'Auswählen · Polygon · Rechteck · Erkennen · Messen · Kalibrieren' },
+  { tasten: 'B · N', text: 'neue Fläche als BGF-Umriss · als Raum' },
+  { tasten: 'F · Pos1', text: 'einpassen: alles zeigen' },
+  { tasten: 'Mausrad · Leertaste/mittlere Maustaste + Ziehen', text: 'zoomen · Ansicht verschieben' },
+  { tasten: 'Strg+Z · Strg+Y', text: 'rückgängig (beim Zeichnen zuerst der letzte Punkt) · wiederholen' },
+  { tasten: 'Esc', text: 'Eingabe, Entwurf, Messung bzw. Werkzeug verwerfen; zuletzt Auswahl aufheben' },
+  { tasten: 'Zahl + Enter', text: 'Polygon: Länge in Mausrichtung · Rechteck: Maß, z. B. 4,5x3,2' },
+  { tasten: 'dx;dy + Enter', text: 'Polygon: Punkt relativ, nach rechts und oben positiv' },
+  { tasten: 'Enter · Doppelklick', text: 'Polygon schließen bzw. Messung beenden' },
+  { tasten: 'Alt · Umschalt', text: 'ohne Fang · entlang der Gebäudeachse' },
+  { tasten: 'Tab · Umschalt+Tab', text: 'nächste bzw. vorige Fläche wählen' },
+  { tasten: 'Pfeiltasten (Umschalt)', text: 'Auswahl um 1 cm (10 cm) verschieben' },
+  { tasten: 'Umschalt/Strg+Klick · Umschalt+Rahmen · Strg+A', text: 'Flächen zur Auswahl hinzufügen · alle wählen' },
+  { tasten: 'Strg+C · Strg+V · Strg+D', text: 'kopieren · einfügen · duplizieren (Messen: Strg+C kopiert die Messung)' },
+  { tasten: 'Entf · Rücktaste', text: 'Auswahl löschen · letzten Entwurfspunkt löschen' },
+  { tasten: 'Punkt ziehen · ◇ ziehen', text: 'Punkt ändern · Punkt einfügen' },
+  { tasten: '?', text: 'diese Übersicht' },
+  { tasten: 'Rechtsklick (oder Kontextmenütaste)', text: 'Menü: Punkt löschen, Flächen kopieren, duplizieren, einfügen, löschen' },
 ];
-
-function KuerzelDialog({ onClose }: { onClose: () => void }) {
-  return (
-    <Modal titel="Tastenkürzel der Zeichenfläche" kopf onClose={onClose} breit>
-      <table className="summary-table text kuerzel-tabelle">
-        <tbody>
-          {KUERZEL.map(([k, w]) => (
-            <tr key={k}>
-              <th scope="row">{k}</th>
-              <td>{w}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="dialog-buttons">
-        <button className="primary" autoFocus onClick={onClose}>
-          Schließen
-        </button>
-      </div>
-    </Modal>
-  );
-}
 
 function ScaleBar({ scale }: { scale: number }) {
   const candidates = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
   const len = candidates.find((c) => c * scale >= 80) ?? 500;
-  return (
-    <div className="scalebar" role="img" aria-label={`Maßstab: ${String(len).replace('.', ',')} m`}>
-      <div className="scalebar-bar" style={{ width: len * scale }} />
-      <span>{String(len).replace('.', ',')} m</span>
-    </div>
-  );
+  return <Massstabsleiste laenge={len} breite={len * scale} />;
 }
 
 function CalibrationDialog({ measured, onApply, onCancel, kontrolle = false }: { measured: number; onApply: (v: number) => void; onCancel: () => void; kontrolle?: boolean }) {
@@ -1580,7 +1549,6 @@ function CalibrationDialog({ measured, onApply, onCancel, kontrolle = false }: {
           if (v && v > 0) onApply(v);
         }}
       >
-        
         <p>
           Gemessene Strecke im aktuellen Maßstab: <strong>{fmt2(measured)} m</strong>
         </p>
@@ -1739,10 +1707,21 @@ function menueName(s: Shape): string {
   return [s.kind === 'room' ? 'Raum' : 'BGF-Umriss', ...teile.map((t) => t?.trim()).filter(Boolean)].join(' ');
 }
 
+/** Messung in die Zwischenablage; gemeldet wird erst, was wirklich geklappt hat */
+async function messungKopieren(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    zeigeHinweis({ id: 'kopieren', text: 'Messung kopiert – in Excel oder Word einfügen.' });
+  } catch (e) {
+    log.warn('Messung ließ sich nicht kopieren', e);
+    zeigeHinweis({ id: 'kopieren', art: 'fehler', text: 'Kopieren nicht möglich – die Zwischenablage ist gesperrt.' });
+  }
+}
+
 /** „Einfügen“ – gesperrt mit sichtbarem Grund, solange nichts kopiert ist */
 function einfuegenPunkt(): MenuePunkt {
   const leer = ablageStatus().leer;
-  return { text: 'Einfügen', symbol: 'einfuegen', hinweis: leer ? 'Nichts kopiert' : undefined, tasten: leer ? undefined : 'Strg+V', deaktiviert: leer, titel: leer ? 'Erst Flächen kopieren (Strg+C)' : undefined, aktion: () => void einfuegenAktion() };
+  return { text: 'Einfügen', symbol: 'einfuegen', hinweis: leer ? 'Erst Flächen kopieren' : undefined, tasten: leer ? undefined : 'Strg+V', deaktiviert: leer, titel: leer ? 'Erst Flächen kopieren (Strg+C)' : undefined, aktion: () => void einfuegenAktion() };
 }
 
 /** Kopieren und Duplizieren der gewählten Flächen – ungefährlich, daher vorn im Menü */

@@ -14,9 +14,9 @@ erhalten.
   meldet, und schließt mit „×“ oder Esc.
   Die Werkzeugleiste folgt der Leisten-Regel der Suite: links das Menü „Datei“ (Neu, Öffnen …, Speichern unter …,
   IFC aktualisieren …, Exportieren → Excel …/PDF …) und „Speichern“, daneben Rückgängig/Wiederholen, rechts „Exportieren“
-  (Direktexport in den Berechnungsordner, siehe docs/excel-vorlagen.md) und der Hauptknopf „Nachweis drucken …“. In
-  schmalen Fenstern wandert „Exportieren“ in „Mehr“; Datei, Speichern, Rückgängig und der
-  Hauptknopf bleiben sichtbar. „Neu“ (Strg+N) beginnt ein leeres Projekt (mit Rückfrage bei ungespeicherten Änderungen) und
+  (Direktexport in den Berechnungsordner, siehe docs/excel-vorlagen.md) und der Hauptknopf „Nachweis drucken …“. Dazwischen
+  stehen die Werkzeuge des Lageplans und die Nutzung neuer Flächen. In schmalen Fenstern wandern erst die Nutzung, dann
+  „Exportieren“ in „Mehr“; Datei, Speichern, Rückgängig, Werkzeuge und der Hauptknopf bleiben sichtbar. „Neu“ (Strg+N) beginnt ein leeres Projekt (mit Rückfrage bei ungespeicherten Änderungen) und
   verwirft damit auch den Zwischenstand. Gesperrte Knöpfe nennen im Tooltip den Grund. Der Hinweis
   „Grundstücksfläche fehlt“ springt mit „zum Feld“ in das Feld „Grundstücksfläche [m²]“.
 
@@ -122,14 +122,24 @@ sich übersteuern, maßgebend ist die Planurkunde. Ohne Datum gilt das aktuelle 
 **Geschoss darüber und darunter:** Als Geschoss über bzw. unter einem anderen gilt nur, was mindestens 1,50 m höher bzw.
 tiefer liegt und sich im Grundriss überdeckt (mindestens 10 % der kleineren Fläche). Ein Anbau daneben mit etwas anderem
 Fußboden (Höhenversatz, Split-Level) ist kein Geschoss darüber; mehrere Geschosse unmittelbar darunter zählen als
-Bezugsfläche zusammen. Die 1,50 m und 10 % sind Festlegungen des Tools, keine Werte der Bauordnung – im Zweifel das
-Vollgeschoss von Hand festlegen.
+Bezugsfläche zusammen. Die 1,50 m und 10 % sind Festlegungen des Tools, keine Werte der Bauordnung; sie dürfen deshalb
+kein „eingehalten“ erzeugen:
+
+- **Vollgeschoss nicht eindeutig:** Überdecken sich zwei Geschosse nur teilweise (ab 0,5 m², z. B. ein OG, das etwas über die
+  Garage ragt), rechnet die Prüfung auch die anderen Lesarten durch: jedes überwiegend überdeckte Geschoss allein, alle
+  Geschosse darunter zusammen, bei weniger als der Hälfte Überdeckung mit und ohne das Geschoss darüber. Kommt dabei
+  einmal ein Vollgeschoss heraus und einmal keins, steht das Geschoss auf „prüfen“. GF und GFZ, Baumasse und Zahl der
+  Vollgeschosse gelten dann als Spanne ohne und mit diesem Geschoss, die Begründung nennt beide Ergebnisse. Mit der
+  Festlegung von Hand ist es entschieden.
 
 - **Zahl der Vollgeschosse nebeneinander:** Liegen Geschosse nebeneinander, zeigt der Nachweis die Zahl aller
   Vollgeschosse. Kommt die Prüfung mit den höchstens übereinanderliegenden zu einem anderen Ergebnis, steht „prüfen“ mit Hinweis.
-- **Geschosshöhe unklar:** Frühere IFC-Importe trugen bei Geschossen nebeneinander den Höhenversatz (z. B. 0,30 m) als
-  Geschosshöhe ein. Solche Geschosse stehen auf „prüfen“, die Geschossfläche wird ohne und mit ihnen angegeben;
-  Geschosshöhe in QUADRIO berichtigen oder das Vollgeschoss festlegen.
+- **Geschosshöhe unklar:** Frühere IFC-Importe trugen bei Geschossen nebeneinander den Höhenversatz (z. B. 0,30 m oder
+  1,80 m) als Geschosshöhe ein. Entspricht die Höhe (auf 2 cm) dem Versatz zu einem höheren Geschoss, das nicht
+  überwiegend darüber liegt, und ist sie kleiner als die eines üblichen Geschosses, steht das Geschoss auf „prüfen“; die
+  Geschossfläche wird ohne und mit ihm angegeben. Grenze: 2,40 m lichte Höhe für Aufenthaltsräume (BauO NW 1962/1970:
+  2,50 m) zuzüglich Decken-/Dachaufbau – darüber ist die geforderte Höhe ohnehin erreicht. Geschosshöhe in QUADRIO
+  berichtigen oder das Vollgeschoss festlegen.
 
 Grundflächen und Höhenraster der Vollgeschossprüfung rechnen nach Außenmaßen ohne Balkone, Loggien und Terrassen:
 nur Umrisse mit Raumumschließung R (§ 2 Abs. 6 BauO NRW 2018, § 2 Abs. 5 BauO NRW 2000).
@@ -168,21 +178,22 @@ Leertaste + Ziehen oder Ziehen auf freier Fläche verschiebt die Ansicht, „Ein
 werden auf die Innenfläche des Plans umgerechnet (ohne Rahmen), Abweichung unter 1 mm bei jedem Zoom. Der
 Ausschnitt (Zoom, Verschiebung) bleibt bei allen Änderungen stehen und wird nur beim Öffnen eines anderen Projekts
 neu eingepasst. Leertaste und Enter auf einem fokussierten Knopf oder Kästchen bedienen diesen, nicht den Plan; der
-Fokusrahmen des Plans erscheint nur bei Bedienung mit der Tastatur. Die Leiste über dem Plan hat Werkzeuge |
-Nutzung | Unterlage | genaue Maße; „Einpassen“, das Menü „Ansicht“ (Beschriftung, Raster) und die Tastenkürzel (Symbol
-„i“ oder Taste ?, als Dialog wie in QUADRIO) stehen als Bedienfeld oben links im Plan. Eingabefelder und
+Fokusrahmen des Plans erscheint nur bei Bedienung mit der Tastatur. Werkzeuge und Nutzung stehen
+in der Werkzeugleiste (ein Werkzeug führt auch aus der 3D-Ansicht zurück in den Plan), Unterlage und genaue Maße über
+dem Plan; „Einpassen“ und das Menü „Ansicht“ (Beschriftung, Raster) stehen als Bedienfeld oben links im Plan, die
+Tastenkürzel („?“ oder Taste ?, als Dialog wie in QUADRIO) in der Fußzeile. Eingabefelder und
 Flurstück-Leiste stehen fest, damit der Plan beim Werkzeugwechsel nicht springt. Ohne
 Flächen bietet der Plan „Rechteck zeichnen“, „Polygon zeichnen“ und „Unterlage laden …“ an. Die Flächentabelle
 unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
 
-- **Mehrfachauswahl:** Shift+Klick nimmt Flächen hinzu bzw. heraus, Shift+Ziehen auf freier Fläche zieht einen
+- **Mehrfachauswahl:** Umschalt+Klick nimmt Flächen hinzu bzw. heraus, Umschalt+Ziehen auf freier Fläche zieht einen
   Auswahlrahmen auf, Strg+A wählt alle. Mehrere Flächen werden gemeinsam verschoben, gelöscht und in Nutzung,
   Versiegelung, Nachbar und Höhe gemeinsam bearbeitet. Strg+C/V/D kopiert, fügt ein bzw. dupliziert (um 0,50 m
   versetzt), die Pfeiltasten verschieben die Auswahl um 1 cm (mit Umschalt 10 cm). Nach einem Klick in den Lageplan
   wählt Tab bzw. Umschalt+Tab die nächste bzw. vorige Fläche.
 - **Beschriftung und Orientierung:** Jede eigene Fläche trägt im Plan „Nr · Nutzung · m²“ (eindeutiger Anteil, Nummern
-  wie im Druck), abschaltbar über „Beschriftung“. Maßstabsleiste und Nordpfeil (Planoberkante = Projektnorden) stehen
-  immer im Plan, ein Raster lässt sich zuschalten. Die Fußzeile nennt nur die wichtigsten Kürzel des Werkzeugs;
+  wie im Druck), abschaltbar über „Beschriftung“. Der Nordpfeil (Planoberkante = Projektnorden) steht immer
+  im Plan, die Maßstabsleiste in der Fußzeile; ein Raster lässt sich zuschalten. Die Fußzeile nennt nur die wichtigsten Kürzel des Werkzeugs;
   alle stehen im Dialog „Tastenkürzel des Lageplans“ (Taste ?).
 - **Unterlage:** „Bild/PDF laden …“ legt einen amtlichen Lageplan (PNG, JPG oder die erste Seite eines PDF) unter den Plan;
   er wird mit dem Projekt gespeichert. Danach steht dort das Menü „Unterlage“ (Anzeigen als Schalter, Kalibrieren,
@@ -196,7 +207,7 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   der Entwurf erscheint strichpunktiert ohne Füllung). Im Werkzeug „Auswahl“ wählt ein Klick auf die Kante ein
   Flurstück; seine Punkte lassen sich ziehen, über ◇ einfügen und per Rechtsklick-Menü löschen, Entf löscht das
   Flurstück. Die Leiste „Grenze“ (sobald es ein Flurstück gibt) listet die Flurstücke mit Fläche
-  und löscht sie einzeln. Die strichpunktierte Linie in Plan und Druck ist dann die gezeichnete Grenze;
+  und entfernt sie einzeln. Die strichpunktierte Linie in Plan und Druck ist dann die gezeichnete Grenze;
   ohne Grenze ist sie als „Umriss der erfassten Flächen“ beschriftet. Die Fläche der Grenze wird mit der
   eingetragenen Grundstücksfläche abgeglichen: Bei Abweichung nennt der Nachweis beide Werte, maßgebend bleibt die
   eingetragene Fläche des Baugrundstücks im Bauland (§ 19 Abs. 3 BauNVO). Ohne eingetragene Grundstücksfläche gilt die Fläche der Grenze.
@@ -227,7 +238,7 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
 - **Hilfslinienfang:** Beim Zeichnen und Punkteziehen fängt der Cursor auf den Verlängerungen der Nachbarkanten,
   den Achsen des (genordet schräg stehenden) Gebäudes und den Fluchten vorhandener Eckpunkte. Shift hält die
   Linie auf der Gebäudeachse, Rechtecke richten sich an ihr aus. Alt schaltet den Fang aus.
-- **3D-Ansicht:** Umschalter „Lageplan | 3D“ im Kartenkopf – Gebäude nach Geschossen (Vollgeschoss farbig hervorgehoben),
+- **3D-Ansicht:** Umschalter „Lageplan | 3D“ im Kartenkopf – Gebäude nach Geschossen (Vollgeschoss grün, Einstufung offen orange),
   Geländemodell bzw. Lageplan-Flächen in ihrer Höhe und je Geschoss die maßgebende mittlere Geländeoberfläche. „Einpassen“ (F oder Pos1) wie im Plan, Legende unten links.
 
 ### IFC-Import
@@ -368,7 +379,8 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   Schreiben, fragt Arkly nach, statt still zu schließen). Wird nach einem Neustart ein
   Stand wiederhergestellt, der von der Datei abweicht, gilt er als ungespeichert (Titel „•“); eine Leiste
   „Ungespeicherter Stand vom … wiederhergestellt – Speichern / Verwerfen“ bietet an, ihn zu speichern oder auf den
-  Stand der Datei (bzw. ein leeres Projekt) zurückzusetzen.
+  Stand der Datei (bzw. ein leeres Projekt) zurückzusetzen. „Neu“ und „Öffnen“ warten, bis der Stand der letzten Sitzung
+  gelesen ist; ist schon etwas anderes offen, bietet TERRIO ihn an, statt ihn zu überschreiben.
 - **Nachweis drucken** (Strg+P): Nachweis auf A4 hoch – Kopf mit den Stammdaten, Grundlagen und Festsetzungen
   (Datum TT.MM.JJJJ), Ergebnis-Tabelle, Lageplan, Grundfläche je Fläche, Vollgeschossprüfung mit Begründung,
   Geschossfläche, vor 1990 die Aufenthaltsräume in Nicht-Vollgeschossen, Flächenbilanz, sachliche Hinweise und

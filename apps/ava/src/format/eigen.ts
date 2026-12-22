@@ -53,7 +53,7 @@ function idsSichern(el: LvElement[]): LvElement[] {
   return el
     .filter((e) => !!e && typeof e === 'object')
     .map((e) => {
-      const basis = { ...e, id: e.id || neueId(), xmlId: undefined, kurztext: typeof e.kurztext === 'string' ? e.kurztext : '', langtext: Array.isArray(e.langtext) ? e.langtext : [] };
+      const basis = { ...e, id: e.id || neueId(), xmlId: undefined, xmlNr: undefined, kurztext: typeof e.kurztext === 'string' ? e.kurztext : '', langtext: Array.isArray(e.langtext) ? e.langtext : [] };
       if (basis.art === 'abschnitt') return { ...basis, oz: typeof basis.oz === 'string' ? basis.oz : '', kinder: idsSichern(Array.isArray(basis.kinder) ? basis.kinder : []) };
       if (basis.art === 'position')
         return {
@@ -76,7 +76,7 @@ export function eigenSchreiben(lv: Lv, roh: Record<string, unknown> = {}, app = 
 
 function ohneXml(el: LvElement[]): LvElement[] {
   return el.map((e) => {
-    const { xmlId: _x, ...rest } = e;
+    const { xmlId: _x, xmlNr: _n, ...rest } = e;
     return rest.art === 'abschnitt' ? { ...rest, kinder: ohneXml(rest.kinder) } : rest;
   }) as LvElement[];
 }

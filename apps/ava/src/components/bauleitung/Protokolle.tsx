@@ -1,3 +1,7 @@
+import { zeigeHinweis } from '@core/ui/Hinweis';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
+import { anzahl } from '@core/format';
 import { useMemo, useState } from 'react';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
@@ -13,7 +17,7 @@ import { useAva } from '../../store';
 import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
 import { datumDE } from '../../anzeige';
 import { listenTaste } from '../tastatur';
-import { berichtAblegen, berichtKopf, mitPdfMailen, pdfZeigen, speichern, verfasserNeu } from './gemeinsam';
+import { berichtAblegenMitHinweis, berichtKopf, mitPdfMailen, pdfZeigen, speichern, verfasserNeu } from './gemeinsam';
 
 const ARTEN = ['Baubesprechung', 'Jour fixe', 'Baustellenbegehung', 'Abnahmebegehung', 'Planungsbesprechung'];
 
@@ -27,7 +31,7 @@ export function Protokolle() {
   const neu = async () => {
     const vorher = liste[0];
     const offen = vorher ? vorher.tops.filter((t) => !t.erledigt) : [];
-    const uebernehmen = offen.length > 0 && (await bestaetigen('Offene Punkte übernehmen?', `${offen.length} offene(r) Punkt(e) aus Protokoll Nr. ${vorher!.nr} übernehmen?`, 'Übernehmen'));
+    const uebernehmen = offen.length > 0 && (await bestaetigen('Offene Punkte übernehmen?', `${anzahl(offen.length, 'offenen Punkt', 'offene Punkte')} aus Protokoll Nr. ${vorher!.nr} übernehmen?`, 'Übernehmen'));
     const teilnehmer = vorher ? vorher.teilnehmer.map((t) => ({ ...t, anwesend: true })) : projekt.ava.beteiligte.map((b) => ({ name: b.name || b.firma || '', firma: b.firma, email: b.email, anwesend: true }));
     const neuId = neueId('p');
     const art = vorher?.art && !istAbnahme(vorher.art) ? vorher.art : ARTEN[0];
@@ -62,7 +66,8 @@ export function Protokolle() {
             </button>
           }
         >
-          <ul className="list ava-liste-zweizeilig" role="listbox" aria-label="Protokolle">
+          {!liste.length && <Leerzustand klein>Noch keine Protokolle.</Leerzustand>}
+          <ul className="list ava-liste-zweizeilig" role="listbox" aria-label="Protokolle" hidden={!liste.length}>
             {liste.map((x) => (
               <li
                 key={x.id}
@@ -88,11 +93,10 @@ export function Protokolle() {
                 </span>
               </li>
             ))}
-            {!liste.length && <li className="muted">Noch keine Protokolle.</li>}
           </ul>
         </Karte>
       </BreitenLeiste>
-      <Karte als="main" titel={p ? `Protokoll ${datumDE(p.datum)}` : 'Protokoll'}>{p ? <ProtokollEditor key={p.id} p={p} /> : <p className="muted">Mit „Protokoll“ beginnen.</p>}</Karte>
+      <Karte als="main" titel={p ? `Protokoll ${datumDE(p.datum)}` : 'Protokoll'}>{p ? <ProtokollEditor key={p.id} p={p} /> : <Leerzustand>Mit „Protokoll“ beginnen.</Leerzustand>}</Karte>
     </>
   );
 }
@@ -103,7 +107,6 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
   const projekt = useAva((s) => s.projekt)!;
   const e = useAva((s) => s.einstellungen);
   const [neuerTop, setNeuerTop] = useState<string | null>(null);
-  const [mailHinweis, setMailHinweis] = useState('');
   /** Änderung auf dem frischen Stand des Protokolls (zwei schnelle Eingaben überschreiben sich nicht) */
   const setze = (patch: Partial<Protokoll> | ((x: Protokoll) => Partial<Protokoll>)) =>
     void speichern((a) => ({ ...a, protokolle: a.protokolle.map((x) => (x.id === p.id ? { ...x, ...(typeof patch === 'function' ? patch(x) : patch) } : x)) }));
@@ -117,12 +120,11 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
       const daten = await protokollPdf(berichtKopf(), p);
       if (ziel === 'zeigen') return pdfZeigen(name, daten);
       if (ziel === 'ablegen') {
-        await meldung('Abgelegt', await berichtAblegen(name, daten, 'Protokolle'));
+        await berichtAblegenMitHinweis(name, daten, 'Protokolle');
         return;
       }
       const v = e.mail.vorlagen.find((x) => x.id === 'protokoll') ?? e.mail.vorlagen[0];
       const an = p.teilnehmer.map((t) => t.email).filter((x): x is string => !!x);
-      setMailHinweis('');
       if (!an.length && !(await bestaetigen('Keine E-Mail-Adressen', 'Kein Teilnehmer hat eine E-Mail-Adresse. Den Mailentwurf trotzdem ohne Empfänger erstellen?', 'Ohne Empfänger erstellen'))) return;
       const werte = { ...globaleAva(projekt.meta, projekt.name, e.deckblatt.bearbeiter, undefined, projekt.namensschema), Nr: String(p.nr), Protokolldatum: datumDE(p.datum), Teilnehmer: an.join('; ') };
       const ok = await mitPdfMailen({
@@ -132,7 +134,7 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
         name,
         pdf: daten,
       });
-      if (ok) setMailHinweis(an.length ? `Mailentwurf an ${an.length} Teilnehmer geöffnet` : 'Mailentwurf ohne Empfänger geöffnet');
+      if (ok) zeigeHinweis({ id: 'mail', text: an.length ? `Mailentwurf an ${an.length} Teilnehmer geöffnet – bitte im Mailprogramm prüfen und senden.` : 'Mailentwurf ohne Empfänger geöffnet.' });
     } catch (x) {
       await meldung('PDF nicht erzeugt', String(x instanceof Error ? x.message : x), x);
     }
@@ -183,7 +185,7 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
             <button
               className="small"
               disabled={!offeneMaengel.length}
-              title={offeneMaengel.length ? 'Offene und angezeigte Mängel aus der Mängelliste anhängen' : 'Keine offenen Mängel in der Mängelliste'}
+              title={offeneMaengel.length ? 'Offene und angezeigte Mängel aus der Mängelliste anhängen' : 'Erst offene Mängel in der Mängelliste erfassen'}
               onClick={() =>
                 setze((x) => ({
                   vorbehaltMaengel: [x.vorbehaltMaengel?.trim(), ...offeneMaengel.map((m) => `Nr. ${m.nr}${m.ort ? ` (${m.ort})` : ''}: ${m.beschreibung}`)].filter(Boolean).join('\n'),
@@ -227,9 +229,7 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
                   <input type="checkbox" checked={t.anwesend} aria-label={`${wer} anwesend`} onChange={(x) => teilnehmer(i, { anwesend: x.target.checked })} />
                 </td>
                 <td>
-                  <button className="small icon" title="Teilnehmer entfernen" aria-label={`${wer} entfernen`} onClick={() => setze((x) => ({ teilnehmer: x.teilnehmer.filter((_, j) => j !== i) }))}>
-                    <Symbol name="schliessen" />
-                  </button>
+                  <EntfernenKnopf was={wer} aktion={() => setze((x) => ({ teilnehmer: x.teilnehmer.filter((_, j) => j !== i) }))} />
                 </td>
               </tr>
             );
@@ -278,9 +278,7 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
                 <label className="toggle">
                   <input type="checkbox" checked={!!t.erledigt} onChange={(x) => top(t.id, { erledigt: x.target.checked })} /> erledigt
                 </label>
-                <button className="small icon" title="Punkt entfernen" aria-label={`TOP ${t.nr} entfernen`} onClick={() => setze((x) => ({ tops: x.tops.filter((y) => y.id !== t.id) }))}>
-                  <Symbol name="schliessen" />
-                </button>
+                <EntfernenKnopf was={`TOP ${t.nr}`} aktion={() => setze((x) => ({ tops: x.tops.filter((y) => y.id !== t.id) }))} />
               </span>
             </div>
             <TextField mehrzeilig zeilen={2} value={t.text} onChange={(text) => top(t.id, { text })} placeholder="Besprochen, vereinbart …" label={`Text TOP ${t.nr}`} />
@@ -316,11 +314,6 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
         <button onClick={() => void pdf('mail')} title="Mailentwurf an alle Teilnehmer mit E-Mail, Protokoll als PDF im Anhang">
           An die Teilnehmer mailen …
         </button>
-        {mailHinweis && (
-          <span className="meldung ok" role="status">
-            {mailHinweis}
-          </span>
-        )}
         <span className="tb-spacer" />
         <button
           className="danger"

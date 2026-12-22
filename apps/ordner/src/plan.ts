@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { heuteIso } from '@core/datum';
 import { phaseQuelle, projektPlanphase, type Planphase } from '@core/planphase';
 import type { Namensschema } from '@core/namensschema';
@@ -381,10 +382,8 @@ export function planen(stamm: Stammdaten, struktur: Struktur, vorlagen: Vorlage[
     }
   }
   if (uebersprungen)
-    hinweise.push(
-      `${uebersprungen} ${uebersprungen === 1 ? 'Vorlage liegt' : 'Vorlagen liegen'} in Ordnern nicht beauftragter Leistungsphasen und ${uebersprungen === 1 ? 'wird' : 'werden'} nicht kopiert.`,
-    );
-  if (nachLph) hinweise.push(`${nachLph} ${nachLph === 1 ? 'Zuordnung gehört' : 'Zuordnungen gehören'} zu nicht beauftragten Leistungsphasen und ${nachLph === 1 ? 'entfällt' : 'entfallen'}.`);
+    hinweise.push(`${anzahl(uebersprungen, 'Vorlage liegt', 'Vorlagen liegen')} in Ordnern nicht beauftragter Leistungsphasen und ${uebersprungen === 1 ? 'wird' : 'werden'} nicht kopiert.`);
+  if (nachLph) hinweise.push(`${anzahl(nachLph, 'Zuordnung gehört', 'Zuordnungen gehören')} zu nicht beauftragten Leistungsphasen und ${nachLph === 1 ? 'entfällt' : 'entfallen'}.`);
 
   const liste = [...schritte.values()];
 
@@ -396,7 +395,7 @@ export function planen(stamm: Stammdaten, struktur: Struktur, vorlagen: Vorlage[
     if (lang.length) {
       const laengster = lang.reduce((a, b) => (b.length > a.length ? b : a));
       warnungen.push(
-        `${lang.length} ${lang.length === 1 ? 'Pfad wäre' : 'Pfade wären'} zu lang für Windows (Ordner ab ${WINDOWS_ORDNER_GRENZE}, Dateien ab ${WINDOWS_PFAD_GRENZE} Zeichen) – Windows legt solche Ordner nicht an, und der Dateimanager und andere Programme öffnen solche Dateien nicht. Ein kürzerer Kurzname, Ordnername oder Stammordner hilft. Längster (${laengster.length} Zeichen): ${laengster}`,
+        `${anzahl(lang.length, 'Pfad wäre', 'Pfade wären')} zu lang für Windows (Ordner ab ${WINDOWS_ORDNER_GRENZE}, Dateien ab ${WINDOWS_PFAD_GRENZE} Zeichen) – Windows legt solche Ordner nicht an, und der Dateimanager und andere Programme öffnen solche Dateien nicht. Ein kürzerer Kurzname, Ordnername oder Stammordner hilft. Längster (${laengster.length} Zeichen): ${laengster}`,
       );
     }
   }
@@ -412,7 +411,7 @@ export function planen(stamm: Stammdaten, struktur: Struktur, vorlagen: Vorlage[
       hinweise.push(`Das Jahr der Anlage ist nicht bekannt (die Projektdatei nennt keins) – für {JAHR} in neuen Namen gilt das laufende Jahr ${werte.jahr}.`);
   }
   const vorhanden = liste.filter((x) => x.vorhanden).length;
-  if (vorhanden) hinweise.push(`${vorhanden} ${vorhanden === 1 ? 'Eintrag ist' : 'Einträge sind'} schon vorhanden und ${vorhanden === 1 ? 'bleibt' : 'bleiben'} unverändert.`);
+  if (vorhanden) hinweise.push(`${anzahl(vorhanden, 'Eintrag ist', 'Einträge sind')} schon vorhanden und ${vorhanden === 1 ? 'bleibt' : 'bleiben'} unverändert.`);
 
   // als Baum: jeder Ordner vor seinem Inhalt, Dateien im Stamm zuletzt
   const schluessel = (x: Schritt) => (x.art === 'datei' && !x.pfad.includes('/') ? `￿${x.pfad}` : x.pfad);

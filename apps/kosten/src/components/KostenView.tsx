@@ -1,3 +1,4 @@
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Symbol } from '@core/ui/Symbol';
 import type { MenuePunkt } from '@core/ui/Menue';
 import { MenueKnopf } from '@core/ui/Menue';
@@ -13,7 +14,7 @@ import type { Ergebnis, PositionErgebnis } from '../kosten';
 import { berechne, euro, euroSpanne, kennwertHerkunft, standAus, vergleiche } from '../kosten';
 import type { MengenBezug } from '../mengen';
 import { MENGEN_BEZUEGE, MENGEN_INFO } from '../mengen';
-import { addPositionen, mapPosition, removePosition, setKosten, useKosten } from '../store';
+import { addPositionen, mapPosition, mitUmsatzsteuer, removePosition, setKosten, useKosten } from '../store';
 import { GLIEDERUNG_KURZ, GLIEDERUNGSTIEFE, STUFEN, stufeLabel, stufeVon } from '../stufen';
 import { useBauteile } from '../bauteile';
 import { datumText as datum } from '@core/datum';
@@ -65,8 +66,10 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
   const waende = useBauteile((s) => s.waende);
   const bauteilStatus = useBauteile((s) => s.status);
   // bauteilStatus: der Hinweis zur Innenwandfläche nennt, ob das IFC-Modell lesbar war
-  const e = useMemo(() => berechne(project, undefined, waende), [project, waende, bauteilStatus]);
-  const k: Kosten = project.kosten ?? { positionen: [] };
+  // ohne Kosten: schon mit dem Satz des Büros, den der erste Eintrag festschreibt (setKosten)
+  const stand = useMemo(() => mitUmsatzsteuer(project), [project]);
+  const e = useMemo(() => berechne(stand, undefined, waende), [stand, waende, bauteilStatus]);
+  const k: Kosten = stand.kosten!;
   const herkunft = kennwertHerkunft(k);
   const st = useKosten.getState();
   const setK = (patch: Partial<Kosten>) => st.update((p) => setKosten(p, patch), aktionVon(KOSTEN_AKTION, patch, 'Grundlagen ändern'));
@@ -108,14 +111,14 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
         text: 'Gliederung 1. Ebene',
         aktion: () => void gliederungAnlegen('grob'),
         deaktiviert: !grob,
-        hinweis: grob ? undefined : 'schon erfasst',
+        hinweis: grob ? undefined : 'Schon erfasst',
         titel: 'Fehlende Positionen der 1. Ebene (KG 300, 400, 500, 700) mit üblicher Bezugsgröße anlegen',
       },
       {
         text: 'Gliederung 2. Ebene',
         aktion: () => void gliederungAnlegen('fein'),
         deaktiviert: !fein,
-        hinweis: fein ? undefined : 'schon erfasst',
+        hinweis: fein ? undefined : 'Schon erfasst',
         titel: `Fehlende Positionen der 2. Ebene mit Bauteilmengen anlegen (KG ${gliederung('fein')
           .map((p) => p.kg)
           .join(', ')}); erfasste Gruppen der 1. Ebene werden zum Ausschalten angeboten`,
@@ -141,7 +144,7 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
                 ))}
               </select>
             </Field>
-            <p className="muted small-text ko-hint" title={`${GLIEDERUNGSTIEFE[stufe]} – maßgeblich ist die im Vertrag vereinbarte Fassung.`}>
+            <p className="field-hint ko-hint" title={`${GLIEDERUNGSTIEFE[stufe]} – maßgeblich ist die im Vertrag vereinbarte Fassung.`}>
               Gliederung: {GLIEDERUNG_KURZ[stufe]}
             </p>
             <Field label="Kostenstand (Preisstand)">
@@ -155,16 +158,16 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
                 <NumberField value={k.indexAktuell} allowEmpty min={0} digits={1} label="Baupreisindex aktuell" onChange={(v) => setK({ indexAktuell: v })} />
               </Field>
             </div>
-            <p className="muted small-text ko-hint">Baupreisindex zum Stand der Kennwerte{k.katalog?.stand ? ` (${k.katalog.stand})` : ''} und aktuell; leer = keine Anpassung.</p>
+            <p className="field-hint ko-hint">Baupreisindex zum Stand der Kennwerte{k.katalog?.stand ? ` (${k.katalog.stand})` : ''} und aktuell; leer = keine Anpassung.</p>
             <div className="field-row">
               <Field label="Regionalfaktor">
                 <NumberField value={k.regionalfaktor} allowEmpty min={0} digits={3} placeholder="1,000" onChange={(v) => setK({ regionalfaktor: v })} />
               </Field>
               <Field label="Umsatzsteuer [%]">
-                <NumberField value={k.mwst} allowEmpty min={0} max={100} digits={0} placeholder="19" onChange={(v) => setK({ mwst: v })} />
+                <NumberField value={k.mwst} allowEmpty min={0} max={100} digits="frei" placeholder="19" onChange={(v) => setK({ mwst: v })} />
               </Field>
             </div>
-            <p className="muted small-text ko-hint">Regionalfaktor 1,000 = Bundesdurchschnitt; leer = 1,000 bzw. 19 %.</p>
+            <p className="field-hint ko-hint">Regionalfaktor 1,000 = Bundesdurchschnitt; leer = 1,000 bzw. 19 %.</p>
             <label className="toggle block">
               <input type="checkbox" checked={!!k.kennwerteBrutto} onChange={(ev) => setK({ kennwerteBrutto: ev.target.checked || undefined })} />
               Kennwerte enthalten die Umsatzsteuer (brutto)
@@ -230,7 +233,7 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
                   <th className="num">bis</th>
                   <th className="num">Kosten (Mittel)</th>
                   <th>
-                    <span className="nur-vorlesen">Löschen</span>
+                    <span className="nur-vorlesen">Entfernen</span>
                   </th>
                 </tr>
               </thead>
@@ -459,14 +462,7 @@ function PositionZeile({ x, e }: { x: PositionErgebnis; e: Ergebnis }) {
         {hinweis && <div className="warning small-text">{hinweis}</div>}
       </td>
       <td>
-        <button
-          className="small danger ko-loeschen"
-          aria-label={`${name} löschen`}
-          title="Position löschen (Strg+Z stellt sie wieder her)"
-          onClick={() => st.update((pr) => removePosition(pr, p.id), 'Position löschen')}
-        >
-          <Symbol name="muell" />
-        </button>
+        <EntfernenKnopf was={name} aktion={() => st.update((pr) => removePosition(pr, p.id), 'Position entfernen')} />
       </td>
     </tr>
   );
@@ -525,7 +521,7 @@ function Uebersicht({ e, k }: { e: Ergebnis; k: Kosten }) {
             <td className="num">{euro(e.gesamtNetto[2])}</td>
           </tr>
           <tr>
-            <td colSpan={2}>+ {e.mwst} % USt.</td>
+            <td colSpan={2}>+ {zahlText(e.mwst, 2, 0)} % USt.</td>
             <td className="num">{euro(e.gesamtBrutto[0] - e.gesamtNetto[0])}</td>
             <td className="num">{euro(e.gesamtBrutto[1] - e.gesamtNetto[1])}</td>
             <td className="num">{euro(e.gesamtBrutto[2] - e.gesamtNetto[2])}</td>
@@ -602,7 +598,7 @@ function Uebersicht({ e, k }: { e: Ergebnis; k: Kosten }) {
               <th>Stand</th>
               <th className="num">Gesamt brutto</th>
               <th>
-                <span className="nur-vorlesen">Löschen</span>
+                <span className="nur-vorlesen">Entfernen</span>
               </th>
             </tr>
           </thead>
@@ -617,14 +613,10 @@ function Uebersicht({ e, k }: { e: Ergebnis; k: Kosten }) {
                 </td>
                 <td className="num">{euro(s.gesamtBrutto[1])}</td>
                 <td>
-                  <button
-                    className="small danger ko-loeschen"
-                    aria-label={`Stand vom ${datum(s.datum)} löschen`}
-                    title="Stand löschen (Strg+Z stellt ihn wieder her)"
-                    onClick={() => st.update((p) => setKosten(p, { staende: (p.kosten?.staende ?? []).filter((x) => x.id !== s.id) }), 'Stand löschen')}
-                  >
-                    <Symbol name="muell" />
-                  </button>
+                  <EntfernenKnopf
+                    was={`Stand vom ${datum(s.datum)}`}
+                    aktion={() => st.update((p) => setKosten(p, { staende: (p.kosten?.staende ?? []).filter((x) => x.id !== s.id) }), 'Stand entfernen')}
+                  />
                 </td>
               </tr>
             ))}

@@ -7,6 +7,7 @@ import { Symbol } from '@core/ui/Symbol';
 import { Modal } from '@core/ui/Dialog';
 import type { BaumKnoten } from '@core/ui/Baum';
 import { Baum } from '@core/ui/Baum';
+import { Auswahlkarten } from '@core/ui/Auswahlkarte';
 import { geklappt, useOrdnerInhalt } from './ordnerInhalt';
 import { verbinde } from '@core/platform/pfade';
 
@@ -21,8 +22,8 @@ const sortiere = (a: Eintrag, b: Eintrag) => a.pfad.localeCompare(b.pfad, 'de', 
 
 /**
  * Formular als PDF exportieren: in den voreingestellten Ordner (die aktive Antragsfassung bzw. der Pfad aus den
- * Einstellungen) oder in einen anderen Ordner des Projekts – mit Dateinamen nach der Namensvorlage. „Speichern
- * unter …“ öffnet stattdessen den Speicherdialog von Windows.
+ * Einstellungen) oder in einen anderen Ordner des Projekts – mit Dateinamen nach der Namensvorlage. „An anderem
+ * Ort …“ öffnet stattdessen den Speicherdialog von Windows („Speichern unter …“ speichert das Formular selbst).
  */
 export function ExportDialog({ formularPfad, onClose }: { formularPfad: string; onClose: () => void }) {
   const ds = useFormulare((s) => s.ds);
@@ -32,7 +33,7 @@ export function ExportDialog({ formularPfad, onClose }: { formularPfad: string; 
   const fassung = useAntrag((s) => aktiveFassung(s, projekt));
   // Vorschlag folgt den Einstellungen und dem Antragsumfang, bis der Name von Hand geändert wird
   useAntrag((s) => s.dokumente);
-  const { exportieren, speichernUnter } = useAntrag.getState();
+  const { exportieren, pdfSpeichernUnter } = useAntrag.getState();
   const vorschlag = exportVorschlag(formularPfad);
   const [modus, setModus] = useState<'vorgabe' | 'projekt'>('vorgabe');
   const [andererOrdner, setAnderer] = useState<string | null>(null);
@@ -60,7 +61,9 @@ export function ExportDialog({ formularPfad, onClose }: { formularPfad: string; 
     };
   }, [ds, basis, ordner, datei]);
 
+  const bereit = !!basis && !!datei && !laeuft && (!vorhanden || ersetzen);
   const los = async () => {
+    if (!bereit) return;
     setLaeuft(true);
     const pfad = await exportieren(formularPfad, { ordner, name: datei }, ersetzen);
     setLaeuft(false);
@@ -71,68 +74,87 @@ export function ExportDialog({ formularPfad, onClose }: { formularPfad: string; 
 
   return (
     <Modal titel="Als PDF exportieren" kopf onClose={onClose} breit className="ex">
-      {!basis ? (
-        <p className="warning small-text">
-          Zu diesem Projekt ist kein Projektordner eingestellt bzw. gefunden (Datei › Einstellungen › Pfade und Benennung › Stammordner der Projekte). Mit „Speichern unter …“ lässt sich die PDF trotzdem speichern.
-        </p>
-      ) : (
-        <>
-          <label className="ex-feld">
-            <span className="field-label">Dateiname</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Dateiname" spellCheck={false} />
-          </label>
-          <div className="ex-ziele" role="radiogroup" aria-label="Ziel">
-            <label className={`ex-ziel${modus === 'vorgabe' ? ' aktiv' : ''}`}>
-              <input type="radio" name="ziel" checked={modus === 'vorgabe'} onChange={() => setModus('vorgabe')} />
-              <span>
-                <strong>Voreingestellter Ordner</strong>
-                <span className="ex-pfad" title={verbinde(basis, vorschlag.ordner)}>
-                  <Symbol name="ordner" /> {vorschlag.ordner || '(Projektordner)'}
-                </span>
-                <span className="muted small-text">Aktive Antragsfassung: {fassung} – umschalten oben links am Projekt.</span>
-              </span>
+      <form
+        className="fo-dialog-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void los();
+        }}
+      >
+        {!basis ? (
+          <p className="warning small-text">
+            Zu diesem Projekt ist kein Projektordner eingestellt bzw. gefunden (Datei › Einstellungen › Pfade und Benennung › Stammordner der Projekte). Mit „An anderem Ort …“ lässt sich die PDF trotzdem speichern.
+          </p>
+        ) : (
+          <>
+            <label className="field">
+              <span className="field-label">Dateiname</span>
+              <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Dateiname" spellCheck={false} />
             </label>
-            <label className={`ex-ziel${modus === 'projekt' ? ' aktiv' : ''}`}>
-              <input type="radio" name="ziel" checked={modus === 'projekt'} onChange={() => setModus('projekt')} />
-              <span>
-                <strong>Anderer Ordner im Projekt</strong>
-                <span className="ex-pfad">
-                  <Symbol name="ordner" /> {anderer || '(Projektordner)'}
-                </span>
-              </span>
+            <Auswahlkarten
+              name="Ziel"
+              wert={modus}
+              aendern={setModus}
+              optionen={[
+                {
+                  wert: 'vorgabe',
+                  titel: 'Voreingestellter Ordner',
+                  text: (
+                    <>
+                      <span className="ex-pfad" title={verbinde(basis, vorschlag.ordner)}>
+                        <Symbol name="ordner" /> {vorschlag.ordner || '(Projektordner)'}
+                      </span>
+                      Aktive Antragsfassung: {fassung} – umschalten oben links am Projekt.
+                    </>
+                  ),
+                },
+                {
+                  wert: 'projekt',
+                  titel: 'Anderer Ordner im Projekt',
+                  text: (
+                    <span className="ex-pfad" title={verbinde(basis, anderer)}>
+                      <Symbol name="ordner" /> {anderer || '(Projektordner)'}
+                    </span>
+                  ),
+                },
+              ]}
+            />
+            {modus === 'projekt' && <OrdnerWahl basis={basis} gewaehlt={anderer} onWahl={setAnderer} />}
+            {vorhanden && (
+              <label className="toggle block warning">
+                <input type="checkbox" checked={ersetzen} onChange={(e) => setErsetzen(e.target.checked)} />
+                <span>„{datei}“ gibt es dort schon – ersetzen (die bisherige Datei wird gesichert)</span>
+              </label>
+            )}
+            {ungespeichert && <p className="muted small-text">Die PDF enthält auch die noch nicht gespeicherten Eingaben.</p>}
+            <label className="toggle block">
+              <input type="checkbox" checked={ansehen} onChange={(e) => setAnsehen(e.target.checked)} /> <span>danach in der App ansehen</span>
             </label>
-          </div>
-          {modus === 'projekt' && <OrdnerWahl basis={basis} gewaehlt={anderer} onWahl={setAnderer} />}
-          {vorhanden && (
-            <label className="ex-hinweis warning small-text">
-              <input type="checkbox" checked={ersetzen} onChange={(e) => setErsetzen(e.target.checked)} /> „{datei}“ gibt es dort schon – ersetzen (die bisherige Datei wird gesichert)
-            </label>
-          )}
-          {ungespeichert && <p className="muted small-text">Die PDF enthält auch die noch nicht gespeicherten Eingaben.</p>}
-          <label className="ex-hinweis small-text">
-            <input type="checkbox" checked={ansehen} onChange={(e) => setAnsehen(e.target.checked)} /> danach in der App ansehen
-          </label>
-        </>
-      )}
-      <div className="dialog-buttons">
-        <button
-          className="ex-links"
-          title="Speicherdialog von Windows öffnen"
-          onClick={() =>
-            void speichernUnter(formularPfad).then((ok) => {
-              if (ok) onClose();
-            })
-          }
-        >
-          Speichern unter …
-        </button>
-        <button onClick={onClose}>Abbrechen</button>
-        {basis && (
-          <button className="primary" disabled={!datei || laeuft || (vorhanden && !ersetzen)} onClick={() => void los()}>
-            {laeuft ? 'Exportiere …' : 'Exportieren'}
-          </button>
+          </>
         )}
-      </div>
+        <div className="dialog-buttons">
+          <button
+            type="button"
+            className="ex-links"
+            title="PDF mit dem Speicherdialog von Windows an einem anderen Ort ablegen"
+            onClick={() =>
+              void pdfSpeichernUnter(formularPfad).then((ok) => {
+                if (ok) onClose();
+              })
+            }
+          >
+            An anderem Ort …
+          </button>
+          <button type="button" onClick={onClose}>
+            Abbrechen
+          </button>
+          {basis && (
+            <button type="submit" className="primary" disabled={!bereit}>
+              {laeuft ? 'Exportiere …' : 'Exportieren'}
+            </button>
+          )}
+        </div>
+      </form>
     </Modal>
   );
 }

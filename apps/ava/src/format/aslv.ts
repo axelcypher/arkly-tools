@@ -15,11 +15,11 @@
 
 import { unzlibSync, zlibSync } from 'fflate';
 import type { Abschnitt, Bieter, Einbehalt, Hinweis, Lv, LvElement, LvKopf, Nachtrag, OzMaske, Position, Preis } from '../lv/modell';
-import { neueId, positionen, STANDARD_OZ_MASKE } from '../lv/modell';
+import { durchlaufen, neueId, positionen, STANDARD_OZ_MASKE } from '../lv/modell';
 import type { Summen } from '../lv/rechnen';
 import { brutto, rund2, summen } from '../lv/rechnen';
 import type { Formattext } from './rtf';
-import { alsText, ersteZeile, gleicherText, istRtf, kurztextRtf, rtfLesen, rtfSchreiben } from './rtf';
+import { alsText, ersteZeile, gleicherText, istRtf, kurztextRtf, rtfLesen, rtfNichtGefuehrt, rtfSchreiben } from './rtf';
 import type { XDokument, XElement } from './xmlDom';
 import { attr, attrSetzen, elemente, erstes, kinderSetzen, kopie, neuesElement, tiefeVon, xmlParsen, xmlSchreiben } from './xmlDom';
 import { xmlSauber } from './xmlText';
@@ -51,15 +51,17 @@ export const ASLV_NICHT_GESPEICHERT = {
   pauschal: 'Pauschalpreise',
   preisBemerkung: 'Bemerkung zu Preisen',
   epAnteile: 'Aufteilung der Einheitspreise',
+  textInhalt: 'Bilder, Tabellen, Hoch-/Tiefstellung und Durchstreichungen in bearbeiteten Texten',
 } as const;
 
 export type AslvNichtGespeichert = keyof typeof ASLV_NICHT_GESPEICHERT;
 
 /**
  * Welche der nicht speicherbaren Angaben (siehe ASLV_NICHT_GESPEICHERT) hat sich gegenüber dem Stand der Datei
- * geändert? Leere Liste = Speichern als .aslv verliert nichts.
+ * geändert? Leere Liste = Speichern als .aslv verliert nichts. `bytes`: Inhalt der Datei – damit werden auch Texte
+ * erkannt, deren Bilder, Tabellen oder Hochstellung beim Bearbeiten entfielen.
  */
-export function aslvVerluste(datei: Lv, lv: Lv): AslvNichtGespeichert[] {
+export function aslvVerluste(datei: Lv, lv: Lv, bytes?: Uint8Array): AslvNichtGespeichert[] {
   const out = new Set<AslvNichtGespeichert>();
   const j = (x: unknown) => JSON.stringify(x ?? null);
   // Nachträge stehen in der Projektdatei (store: lvSpeichern)
@@ -85,7 +87,25 @@ export function aslvVerluste(datei: Lv, lv: Lv): AslvNichtGespeichert[] {
       if (p.anteile?.some((a) => a !== null && a !== undefined)) out.add('epAnteile');
     }
   }
+  // Beim Schreiben eines bearbeiteten Texts entsteht sein RTF neu – was der Editor nicht führt, fiele dabei weg
+  if (bytes && textVerlust(bytes, datei, lv)) out.add('textInhalt');
   return [...out];
+}
+
+/** trägt ein bearbeiteter Kurz- oder Langtext in der Datei Inhalte, die der Editor nicht führt? */
+function textVerlust(bytes: Uint8Array, datei: Lv, lv: Lv): boolean {
+  const alt = new Map([...durchlaufen(datei.elemente)].map(({ el }) => [el.id, el]));
+  const bearbeitet = [...durchlaufen(lv.elemente)].flatMap(({ el }) => {
+    const a = alt.get(el.id);
+    if (!a || a === el || el.xmlId === undefined) return [];
+    return [{ el, kurz: a.kurztext.trim() !== el.kurztext.trim(), lang: !gleicherText(a.langtext, el.langtext) }].filter((x) => x.kurz || x.lang);
+  });
+  if (!bearbeitet.length) return false;
+  const nachId = nachKennung(erstes(aslvDokument(bytes).wurzel, 'LV')!);
+  return bearbeitet.some(({ el, kurz, lang }) => {
+    const x = nachId.get(el.xmlId!)?.[el.xmlNr ?? 0];
+    return (kurz && rtfNichtGefuehrt(param(x, 'Text1'))) || (lang && rtfNichtGefuehrt(param(x, 'Text2')));
+  });
 }
 
 /* ---------- Datei ---------- */
@@ -244,13 +264,45 @@ function preiseLesen(el: XElement, lvMenge: number | null): Record<string, Preis
   return out;
 }
 
-function elementLesen(el: XElement): LvElement | null {
+const ELEMENT_TAGS = ['Folder', 'Point', 'Hint', 'PreHint'];
+
+/**
+ * Elemente des LV je Kennung in der Reihenfolge der Datei. Meist ist es eines; trägt eine Datei dieselbe Kennung
+ * mehrfach, unterscheidet die Stelle in dieser Liste die Elemente (`xmlNr` im Modell).
+ */
+function nachKennung(lvEl: XElement): Map<number, XElement[]> {
+  const m = new Map<number, XElement[]>();
+  const sammle = (el: XElement) => {
+    for (const k of elemente(el)) {
+      const id = ELEMENT_TAGS.includes(k.name) ? zahl(attr(k, 'ID')) : null;
+      if (id !== null) m.set(id, [...(m.get(id) ?? []), k]);
+      sammle(k);
+    }
+  };
+  sammle(lvEl);
+  return m;
+}
+
+/** beim Lesen: Elemente je Kennung, und welches Modell-Element zu welchem Element der Datei gehört */
+interface Zuordnung {
+  nachId: Map<number, XElement[]>;
+  modell: Map<XElement, LvElement>;
+}
+
+function elementLesen(el: XElement, zu: Zuordnung): LvElement | null {
+  const gelesen = elementAus(el, zu);
+  if (gelesen) zu.modell.set(el, gelesen);
+  return gelesen;
+}
+
+function elementAus(el: XElement, zu: Zuordnung): LvElement | null {
   const xmlId = zahl(attr(el, 'ID')) ?? undefined;
+  const xmlNr = xmlId === undefined ? 0 : (zu.nachId.get(xmlId)?.indexOf(el) ?? 0);
   const nachtrag = zahl(param(el, 'CONo')) ?? 0;
-  const basis = { id: neueId(), xmlId, kurztext: text1(el), langtext: text2(el), ...(nachtrag ? { nachtrag } : {}) };
+  const basis = { id: neueId(), xmlId, ...(xmlNr > 0 ? { xmlNr } : {}), kurztext: text1(el), langtext: text2(el), ...(nachtrag ? { nachtrag } : {}) };
   switch (el.name) {
     case 'Folder':
-      return { ...basis, art: 'abschnitt', oz: param(el, 'OZ') ?? '', kinder: elemente(erstes(el, 'ItemList')).map(elementLesen).filter((x): x is LvElement => !!x) } satisfies Abschnitt;
+      return { ...basis, art: 'abschnitt', oz: param(el, 'OZ') ?? '', kinder: elemente(erstes(el, 'ItemList')).map((k) => elementLesen(k, zu)).filter((x): x is LvElement => !!x) } satisfies Abschnitt;
     case 'Point': {
       // Die LV-Menge steht meist beim Kostenansatz (Bieter 0), seltener an der Position selbst
       const menge = zahl(param(el, 'ME')) ?? zahl(param(bieterIn(el, 0), 'ME'));
@@ -300,6 +352,10 @@ export interface AslvGelesen {
 
 export function aslvLesen(bytes: Uint8Array): AslvGelesen {
   const d = aslvDokument(bytes);
+  return dokumentLesen(d, { nachId: nachKennung(erstes(d.wurzel, 'LV')!), modell: new Map() });
+}
+
+function dokumentLesen(d: XDokument, zu: Zuordnung): AslvGelesen {
   const lv = erstes(d.wurzel, 'LV')!;
   const auftragBieter = zahl(param(lv, 'LVOrderBidderID'));
   const dateiSummen = new Map<number, number>();
@@ -319,7 +375,7 @@ export function aslvLesen(bytes: Uint8Array): AslvGelesen {
       ozMaske: ozMaskeLesen(lv),
       preisanteile: preisanteile.length ? preisanteile : ['Löhne', 'Stoffe', 'Geräte', 'Sonstige'],
       bieter: bieterLesen(lv),
-      elemente: elemente(erstes(lv, 'ItemList')).map(elementLesen).filter((x): x is LvElement => !!x),
+      elemente: elemente(erstes(lv, 'ItemList')).map((k) => elementLesen(k, zu)).filter((x): x is LvElement => !!x),
       einbehalte: einbehalteLesen(lv),
       auftrag: auftragBieter !== null && auftragBieter >= 0 ? { bieterId: auftragBieter, ...(auftragSumme !== null ? { summeNetto: auftragSumme } : {}) } : null,
       nachtraege: [],
@@ -335,14 +391,14 @@ interface Schreiber {
   d: XDokument;
   jetzt: string;
   naechsteId: number;
-  /** Elemente nach ID, die es in der Datei schon gibt */
-  nachId: Map<number, XElement>;
-  /** schon einem Element des Modells zugeordnet (doppelte Kennungen in der Datei: das zweite wird neu angelegt) */
+  /** Elemente nach Kennung, die es in der Datei schon gibt (mehrere bei doppelter Kennung) */
+  nachId: Map<number, XElement[]>;
+  /** schon einem Element des Modells zugeordnet (dieselbe Kennung noch einmal im Modell: neu anlegen) */
   vergeben: Set<XElement>;
   /** Tiefe eines Elements für die Einrückung */
   tiefe: (el: XElement) => number;
-  /** das LV, wie es in der Datei steht (xmlId → Element) – Summen werden nur geschrieben, wo sich etwas geändert hat */
-  basis: Map<number, LvElement>;
+  /** das LV, wie es in der Datei steht (XML-Element → Element) – Summen werden nur geschrieben, wo sich etwas geändert hat */
+  basis: Map<XElement, LvElement>;
   basisSummen: Summen | null;
   /** das LV der Datei; null beim Anlegen einer neuen Datei – dann wird alles geschrieben */
   basisLv: Lv | null;
@@ -466,7 +522,7 @@ const TAG: Record<string, string> = { abschnitt: 'Folder', position: 'Point', hi
 /** XML-Element zum Modell-Element: vorhandenes (gleiche ID und Art) oder neues */
 function xmlFuer(s: Schreiber, el: LvElement): XElement {
   const tag = el.art === 'hinweis' && el.vorbemerkung ? 'PreHint' : TAG[el.art];
-  const vorhanden = el.xmlId !== undefined ? s.nachId.get(el.xmlId) : undefined;
+  const vorhanden = el.xmlId !== undefined ? s.nachId.get(el.xmlId)?.[el.xmlNr ?? 0] : undefined;
   if (vorhanden && vorhanden.name === tag && !s.vergeben.has(vorhanden)) {
     s.vergeben.add(vorhanden);
     return vorhanden;
@@ -516,7 +572,7 @@ function positionSchreiben(s: Schreiber, x: XElement, pos: Position, bieterIds: 
   a = langtextSetzen(s, x, pos.langtext) || a;
   a = textSetzen(s, x, 'EH', pos.einheit) || a;
   // Menge: an der Position, wenn sie dort geführt wird, und beim Kostenansatz (Bieter 0) – dort steht sie meist
-  const vorherPos = pos.xmlId !== undefined ? s.basis.get(pos.xmlId) : undefined;
+  const vorherPos = s.basis.get(x);
   const altPos = vorherPos?.art === 'position' ? vorherPos : undefined;
   const mengeNeu = !altPos || altPos.menge !== pos.menge;
   // weicht die Menge des Kostenansatzes von der LV-Menge ab, muss die LV-Menge an der Position stehen
@@ -580,9 +636,9 @@ function gleicherPreis(alt: Position, neu: Position, id: number): boolean {
   return (a?.ep ?? null) === (n?.ep ?? null) && (a?.menge ?? null) === (n?.menge ?? null) && (a?.pauschal ?? null) === (n?.pauschal ?? null);
 }
 
-function folderSummenSchreiben(s: Schreiber, x: XElement, el: Abschnitt, abschnittSummen: Map<number, number>, bieterIds: number[]) {
+function folderSummenSchreiben(s: Schreiber, x: XElement, abschnittSummen: Map<number, number>, bieterIds: number[]) {
   let a = false;
-  const alt = el.xmlId !== undefined ? s.basis.get(el.xmlId) : undefined;
+  const alt = s.basis.get(x);
   const altSummen = alt && s.basisSummen ? s.basisSummen.abschnitte.get(alt.id) : undefined;
   for (const id of bieterIds) {
     const summe = rund2(abschnittSummen.get(id) ?? 0);
@@ -606,7 +662,7 @@ function mitFremden(alt: XElement[], neu: XElement[]): XElement[] {
   const bleiben = new Set(neu);
   let davor: XElement | undefined;
   for (const e of alt) {
-    if (['Folder', 'Point', 'Hint', 'PreHint'].includes(e.name)) {
+    if (ELEMENT_TAGS.includes(e.name)) {
       if (bleiben.has(e)) davor = e;
       continue;
     }
@@ -643,7 +699,7 @@ function elementeSchreiben(s: Schreiber, liste: XElement, model: LvElement[], lv
           kinderSetzen(x, k, s.tiefe(x), s.d.zeilenende);
         }
         if (kinderListe) elementeSchreiben(s, kinderListe, el.kinder, lv, sums, bieterIds);
-        folderSummenSchreiben(s, x, el, sums.abschnitte.get(el.id) ?? new Map(), bieterIds);
+        folderSummenSchreiben(s, x, sums.abschnitte.get(el.id) ?? new Map(), bieterIds);
       } else if (a) geaendert(s, x);
     }
   });
@@ -806,31 +862,11 @@ function schreiben(bytes: Uint8Array, lv: Lv, jetzt: Date, vorherNachtraege: Nac
   const d = aslvDokument(bytes);
   const vorher = xmlSchreiben(d);
   const lvEl = erstes(d.wurzel, 'LV')!;
-  const nachId = new Map<number, XElement>();
-  let maxId = Number(attr(lvEl, 'ID') ?? 0);
-  const sammle = (el: XElement) => {
-    for (const k of elemente(el)) {
-      if (['Folder', 'Point', 'Hint', 'PreHint'].includes(k.name)) {
-        const id = Number(attr(k, 'ID'));
-        if (Number.isFinite(id)) {
-          if (!nachId.has(id)) nachId.set(id, k);
-          maxId = Math.max(maxId, id);
-        }
-      }
-      sammle(k);
-    }
-  };
-  sammle(lvEl);
+  const nachId = nachKennung(lvEl);
+  const maxId = [...nachId.keys()].reduce((a, b) => Math.max(a, b), Number(attr(lvEl, 'ID') ?? 0) || 0);
   const tiefen = new Map<XElement, number>();
-  const basisLv = aslvLesen(bytes).lv;
-  const basis = new Map<number, LvElement>();
-  const merke = (liste: LvElement[]) => {
-    for (const e of liste) {
-      if (e.xmlId !== undefined && !basis.has(e.xmlId)) basis.set(e.xmlId, e);
-      if (e.art === 'abschnitt') merke(e.kinder);
-    }
-  };
-  merke(basisLv.elemente);
+  const basis = new Map<XElement, LvElement>();
+  const basisLv = dokumentLesen(d, { nachId, modell: basis }).lv;
   const s: Schreiber = {
     d,
     jetzt: jetztText(jetzt),
@@ -915,7 +951,7 @@ export function aslvNeu(lv: Lv, jetzt = new Date()): Uint8Array {
 }
 
 function ohneXmlIds(el: LvElement[]): LvElement[] {
-  return el.map((e) => (e.art === 'abschnitt' ? { ...e, xmlId: undefined, kinder: ohneXmlIds(e.kinder) } : { ...e, xmlId: undefined }));
+  return el.map((e) => (e.art === 'abschnitt' ? { ...e, xmlId: undefined, xmlNr: undefined, kinder: ohneXmlIds(e.kinder) } : { ...e, xmlId: undefined, xmlNr: undefined }));
 }
 
 /** kopiert ein XML-Element (für Tests und Vorlagen) */

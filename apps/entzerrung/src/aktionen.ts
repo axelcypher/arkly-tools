@@ -256,7 +256,7 @@ export function flaechenMenue(): MenuePunkt[] {
       aktion: ansichtUmschalten,
     },
     { trenner: true },
-    { text: 'Rückgängig', symbol: 'rueckgaengig', tasten: 'Strg+Z', deaktiviert: !s.past.length, aktion: s.rueckgaengig },
+    { text: 'Rückgängig', symbol: 'rueckgaengig', tasten: 'Strg+Z', deaktiviert: !s.past.length && !s.entwurf.length, aktion: s.rueckgaengig },
     { text: 'Wiederholen', symbol: 'wiederholen', tasten: 'Strg+Y', deaktiviert: !s.future.length, aktion: s.wiederholen },
     { trenner: true },
     {

@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { heuteIso, uhrzeit } from '@core/datum';
 import type { Struktur } from './struktur';
 
@@ -91,8 +92,6 @@ function bausteinUnterschied(alt: Struktur, neu: Struktur): Pick<StrukturUntersc
   const dazu = n.filter((b) => !altNamen.has(b.name.toLowerCase())).map((b) => b.name);
   return { ...(weg.length ? { bausteineWeg: weg } : {}), ...(dazu.length ? { bausteineNeu: dazu } : {}) };
 }
-
-const anzahl = (n: number, eins: string, mehr: string) => `${n} ${n === 1 ? eins : mehr}`;
 
 /** Unterschied in Worten, z. B. „6 Ordner entfallen, 2 neu, 3 Schemata ändern sich“; leer, wenn sich nichts ändert */
 export function unterschiedText(u: StrukturUnterschied): string {

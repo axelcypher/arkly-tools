@@ -78,6 +78,9 @@ describe('NUMIO', () => {
     expect(knopf(host, 'Kosten drucken').disabled).toBe(true);
     expect(knopf(host, 'Exportieren').getAttribute('aria-disabled')).toBe('true');
     expect(knopf(host, 'Exportieren').title).toBe('Erst Positionen anlegen');
+    // „Kosten“ hätte auf der Einstiegskarte keine Wirkung
+    expect(knopf(host.querySelector('[aria-label="Ansicht"]')!, 'Kosten').disabled).toBe(true);
+    expect(knopf(host.querySelector('[aria-label="Ansicht"]')!, 'Kosten').title).toBe('Erst Projekt öffnen oder neu beginnen');
     // nichts zu speichern: „Speichern“ gesperrt, mit Grund
     const speichern = host.querySelector<HTMLButtonElement>('[data-eintrag="speichern"] button')!;
     expect(speichern.disabled).toBe(true);
@@ -190,7 +193,7 @@ describe('NUMIO', () => {
     // ausschalten und löschen
     act(() => (zeile().querySelector('input[type="checkbox"]') as HTMLInputElement).click());
     expect(kosten().positionen[0].aus).toBe(true);
-    act(() => (zeile().querySelector('button.danger') as HTMLButtonElement).click());
+    act(() => (zeile().querySelector('button[aria-label$="entfernen"]') as HTMLButtonElement).click());
     expect(kosten().positionen.map((p) => p.kg)).toEqual(['400', '500', '700']);
     act(() => useKosten.getState().undo());
     expect(kosten().positionen).toHaveLength(4);
@@ -302,7 +305,7 @@ describe('NUMIO', () => {
     act(() => (host.querySelector('.mp-teil.aus') as SVGGElement).dispatchEvent(new MouseEvent('click', { bubbles: true })));
     expect(host.querySelector('.mv-bild h2')?.textContent).toBe('BGF – Brutto-Grundfläche: 245,00 m²');
     expect(kosten().teile).toBeUndefined();
-    act(() => knopf(host.querySelector('.mv-auswahl')!, 'keine').click());
+    act(() => knopf(host.querySelector('.mv-auswahl')!, 'Keine').click());
     expect(host.querySelector('.mv-bild h2')?.textContent).toBe('BGF – Brutto-Grundfläche: 0,00 m²');
     act(() => knopf(host.querySelector('.mv-auswahl')!, 'Standard').click());
     expect(kosten().teile).toBeUndefined();

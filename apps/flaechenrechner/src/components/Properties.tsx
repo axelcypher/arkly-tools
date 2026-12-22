@@ -1,7 +1,6 @@
-import { Symbol } from '@core/ui/Symbol';
 import { useDeferredValue, useMemo } from 'react';
 import { computeProject, computeStorey, effektiveWofl, raumBodenVersatz, raumUmAbzug, unterbau } from '@core/calc';
-import { fmt2 } from '@core/format';
+import { anzahl, fmt2, parseNum } from '@core/format';
 import { isSelfIntersecting, perimeter } from '@core/geometry';
 import type { AbzugArt, Nutzungsgruppe, OutlineShape, Raumumschliessung, RoomShape, Shape, WoflKategorie } from '@core/model';
 import { istDachgeschoss, istKellergeschoss, shapeArea, storeyElevations } from '@core/model';
@@ -18,12 +17,12 @@ import { naeherungsVermerk, umrissAusRaeumen } from '../core/umriss';
 import { geschossDarunter, umrisseUebernehmen } from '../core/geschosse';
 import { createOutline } from '@core/model';
 import { frageText } from '@core/ui/Rueckfrage';
-import { parseNum } from '@core/format';
 import { doppelteNummern, nummernAb, raeumeNeuNummerieren, raumNummernPraefix } from '../core/geschosse';
 import type { NummerReihenfolge } from '../core/geschosse';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { RoofEditor } from './RoofEditor';
 import { Field, NumberField, TextField } from '@core/ui/fields';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { HilfeKnopf } from '@core/ui/Nachschlagewerk';
 import { abzugSetzen } from '../core/abzug';
 import { wohnflaecheVorschlagen } from '../core/woflVorschlag';
@@ -218,7 +217,7 @@ function ShapeProperties({ shape }: { shape: Shape }) {
         </Field>
       )}
 
-      <label className="toggle block abzug-toggle" title={`Wird abgezogen, ${shape.kind === 'outline' ? 'z. B. Innenhof, Luftraum über Galerie' : 'z. B. Schornstein, Pfeiler, Schacht im Raum'}`}>
+      <label className="toggle block" title={`Wird abgezogen, ${shape.kind === 'outline' ? 'z. B. Innenhof, Luftraum über Galerie' : 'z. B. Schornstein, Pfeiler, Schacht im Raum'}`}>
         <input type="checkbox" checked={shape.subtract} onChange={(e) => upd((s) => abzugSetzen(s, e.target.checked))} />
         Abzugsfläche
       </label>
@@ -248,7 +247,7 @@ function ShapeProperties({ shape }: { shape: Shape }) {
         </Field>
       )}
       {shape.kind === 'outline' && shape.umschliessung === 'S' && !shape.subtract && shape.hoehe === undefined && (
-        <label className="toggle block abzug-toggle">
+        <label className="toggle block">
           <input type="checkbox" checked={!!shape.ueberdeckt} onChange={(e) => upd((s) => (s.kind === 'outline' ? { ...s, ueberdeckt: e.target.checked || undefined } : s))} />
           <span>
             überdeckt – bis Oberkante Überdeckung ({fmt2(storey.hoehe)} m Geschosshöhe)
@@ -332,15 +331,11 @@ function ShapeProperties({ shape }: { shape: Shape }) {
                   />
                 </td>
                 <td>
-                  <button
-                    className="small icon"
-                    disabled={shape.points.length <= 3}
-                    title="Punkt entfernen"
-                    aria-label={`Punkt ${i + 1} entfernen`}
-                    onClick={() => upd((s) => ({ ...s, points: s.points.filter((_, j) => j !== i) }))}
-                  >
-                    <Symbol name="schliessen" />
-                  </button>
+                  <EntfernenKnopf
+                    was={`Punkt ${i + 1}`}
+                    aktion={() => upd((s) => ({ ...s, points: s.points.filter((_, j) => j !== i) }))}
+                    gesperrt={shape.points.length <= 3 ? 'Eine Fläche braucht mindestens drei Punkte' : undefined}
+                  />
                 </td>
               </tr>
             ))}
@@ -385,7 +380,7 @@ function MultiProperties({ shapes }: { shapes: Shape[] }) {
       'Gewählte Räume nummerieren',
       `${raumNummernPraefix(useEditor.getState().project, storey)}.01`,
       'Nummerieren',
-      `Startnummer für ${reihe.length} Räume; die Räume werden in der Reihenfolge nummeriert, in der sie gewählt wurden. Die Raumnummern müssen mit den Bauzeichnungen übereinstimmen.`,
+      `Startnummer für ${anzahl(reihe.length, 'Raum', 'Räume')}; die Räume werden in der Reihenfolge nummeriert, in der sie gewählt wurden. Die Raumnummern müssen mit den Bauzeichnungen übereinstimmen.`,
     );
     if (start === null) return;
     const nummern = nummernAb(start, reihe.length);
@@ -711,7 +706,7 @@ function RaumNummern() {
     const ifc = raeume.filter((r) => r.ifcId).length;
     const ok = await bestaetigen(
       `Räume in „${storey.name}“ neu nummerieren?`,
-      `Die Räume erhalten fortlaufende Nummern ab ${raumNummernPraefix(project, storey)}.01 (${reihenfolge === 'liste' ? 'Reihenfolge der Liste' : 'im Uhrzeigersinn, oben beginnend'}). Die Raumnummern im Flächennachweis müssen mit den Bauzeichnungen übereinstimmen.${ifc ? ` ${ifc} Räume aus dem IFC-Import behalten ihre Nummer – sonst weichen die Nummern vom Modell und den Plänen ab.` : ''}`,
+      `Die Räume erhalten fortlaufende Nummern ab ${raumNummernPraefix(project, storey)}.01 (${reihenfolge === 'liste' ? 'Reihenfolge der Liste' : 'im Uhrzeigersinn, oben beginnend'}). Die Raumnummern im Flächennachweis müssen mit den Bauzeichnungen übereinstimmen.${ifc ? ` ${anzahl(ifc, 'Raum aus dem IFC-Import behält seine', 'Räume aus dem IFC-Import behalten ihre')} Nummer – sonst weichen die Nummern vom Modell und den Plänen ab.` : ''}`,
       'Neu nummerieren',
     );
     if (!ok) return;
@@ -737,10 +732,10 @@ function RaumNummern() {
         <p className="muted small-text nummern-titel">Neu nummerieren:</p>
         <div className="button-row nummern-knoepfe">
           <button className="small" onClick={() => void neu('liste')} title="Räume fortlaufend in der Reihenfolge der Raumliste neu nummerieren">
-            nach Liste
+            Nach Liste
           </button>
           <button className="small" onClick={() => void neu('uhrzeigersinn')} title="Räume fortlaufend im Uhrzeigersinn um die Geschossmitte neu nummerieren, oben beginnend">
-            im Uhrzeigersinn
+            Im Uhrzeigersinn
           </button>
         </div>
         </>
@@ -904,8 +899,8 @@ function HoehenTeile({ shape, upd }: { shape: RoomShape; upd: (fn: (s: Shape) =>
       <Field label="1–2 m [m²]">
         <NumberField value={a.h12 * f} min={0} max={f} onChange={(v) => v !== undefined && setze(Math.min(a.h2 * f, f - v), v)} />
       </Field>
-      <Field label="< 1 m [m²]">
-        <input className="num" readOnly value={fmt2(a.h01 * f)} />
+      <Field label="< 1 m [m²]" hint="Rest der Raumfläche">
+        <input className="num berechnet" readOnly value={fmt2(a.h01 * f)} title="Berechnet: Raumfläche abzüglich der Teile ab 1 m" />
       </Field>
     </div>
   );

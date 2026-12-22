@@ -65,10 +65,10 @@ export function RaumTabelle({ onClose }: { onClose: () => void }) {
               <th>R/S</th>
               <th>Nutzung</th>
               <th>WoFlV-Anrechnung</th>
-              <th>Faktor</th>
+              <th className="num">Faktor</th>
               <th>Wohnung</th>
               <th>Abzug</th>
-              <th>Putzabzug [%]</th>
+              <th className="num">Putzabzug [%]</th>
               <th className="num">Fläche [m²]</th>
             </tr>
           </thead>

@@ -2,11 +2,14 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
+import { HinweisHost } from '@core/ui/Hinweis';
 import { Bautagebuch } from './components/bauleitung/Bautagebuch';
 import { Maengel } from './components/bauleitung/Maengel';
 import { Protokolle } from './components/bauleitung/Protokolle';
+import { Notizen } from './components/bauleitung/Notizen';
 import { demoLaden } from './demo';
 import { useAva } from './store';
+import { MenueHost } from '@core/ui/Menue';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -137,5 +140,32 @@ describe('Protokolle', () => {
     await warten(() => !!host.querySelector('.ava-abnahme'));
     expect(host.querySelector('.ava-abnahme')!.textContent).toContain('Vertragsstrafe vorbehalten');
     expect(host.querySelector('.ava-abnahme')!.textContent).toContain('erklärt der Auftraggeber');
+  });
+});
+
+describe('Rückmeldungen und leere Listen', () => {
+  it('abgelegtes PDF: Hinweis mit Pfad und „PDF öffnen“ statt Dialog', async () => {
+    const host = await zeigen(() => createElement('div', null, createElement(Bautagebuch), createElement(MenueHost), createElement(HinweisHost)));
+    await act(async () => knopf(host, 'Tagesbericht').click());
+    await warten(() => !!knopf(host, 'PDF im Projekt ablegen') || !!knopf(host, 'PDF ablegen'));
+    await act(async () => (knopf(host, 'PDF im Projekt ablegen') ?? knopf(host, 'PDF ablegen')).click());
+    for (let i = 0; i < 200 && !document.querySelector('.hinweise .hinweis'); i++) await act(async () => new Promise((r) => setTimeout(r, 10)));
+    const hinweis = document.querySelector('.hinweise')!;
+    expect(hinweis.textContent).toContain('PDF im Projekt abgelegt.');
+    expect(hinweis.textContent).toContain('Bautagebuch');
+    expect(hinweis.textContent).toContain('PDF öffnen');
+    expect(document.querySelector('.modal')).toBeNull();
+  });
+
+  it('leere Liste als Leerzustand, nicht als Listeneintrag', async () => {
+    const host = await zeigen(Protokolle);
+    expect(host.querySelector('.leerzustand')?.textContent).toContain('Noch keine Protokolle');
+    expect(host.querySelector('[role="listbox"]')?.children).toHaveLength(0);
+  });
+
+  it('Notiz ohne Text: „Hinzufügen“ gesperrt mit Grund', async () => {
+    const host = await zeigen(Notizen);
+    expect(knopf(host, 'Hinzufügen').disabled).toBe(true);
+    expect(knopf(host, 'Hinzufügen').title).toBe('Erst einen Text eingeben');
   });
 });

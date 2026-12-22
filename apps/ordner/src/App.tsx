@@ -3,7 +3,8 @@ import { APP_NAMEN } from '@core/appNamen';
 import { LogDialog } from '@core/ui/LogDialog';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { TitleBar } from '@core/ui/TitleBar';
-import { dateiTeil, type DateiMenueOptionen } from '@core/ui/dateiMenue';
+import { dateiTeil, speichernTeil, type DateiMenueOptionen } from '@core/ui/dateiMenue';
+import { zeigeHinweis } from '@core/ui/Hinweis';
 import { useProjektApp } from '@core/ui/useProjektApp';
 import { MenueKnopf, type MenuePunkt } from '@core/ui/Menue';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
@@ -254,6 +255,11 @@ export function App() {
     return false;
   };
 
+  /** Knopf „Speichern“ und Strg+S: gelungen sagt es ein Hinweis, sonst die Meldung, was noch offen ist */
+  const speichernVonHand = async () => {
+    if (await speichernAufAnfrage()) zeigeHinweis({ id: 'gespeichert', text: 'Gespeichert' });
+  };
+
   useEffect(
     () =>
       vomRahmen(ASSISTENT_NEU, (n) => {
@@ -324,7 +330,7 @@ export function App() {
         void useOrdner.getState().speichernJetzt();
         return istGeaendert();
       }),
-    kuerzel: { neu: () => setAnsicht('neu'), oeffnen: () => setAnsicht('start'), speichern: () => void speichernAufAnfrage() },
+    kuerzel: { neu: () => setAnsicht('neu'), oeffnen: () => setAnsicht('start'), speichern: () => void speichernVonHand() },
   });
 
   const datei = (): DateiMenueOptionen => ({
@@ -374,6 +380,8 @@ export function App() {
         name="Ansichten"
         teile={[
           dateiTeil(datei),
+          // gespeichert wird in den gemeinsamen Einstellungen, auch im Browser – nie als Download
+          speichernTeil({ geaendert: offen, aktion: () => void speichernVonHand(), gegenstand: 'Ordnerstruktur', herunterladen: false }),
           {
             id: 'neu',
             inhalt: (
@@ -407,7 +415,7 @@ export function App() {
         ]}
       />
       {strukturFehler && ansicht !== 'struktur' && ansicht !== 'vorlagen' && (
-        <div className="meldung warnung po-konflikt" role="alert">
+        <div className="meldung warnung bericht po-konflikt" role="alert">
           Die Bürostruktur ist nicht lesbar – bis zur Klärung gilt die Standardstruktur von ATLAS; neue Projekte entstehen nach ihr.
           <button className="small" onClick={() => setAnsicht('struktur')}>
             Zur Struktur
@@ -415,7 +423,7 @@ export function App() {
         </div>
       )}
       {konflikt && (
-        <div className="meldung warnung po-konflikt" role="alert">
+        <div className="meldung warnung bericht po-konflikt" role="alert">
           Die Struktur wurde inzwischen von einem anderen Rechner geändert – neu laden? Ihre Änderungen sind noch nicht gespeichert.
           <button className="small" disabled={konfliktLaeuft} onClick={() => void useOrdner.getState().konfliktLoesen('neu-laden')}>
             Neu laden

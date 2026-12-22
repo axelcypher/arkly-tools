@@ -326,7 +326,7 @@ describe('Einstellungen der Katasterpläne', () => {
     expect(beschriftung(karten[2])).toBeNull();
     expect(host.querySelector('input[type="checkbox"][aria-label="Schwarzplan im Export vorwählen"]')).toBeTruthy();
     // Ordner und Dateiname: angezeigt, eingestellt in den Einstellungen aller Apps (Pfade und Benennung)
-    expect(host.querySelector('.ex-ziel')!.textContent).toContain('Kataster');
+    expect(host.querySelector('.auswahlkarte')!.textContent).toContain('Kataster');
     expect(host.querySelector('.ka-ziel-platzhalter')).toBeNull();
     expect(knopf(host, 'Pfade und Benennung …')).toBeTruthy();
     expect(host.textContent).toContain('kein amtlicher Auszug aus dem Liegenschaftskataster');

@@ -94,9 +94,9 @@ describe('QUADRIO: Kartenlayout (Richtung C, docs/design.md „Fläche und Karte
     expect(fuss.querySelector('.hud-zeile .hud-hint-text')?.textContent).toMatch(/Klicken: wählen/);
     expect(fuss.querySelector('button[aria-label="Alle Tastenkürzel …"]')).not.toBeNull();
     expect(fuss.querySelector('button[aria-label="Bedienhinweise ausblenden"]')).not.toBeNull();
-    expect(fuss.querySelector('.scalebar[role="img"]')?.getAttribute('aria-label')).toMatch(/^Maßstab: [\d,]+ m$/);
+    expect(fuss.querySelector('.massstab[role="img"]')?.getAttribute('aria-label')).toMatch(/^Maßstab: [\d,]+ m$/);
     // Gegenprobe: nichts davon liegt über dem Plan
-    expect(plan.querySelector('.hud, .hud-zeile, .hud-hint, .scalebar, .hud-coords')).toBeNull();
+    expect(plan.querySelector('.hud, .hud-zeile, .hud-hint, .massstab, .hud-coords')).toBeNull();
     // Koordinaten dauerhaft da (die Fußzeile springt nicht): außerhalb des Plans „–“
     expect(fuss.querySelector('.hud-coords')?.textContent).toBe('–');
     // Koordinaten erscheinen beim Überfahren ebenfalls in der Fußzeile
@@ -108,7 +108,7 @@ describe('QUADRIO: Kartenlayout (Richtung C, docs/design.md „Fläche und Karte
     // ausgeblendeter Hinweis: der Knopf zum Einblenden bleibt in der Fußzeile
     act(() => fuss.querySelector<HTMLButtonElement>('button[aria-label="Bedienhinweise ausblenden"]')!.click());
     expect(fuss.querySelector('.hud-hint-text')).toBeNull();
-    expect([...fuss.querySelectorAll('.hud-hint-knopf')].map((b) => b.textContent)).toContain('? Hinweise');
+    expect([...fuss.querySelectorAll('.hud-hint-knopf')].map((b) => b.textContent)).toContain('Hinweise');
   });
 
   it('3D-Ansicht: kein Grundriss-Hinweis und kein Maßstab in der Fußzeile, stattdessen die Bedienung der 3D-Ansicht', () => {
@@ -117,11 +117,11 @@ describe('QUADRIO: Kartenlayout (Richtung C, docs/design.md „Fläche und Karte
     const karte = host.querySelector('main.zeichen-karte')!;
     expect(name(karte)).toBe('3D-Ansicht');
     const fuss = karte.querySelector(':scope > footer.zeichen-fuss')!;
-    expect(fuss.querySelector('.scalebar, .hud-zeile')).toBeNull();
+    expect(fuss.querySelector('.massstab, .hud-zeile')).toBeNull();
     expect(fuss.querySelector('.qu-fuss-text')?.textContent).toMatch(/drehen/);
     // zurück: Hinweis und Maßstab wieder da
     act(() => useEditor.getState().setMainView('2d'));
-    expect(fuss.querySelector('.scalebar')).not.toBeNull();
+    expect(fuss.querySelector('.massstab')).not.toBeNull();
     expect(fuss.querySelector('.qu-fuss-text')).toBeNull();
   });
 
@@ -139,11 +139,8 @@ describe('QUADRIO: Kartenlayout (Richtung C, docs/design.md „Fläche und Karte
   it('styles.css: keine eigene Layout-CSS der alten Muster mehr; feste Farben nur noch für Zeichenfläche und Papier', () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'styles.css'), 'utf8');
     expect(css).not.toMatch(/\.(sidebar|sidebar-left|sidebar-right|workspace|hud)\s*[{,]/);
-    expect(css).not.toMatch(/\.scalebar\s*\{[^}]*position:\s*absolute/);
-    // Maßstab und Hinweis in Variablen (hell und dunkel)
-    const scalebar = css.match(/\.scalebar(-bar)?\s*\{[^}]*\}/g) ?? [];
-    expect(scalebar.length).toBeGreaterThan(1);
-    for (const regel of scalebar) expect(regel).not.toMatch(/#[0-9a-f]{3,6}\b|rgba?\(/i);
+    // der Maßstab kommt aus dem Kern (Massstabsleiste)
+    expect(css).not.toMatch(/\.(scalebar|massstab)/);
     // Hinweis in der Fußzeile: Knöpfe schrumpfen nicht (nur der Text kürzt)
     expect(css).toMatch(/\.hud-hint \.hud-hint-knopf\s*\{[^}]*flex:\s*none/);
     // Radien aus der Skala (design.md „Skalen“): keine festen px-Radien, nur Token, auch an einzelnen Ecken

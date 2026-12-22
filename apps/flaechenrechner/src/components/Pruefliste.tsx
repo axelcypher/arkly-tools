@@ -39,10 +39,27 @@ export function projektPruefung(project: Project): PruefZeile[] {
   return out;
 }
 
+/**
+ * Angerechnete Abzugsfläche ohne Wohnung in einem Raum mit Wohnung (z. B. aus älteren Projekten): Der Abzug steht dann
+ * unter „(ohne Zuordnung)“, die Wohnfläche der Wohnung ist zu groß – das ist mehr als eine abweichende Anrechnung.
+ */
+function abzugOhneWohnung(project: Project, e: PruefEintrag): PruefEintrag {
+  if (e.regel !== 'abzug-abweichend') return e;
+  const flaechen = project.storeys.find((s) => s.id === e.storeyId)?.shapes ?? [];
+  const [abzug, raum] = e.shapeIds.map((id) => flaechen.find((s) => s.id === id));
+  if (abzug?.kind !== 'room' || raum?.kind !== 'room' || raum.wofl.kategorie === 'keine' || abzug.wofl.wohnung.trim() || !raum.wofl.wohnung.trim()) return e;
+  const wohnung = raum.wofl.wohnung.trim();
+  return {
+    ...e,
+    art: 'warnung',
+    text: `Abzugsfläche „${abzug.name || 'Abzug'}“ ist angerechnet, aber keiner Wohnung zugeordnet – sie mindert die Wohnfläche von ${wohnung} nicht. Anrechnung „keine“ wählen, dann erbt sie Anrechnung und Wohnung von „${[raum.nummer, raum.name].filter(Boolean).join(' ')}“.`,
+  };
+}
+
 /** Meldungen für die Anzeige: Projektangaben zuerst, dann Warnungen vor Hinweisen; gleichartige Raummeldungen je Geschoss zusammengefasst */
 export function pruefZeilen(project: Project, eintraege: readonly PruefEintrag[]): PruefZeile[] {
   const gruppen = new Map<string, PruefEintrag[]>();
-  for (const e of eintraege) {
+  for (const e of eintraege.map((x) => abzugOhneWohnung(project, x))) {
     const k = SAMMEL[e.regel] ? `${e.storeyId}|${e.regel}` : `${gruppen.size}|einzeln`;
     gruppen.set(k, [...(gruppen.get(k) ?? []), e]);
   }
@@ -106,7 +123,7 @@ export function Pruefliste() {
                     : e.einzeln
                       ? `Wählt alle betroffenen Flächen:\n${e.einzeln.join('\n')}`
                       : e.shapeIds.length
-                        ? 'Wählt die betroffene(n) Fläche(n)'
+                        ? `Wählt ${e.shapeIds.length === 1 ? 'die betroffene Fläche' : 'die betroffenen Flächen'}`
                         : 'Wechselt ins Geschoss'
                 }
               >

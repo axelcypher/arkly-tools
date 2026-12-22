@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { datumZeit, jjmmtt } from '@core/datum';
 import { PfadeVerweis } from '@core/ui/Einstellungen';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -39,6 +40,8 @@ interface Zeile {
   vorschlag?: MailVorschlag;
   /** die Teile des neuen Namens – vorgeschlagen, von Hand änderbar */
   teile?: MailTeile;
+  /** ohne Eingriff geltende Teile (aus Nachricht und bisherigem Namen) – weicht `teile` davon ab, ist die Zeile `bearbeitet` */
+  vorgabe?: MailTeile;
   bearbeitet: boolean;
   gewaehlt: boolean;
   offen: boolean;
@@ -66,6 +69,16 @@ interface NeueMail {
 
 const name = (pfad: string) => pfad.split('/').pop() ?? pfad;
 const ordnerVon = (pfad: string) => pfad.split('/').slice(0, -1).join('/');
+/**
+ * von Hand geändert? Nur, wenn sich der Name wirklich von der Vorgabe unterscheidet – wer etwas tippt und zurückstellt, hat
+ * nichts Offenes. Der Projektcode zählt nicht (er gilt für alle Zeilen); ohne Vorgabe (noch nicht gelesen) gilt es als geändert
+ */
+const vonHandAnders = (teile: MailTeile, vorgabe: MailTeile | undefined) => !vorgabe || (['richtung', 'name', 'datum', 'thema'] as const).some((k) => teile[k] !== vorgabe[k]);
+/** neu gelesene Zeile einsetzen: Was inzwischen von Hand geändert ist, bleibt */
+const mitHandarbeit = (alt: Zeile, neu: Zeile): Zeile => {
+  const teile = alt.bearbeitet && alt.teile ? alt.teile : neu.teile;
+  return { ...neu, teile, bearbeitet: !!teile && alt.bearbeitet && vonHandAnders(teile, neu.vorgabe), offen: alt.offen };
+};
 const istFalsch = (z: Zeile) => !z.befund.ok || z.inhalt.length > 0;
 /** dieselbe Nachricht? Betreff und Versandzeit gleich – ohne Versandzeit (Entwurf) nie */
 const gleicheMail = (a: MsgKopf, b: MsgKopf) => !!a.gesendet && !!b.gesendet && a.gesendet.getTime() === b.gesendet.getTime() && a.betreff === b.betreff;
@@ -312,10 +325,9 @@ export function MailView({
   const zumAblegen = neue.filter((m) => m.teile).length;
   const vonHand = zeilen.filter((z) => z.bearbeitet).length;
   const offenText =
-    [
-      ...(zumAblegen ? [`${zumAblegen} ${zumAblegen === 1 ? 'Mail' : 'Mails'} zum Ablegen`] : []),
-      ...(vonHand ? [`${vonHand} von Hand ${vonHand === 1 ? 'geänderter Name' : 'geänderte Namen'}`] : []),
-    ].join(' und ') || null;
+    [...(zumAblegen ? [`${anzahl(zumAblegen, 'Mail', 'Mails')} zum Ablegen`] : []), ...(vonHand ? [`${vonHand} von Hand ${vonHand === 1 ? 'geänderter Name' : 'geänderte Namen'}`] : [])].join(
+      ' und ',
+    ) || null;
   const onOffenRef = useRef(onOffen);
   onOffenRef.current = onOffen;
   useEffect(() => {
@@ -386,7 +398,7 @@ export function MailView({
             ...(inhalt.some((x) => x.art === 'richtung' || x.art === 'absender') ? { richtung: vorschlag.teile.richtung, name: vorschlag.teile.name } : {}),
           }
         : vorschlag.teile;
-      return { ...z, kopf, vorschlag, inhalt, teile: z.bearbeitet && z.teile ? z.teile : teile, gewaehlt: z.gewaehlt || !z.befund.ok || inhalt.length > 0 };
+      return { ...z, kopf, vorschlag, inhalt, vorgabe: teile, teile: z.bearbeitet && z.teile ? z.teile : teile, gewaehlt: z.gewaehlt || !z.befund.ok || inhalt.length > 0 };
     } catch (e) {
       return { ...z, lesefehler: e instanceof Error ? e.message : String(e), gewaehlt: false };
     }
@@ -402,7 +414,7 @@ export function MailView({
       setLaeuft(`Mails werden gelesen … ${++i} / ${offen.length}`);
       const neu = await lesen(o, z);
       if (kennung !== lauf.current) return;
-      setZeilen((alt) => alt.map((x) => (x.pfad === z.pfad ? { ...neu, gewaehlt: neu.gewaehlt, offen: x.offen } : x)));
+      setZeilen((alt) => alt.map((x) => (x.pfad === z.pfad ? mitHandarbeit(x, neu) : x)));
     }
     setLaeuft(null);
   };
@@ -466,7 +478,13 @@ export function MailView({
   /* ---------- Bearbeiten und Umbenennen ---------- */
 
   const aendern = (pfad: string, patch: Partial<MailTeile>) =>
-    setZeilen((alt) => alt.map((z) => (z.pfad === pfad && z.teile ? { ...z, teile: { ...z.teile, ...patch }, bearbeitet: true, status: undefined } : z)));
+    setZeilen((alt) =>
+      alt.map((z) => {
+        if (z.pfad !== pfad || !z.teile) return z;
+        const teile = { ...z.teile, ...patch };
+        return { ...z, teile, bearbeitet: vonHandAnders(teile, z.vorgabe), status: undefined };
+      }),
+    );
   const umschalten = (pfad: string, patch: Partial<Zeile>) => setZeilen((alt) => alt.map((z) => (z.pfad === pfad ? { ...z, ...patch } : z)));
 
   /** neuer Name einer Zeile und ob er taugt */
@@ -531,7 +549,9 @@ export function MailView({
         const befund = mailNamePruefen(t.name, projekt.code);
         setZeilen((alt) =>
           alt.map((x) =>
-            x.pfad === z.pfad ? { ...x, pfad: t.pfad, datei: t.name, befund, inhalt: [], gewaehlt: false, bearbeitet: false, status: { art: 'ok', text: `umbenannt (vorher: ${z.datei})` } } : x,
+            x.pfad === z.pfad
+              ? { ...x, pfad: t.pfad, datei: t.name, befund, inhalt: [], gewaehlt: false, vorgabe: x.teile, bearbeitet: false, status: { art: 'ok', text: `umbenannt (vorher: ${z.datei})` } }
+              : x,
           ),
         );
         setProjekt((p) => (p ? { ...p, eintraege: p.eintraege.map((e) => (e.pfad === z.pfad ? { ...e, pfad: t.pfad } : e)) } : p));
@@ -584,7 +604,7 @@ export function MailView({
       alt.map((x) => {
         const n = nachPfad.get(x.pfad);
         if (!n) return x;
-        return { ...n, teile: x.bearbeitet && x.teile ? x.teile : n.teile, bearbeitet: x.bearbeitet, offen: x.offen, status: x.status, gewaehlt: x.gewaehlt || n.gewaehlt };
+        return { ...mitHandarbeit(x, n), status: x.status, gewaehlt: x.gewaehlt || n.gewaehlt };
       }),
     );
   };
@@ -605,8 +625,8 @@ export function MailView({
       alt.map((x) => {
         const n = nachPfad.get(x.pfad);
         if (!n?.teile) return x;
-        const teile = x.bearbeitet && x.teile ? { ...x.teile, richtung: n.teile.richtung, name: n.teile.name } : n.teile;
-        return { ...n, teile, bearbeitet: x.bearbeitet, offen: x.offen, status: undefined, gewaehlt: x.gewaehlt || n.gewaehlt };
+        const vonHand = x.teile && { ...x, teile: { ...x.teile, richtung: n.teile.richtung, name: n.teile.name } };
+        return { ...mitHandarbeit(vonHand ?? x, n), status: undefined, gewaehlt: x.gewaehlt || n.gewaehlt };
       }),
     );
     const opt = optionen();
@@ -638,9 +658,9 @@ export function MailView({
     setNurFalsche(true);
     const teile = [
       falsch.length
-        ? `${falsch.length} ${falsch.length === 1 ? 'Mail nennt' : 'Mails nennen'} eine interne Weiterleitung als Absender – gewählt. Vor dem Umbenennen zeigt die App die neuen Namen und fragt nach.`
+        ? `${anzahl(falsch.length, 'Mail nennt', 'Mails nennen')} eine interne Weiterleitung als Absender – gewählt. Vor dem Umbenennen zeigt die App die neuen Namen und fragt nach.`
         : 'Keine Mail nennt eine interne Weiterleitung als Absender.',
-      ...(unklar.length ? [`Bei ${unklar.length} ${unklar.length === 1 ? 'Mail' : 'Mails'} ist der ursprüngliche Absender unklar – dort bitte wählen.`] : []),
+      ...(unklar.length ? [`Bei ${anzahl(unklar.length, 'Mail', 'Mails')} ist der ursprüngliche Absender unklar – dort bitte wählen.`] : []),
     ];
     setAbsenderMeldung(teile.join(' '));
     log.info('Absender neu bestimmt', { projekt: projekt.name, falsch: falsch.length, unklar: unklar.length });
@@ -782,6 +802,7 @@ export function MailView({
           kopf: m.kopf,
           vorschlag: m.vorschlag,
           teile: m.teile,
+          vorgabe: m.teile,
           bearbeitet: false,
           gewaehlt: false,
           offen: false,
@@ -868,7 +889,7 @@ export function MailView({
         className="po-mails"
         aktionen={
           projekt && (
-            <label className="po-mails-code">
+            <label className="field po-mails-code">
               <span className="field-label">Projektcode</span>
               <input
                 defaultValue={projekt.code}
@@ -923,8 +944,13 @@ export function MailView({
                   <button className="small" onClick={() => setZeilen((alt) => alt.map((z) => ({ ...z, gewaehlt: false })))}>
                     Keine
                   </button>
-                  <button className="primary small" disabled={!auswahl.length || !!laeuft || !fs?.umbenennen} onClick={() => void umbenennen(auswahl)}>
-                    {auswahl.length ? `${auswahl.length} ${auswahl.length === 1 ? 'Mail' : 'Mails'} umbenennen` : 'Umbenennen'}
+                  <button
+                    className="primary small"
+                    disabled={!auswahl.length || !!laeuft || !fs?.umbenennen}
+                    title={!fs?.umbenennen ? 'Nur in der Desktop-App' : laeuft ? 'Vorgang läuft' : auswahl.length ? undefined : 'Erst eine Mail wählen'}
+                    onClick={() => void umbenennen(auswahl)}
+                  >
+                    {auswahl.length ? `${anzahl(auswahl.length, 'Mail', 'Mails')} umbenennen` : 'Umbenennen'}
                   </button>
                 </div>
               )}
@@ -970,14 +996,17 @@ export function MailView({
             {neue.length > 0 && (
               <div className="po-neue">
                 <div className="po-mails-kopf">
-                  <h3>
-                    {neue.length} {neue.length === 1 ? 'Mail' : 'Mails'} zum Ablegen
-                  </h3>
+                  <h3>{anzahl(neue.length, 'Mail', 'Mails')} zum Ablegen</h3>
                   <div className="button-row">
                     <button className="small" title={neue.length > 1 ? 'Alle nicht ablegen (mit Rückfrage)' : 'Nicht ablegen'} onClick={() => void alleVerwerfen()}>
                       Verwerfen
                     </button>
-                    <button className="primary small" disabled={!fs || !neue.some((m) => neuZiel(m) && !neuZiel(m)!.problem)} onClick={() => void ablegen(neue)}>
+                    <button
+                      className="primary small"
+                      disabled={!fs || !neue.some((m) => neuZiel(m) && !neuZiel(m)!.problem)}
+                      title={!fs ? 'Nur in der Desktop-App' : neue.some((m) => neuZiel(m) && !neuZiel(m)!.problem) ? undefined : 'Erst die Namen vervollständigen'}
+                      onClick={() => void ablegen(neue)}
+                    >
                       Alle ablegen
                     </button>
                   </div>
@@ -1028,7 +1057,7 @@ export function MailView({
                               {/* Thema und Knopf brechen gemeinsam um – der Knopf steht nie allein in einer Zeile */}
                               <span className="po-mail-thema-knopf">
                                 <input className="po-mail-thema" value={m.teile.thema} aria-label="Thema" list="po-mail-themen" onChange={(e) => neuAendern(m.id, { thema: e.target.value })} />
-                                <button className="small" disabled={!fs || !!t?.problem} title={t?.problem ?? `→ ${t?.pfad}`} onClick={() => void ablegen([m])}>
+                                <button className="small" disabled={!fs || !!t?.problem} title={!fs ? 'Nur in der Desktop-App' : (t?.problem ?? `→ ${t?.pfad}`)} onClick={() => void ablegen([m])}>
                                   Ablegen
                                 </button>
                               </span>
@@ -1061,10 +1090,7 @@ export function MailView({
                 <div className="po-mail-gruppe-kopf">
                   <h3 id={`${gruppeId}-${gi}`} title={ordner ? verbinde(projekt.pfad || projekt.name, ordner) : projekt.pfad || projekt.name}>
                     <Symbol name="ordner" /> {ordner ? ordner.split('/').join(' › ') : 'Projektordner (oberste Ebene)'}
-                    <span className="muted small-text">
-                      {' '}
-                      – {liste.length} {liste.length === 1 ? 'Mail' : 'Mails'}
-                    </span>
+                    <span className="muted small-text"> – {anzahl(liste.length, 'Mail', 'Mails')}</span>
                   </h3>
                   {desktop && !fsVorgabe && projekt.pfad && (
                     <button
@@ -1132,7 +1158,12 @@ export function MailView({
                                   list="po-mail-themen"
                                   onChange={(e) => aendern(z.pfad, { thema: e.target.value })}
                                 />
-                                <button className="small" disabled={!!t?.problem || !!laeuft || !fs?.umbenennen} title={t?.problem ?? `→ ${t?.name}`} onClick={() => void umbenennen([z])}>
+                                <button
+                                  className="small"
+                                  disabled={!!t?.problem || !!laeuft || !fs?.umbenennen}
+                                  title={!fs?.umbenennen ? 'Nur in der Desktop-App' : (t?.problem ?? `→ ${t?.name}`)}
+                                  onClick={() => void umbenennen([z])}
+                                >
                                   Umbenennen
                                 </button>
                               </span>

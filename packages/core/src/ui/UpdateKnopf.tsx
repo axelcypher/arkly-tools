@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { RELEASE_SEITE, starteUpdatePruefung, useUpdate } from '../platform/update';
 import type { MenuePunkt } from './Menue';
+import { Symbol } from './Symbol';
 import { Modal } from './Dialog';
 import { schliessenVorbereiten } from '../platform/rahmen';
 import { schreibenAbwarten } from './vorbereiten';
@@ -51,7 +52,7 @@ export function UpdateKnopf({ app, dirty, vorInstallation }: { app: string; dirt
       >
         {verfuegbar ? (
           <>
-            <span aria-hidden>↑</span> Update {version}
+            <Symbol name="nachOben" /> Update {version}
           </>
         ) : (
           `v${__APP_VERSION__}`

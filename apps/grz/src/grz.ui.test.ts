@@ -2,15 +2,17 @@
 import { act, createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createLageplanFlaeche, createProject } from '@core/model';
+import { createLageplanFlaeche, createOutline, createProject, createStorey } from '@core/model';
 import { fmt2 } from '@core/format';
 import { pointInPolygon, rectPoints } from '@core/geometry';
 import { App } from './App';
 import { innenflaeche, weltpunkt } from './components/LageplanEditor';
 import { massNachweis } from './massNutzung';
 import { GrzGfzView, kanteSetzen } from './components/GrzGfzView';
+import { Nutzungswahl, Werkzeugknoepfe } from './components/Werkzeuge';
 import { NachweisDruck } from './components/NachweisDruck';
 import { ablageLeeren, useGrz } from './store';
+import { buildGrzContext } from './export/exportData';
 import { projekt } from './testdaten';
 import { einstiegsAktionen, farbschemaWechseln, stammdatenAendern } from '@core/ui/rauchtest';
 import { MenueHost, tastenAria } from '@core/ui/Menue';
@@ -34,10 +36,13 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = '';
+  useGrz.getState().setAnsicht('plan');
 });
 
-/** Lageplan mit dem Menü-Host der Titelleiste (dort hängt er in der App) */
-const MitMenue = () => createElement(Fragment, null, createElement(GrzGfzView), createElement(MenueHost));
+/** Ansicht mit den Werkzeugen, die in der App in der Werkzeugleiste stehen */
+const Ansicht = () => createElement(Fragment, null, createElement(Werkzeugknoepfe), createElement(Nutzungswahl), createElement(GrzGfzView));
+/** dazu der Menü-Host der Titelleiste */
+const MitMenue = () => createElement(Fragment, null, createElement(Ansicht), createElement(MenueHost));
 /** offener Menüpunkt nach seinem Text (ohne Tastenhinweis) */
 const menuePunkt = (host: ParentNode, text: string) =>
   [...host.querySelectorAll<HTMLButtonElement>('.menue [role^="menuitem"]')].find((b) => b.querySelector('.menue-text')?.textContent === text) as HTMLButtonElement;
@@ -128,7 +133,7 @@ describe('TERRIO', () => {
 
   it('Festsetzungen, Einstufung, Vollgeschoss und Aufenthaltsraum über die Oberfläche', () => {
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     change(host.querySelector('input[type="date"]') as HTMLInputElement, '2020-05-01');
     expect(useGrz.getState().project.massNutzung?.planDatum).toBe('2020-05-01');
     expect(host.textContent).toContain('GRZ II');
@@ -159,7 +164,7 @@ describe('TERRIO', () => {
 
   it('wählt eine Fläche aus der Liste aus und löscht sie', () => {
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const link = [...host.querySelectorAll('button.link')].find((b) => b.textContent === 'Terrasse') as HTMLButtonElement;
     act(() => link.click());
     expect(useGrz.getState().selected).toBe(useGrz.getState().project.lageplan!.flaechen[1].id);
@@ -360,7 +365,7 @@ describe('Zeichnen (G-21, G-23)', () => {
     p.massNutzung = { ...p.massNutzung, planDatum: '2020-05-01' };
     p.lageplan!.flaechen = p.lageplan!.flaechen.filter((f) => f.nutzung !== 'terrasse');
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     // Nutzung ist nur bei Polygon/Rechteck wählbar; die Wahl wechselt das Werkzeug nicht
     expect((host.querySelector('select[aria-label="Nutzung neuer Flächen"]') as HTMLSelectElement).disabled).toBe(true);
     zeichne(host, 'Rechteck', 'zufahrt');
@@ -387,7 +392,7 @@ describe('Zeichnen (G-21, G-23)', () => {
   it('Rechteck per Eingabe 3,00 × 5,00 an der Hauswand: exakt diese Maße, ohne Spalt', () => {
     const p = projekt();
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     zeichne(host, 'Rechteck', 'terrasse');
     const svg = host.querySelector('svg.grz-skizze')!;
     // Eingabezeile steht schon vor dem ersten Punkt (kein Springen des Plans), Felder noch gesperrt
@@ -413,7 +418,7 @@ describe('Zeichnen (G-21, G-23)', () => {
 
   it('Polygon per Länge und Winkel; Kantenlänge in der Auswahl bearbeiten', () => {
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     zeichne(host, 'Polygon', 'weg');
     const svg = host.querySelector('svg.grz-skizze')!;
     klick(svg, { x: 0, y: 11.25 }); // Hausecke
@@ -497,12 +502,15 @@ describe('Plan und Einstieg (G-22, G-24, G-27)', () => {
     const hilfe = host.querySelector('.lp-hint')!.textContent!;
     expect(hilfe.split(' · ').length).toBeLessThanOrEqual(3);
     expect(host.querySelector('.modal')).toBeNull();
-    // alle Kürzel im Dialog (Knopf im Plan oder Taste ?), Esc schließt ihn
+    // alle Kürzel im Dialog (Knopf in der Fußzeile oder Taste ?), Esc schließt ihn
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Alle Tastenkürzel …"]')!.click());
     expect(document.querySelector('.modal')!.textContent).toContain('Strg+C');
     act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     expect(document.querySelector('.modal')).toBeNull();
-    expect(host.querySelector('.lp-massstab')).not.toBeNull();
+    // Maßstabsleiste in der Fußzeile der Karte, nicht im Plan
+    const massstab = host.querySelector<HTMLElement>('.grz-plan > .zeichen-fuss .massstab')!;
+    expect(massstab.getAttribute('aria-label')).toBe(`Maßstab: ${massstab.dataset.laenge} m`);
+    expect(host.querySelector('.grz-plan > .zeichen-fuss button[aria-label="Alle Tastenkürzel …"]')).not.toBeNull();
     expect(host.querySelector('.lp-nordpfeil')).not.toBeNull();
   });
 
@@ -510,7 +518,7 @@ describe('Plan und Einstieg (G-22, G-24, G-27)', () => {
     const p = projekt();
     p.meta.grundstueck.flaeche = undefined;
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     expect(host.querySelector('.lp-legende')!.textContent).toContain('Umriss der erfassten Flächen');
     act(() => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Grenze')!.click());
     const svg = host.querySelector('svg.grz-skizze')!;
@@ -528,7 +536,7 @@ describe('Plan und Einstieg (G-22, G-24, G-27)', () => {
     expect(n.grundstueck.flaeche).toBeCloseTo(23 * 20, 0);
     expect(host.querySelector('.lp-legende')!.textContent).toContain('Grundstücksgrenze');
     // Flurstück einzeln löschen (Leiste „Grenze“ im Werkzeug Grenze)
-    act(() => (host.querySelector('button[aria-label="Flurstück 1 löschen"]') as HTMLButtonElement).click());
+    act(() => (host.querySelector('button[aria-label="Flurstück 1 entfernen"]') as HTMLButtonElement).click());
     expect(useGrz.getState().project.lageplan!.grenze).toBeUndefined();
   });
 
@@ -557,7 +565,7 @@ describe('Plan und Einstieg (G-22, G-24, G-27)', () => {
     p.meta.grundstueck.flaeche = undefined;
     p.lageplan = { flaechen: [] };
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const knopf = [...host.querySelectorAll('.grz-nachweis .hinweisliste button')].find((b) => b.textContent === 'zum Feld') as HTMLButtonElement;
     act(() => knopf.click());
     expect(document.activeElement).toBe(host.querySelector('#grz-grundstueck input'));
@@ -609,7 +617,7 @@ describe('Nachweis-Spalte, Regeln, Rückgängig (G-28, G-29, G-32)', () => {
     const skizze = css.slice(css.indexOf('.grz-skizze {'), css.indexOf('}', css.indexOf('.grz-skizze {')));
     expect(skizze).not.toMatch(/--panel:|--text:|filter:/);
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     // Begründungen auf Wunsch als eigene, ganz breite Zeile
     expect(host.querySelectorAll('tr.grz-begruendung')).toHaveLength(0);
     const schalter = [...host.querySelectorAll('label.toggle')].find((l) => l.textContent?.includes('Begründungen zeigen'))!.querySelector('input') as HTMLInputElement;
@@ -636,7 +644,7 @@ describe('Nachweis-Spalte, Regeln, Rückgängig (G-28, G-29, G-32)', () => {
     const p = projekt();
     p.massNutzung = { ...p.massNutzung, planDatum: '2020-05-01' };
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const pille = [...host.querySelectorAll('.grz-flaechen-tabelle button.marke')].find((b) => b.textContent === 'prüfen') as HTMLButtonElement;
     expect(pille.title).toContain('Terrasse nach BauNVO 1990: nicht ausdrücklich geregelt');
     expect(pille.className).toBe('marke warnung');
@@ -674,7 +682,7 @@ describe('Gesamt-Review: Tastatur, Ausschnitt, Zeichnen, Unterlage, Speichern', 
 
   it('Leertaste und Enter auf einem Knopf bedienen den Knopf, nicht den Plan (Gegenprobe: im Plan verschiebt die Leertaste)', () => {
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const b = knopf(host, 'Rechteck');
     b.focus();
     expect(taste(' ', b).defaultPrevented).toBe(false);
@@ -687,7 +695,7 @@ describe('Gesamt-Review: Tastatur, Ausschnitt, Zeichnen, Unterlage, Speichern', 
 
   it('Vollgeschoss umstellen lässt den Ausschnitt stehen; ein anderes Projekt passt neu ein', () => {
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const svg = host.querySelector('svg.grz-skizze')!;
     const vorher = svg.getAttribute('viewBox');
     act(() => knopf(host, 'Einpassen')?.click());
@@ -706,7 +714,7 @@ describe('Gesamt-Review: Tastatur, Ausschnitt, Zeichnen, Unterlage, Speichern', 
 
   it('Polygon per Doppelklick: genau die geklickten Punkte, kein doppelter Eckpunkt', () => {
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     act(() => knopf(host, 'Polygon').click());
     const svg = host.querySelector('svg.grz-skizze')!;
     klick(svg, { x: 20, y: 0 });
@@ -722,7 +730,7 @@ describe('Gesamt-Review: Tastatur, Ausschnitt, Zeichnen, Unterlage, Speichern', 
     const p = projekt();
     p.lageplan!.unterlage = unterlage;
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const regler = host.querySelector('input[aria-label="Deckkraft der Unterlage"]') as HTMLInputElement;
     for (const v of ['0.55', '0.6', '0.65', '0.7']) {
       act(() => {
@@ -760,7 +768,7 @@ describe('Gesamt-Review: Tastatur, Ausschnitt, Zeichnen, Unterlage, Speichern', 
 
   it('Entf löscht die Auswahl, Rückgängig stellt sie wieder her; Strg+A, Strg+C, Strg+V, Umschalt+Klick', () => {
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const ids = useGrz.getState().project.lageplan!.flaechen.map((f) => f.id);
     const links = [...host.querySelectorAll('.grz-tabelle button.link')] as HTMLButtonElement[];
     act(() => links[0].click());
@@ -832,7 +840,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
       { id: 'gr2', name: 'Flurstück 2', points: rectPoints({ x: 18, y: -4 }, { x: 25, y: 16 }) },
     ];
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const svg = host.querySelector('svg.grz-skizze')!;
     // Klick auf die linke Kante von Flurstück 1
     zeiger(svg, 'pointerdown', { x: -5, y: 6 });
@@ -858,7 +866,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     const flaechen = p.lageplan!.flaechen;
     p.lageplan!.flaechen = [];
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     expect(host.querySelector('.lp-legende')).toBeNull();
     act(() => knopf(host.querySelector<HTMLElement>('.grz-plan .leerzustand')!, 'Polygon zeichnen').click());
     expect(useGrz.getState().werkzeug).toBe('polygon');
@@ -880,7 +888,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
 
   it('F und Pos1 passen den Plan ein; Pos1 in einer Liste lässt den Ausschnitt stehen', () => {
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const svg = host.querySelector('svg.grz-skizze')!;
     const vb = () => svg.getAttribute('viewBox');
     const passend = vb();
@@ -902,7 +910,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     const p = projekt();
     p.massNutzung = { ...p.massNutzung, planDatum: '2020-01-01', vollgeschosseMin: 3, vollgeschosseMax: 2, grz: 0.4, grzIIMax: 0.3 };
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const meldungen = [...host.querySelectorAll('.grz-fest .feld-meldung')].map((m) => m.textContent);
     expect(meldungen).toEqual(['Kleiner als die GRZ – die GRZ II umfasst die Hauptanlage mit.', 'Mindestens ist größer als höchstens.']);
     const zwingend = [...host.querySelectorAll('label.toggle')].find((l) => l.textContent?.includes('zwingend'))!.querySelector('input') as HTMLInputElement;
@@ -928,7 +936,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     // GRZ 0,220 eingehalten, mit ungeklärten Flächen 0,294 über 0,25 → prüfen; 2 Vollgeschosse bei mindestens 3 → unterschritten
     p.massNutzung = { ...p.massNutzung, grz: 0.25, vollgeschosseMin: 3 };
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const kachel = (t: string) => [...host.querySelectorAll('.grz-kennzahlen > .metric')].find((m) => m.querySelector('.metric-kopf > span:first-child')!.textContent === t)!;
     expect(kachel('GRZ').className).toBe('metric pruefung warnung');
     expect(kachel('GRZ').querySelector('.marke')!.className).toBe('marke warnung');
@@ -943,7 +951,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     const p = projekt();
     p.massNutzung = { ...p.massNutzung, planDatum: '2020-05-01', grAbsolut: 100, gfAbsolut: 400, bmz: 3 };
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const titel = [...host.querySelectorAll('.grz-kennzahlen > .metric .metric-kopf > span:first-child')].map((e) => e.textContent);
     expect(titel.length).toBeLessThanOrEqual(5);
     expect(titel.some((t) => t?.includes('absolut'))).toBe(false);
@@ -966,7 +974,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     p.meta.grundstueck.flaeche = undefined;
     p.lageplan!.flaechen = [];
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const karte = host.querySelector('.grz-kennzahlen > .metric')!;
     // Aufbau der core-Kachel: Kopf (Bezeichnung + Marke), Wert als strong, Nebentext als small
     expect(karte.classList.contains('pruefung')).toBe(true);
@@ -994,7 +1002,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     const p = projekt();
     p.massNutzung = { ...p.massNutzung, planDatum: '2020-01-01' };
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const hatFeld = () => [...host.querySelectorAll('.field-label')].some((l) => l.textContent === 'Wandzuschlag [m]');
     expect(hatFeld()).toBe(false);
     const schalter = [...host.querySelectorAll('label.toggle')].find((l) => l.textContent?.replace(/\u00a0/g, ' ').includes('§ 20 Abs. 3 S. 2'))!.querySelector('input') as HTMLInputElement;
@@ -1004,7 +1012,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
 
   it('Öffnen eines Projekts an anderen Koordinaten passt den Ausschnitt auf das neue Gebäude ein', () => {
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const verschoben = projekt();
     const um = (pts: { x: number; y: number }[]) => pts.map((q) => ({ x: q.x + 1000, y: q.y + 500 }));
     for (const st of verschoben.storeys) for (const sh of st.shapes) sh.points = um(sh.points);
@@ -1023,7 +1031,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     const p = projekt();
     p.lageplan!.grenze = [{ id: 'gr1', name: 'Flurstück 1', points: rectPoints({ x: -5, y: -4 }, { x: 18, y: 16 }) }];
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const svg = host.querySelector('svg.grz-skizze')!;
     act(() => svg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, ...bildpunkt(svg, { x: -5, y: 10 }) })));
     act(() => svg.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1, ...bildpunkt(svg, { x: -5, y: 10 }) })));
@@ -1039,7 +1047,7 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     const p = projekt();
     p.massNutzung = { ...p.massNutzung, planDatum: '1990-06-01' };
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const kopf = () => host.querySelector('.grz-nachweis .muted')!.textContent!;
     expect(kopf()).toContain('BauNVO 1990');
     change(host.querySelector('input[aria-label="Öffentliche Auslegung des Planentwurfs"]') as HTMLInputElement, '1989-10-01');
@@ -1080,7 +1088,7 @@ describe('Folgerunde: Undo, Einstieg, Gesten, Unterlage', () => {
 
   it('Abgebrochene Geste (pointercancel) übernimmt nichts (Gegenprobe: pointerup übernimmt)', () => {
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const svg = host.querySelector('svg.grz-skizze')!;
     const vorher = useGrz.getState().project.lageplan!.flaechen[0].points;
     const ev = (typ: string, q: { x: number; y: number }) => act(() => svg.dispatchEvent(new PointerEvent(typ, { bubbles: true, button: 0, pointerId: 1, ...bildpunkt(svg, q) })));
@@ -1198,8 +1206,8 @@ describe('Designsystem: Kontextmenü, Symbole, Druckvorschau, Feldfehler', () =>
     const undo = host.querySelector('.toolbar button[aria-label="Rückgängig"]')!;
     expect(undo.querySelector('svg.symbol')).not.toBeNull();
     expect(undo.textContent).toBe('');
-    // Werkzeuge im Lageplan: Symbol vor dem Namen
-    const werkzeuge = [...host.querySelectorAll('.lp-gruppe[aria-label="Werkzeug"] button')];
+    // Werkzeuge des Lageplans in der Werkzeugleiste: Symbol vor dem Namen
+    const werkzeuge = [...host.querySelectorAll('.toolbar.werkzeugleiste [role="group"][aria-label="Werkzeuge"] button')];
     expect(werkzeuge.map((b) => b.textContent?.trim())).toEqual(['Auswahl', 'Polygon', 'Rechteck', 'Grenze']);
     expect(werkzeuge.every((b) => b.querySelector('svg.symbol[aria-hidden="true"]'))).toBe(true);
     // Werkzeugleiste nach der Leisten-Regel: Datei, Speichern, Rückgängig/Wiederholen, Hauptknopf, Mehr
@@ -1252,7 +1260,7 @@ describe('Designsystem: Kontextmenü, Symbole, Druckvorschau, Feldfehler', () =>
     const p = projekt();
     p.massNutzung = { ...p.massNutzung, vollgeschosseZwingend: undefined, vollgeschosseMin: 3, vollgeschosseMax: 2, grz: 0.4, grzIIMax: 0.3, planDatum: '2020-05-01' };
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const vg = host.querySelector('#grz-vg-fehler')!;
     expect(vg.getAttribute('role')).toBe('alert');
     const vgFelder = [...host.querySelectorAll('input[aria-describedby~="grz-vg-fehler"]')];
@@ -1273,7 +1281,7 @@ describe('Designsystem: Kontextmenü, Symbole, Druckvorschau, Feldfehler', () =>
     try {
       useGrz.getState().load(projekt());
       act(() => useTheme.setState({ theme: 'hell', canvasDunkel: true }));
-      const host = render(GrzGfzView);
+      const host = render(Ansicht);
       const f = useGrz.getState().project.lageplan!.flaechen.find((x) => !x.nachbar && !x.variante)!;
       const pfad = () => [...host.querySelectorAll('svg.grz-skizze path')].find((e) => e.querySelector('title')?.textContent?.startsWith(f.name))!;
       const farbe = versiegelungInfo(f.versiegelung).color;
@@ -1301,7 +1309,7 @@ describe('Designsystem: Kontextmenü, Symbole, Druckvorschau, Feldfehler', () =>
     const p = projekt();
     p.massNutzung = { ...p.massNutzung, grz: 0.4, grzIIMax: 0.3, baunvo: '1968' };
     useGrz.getState().load(p);
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     expect(host.querySelector('#grz-grz2-fehler')).toBeNull();
     expect(host.querySelectorAll('input[aria-invalid="true"]')).toHaveLength(0);
     act(() => useGrz.getState().update((q) => ({ ...q, massNutzung: { ...q.massNutzung, baunvo: '1990' } })));
@@ -1350,7 +1358,7 @@ describe('Kopf- und Werkzeugleisten (Leisten-Regel)', () => {
       for (const id of ['datei', 'speichern', 'verlauf', 'drucken']) expect((leiste.querySelector(`[data-eintrag="${id}"]`) as HTMLElement).hidden).toBe(false);
       // „Exportieren“ (Direktexport) steht jetzt in „Mehr“
       act(() => (leiste.querySelector('button[aria-label="Mehr"]') as HTMLButtonElement).click());
-      expect(menueTexte(document.body)).toEqual(['Exportieren']);
+      expect(menueTexte(document.body)).toEqual(['Nutzung neuer Flächen', 'Exportieren']);
       act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
       // das Menü „Datei“ führt seine Befehle aus (Neu ohne Änderungen: sofort ein leeres Projekt)
       act(() => (leiste.querySelector('[data-eintrag="datei"] button') as HTMLButtonElement).click());
@@ -1414,7 +1422,7 @@ describe('Kopf- und Werkzeugleisten (Leisten-Regel)', () => {
 describe('Kartenlayout (Richtung C)', () => {
   it('Karten auf der Fläche mit Kartenkopf: Projekt und Grundstück, Lageplan über Flächen, Nachweis; Seitenkarten mit ziehbarer Breite', () => {
     useGrz.getState().load(projekt());
-    const host = render(GrzGfzView);
+    const host = render(Ansicht);
     const flaeche = host.querySelector('.flaeche.grz-view')!;
     expect(flaeche).not.toBeNull();
     const karten = [...flaeche.querySelectorAll('section.karte')];
@@ -1459,5 +1467,72 @@ describe('Kartenlayout (Richtung C)', () => {
     const fest = [...host.querySelectorAll<HTMLSelectElement>('.grz-fest select')];
     expect(fest.map((x) => x.title)).toEqual(expect.arrayContaining(['automatisch (BauNVO 1962)', 'automatisch (BauO NW 1962/1970)']));
     expect(host.querySelectorAll('table:not(.summary-table):not(.report-table)')).toHaveLength(0);
+  });
+});
+
+describe('Werkzeuge, Auswahl und offene Einstufung', () => {
+  it('Werkzeug in der Leiste führt aus der 3D-Ansicht zurück in den Plan; auf der Einstiegskarte gesperrt mit Grund', () => {
+    useGrz.getState().load(projekt());
+    act(() => useGrz.getState().setAnsicht('3d'));
+    render(Werkzeugknoepfe);
+    const w = (name: string) => document.querySelector<HTMLButtonElement>(`[aria-label="Werkzeuge"] button[aria-label="${name}"]`)!;
+    // in 3D ist kein Werkzeug aktiv
+    expect(document.querySelector('[aria-label="Werkzeuge"] [aria-pressed="true"]')).toBeNull();
+    act(() => w('Rechteck').click());
+    expect(useGrz.getState()).toMatchObject({ ansicht: 'plan', werkzeug: 'rechteck' });
+    expect(w('Rechteck').getAttribute('aria-pressed')).toBe('true');
+    act(() => root?.unmount());
+    document.body.innerHTML = '';
+    act(() => useGrz.getState().load(createProject()));
+    render(App);
+    expect(w('Polygon').disabled).toBe(true);
+    expect(w('Polygon').title).toBe('Erst Projekt öffnen oder neu beginnen');
+  });
+
+  it('Auswahl im Plan rollt die Eigenschaften in den Blick, Auswahl in der Tabelle nicht', () => {
+    useGrz.getState().load(projekt());
+    const host = render(Ansicht);
+    const alt = Element.prototype.scrollIntoView;
+    let gerollt = 0;
+    Element.prototype.scrollIntoView = () => void gerollt++;
+    try {
+      const zeilen = host.querySelectorAll<HTMLButtonElement>('.grz-flaechen-tabelle button.link');
+      act(() => zeilen[0].click());
+      act(() => void zeilen[1].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })));
+      expect(useGrz.getState().selectedIds).toHaveLength(2);
+      expect(gerollt).toBe(0);
+      act(() => useGrz.getState().select(useGrz.getState().project.lageplan!.flaechen[0].id));
+      expect(gerollt).toBe(1);
+    } finally {
+      Element.prototype.scrollIntoView = alt;
+    }
+  });
+
+  it('offene Einstufung heißt überall „prüfen“: Auswahl, Kachel, Ausdruck und Export', () => {
+    const p = createProject('Anbau');
+    const st = (name: string, e: number, h: number, x0: number, x1: number) => ({
+      ...createStorey(name, h),
+      elevation: e,
+      shapes: [createOutline(rectPoints({ x: x0, y: 0 }, { x: x1, y: 10 }))],
+    });
+    p.storeys = [st('Anbau', -1.8, 1.8, 10, 16), st('EG', 0, 3, 0, 10)];
+    p.meta.grundstueck.flaeche = 500;
+    p.massNutzung = { planDatum: '2020-05-01', gfz: 0.2, gelaende: -0.2 };
+    useGrz.getState().load(p);
+    const host = render(Ansicht);
+    const wahl = host.querySelector<HTMLSelectElement>('select[aria-label="Vollgeschoss Anbau"]')!;
+    expect(wahl.options[0].textContent).toBe('prüfen (auto)');
+    expect(wahl.title).toContain('Anbau: Vollgeschoss prüfen');
+    expect(host.querySelector('.grz-kennzahlen')!.textContent).toContain('prüfen: Anbau');
+    // Gegenprobe: das EG ist eindeutig
+    expect(host.querySelector<HTMLSelectElement>('select[aria-label="Vollgeschoss EG"]')!.options[0].textContent).toBe('ja (auto)');
+    const zeilen = buildGrzContext(p).collections.geschoss;
+    expect(zeilen.map((z) => [z.name, z.ergebnis])).toEqual([
+      ['Anbau', 'Vollgeschoss prüfen'],
+      ['EG', 'Vollgeschoss'],
+    ]);
+    act(() => root?.unmount());
+    render(() => createElement(NachweisDruck, { onClose: () => undefined }));
+    expect([...document.querySelectorAll('.report-table td.strong')].map((t) => t.textContent)).toContain('Vollgeschoss prüfen');
   });
 });

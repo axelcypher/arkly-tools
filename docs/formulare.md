@@ -28,7 +28,8 @@ Unveränderte bleibt Byte für Byte erhalten. Was sich nicht verlustfrei zurück
 - **Werkzeugleiste** (gemeinsamer Baustein `Werkzeugleiste`, design.md „Kopf- und Werkzeugleisten“): sichtbar bleibt,
   was man ständig braucht – links „Datei ▾“ (Reihenfolge wie in allen Apps: Öffnen … – <kbd>Strg</kbd>+<kbd>O</kbd>, führt
   zur Projektübersicht –, Speichern unter …, Daten aktualisieren …, Neues Dokument aus Vorlage …, Exportieren › PDF … –
-  derselbe Export wie der Hauptknopf –, Drucken …), „Speichern“ (mit Punkt bei ungespeicherten Änderungen) mit ↶ ↷, der Umschalter **Formular | Felder**, Zoom und „Ansicht ▾“ (Gliederung, Verlauf
+  derselbe Export wie der Hauptknopf –, Drucken …), „Speichern“ (mit Punkt bei ungespeicherten Änderungen; ohne
+  Änderung meldet es „ist schon gespeichert“, statt gesperrt zu sein) mit ↶ ↷, der Umschalter **Formular | Felder**, Zoom und „Ansicht ▾“ (Gliederung, Verlauf
   der Eingaben als Schalter); rechts der Status (zuerst „n Felder geändert“, dann Kennung, Stand und
   „lokal gesichert“; gekürzt, der volle Text im Tooltip), „Suchen …“ (<kbd>Strg</kbd>+<kbd>K</kbd>) und der Hauptknopf **„Als PDF
   exportieren …“** (<kbd>Strg</kbd>+<kbd>E</kbd>), zuletzt „Mehr“ (⋯) mit „Formular einrichten“, „Manuelle
@@ -260,13 +261,19 @@ Unveränderte bleibt Byte für Byte erhalten. Was sich nicht verlustfrei zurück
   Info-Symbol an einem offenen Feld („Gebäudeart festlegen“ im Gesetzes-Fenster). Die Wahl wirkt sofort. Mit Projekt
   steht sie im aktiven Antrag der Projektdatei (gilt für alle Formulare; „Alle Antragsmerkmale“ führt zum
   Antragsumfang), ohne Projekt (Web-Version) gilt sie für die Datei und liegt im lokalen Speicher
-  (`formulare:merkmale-datei`, `merkmalWerte.ts`). Bedingungen aus früheren Versionen (eine Liste, alle
+  (`formulare:merkmale-datei`, `dateiMerkmale.ts`) – unter Name und Fingerabdruck des Inhalts wie Entwurf und Verlauf,
+  also nicht für eine gleichnamige andere Datei; Merkmale aus früheren Versionen (nur unter dem Namen) übernimmt die App
+  nach Rückfrage. Bedingungen aus früheren Versionen (eine Liste, alle
   Teile müssen zutreffen) werden als Und-Gruppe übernommen.
 - **Tastatur:** <kbd>Tab</kbd> und <kbd>Enter</kbd> (in einzeiligen Feldern) gehen in Lesereihenfolge zum nächsten
   Feld – auf dem Papier von oben nach unten, nebeneinanderliegende Rahmen von links nach rechts.
 - **Speichern** (<kbd>Strg</kbd>+<kbd>S</kbd>) schreibt die geänderten Felder in die FORMA-Datei. Vorher wird sie
   frisch eingelesen: Hat sie seit dem Öffnen jemand geändert (z. B. in FORMA gespeichert), wird nicht gespeichert.
   „Neu laden“ liest die neue Fassung und trägt die eigenen Eingaben wieder ein; danach kann gespeichert werden.
+- **Speichern unter …** (Menü „Datei“, <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>S</kbd>, Desktop): das Formular
+  (`.frmsjf`) mit den Eingaben als neue Datei. Die bisherige bleibt auf ihrem gespeicherten Stand; eine vorhandene Datei
+  wird nie überschrieben. Liegt die neue bei den Formularen des Projekts, ist sie danach geöffnet, sonst bleibt es das
+  bisherige Formular samt Eingaben.
 - **Öffnen einer falschen Datei** (z. B. keine `.frmsjf`): Die App prüft die Datei, bevor sie das geöffnete Formular
   schließt. Ist sie kein FORMA-Formular, meldet sie „Das ist kein FORMA-Formular (.frmsjf). Bitte eine Formulardatei
   aus dem FORMA-Projektordner wählen.“ – das geöffnete Formular bleibt offen, die technische Einzelheit steht im
@@ -279,8 +286,8 @@ Unveränderte bleibt Byte für Byte erhalten. Was sich nicht verlustfrei zurück
 - **PDF** (<kbd>Strg</kbd>+<kbd>E</kbd>, auch im Kontextmenü eines Formulars): „Als PDF exportieren …“ fragt, ob in
   den **voreingestellten Ordner** (die aktive Antragsfassung, z. B. `TÖB\BAUA 2`) oder in einen **anderen Ordner
   im Projekt** exportiert wird; der Dateiname kommt aus der Namensvorlage und lässt sich ändern. Gibt es die Datei
-  schon, wird erst nach Bestätigung ersetzt (die bisherige wird gesichert). „Speichern unter …“ öffnet den
-  Speicherdialog von Windows. Die PDF enthält auch noch nicht gespeicherte Eingaben; „Speichern“
+  schon, wird erst nach Bestätigung ersetzt (die bisherige wird gesichert). „An anderem Ort …“
+  öffnet den Speicherdialog von Windows. Die PDF enthält auch noch nicht gespeicherte Eingaben; „Speichern“
   (<kbd>Strg</kbd>+<kbd>S</kbd>) bleibt das Speichern in die FORMA-Datei. Mehr unter „Antrag, Export und
   Vollständigkeit“.
 
@@ -1054,7 +1061,8 @@ Programm öffnen“). Bearbeitet wird so, dass alles, was nicht geändert wurde,
   Bilder). **Text bearbeiten** macht den vorhandenen Text direkt änderbar – für Korrekturen, Namen, Daten; neue
   Absätze oder Formatierungen gibt es nicht. Gespeichert werden nur die geänderten Textstücke.
 - **Bilder** werden angezeigt.
-- Ist eine Datei in **Excel oder Word geöffnet** (Besitzerdatei `~$…`), wird sie nur angezeigt. Hat jemand sie
+- Ist eine Datei in **Excel oder Word geöffnet** (Besitzerdatei `~$…`), wird sie nur angezeigt. „Speichern“ steht
+  für Dokumente wie für Formulare in der Werkzeugleiste. Hat jemand sie
   **seit dem Öffnen geändert**, wird nicht gespeichert – „Neu laden“ liest die neue Fassung, die eigenen
   Bearbeitungen in Excel und Word bleiben als Entwurf erhalten (bis zum Schließen der App; die Datei ist in der
   Seitenleiste mit einem Punkt markiert).
@@ -1373,7 +1381,8 @@ Dialog („Einstellungen von PERMIO …“ im Menü „Mehr“) ist entfallen; s
 
 | Bisher (eigener Dialog)                         | Jetzt                                                                                    |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Ordner › Formularprojekte, angezeigte Pfade     | Seite PERMIO                                                                             |
+| Ordner › Formularprojekte                       | „Pfade und Benennung“ › Projekt › Formularprojekte (Anzeige und Verweis auf der Seite PERMIO) |
+| Ordner › angezeigte Pfade                       | Seite PERMIO (Anzeigefilter mit Platzhaltern, kein Ablageort)                            |
 | Ordner › Projektordner (Stammordner)            | „Pfade und Benennung“ › Projekt › Stammordner der Projekte (Verweis auf der Seite PERMIO) |
 | Büro & Stammdaten                               | Seite PERMIO › Vorgaben je Rolle                                                          |
 | Adressbuch                                      | eigener Dialog „Adressbuch …“ (Datenpflege, keine Einstellung)                            |
@@ -1384,7 +1393,8 @@ Dialog („Einstellungen von PERMIO …“ im Menü „Mehr“) ist entfallen; s
 
 Alles auf der Seite gilt erst mit „Übernehmen“ (Entwurf in `einstellungsEntwurf.ts`, in einem Schritt geschrieben – ganz oder gar nicht). Ausnahmen, die sofort
 wirken: „Aus den Projektdaten einlesen“ (liest Daten, keine Einstellung) und „Einstellungen importieren“ (gesperrt,
-solange die Seite ungespeicherte Änderungen hat). Im Notbetrieb ist die ganze Seite gesperrt. Antragsordner, Namensvorlage exportierter PDFs, fester Zielordner,
+solange die Seite ungespeicherte Änderungen hat). Im Notbetrieb ist die ganze Seite gesperrt. Fällt der Ordner des
+geöffneten Projekts aus der Liste „Formularprojekte“, wird das Projekt geschlossen. Antragsordner, Namensvorlage exportierter PDFs, fester Zielordner,
 Vorlagenordner der leeren Formulare und der Ort neuer Projektdateien stehen auf der Seite „Pfade und Benennung“ – im
 gemeinsamen Speicher statt wie bisher je Rechner; alte Werte werden übernommen (bei abweichenden Werten auf mehreren
 Rechnern fragt die Seite). Berechnungen als externe Antragsdokumente sucht PERMIO in den Berechnungsordnern von

@@ -1,5 +1,6 @@
 import { strToU8 } from 'fflate';
 import { useMemo, useState } from 'react';
+import { anzahl } from '@core/format';
 import { saveBinaryFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
 import { Field, TextField } from '@core/ui/fields';
@@ -132,7 +133,7 @@ export function VorlagenView() {
     if (
       !(await bestaetigen(
         `Preset „${preset.name}“ löschen?`,
-        `${n ? `Seine ${n} ${n === 1 ? 'Zuordnung entfällt' : 'Zuordnungen entfallen'}. ` : ''}Projekte, die es gewählt haben, finden es danach nicht mehr; bereits angelegte Dateien bleiben unverändert.`,
+        `${n ? `Seine ${anzahl(n, 'Zuordnung entfällt', 'Zuordnungen entfallen')}. ` : ''}Projekte, die es gewählt haben, finden es danach nicht mehr; bereits angelegte Dateien bleiben unverändert.`,
         'Löschen',
         true,
       ))
@@ -207,12 +208,7 @@ export function VorlagenView() {
           </p>
           <ul className="list po-presets" aria-label="Presets">
             {presets.map((p, i) => (
-              <ListenEintrag
-                key={`${i}:${p.name}`}
-                aktiv={i === index}
-                onWahl={() => waehle(i)}
-                zusatz={`${p.standard ? 'Standard · ' : ''}${p.eintraege.length} ${p.eintraege.length === 1 ? 'Zuordnung' : 'Zuordnungen'}`}
-              >
+              <ListenEintrag key={`${i}:${p.name}`} aktiv={i === index} onWahl={() => waehle(i)} zusatz={`${p.standard ? 'Standard · ' : ''}${anzahl(p.eintraege.length, 'Zuordnung', 'Zuordnungen')}`}>
                 {p.name}
               </ListenEintrag>
             ))}
@@ -221,10 +217,10 @@ export function VorlagenView() {
             <button className="small" disabled={gesperrt} title={grund} onClick={neuesPreset}>
               <Symbol name="plus" /> Preset
             </button>
-            <button className="small" disabled={!preset || gesperrt} title={grund} onClick={duplizieren}>
+            <button className="small" disabled={!preset || gesperrt} title={grund ?? (preset ? undefined : 'Erst ein Preset wählen')} onClick={duplizieren}>
               Duplizieren
             </button>
-            <button className="small danger" disabled={!preset || gesperrt} title={grund} onClick={() => void presetLoeschen()}>
+            <button className="small danger" disabled={!preset || gesperrt} title={grund ?? (preset ? undefined : 'Erst ein Preset wählen')} onClick={() => void presetLoeschen()}>
               Löschen …
             </button>
           </div>
@@ -427,12 +423,7 @@ export function VorlagenView() {
                             <td style={{ paddingLeft: 6 + tiefe * 16 }} title={q.pfad}>
                               <span className={`po-art ${q.ordner ? 'ordner' : 'datei'}`} aria-hidden />
                               {f ? q.pfad : q.pfad.split('/').pop()}
-                              {q.ordner && (
-                                <span className="muted small-text">
-                                  {' '}
-                                  ({q.anzahl} {q.anzahl === 1 ? 'Datei' : 'Dateien'})
-                                </span>
-                              )}
+                              {q.ordner && <span className="muted small-text"> ({anzahl(q.anzahl, 'Datei', 'Dateien')})</span>}
                             </td>
                             <td className="num po-status">
                               {drin ? (

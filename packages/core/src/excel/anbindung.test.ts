@@ -15,7 +15,7 @@ function anbindung(eingestellt: { name: string; daten: Uint8Array } | null) {
   const excel = excelAnbindung({
     app: 'grz',
     schema,
-    speicher: { aktuelle: () => eingestellt } as unknown as VorlagenSpeicher,
+    speicher: { aktuelle: () => eingestellt, aktuelleLesen: async () => eingestellt } as unknown as VorlagenSpeicher,
     inhalt: () => 'GRZ-Nachweis',
     zusatz: () => 'GRZ',
     standardText: 'Standard',

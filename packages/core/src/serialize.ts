@@ -36,7 +36,7 @@ import type {
   Versiegelung,
   WoflKategorie,
 } from './model';
-import { anschriftAusText, createProject, GEBIETSARTEN, KOSTEN_BEZUEGE, KOSTEN_STUFEN, newId } from './model';
+import { anschriftAusText, createProject, ERSATZ_GESCHOSS, GEBIETSARTEN, KOSTEN_BEZUEGE, KOSTEN_STUFEN, newId } from './model';
 import { NUTZUNGSGRUPPEN, WOFL_KATEGORIEN } from './norms';
 import type { Gaube, GaubenTyp } from './gaube';
 import type { Dach, DachTyp } from './roof';
@@ -125,8 +125,9 @@ export function parseProjectData(raw: unknown): Project {
     // Lageplan-Geschosse aus 0.7.0 gehören nicht zum Gebäude – ihre Flächen wandern in project.lageplan
     storeys: storeysRaw.filter(isObj).filter((s) => s.lageplan !== true).map(normalizeStorey),
   };
-  // ohne Geschoss in der Datei: dieselbe Kennung bei jedem Lesen – sonst gälte die Datei beim Speichern als fremdes Projekt
-  if (project.storeys.length === 0) project.storeys = base.storeys.map((s) => ({ ...s, id: ersatzKennung(project) }));
+  // ohne Geschoss in der Datei: dieselbe Kennung bei jedem Lesen – sonst gälte die Datei beim Speichern als fremdes
+  // Projekt; ob es dasselbe ist, entscheidet `gleichesProjekt` hier nach Name und Projektcode
+  if (project.storeys.length === 0) project.storeys = base.storeys.map((s) => ({ ...s, id: ERSATZ_GESCHOSS }));
   // Lageplan: eigener Projektteil, früher (0.7.0) Flächen in einem Lageplan-Geschoss
   const lpRoh = [
     ...(isObj(raw.lageplan) && Array.isArray(raw.lageplan.flaechen) ? raw.lageplan.flaechen : []),
@@ -383,13 +384,6 @@ function normalizeKosten(k: Record<string, unknown>): Kosten {
     });
   }
   return out;
-}
-
-/** Kennung des Ersatzgeschosses: aus den Stammdaten, damit sie je Projekt verschieden, je Datei aber gleich ist */
-function ersatzKennung(p: Project): string {
-  let h = 5381;
-  for (const c of `${p.name}|${p.meta.projektcode}|${p.meta.angelegt ?? ''}`) h = ((h * 33) ^ c.codePointAt(0)!) >>> 0;
-  return `st_leer_${h.toString(36)}`;
 }
 
 /** unbekannte Arten und Felder (neuere Fassungen, andere Apps) bleiben – sonst verlöre das Speichern die Datei */

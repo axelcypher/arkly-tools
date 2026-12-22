@@ -29,9 +29,8 @@ Werkzeuge in **einem Programm und einem Fenster**. Sie kann nichts weiter, als z
   Öffnen des Formulars wieder – nur ungespeicherte Bearbeitungen von PDF-, Excel- und Word-Dokumenten in der
   Dateiansicht gehen verloren. Bei ungespeicherten Änderungen fragt der Rahmen vor dem Herauslösen und das Fenster vor
   dem Andocken, was mit ihnen geschieht; bei ATLAS und FABRIO, die sie verlieren würden, mit *Speichern*. ATLAS meldet
-  als ungespeichert, was beim Beenden verloren ginge: offene Eingaben im Assistenten (geänderte Angaben beim
-  Ergänzen, unter „Anlegen“ bzw. „Ergänzen“ abgewählte Einträge – nicht den Entwurf eines neuen Projekts, der
-  gespeichert bleibt), den nicht übernommenen Text der Ordnerliste und Änderungen an der Struktur, die wegen eines
+  als ungespeichert, was beim Beenden verloren ginge: geänderte Angaben im Abgleich, im Assistenten bzw. Abgleich
+  abgewählte Einträge (nicht den Entwurf eines neuen Projekts, der gespeichert bleibt), noch nicht abgelegte Mails und von Hand geänderte Mailnamen, den nicht übernommenen Text der Ordnerliste und Änderungen an der Struktur, die wegen eines
   Konflikts mit einem anderen Rechner oder eines gescheiterten Schreibens nicht gespeichert sind. *Speichern* schreibt
   die Struktur erneut und übernimmt den Text der Ordnerliste (gesichert, mit „Rückgängig“), wenn er gültig ist und vom
   aktuellen Stand ausgeht; den Projektordner anlegen, die Projektdatei schreiben oder einen Konflikt entscheiden tut es
@@ -193,7 +192,7 @@ am Tab bzw. in der Titelleiste ● erscheint.
 6. **Herauslösen mit Änderungen:** FABRIO als Tab im LV ändern, „In eigenem Fenster öffnen“ (Kontextmenü des Tabs).
    Erwartet: Frage mit *Speichern* und „Beim Herauslösen startet die App neu. Das LV hat ungespeicherte Änderungen.“; bei RECTIO nur „RECTIO herauslösen?“ mit
    „… Ungespeicherte Änderungen bleiben als Zwischenstand erhalten.“ LEXIO verhält
-   sich seit dem eigenen Zwischenstand wie RECTIO. Bei ATLAS mit geänderten Stammdaten im Assistenten (Ergänzen): Frage mit *Speichern*;
+   sich seit dem eigenen Zwischenstand wie RECTIO. Bei ATLAS mit geänderten Stammdaten im Abgleich: Frage mit *Speichern*;
    *Speichern* legt nichts an, ATLAS bleibt als Tab und meldet „Nicht alles gespeichert“. Mit geändertem Text der
    Ordnerliste (Struktur, Textansicht) übernimmt *Speichern* ihn, danach wird herausgelöst.
 7. **Update mit Änderungen:** Liegt ein Update vor, in einem Tab und einem herausgelösten Fenster ändern, Update-Knopf

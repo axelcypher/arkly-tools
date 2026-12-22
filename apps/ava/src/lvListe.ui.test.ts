@@ -124,7 +124,7 @@ describe('Abschnitte anlegen und Positionen darin', () => {
     // die Maske des Musters hat nur eine Ebene: kein Unterabschnitt möglich
     await act(async () => knopf('Hinzufügen').click());
     await warte(() => punkt('Unterabschnitt'));
-    expect(punkt('Unterabschnitt')!.textContent).toContain('OZ-Maske ohne weitere Ebene');
+    expect(punkt('Unterabschnitt')!.textContent).toContain('Erst Ebene in den LV-Eigenschaften einschalten');
     await act(async () => punkt('Unterabschnitt')!.click());
     expect((lv().elemente[0] as Abschnitt).kinder).toHaveLength(0);
     act(() => useAva.getState().lvAendern((l) => ({ ...l, ozMaske: structuredClone(STANDARD_OZ_MASKE) })));
@@ -182,7 +182,7 @@ describe('Kontextmenü der LV-Liste', () => {
     expect(texte).toEqual(expect.arrayContaining(['Position hinzufügen', 'Hinzufügen', 'Ausschneiden', 'Kopieren', 'Einfügen', 'Duplizieren', 'Nach oben', 'Einrücken', 'LV', 'Entfernen']));
     expect(texte[texte.length - 1]).toBe('Entfernen');
     expect(punkt('Einfügen')!.getAttribute('aria-disabled')).toBe('true');
-    expect(punkt('Einfügen')!.textContent).toContain('Ablage leer');
+    expect(punkt('Einfügen')!.textContent).toContain('Erst etwas kopieren');
     await act(async () => punkt('LV')!.click());
     await warte(() => punkt('Neu nummerieren …'));
     expect(punkt('Neu nummerieren …')).toBeTruthy();

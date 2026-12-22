@@ -270,7 +270,8 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
   ausgenommen), breite Bereiche ohne Raum, doppelte Raumnummern, Räume ohne Wohnung, „keine Wohnfläche“ im
   Wohngeschoss (eine Meldung je Geschoss), „Keine Wohnfläche erfasst“ im ganzen Projekt trotz Wohnräumen nach
   Name, „voll“ im Dachgeschoss, S-Umrisse ohne obere Begrenzung, selbstüberschneidende Flächen,
-  Abzugsflächen mit eigener, vom umgebenden Raum abweichender Anrechnung bzw. außerhalb aller Räume, Räume nicht im
+  Abzugsflächen mit eigener, vom umgebenden Raum abweichender Anrechnung bzw. außerhalb aller Räume (Warnung, wenn sie
+  angerechnet, aber anders als der Raum keiner Wohnung zugeordnet sind), Räume nicht im
   Raumkatalog (mit eigenem Katalog), zum Prüfen markierte Umrisse – Warnungen und Hinweise; ein Klick wählt die
   Fläche. Ragt ein Raum über den Umriss, lässt er sich in den Eigenschaften „auf den Umriss beschneiden“
 - **Raumkatalog**: Die Bezeichnung schlägt Raumnamen vor; ein Katalogname setzt Nutzungsgruppe (ggf. Nutzungsart)
@@ -317,7 +318,8 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
   E-Mail-Adressen und Telefonnummern) im Dialog; als Platzhalter für Excel-Vorlagen (`{{bauherr.name}}` …)
 - Rückgängig/Wiederholen (QUADRIO nennt den Schritt im Tooltip), automatische Zwischenspeicherung (IndexedDB; ein
   wiederhergestellter ungespeicherter Stand wird mit Zeitpunkt gemeldet und lässt sich verwerfen; QUADRIO sichert vor
-  dem Schließen, Andocken oder Update in Arkly noch die letzte Änderung); stürzt eine App kurz nach dem Laden des
+  dem Schließen, Andocken oder Update in Arkly noch die letzte Änderung; ist beim Start schon ein anderes Projekt
+  offen, bietet QUADRIO ungespeicherte Änderungen der letzten Sitzung an, statt sie zu überschreiben); stürzt eine App kurz nach dem Laden des
   Zwischenstands ab, startet sie beim nächsten Mal ohne ihn und bietet „Trotzdem laden“ an (alle Apps)
 - **Projektarchiv** `*.oap` (ZIP): Projekt, Planbilder, Dachmodell sowie die
   Originaldateien der Importe (IFC, DXF, PDF) und die Excel-Vorlage – auf einem anderen Rechner vollständig
@@ -328,7 +330,7 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
 | Taste | Funktion |
 |---|---|
 | `V` / `P` / `R` / `E` / `M` / `K` | Auswählen / Polygon / Rechteck / Erkennen / Messen / Kalibrieren |
-| `?` | alle Tastenkürzel der Zeichenfläche |
+| `?` | alle Tastenkürzel der Zeichenfläche (auch der Knopf in der Fußzeile) |
 | `B` / `N` | neue Flächen als BGF-Umriss / Raum zeichnen |
 | `Enter` | Polygon schließen bzw. Zahleneingabe übernehmen |
 | `Backspace` | letzten Punkt bzw. letzte Ziffer entfernen |

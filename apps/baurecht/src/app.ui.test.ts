@@ -1781,7 +1781,7 @@ describe('Rückfrage, die nur über einen Hinweis gestellt wird', () => {
     expect(useBaurecht.getState().pruefung.fakten['nw.altbau_verfahrensfrei']).toMatchObject({ wert: true, sicherheit: 'sicher' });
     expect(useBaurecht.getState().pruefung.fakten['nw.altbau_verfahrensfrei'].ueberHinweis).toBeUndefined();
     // angezeigt nicht als gesichert: Marke „über „Umfang der Beseitigung“ (nur Hinweis)“, sie führt zu „Bestätigen …“ am Umfang
-    const marke = [...host.querySelectorAll<HTMLButtonElement>('.br-angaben button.br-marke-ziel')].find((b) => /Umfang der Beseitigung/.test(b.getAttribute('aria-label') ?? ''));
+    const marke = [...host.querySelectorAll<HTMLButtonElement>('.br-angaben button.marke')].find((b) => /Umfang der Beseitigung/.test(b.getAttribute('aria-label') ?? ''));
     expect(marke, 'Marke an der Antwort').toBeTruthy();
     // sichtbar kurz wie an den Angaben selbst, Auslöser und Sprungziel im Namen (der sichtbare Text steht wörtlich darin)
     expect(marke!.textContent).toBe('nur Hinweis');
@@ -1800,6 +1800,6 @@ describe('Rückfrage, die nur über einen Hinweis gestellt wird', () => {
     expect(document.activeElement?.hasAttribute('data-bestaetigen')).toBe(true);
     // ist der Umfang bestätigt, verschwindet die Marke
     act(() => useBaurecht.getState().faktBestaetigen('vorhaben.beseitigung_umfang', useBaurecht.getState().pruefung.fakten['vorhaben.beseitigung_umfang'], 'TP'));
-    expect(host.querySelector('.br-angaben button.br-marke-ziel')).toBeNull();
+    expect(host.querySelector('.br-angaben button.marke[aria-label*="Umfang der Beseitigung"]')).toBeNull();
   });
 });

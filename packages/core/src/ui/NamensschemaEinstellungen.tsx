@@ -1,12 +1,16 @@
 import type { FocusEvent } from 'react';
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { create } from 'zustand';
+import { APP_NAMEN, type AppKennung } from '../appNamen';
 import type { Kuerzel, Namensschema, NamensTeil } from '../namensschema';
 import { alleKuerzel, dateinameZerlegen, KUERZEL_MUSTER, NAMENS_TEILE, namensschemaAus, VORGABE_NAMENSSCHEMA } from '../namensschema';
 import { allgemeinAendern } from '../platform/konfig';
 import { useAllgemein } from '../platform/konfigHooks';
 import { Symbol } from './Symbol';
 import './einstellungen.css';
+
+/** Apps, die das Namensschema anwenden – Marken am Eintrag und Filter „App“ */
+export const SCHEMA_APPS: readonly AppKennung[] = ['ordner', 'formulare', 'ava', 'flaechenrechner', 'grz', 'kosten'];
 
 /* ---------- Entwurf (gilt mit „Übernehmen“) ---------- */
 
@@ -100,8 +104,12 @@ export function NamensschemaEintrag({ dateischema, gesperrt, onEntwurf }: { date
     <div className={`einst-eintrag${geaendert ? ' geaendert' : ''}`} id="einst-plaene.namensschema">
       <div className="einst-eintrag-kopf">
         <h5 className="einst-eintrag-titel">Kürzel und Plannummern</h5>
-        <span className="einst-apps">
-          <span className="marke info pille">alle Apps</span>
+        <span className="einst-apps" title={`genutzt von ${SCHEMA_APPS.map((a) => APP_NAMEN[a].name).join(', ')}`}>
+          {SCHEMA_APPS.map((a) => (
+            <span key={a} className="marke info pille">
+              {APP_NAMEN[a].name}
+            </span>
+          ))}
         </span>
       </div>
       <p className="muted small-text einst-erklaerung">

@@ -10,10 +10,14 @@ import { join, relative } from 'node:path';
 export const REGELN = {
   schriftgrade: 'feste Schriftgrade statt var(--fs-…)',
   abstaende: 'feste Abstände ab 4px (margin, padding, gap) statt var(--s…)',
+  skalenRechnung: 'Skalenwert mit eigenem Faktor umgerechnet (calc um --fs-… bzw. krumme Vielfache von --s…) statt einer Stufe der Skala',
+  deckkraft: 'gedämpfter Text über Deckkraft unter 0,7 statt --muted (Kontrast)',
   farben: 'feste Farben im CSS statt Variablen',
   farbenCode: 'feste Farben in Komponenten statt Variablen oder Kerndaten',
   toteKlassen: 'Klassen im CSS, die niemand verwendet',
   baseUeberschreibungen: 'Regeln, die nur Klassen oder Elemente aus dem Kern treffen (Anpassung gehört in den Kern)',
+  dialogUeberschriften: 'eigene Regel für Überschriften (h2–h4) in Dialogen – trifft auch die gemeinsamen Dialoge',
+  felder: 'eigene Fassung von Feld, Kästchen mit Text oder Auswahlkarte statt .field, .toggle, Auswahlkarten',
   speicher: 'localStorage/indexedDB direkt statt über platform/lokal bzw. platform/zwischenstand',
   dateiMenues: 'eigenes Menü „Datei“ statt dateiMenue/dateiTeil',
   dateiKuerzel: 'eigene Tasten für Speichern, Öffnen, Drucken, Verlauf statt useDateiKuerzel',
@@ -154,6 +158,32 @@ export const cssVariablen = (css: string): Set<string> =>
       .filter((n) => n.startsWith('--')),
   );
 
+/** Schriftgrad aus einer Rechnung mit --fs-…, Abstand als krummes Vielfaches eines Skalenwerts (ganze Vielfache und Summen sind erlaubt) */
+function skalaUmgerechnet(name: string, wert: string): boolean {
+  if (!/\bcalc\(/.test(wert)) return false;
+  if (name === 'font-size' || name === 'font') return /var\(--fs-/.test(wert);
+  if (!ABSTAND.test(name)) return false;
+  const skala = String.raw`var\(--s\d\)`;
+  const faktoren = [...wert.matchAll(new RegExp(String.raw`(\d*\.?\d+)\s*\*\s*${skala}|${skala}\s*\*\s*(\d*\.?\d+)`, 'g'))].map((m) => Number(m[1] ?? m[2]));
+  return faktoren.some((f) => !Number.isInteger(f));
+}
+const ABSTAND = /^(margin|padding|gap|row-gap|column-gap)(-|$)/;
+
+/** gesperrt, gezogen, Symbol, Bild oder Form (Punkt, Balken, Griff, Raster): kein Text, der lesbar bleiben muss */
+const KEIN_LESETEXT = /disabled|gesperrt|\bsvg\b|\.symbol|::(before|after|placeholder|-webkit)|quelle|zieh|statuspunkt|ampel|balken|handle|\.grid-|\bimg\b/i;
+/** Klassen in `:not(…)` schränken nur aus – sie machen eine Regel nicht zu einer eigenen */
+const ohneNicht = (selektor: string): string => {
+  const i = selektor.indexOf(':not(');
+  if (i < 0) return selektor;
+  let tiefe = 0;
+  let j = i + 4;
+  for (; j < selektor.length; j++) {
+    if (selektor[j] === '(') tiefe++;
+    else if (selektor[j] === ')' && --tiefe === 0) break;
+  }
+  return ohneNicht(selektor.slice(0, i) + selektor.slice(j + 1));
+};
+
 export interface CssUmfeld {
   /** Bezeichner und Wortanfänge aus dem Code (siehe `codeWoerter`) */
   verwendet: CodeWoerter;
@@ -175,19 +205,27 @@ export function cssFunde(css: string, datei: string, o: CssUmfeld): Fund[] {
       const text = `${r.selektoren.join(', ')} { ${d.name}: ${d.wert} }`;
       const wert = ohneVar(d.wert);
       if ((d.name === 'font-size' || d.name === 'font') && new RegExp(druck ? '\\dpx' : '\\d(px|pt)').test(wert)) melden('schriftgrade', d.zeile, text);
-      if (/^(margin|padding|gap|row-gap|column-gap)(-|$)/.test(d.name) && [...wert.matchAll(/(\d*\.?\d+)px/g)].some((m) => Number(m[1]) >= 4)) melden('abstaende', d.zeile, text);
+      if (skalaUmgerechnet(d.name, d.wert)) melden('skalenRechnung', d.zeile, text);
+      if (d.name === 'opacity' && !keyframes && Number(wert) > 0 && Number(wert) < 0.7 && !r.selektoren.every((s) => KEIN_LESETEXT.test(s))) melden('deckkraft', d.zeile, text);
+      if (ABSTAND.test(d.name) && [...wert.matchAll(/(\d*\.?\d+)px/g)].some((m) => Number(m[1]) >= 4)) melden('abstaende', d.zeile, text);
       if ((!d.name.startsWith('--') || o.kernVariablen?.has(d.name)) && FARBE.test(wert.replace(/url\([^)]*\)|'[^']*'|"[^"]*"/g, ''))) melden('farben', d.zeile, text);
     }
     if (keyframes || r.selektoren.some((s) => s.startsWith('@'))) continue;
     for (const s of r.selektoren) {
-      const klassen = klassenIn(s);
-      for (const k of klassen) {
+      for (const k of klassenIn(s)) {
         if (tot.has(k) || istVerwendet(k, o.verwendet)) continue;
         tot.add(k);
         melden('toteKlassen', r.zeile, `.${k}`);
       }
       if (!o.kernKlassen || /#(?!root\b)[\w-]+/.test(s.replace(/\[[^\]]*\]/g, '')) || /\[data-eintrag/.test(s)) continue;
       if (/^(:root|html|body|#root)(\[[^\]]*\])*$/.test(s)) continue;
+      const nackt = ohneNicht(s);
+      const klassen = klassenIn(nackt);
+      // eine eigene Klasse am Dialog (.modal.eigener h3) trifft nur ihn, eine an der Überschrift nur sie
+      if (/(^|[\s>+~])h[2-4](?![\w-])[^\s>+~.]*$/.test(nackt) && klassen.includes('modal') && klassen.every((k) => o.kernKlassen!.has(k))) {
+        melden('dialogUeberschriften', r.zeile, s);
+        continue;
+      }
       if (klassen.every((k) => o.kernKlassen!.has(k))) melden('baseUeberschreibungen', r.zeile, s);
     }
   }
@@ -220,6 +258,10 @@ const ohneKommentare = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|(?<![:\w
 const DIALOG = 'modal-backdrop|report-backdrop|aria-modal|role=\\\\?["\']?(?:alert)?dialog';
 const CODE_REGELN: { regel: Regel; muster: RegExp; nur?: RegExp; wenn?: RegExp }[] = [
   { regel: 'farbenCode', muster: /(['"`])#[0-9a-f]{3,8}\1/gi, nur: /\.tsx$/ },
+  // Kästchen bzw. Optionsfeld als erstes Kind eines Labels mit eigener Klasse (ohne .toggle, .radio-row); ein Label ohne Klasse gestaltet sein Behälter
+  { regel: 'felder', muster: /<label\b(?=[^>]*\bclassName=)(?![^>]*\b(?:toggle|radio-row)\b)[^>]*>\s*<input\s+type="(?:checkbox|radio)"/g, nur: /\.tsx$/ },
+  // Beschriftung .field-label in einem Label mit eigener Klasse
+  { regel: 'felder', muster: /<label\b(?=[^>]*\bclassName=)(?![^>]*\b(?:field|toggle|feldraster-\w+)\b)[^>]*>\s*<span className="field-label"/g, nur: /\.tsx$/ },
   { regel: 'speicher', muster: /\b(?:localStorage|indexedDB)\b/g },
   { regel: 'dateiMenues', muster: /<MenueKnopf\b[^<]*>\s*Datei\s*<\/MenueKnopf>/g },
   { regel: 'dateiKuerzel', muster: /===\s*(['"])[sopnzy]\1/gi, wenn: /\b(?:ctrlKey|metaKey)\b/ },

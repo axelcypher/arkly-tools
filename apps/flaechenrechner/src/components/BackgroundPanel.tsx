@@ -179,7 +179,7 @@ export function BackgroundPanel({ storey }: { storey: Storey }) {
           </p>
 
           {bg.type === 'raster' && bg.pdf && (
-            <Field label="Planmaßstab 1:" hint="Maßstab, in dem das PDF geplottet wurde">
+            <Field label="Planmaßstab 1 :" hint="Maßstab, in dem das PDF geplottet wurde">
               <NumberField
                 value={bg.metersPerPixel / bg.pdf.metersPerPixelAt1}
                 digits={1}
@@ -239,8 +239,8 @@ export function BackgroundPanel({ storey }: { storey: Storey }) {
             <button className="small" onClick={() => patchBg({ visible: !bg.visible })}>
               {bg.visible ? 'Ausblenden' : 'Einblenden'}
             </button>
-            <button className="small" onClick={load}>
-              Ersetzen
+            <button className="small" onClick={load} title="Durch einen anderen Plan ersetzen (PDF, DXF, Bild)">
+              Ersetzen …
             </button>
             <button
               className="small danger"
@@ -256,10 +256,10 @@ export function BackgroundPanel({ storey }: { storey: Storey }) {
               <summary>Layer ({bg.layers.filter((l) => l.visible).length}/{bg.layers.length} sichtbar)</summary>
               <div className="button-row">
                 <button className="small" onClick={() => patchBg({ layers: bg.layers.map((l) => ({ ...l, visible: true })) })}>
-                  alle
+                  Alle
                 </button>
                 <button className="small" onClick={() => patchBg({ layers: bg.layers.map((l) => ({ ...l, visible: false })) })}>
-                  keine
+                  Keine
                 </button>
               </div>
               <p className="muted small-text">Ausgeblendete Layer werden weder angezeigt noch für Fang und Raumerkennung verwendet (z. B. Möblierung, Bemaßung).</p>
@@ -320,7 +320,7 @@ function PdfImportDialog({
           Plan ist maßstäblich geplottet
         </label>
         {known && (
-          <Field label="Maßstab 1:">
+          <Field label="Maßstab 1 :">
             <NumberField value={massstab} digits={1} min={1} onChange={setMassstab} />
           </Field>
         )}

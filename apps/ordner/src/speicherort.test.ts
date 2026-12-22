@@ -110,6 +110,27 @@ describe('ATLAS: Speicherort der Einstellungen', () => {
     expect(lies(`${NAS}/projektordner.json`)).toMatchObject({ struktur: { name: 'Vom Kollegen' } });
   });
 
+  it('Neu lesen (Ansicht „Struktur“ geöffnet) nach gescheitertem Schreiben: die eigene Fassung wird nie still ersetzt', async () => {
+    const { useOrdner } = await ohneNetzGeaendert();
+    // weiter getrennt: nichts wird übernommen
+    await useOrdner.getState().neuLesen();
+    expect(useOrdner.getState().struktur.name).toBe('Büro geändert');
+    expect(useOrdner.getState().strukturNichtGeschrieben).not.toBeNull();
+  });
+
+  it('… Datei wieder beschreibbar, aber inzwischen fremd geändert: Konflikt statt Ersetzen', async () => {
+    legeAn(`${BASIS}/projektordner.json`, { struktur: { ...STANDARD, name: 'Büro' }, vorlagenordner: '' });
+    const { useOrdner } = await laden();
+    await useOrdner.getState().konfigLaden();
+    // das Schreiben ist gescheitert (Datei gesperrt), ein Kollege hat sie danach geändert
+    useOrdner.setState({ struktur: { ...useOrdner.getState().struktur, name: 'Meine' }, strukturNichtGeschrieben: 'Datei gesperrt' });
+    legeAn(`${BASIS}/projektordner.json`, { struktur: { ...STANDARD, name: 'Vom Kollegen' }, vorlagenordner: '' });
+    await useOrdner.getState().neuLesen();
+    expect(useOrdner.getState().struktur.name).toBe('Meine');
+    expect(useOrdner.getState().konflikt).not.toBeNull();
+    expect(lies(`${BASIS}/projektordner.json`)).toMatchObject({ struktur: { name: 'Vom Kollegen' } });
+  });
+
   it('Text der Ordnerliste: beim Übernehmen weitergetippt – der neuere Entwurf bleibt', async () => {
     legeAn(`${BASIS}/projektordner.json`, { struktur: STANDARD, vorlagenordner: '' });
     const { useOrdner } = await laden();

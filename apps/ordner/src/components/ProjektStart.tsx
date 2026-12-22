@@ -124,7 +124,7 @@ export function ProjektStart({
             ...(kopf.kopf.meta.planphase ? { hinweis: kopf.kopf.meta.planphase } : {}),
             aktion: () => setPhase({ pfad: p.schluessel, name: p.titel ? `${p.kuerzel} ${p.titel}` : p.kuerzel, meta: kopf.kopf.meta, namensschema: kopf.kopf.namensschema }),
           }
-        : { label: 'Planungsphase …', deaktiviert: true, hinweis: 'ohne Projektdatei', aktion: () => undefined },
+        : { label: 'Planungsphase …', deaktiviert: true, hinweis: 'Erst Projektdatei anlegen („Abgleichen“)', aktion: () => undefined },
       ...(status !== 'abgeschlossen'
         ? [
             {

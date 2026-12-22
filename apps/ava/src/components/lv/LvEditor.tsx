@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
@@ -296,8 +297,8 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
     if (mehrere) return mehrereLoeschen(fragen);
     if (!gewaehlt) return;
     const el = gewaehlt.el;
-    const anzahl = el.art === 'abschnitt' ? zeilen.filter((z) => z.oz.startsWith(`${zeilen.find((x) => x.el.id === el.id)!.oz}.`)).length : 0;
-    if (fragen && el.art === 'abschnitt' && anzahl && !(await bestaetigen('Abschnitt entfernen?', `„${el.kurztext}“ mit ${anzahl} Element(en) darin entfernen? (Rückgängig mit Strg+Z)`, 'Entfernen', true))) return;
+    const enthalten = el.art === 'abschnitt' ? zeilen.filter((z) => z.oz.startsWith(`${zeilen.find((x) => x.el.id === el.id)!.oz}.`)).length : 0;
+    if (fragen && el.art === 'abschnitt' && enthalten && !(await bestaetigen('Abschnitt entfernen?', `„${el.kurztext}“ mit ${anzahl(enthalten, 'Element', 'Elementen')} darin entfernen? (Rückgängig mit Strg+Z)`, 'Entfernen', true))) return;
     const i = zeilen.findIndex((z) => z.el.id === el.id);
     gliederung(`${gegenstand} entfernt`, (l) => ({ ...l, elemente: entferneElement(l.elemente, el.id) }));
     const naechste = zeilen.slice(i + 1).find((z) => !z.oz.startsWith(`${zeilen[i].oz}.`) || !zeilen[i].oz) ?? zeilen[i - 1];
@@ -534,7 +535,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
       text: 'Unterabschnitt',
       titel: 'Abschnitt eine Ebene tiefer im gewählten Abschnitt',
       deaktiviert: !kannUnter,
-      hinweis: kannUnter ? undefined : gewaehlt?.el.art === 'abschnitt' ? 'OZ-Maske ohne weitere Ebene' : 'Erst Abschnitt wählen',
+      hinweis: kannUnter ? undefined : gewaehlt?.el.art === 'abschnitt' ? 'Erst Ebene in den LV-Eigenschaften einschalten' : 'Erst Abschnitt wählen',
       aktion: () => neu('unterabschnitt'),
     },
     { text: 'Hinweis', titel: 'Hinweistext im Abschnitt', aktion: () => neu('hinweis') },
@@ -573,7 +574,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
         : !fortlaufend
           ? 'Das LV ist nicht fortlaufend nach der OZ-Maske nummeriert – seine OZ bleiben, wie sie sind. Erst „Neu nummerieren“, dann wird nachgeführt.'
           : 'Nach Hinzufügen, Einfügen, Duplizieren, Verschieben, Ein-/Ausrücken und Entfernen fortlaufend nach der OZ-Maske nummerieren (persönliche Einstellung)',
-      hinweis: !ozAutomatisch ? undefined : fest ? fest.split(' – ')[0] : !fortlaufend ? 'LV nicht fortlaufend' : undefined,
+      hinweis: !ozAutomatisch ? undefined : fest ? fest.split(' – ')[0] : !fortlaufend ? 'Erst neu nummerieren' : undefined,
       aktion: () => useOzAutomatik.getState().setzen(!ozAutomatisch),
     },
     { trenner: true },
@@ -588,7 +589,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
     ...(problemIds.size ? ([{ trenner: true }, { text: 'Nächste auffällige OZ zeigen', symbol: 'ziel', titel: problemText, aktion: naechstesProblem }] satisfies MenuePunkt[]) : []),
   ];
 
-  const ablageHinweis = ablage ? undefined : 'Ablage leer';
+  const ablageHinweis = ablage ? undefined : 'Erst etwas kopieren';
   const erstWaehlen = gewaehlt ? undefined : 'Erst wählen';
   /** gewählte Positionen (für „Art der Position“ bei Mehrfachauswahl) */
   const gewaehltePositionen = useMemo(() => gewaehlteIds.map((id) => finde(lv.elemente, id)?.el).filter((e): e is Position => e?.art === 'position'), [gewaehlteIds, lv]);
@@ -602,7 +603,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
       text: mehrere ? `Art der Position (${gewaehltePositionen.length})` : 'Art der Position',
       unter: POSITIONSARTEN.map((a) => {
         const gesperrt = nurAslv && !!a.nurEigen && !(arten.size === 1 && arten.has(a.id));
-        return { text: a.name, titel: a.text, gewaehlt: arten.size === 1 && arten.has(a.id), deaktiviert: gesperrt, hinweis: gesperrt ? 'Nicht in .aslv' : undefined, aktion: () => artSetzen(a.id) };
+        return { text: a.name, titel: a.text, gewaehlt: arten.size === 1 && arten.has(a.id), deaktiviert: gesperrt, hinweis: gesperrt ? 'Nur im eigenen Format (.oalv)' : undefined, aktion: () => artSetzen(a.id) };
       }),
     };
   };
@@ -635,7 +636,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
         { text: 'Nach oben', symbol: 'nachOben', deaktiviert: !kannHoch, hinweis: kannHoch ? undefined : (mehrfachHinweis ?? 'Schon oben'), aktion: () => verschieben(-1) },
         { text: 'Nach unten', symbol: 'nachUnten', deaktiviert: !kannRunter, hinweis: kannRunter ? undefined : (mehrfachHinweis ?? 'Schon unten'), aktion: () => verschieben(1) },
         { text: 'Ausrücken', titel: 'Aus dem Abschnitt heraus (eine Ebene höher)', symbol: 'ausruecken', deaktiviert: !kannAus, hinweis: kannAus ? undefined : (mehrfachHinweis ?? 'Oberste Ebene'), aktion: () => einruecken(false) },
-        { text: 'Einrücken', titel: 'In den Abschnitt davor (eine Ebene tiefer)', symbol: 'einruecken', deaktiviert: !kannEin, hinweis: kannEin ? undefined : (mehrfachHinweis ?? 'Kein Abschnitt davor'), aktion: () => einruecken(true) },
+        { text: 'Einrücken', titel: 'In den Abschnitt davor (eine Ebene tiefer)', symbol: 'einruecken', deaktiviert: !kannEin, hinweis: kannEin ? undefined : (mehrfachHinweis ?? 'Erst einen Abschnitt davor anlegen'), aktion: () => einruecken(true) },
       );
     }
     punkte.push({ trenner: true }, { text: 'OZ', unter: ozPunkte() });
@@ -950,7 +951,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
               </button>
             )}
             {(ka?.ohnePreis ?? 0) > 0 && (
-              <span className="muted ava-fuss-neben" title={`${ka!.ohnePreis} Position(en) ohne Preis im Kostenansatz`}>
+              <span className="muted ava-fuss-neben" title={`${anzahl(ka!.ohnePreis, 'Position', 'Positionen')} ohne Preis im Kostenansatz`}>
                 {ka!.ohnePreis} ohne Preis
               </span>
             )}

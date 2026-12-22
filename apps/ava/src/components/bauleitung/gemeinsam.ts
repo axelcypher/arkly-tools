@@ -1,3 +1,4 @@
+import { zeigeHinweis } from '@core/ui/Hinweis';
 import { sichererName } from '@core/platform/pfade';
 import { meldung } from '@core/ui/Rueckfrage';
 import type { BerichtKopf } from '../../bauleitung/berichte';
@@ -5,6 +6,7 @@ import { emlBauen } from '../../abrechnung/mail';
 import { bueroAngaben } from '../../buero';
 import { bearbeiterVon } from '../../platzhalter';
 import { ordnerPfad } from '../../projekt';
+import { vollerPfad } from '../../dateien';
 import { schreibend, useAva } from '../../store';
 
 export function berichtKopf(): BerichtKopf {
@@ -35,6 +37,15 @@ async function ablegen(name: string, pdf: Uint8Array, unterordner?: string): Pro
     if (await fs.anlegen(projekt!.ordner, pfad, pdf)) return pfad;
   }
   throw new Error(`${ordner}/${basis}.pdf: kein freier Dateiname`);
+}
+
+/** Bericht im Projekt ablegen und das als Hinweis melden */
+export async function berichtAblegenMitHinweis(name: string, pdf: Uint8Array, unterordner?: string): Promise<void> {
+  // vor dem Schreiben merken: das Projekt kann inzwischen gewechselt sein
+  const { projekt, fs } = useAva.getState();
+  const pfad = await berichtAblegen(name, pdf, unterordner);
+  const voll = vollerPfad(projekt!.ordner, pfad);
+  zeigeHinweis({ id: 'bericht', text: 'PDF im Projekt abgelegt.', pfad, aktionen: [{ text: 'PDF öffnen', aktion: () => fs.oeffnen(voll), schliesst: true }] });
 }
 
 /** PDF zum Ansehen bzw. Drucken öffnen (Temp-Ordner) */

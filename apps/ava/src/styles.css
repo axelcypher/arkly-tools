@@ -129,11 +129,9 @@
   margin-right: 2px;
   color: var(--muted);
   background: var(--chip-bg);
-  opacity: 0.45;
 }
 
 .ava-quellen span.an {
-  opacity: 1;
   background: var(--ok-bg);
   color: var(--ok-text);
   font-weight: 600;
@@ -406,20 +404,6 @@
 
 /* ---------- Felder ---------- */
 
-.ava-bericht textarea,
-.ava-notiz-neu textarea,
-.ava-notiz-text textarea,
-.ava-maengel-tabelle textarea {
-  font: inherit;
-  padding: var(--s1) var(--s1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  background: var(--input-bg);
-  color: var(--text);
-  resize: vertical;
-  width: 100%;
-}
-
 /* Felder außerhalb eines Feldrasters (Seitenkarte „Eigenschaften“): ohne den Außenabstand von .field, den Abstand
    gibt dort der gap des Behälters */
 .ava-panel > .field {
@@ -482,7 +466,7 @@
 }
 
 .ava-ausgeschlossen td {
-  opacity: 0.55;
+  color: var(--muted);
 }
 
 .ava-erfassen,
@@ -708,12 +692,12 @@
 }
 
 .ava-nr-gross {
-  font-size: var(--fs-xl);
+  font-size: var(--fs-l);
   margin: var(--s2) 0;
 }
 
 .ava-nr-gross strong {
-  font-size: calc(var(--fs-xl) * 1.5);
+  font-size: var(--fs-xl);
   color: var(--accent);
 }
 
@@ -849,8 +833,9 @@
   gap: var(--s1);
 }
 
-.ava-top-erledigt {
-  opacity: 0.6;
+.ava-top-erledigt,
+.ava-top-erledigt :is(input, textarea) {
+  color: var(--muted);
 }
 
 .ava-top-zeile {
@@ -942,8 +927,9 @@
   background: transparent;
 }
 
-.ava-notizen li.ava-erledigt {
-  opacity: 0.55;
+.ava-notizen li.ava-erledigt,
+.ava-notizen li.ava-erledigt textarea {
+  color: var(--muted);
 }
 
 .ava-mails {
@@ -1249,17 +1235,6 @@
   margin-left: 0;
 }
 
-/* Statusmeldung in der Kartenleiste unter der Werkzeugleiste: dauerhafter Live-Bereich, leer ohne Höhe und Fläche */
-.ava-leiste-status:not(:empty) {
-  margin-top: var(--s1);
-  padding: var(--s1) var(--s2);
-}
-
-.ava-leiste-status:empty {
-  padding: 0;
-  background: none;
-}
-
 .ava-lv-tabelle:focus-visible {
   outline: 2px solid var(--fokus);
   outline-offset: -2px;
@@ -1418,12 +1393,9 @@
   width: auto;
 }
 
-.ava-maengel-tabelle textarea {
-  resize: vertical;
-}
-
-.ava-abgeblendet td {
-  opacity: 0.5;
+.ava-abgeblendet td,
+.ava-abgeblendet td :is(input, select, textarea) {
+  color: var(--muted);
 }
 
 /* Bautagebuch: Personen als normales Eingabefeld */
@@ -1486,7 +1458,6 @@
 .ava-quellen span {
   width: auto;
   padding: 0 var(--s1);
-  opacity: 1;
   background: transparent;
   border: 1px dashed var(--border);
   color: var(--muted);
@@ -1541,12 +1512,7 @@
 .ava-langtext-flaeche:focus-visible {
   outline: 2px solid var(--fokus-saum);
   outline-offset: -2px;
-}
-
-/* Unterabschnitt im Dialog (z. B. „OZ-Maske“): h3 nach docs/design.md, nicht in Browser-Vorgabe */
-.modal h3:not(.modal-kopf, .ava-bib-titel) {
-  font-size: var(--fs-s);
-  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* Seite „FABRIO“ im zentralen Einstellungsdialog (Abschnitte .einst-gruppe aus base.css) */

@@ -1,3 +1,4 @@
+import { Auswahlkarten } from '@core/ui/Auswahlkarte';
 import { useEffect, useState } from 'react';
 import { PfadeVerweis } from '@core/ui/Einstellungen';
 import { VORGABE_MERKMALE, istVorgabeMerkmal } from '@core/bedingung';
@@ -8,6 +9,7 @@ import { Griff, useSortieren } from './Sortieren';
 import { namensschemaVon, useAntrag } from '../antragStore';
 import { useFormulare } from '../store';
 import { entwurfSetzen, useEntwurf, useEntwurfWert } from '../einstellungsEntwurf';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Symbol } from '@core/ui/Symbol';
 
 /**
@@ -93,19 +95,16 @@ export function AntragEinstellungen() {
         <PfadeVerweis fokus="plaene.permio.namensvorlage" text="Namensvorlage ändern …" />
       </Karte>
 
-      <Karte titel="Ziel des Exports" text="Der voreingestellte Ordner im Export-Dialog; dort lässt sich jedes Mal auch ein anderer Ordner im Projekt wählen oder „Speichern unter …“.">
-        <label className="radio-row">
-          <input type="radio" name="export-ziel" checked={e.ziel === 'aktiv'} onChange={() => entwurfSetzen('ziel', 'aktiv')} />
-          <span>
-            <strong>Aktive Antragsfassung</strong> <span className="muted small-text">– {e.antragsordner || 'TÖB'}\{e.arten[0]} bzw. die oben links am Projekt gewählte Fassung</span>
-          </span>
-        </label>
-        <label className="radio-row">
-          <input type="radio" name="export-ziel" checked={e.ziel === 'pfad'} onChange={() => entwurfSetzen('ziel', 'pfad')} />
-          <span className="es-radio-text">
-            <strong>Fester Ordner im Projekt</strong> <code>{e.zielpfad}</code>
-          </span>
-        </label>
+      <Karte titel="Ziel des Exports" text="Der voreingestellte Ordner im Export-Dialog; dort lässt sich jedes Mal auch ein anderer Ordner im Projekt wählen oder die PDF an einem ganz anderen Ort ablegen.">
+        <Auswahlkarten
+          name="Ziel des Exports"
+          wert={e.ziel}
+          aendern={(ziel) => entwurfSetzen('ziel', ziel)}
+          optionen={[
+            { wert: 'aktiv', titel: 'Aktive Antragsfassung', text: `${e.antragsordner || 'TÖB'}\\${e.arten[0]} bzw. die oben links am Projekt gewählte Fassung` },
+            { wert: 'pfad', titel: 'Fester Ordner im Projekt', text: <code>{e.zielpfad}</code> },
+          ]}
+        />
         <PfadeVerweis fokus="plaene.permio.zielordner" text="Zielordner ändern …" />
       </Karte>
 
@@ -178,16 +177,11 @@ export function AntragEinstellungen() {
                   </select>
                 </td>
                 <td>
-                  <button
-                    type="button"
-                    className="icon"
-                    aria-label={`${m.name} entfernen`}
-                    title={istVorgabeMerkmal(m.name) ? 'Merkmal der App – bleibt' : 'Entfernen'}
-                    disabled={istVorgabeMerkmal(m.name)}
-                    onClick={() => setMerkmalDefinitionen(merkmale.filter((_, n) => n !== i))}
-                  >
-                    <Symbol name="muell" />
-                  </button>
+                  <EntfernenKnopf
+                    was={m.name}
+                    gesperrt={istVorgabeMerkmal(m.name) ? 'Nur bei eigenen Merkmalen – dieses gehört zur App' : undefined}
+                    aktion={() => setMerkmalDefinitionen(merkmale.filter((_, n) => n !== i))}
+                  />
                 </td>
               </tr>
             ))}

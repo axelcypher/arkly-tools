@@ -5,8 +5,8 @@ import type { BauNVOFassung, BauOFassung, Einstufung, Gebietsart, LageplanFlaech
 import { GEBIETSARTEN } from '@core/model';
 import type { Point } from '@core/geometry';
 import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
-import type { Anrechnung, Kennzahl, Status } from '../massNutzung';
-import { aktiveVariante, anrechnungRegel, BAUNVO_FASSUNGEN, BAUO_FASSUNGEN, baunvoLabel, bauoLabel, massNachweis, recht, varianten, variantenVergleich } from '../massNutzung';
+import type { Anrechnung, Kennzahl, Status, VollgeschossPruefung } from '../massNutzung';
+import { aktiveVariante, anrechnungRegel, BAUNVO_FASSUNGEN, BAUO_FASSUNGEN, baunvoLabel, bauoLabel, einstufungOffen, massNachweis, recht, varianten, variantenVergleich } from '../massNutzung';
 import { flaechenAktion, mapFlaeche, removeFlaeche, setMassNutzung, useGrz } from '../store';
 import {
   anrechnungErklaerung,
@@ -15,6 +15,7 @@ import {
   ANRECHNUNG,
   BILANZ_REST,
   BILANZ_UEBER,
+  einstufungText,
   flaechenVergleich,
   garagenFreiText,
   GELAENDE_QUELLE,
@@ -51,7 +52,7 @@ export function GrzGfzView() {
   const project = useGrz((s) => s.project);
   const selected = useGrz((s) => s.selected);
   const selectedIds = useGrz((s) => s.selectedIds);
-  const [ansicht, setAnsicht] = useState<'plan' | '3d'>('plan');
+  const ansicht = useGrz((s) => s.ansicht);
   const [begruendungen, setBegruendungen] = useState(false);
   // Nachweis nachrangig rechnen: Ziehen und Tippen bleiben flüssig, die Kennzahlen folgen einen Augenblick später
   const nachweisStand = useDeferredValue(project);
@@ -88,9 +89,14 @@ export function GrzGfzView() {
       undefined,
       flaechenAktion(patch),
     );
-  // Auswahl im Plan: ihre Eigenschaften in der Karte darunter zeigen, auch wenn die Tabelle gerollt ist
+  // Auswahl im Plan: ihre Eigenschaften in der Karte darunter zeigen, auch wenn die Tabelle gerollt ist – bei Auswahl in
+  // der Tabelle bleibt sie stehen, sonst verschwände die angeklickte Zeile
+  const ausTabelle = useRef(false);
   const eigenschaften = useRef<HTMLDivElement>(null);
-  useEffect(() => eigenschaften.current?.scrollIntoView?.({ block: 'nearest' }), [selected, selectedIds]);
+  useEffect(() => {
+    if (!ausTabelle.current) eigenschaften.current?.scrollIntoView?.({ block: 'nearest' });
+    ausTabelle.current = false;
+  }, [selected, selectedIds]);
   const gleich = <T,>(werte: T[]): T | undefined => (werte.length && werte.every((v) => v === werte[0]) ? werte[0] : undefined);
   const setVollgeschoss = (storeyId: string, v: boolean | undefined) =>
     st.update((p) => ({ ...p, storeys: p.storeys.map((s) => (s.id === storeyId ? { ...s, vollgeschoss: v } : s)) }), undefined, 'Vollgeschoss festlegen');
@@ -403,10 +409,10 @@ export function GrzGfzView() {
           hilfe={<HilfeKnopf thema={['lageplan', 'gelaende']} titel="Lageplan" />}
           aktionen={
             <div className="segment" role="group" aria-label="Ansicht">
-              <button aria-pressed={ansicht === 'plan'} onClick={() => setAnsicht('plan')}>
+              <button aria-pressed={ansicht === 'plan'} onClick={() => st.setAnsicht('plan')}>
                 Lageplan
               </button>
-              <button aria-pressed={ansicht === '3d'} onClick={() => setAnsicht('3d')} title="Gebäude, Gelände und Lageplan-Flächen in 3D – Vollgeschosse farbig">
+              <button aria-pressed={ansicht === '3d'} onClick={() => st.setAnsicht('3d')} title="Gebäude, Gelände und Lageplan-Flächen in 3D – Vollgeschosse farbig">
                 3D
               </button>
             </div>
@@ -559,7 +565,15 @@ export function GrzGfzView() {
                     <tr key={f.id} className={`${f.nachbar || (f.variante && f.variante !== variante) ? 'nachbar' : ''}${selectedIds.includes(f.id) ? ' selected' : ''}`}>
                       <td className="num">{nummern.get(f.id) ?? ''}</td>
                       <td>
-                        <button className="link" onClick={(e) => (e.shiftKey || e.ctrlKey || e.metaKey ? st.toggleSelect(f.id) : st.select(f.id))} title="Im Lageplan auswählen (Umschalt: mehrere)">
+                        <button
+                          className="link"
+                          onClick={(e) => {
+                            ausTabelle.current = true;
+                            if (e.shiftKey || e.ctrlKey || e.metaKey) st.toggleSelect(f.id);
+                            else st.select(f.id);
+                          }}
+                          title="Im Lageplan auswählen (Umschalt: mehrere)"
+                        >
                           {f.name || 'Fläche'}
                         </button>
                         {f.variante && <span className="muted small-text"> · Variante {f.variante}</span>}
@@ -681,6 +695,15 @@ export function GrzGfzView() {
                   .map((g) => g.name)
                   .join(', ') || 'keine'}
               </small>
+              {n.geschosse.some(einstufungOffen) && (
+                <small className="grz-metric-offen">
+                  prüfen:{' '}
+                  {n.geschosse
+                    .filter(einstufungOffen)
+                    .map((g) => g.name)
+                    .join(', ')}
+                </small>
+              )}
               {vonHand > 0 && <small>davon {vonHand === 1 ? 'eines' : vonHand} von Hand festgelegt</small>}
             </div>
           </div>
@@ -745,7 +768,7 @@ export function GrzGfzView() {
                     <td>
                       <select
                         className={g.automatisch ? 'grz-wahl' : 'grz-wahl grz-von-hand'}
-                        title={`${g.name}: ${(g.automatisch ? g.vollgeschossAuto : g.vollgeschoss) ? 'Vollgeschoss' : 'kein Vollgeschoss'} – ${g.automatisch ? 'automatisch eingestuft, von Hand festlegen' : 'von Hand festgelegt'}`}
+                        title={`${g.name}: ${einstufungText(g)} – ${g.automatisch ? 'automatisch eingestuft, von Hand festlegen' : 'von Hand festgelegt'}`}
                         aria-label={`Vollgeschoss ${g.name}`}
                         value={g.automatisch ? 'auto' : g.vollgeschoss ? 'ja' : 'nein'}
                         onChange={(e) => setVollgeschoss(g.storeyId, e.target.value === 'auto' ? undefined : e.target.value === 'ja')}
@@ -1028,7 +1051,8 @@ function TeilflaechenListe({ f }: { f: ReturnType<typeof rechenweg>['flaechen'][
 }
 
 /** erste Option der Einstufung: was die Prüfung ohne Festlegung ergibt */
-const autoVollgeschoss = (g: { vollgeschossAuto: boolean }) => `${g.vollgeschossAuto ? 'ja' : 'nein'} (auto)`;
+const autoVollgeschoss = (g: VollgeschossPruefung) =>
+  `${einstufungOffen(g) || (!g.automatisch && !g.vollgeschossAuto && (g.hoeheUnklar || g.bezugUnklar)) ? 'prüfen' : g.vollgeschossAuto ? 'ja' : 'nein'} (auto)`;
 
 /** Variante der Marke je Prüfergebnis (offen/fehlt: neutral) */
 const MARKE: Record<Status, '' | 'ok' | 'warnung' | 'fehler'> = { ok: 'ok', ueberschritten: 'fehler', unterschritten: 'fehler', pruefen: 'warnung', offen: '', fehlt: '' };

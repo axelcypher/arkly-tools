@@ -240,3 +240,41 @@ describe('Büroprofil, Umsatzsteuer, Benutzer, Rechner', () => {
     for (const b of [...k.LOKALE_BEREICHE.filter((x) => x !== 'konfig'), 'allgemein', 'excel-vorlagen', 'kostenkatalog']) expect(k.bereichName(b)).not.toMatch(/\.json$/);
   });
 });
+
+describe('Bereich, dessen erstes Lesen scheitert', () => {
+  it('wird beim Zurückkehren nachgelesen: useAllgemein bekommt die Einstellungen statt der Vorgaben, der Fehler verschwindet', async () => {
+    installieren();
+    legeAn(`${BASIS}/allgemein.json`, { buero: 'Musterbüro' });
+    attrappe.unlesbar.add(`${BASIS}/allgemein.json`);
+    const k = await laden();
+    const { useAllgemein } = await import('./konfigHooks');
+    const gesehen: { buero?: string; fehler: string | null }[] = [];
+    const Leser = () => {
+      const a = useAllgemein();
+      gesehen.push({ buero: a.wert.buero, fehler: a.fehler });
+      return null;
+    };
+    const root = createRoot(document.body.appendChild(document.createElement('div')));
+    await act(async () => {
+      root.render(createElement(Leser));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(gesehen.at(-1)!.buero).toBeUndefined();
+    expect(gesehen.at(-1)!.fehler).toContain('Zugriff verweigert');
+    const jetzt = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(jetzt + k.NACHLESEN_ABSTAND_MS + 1);
+    const zurueck = () =>
+      act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+    await zurueck(); // noch immer gesperrt
+    expect(gesehen.at(-1)!.fehler).toContain('Zugriff verweigert');
+    attrappe.unlesbar.clear();
+    vi.spyOn(Date, 'now').mockReturnValue(jetzt + 2 * k.NACHLESEN_ABSTAND_MS + 2);
+    await zurueck();
+    expect(gesehen.at(-1)).toEqual({ buero: 'Musterbüro', fehler: null });
+    expect(k.bueroName()).toBe('Musterbüro');
+    act(() => root.unmount());
+  });
+});

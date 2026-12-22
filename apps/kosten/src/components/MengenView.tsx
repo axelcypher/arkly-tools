@@ -36,6 +36,9 @@ function schwach(bezug: MengenBezug, menge: MengeNachweis, project: Project): bo
  * dieselben Teile; ein Teil unter dem Mauszeiger wird in beiden hervorgehoben. Jedes Teil lässt sich an- und
  * abwählen (Häkchen in der Tabelle oder Klick im Bild) – abgewählte Teile zählen nicht zur Menge.
  */
+/** Bedienhinweis der 3D-Ansicht in der Fußzeile der Karte */
+const BEDIENUNG_3D = 'Klick: Teil an- oder abwählen · Linke Maus: drehen · Rechte Maus: verschieben · Mausrad: zoomen · Raster auf ±0,00';
+
 export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b: MengenBezug) => void }) {
   const project = useKosten((s) => s.project);
   const waende = useBauteile((s) => s.waende);
@@ -204,7 +207,18 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
             </button>
           </div>
         }
-        fuss={legende}
+        fuss={
+          ansicht === 'raum' ? (
+            <>
+              {legende}
+              <span className="muted kuerzen" title={BEDIENUNG_3D}>
+                {BEDIENUNG_3D}
+              </span>
+            </>
+          ) : (
+            legende
+          )
+        }
       >
         {menge.hinweis && <p className={schwach(bezug, menge, project) ? 'warning' : 'muted small-text'}>{menge.hinweis}</p>}
         {bezug === 'iwf' && ifcStatus === 'laedt' && <p className="muted small-text">Die Wände des IFC-Modells werden gelesen …</p>}
@@ -239,10 +253,10 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
                 {gezaehlt} von {menge.teile.length} Teilen zählen
               </span>
               <button className="small" onClick={() => waehle(menge.teile, () => true)} disabled={gezaehlt === menge.teile.length}>
-                alle
+                Alle
               </button>
               <button className="small" onClick={() => waehle(menge.teile, () => false)} disabled={gezaehlt === 0}>
-                keine
+                Keine
               </button>
               <button className="small" onClick={() => waehle(menge.teile, (t) => !t.standardAus)} disabled={!abweichend} title="Auswahl dieser Menge auf den Standard zurücksetzen">
                 Standard

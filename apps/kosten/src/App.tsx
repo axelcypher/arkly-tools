@@ -10,6 +10,7 @@ import { ifcAktualisierenAblauf } from '@core/platform/ifcAktualisieren';
 import { useEffect, useState } from 'react';
 import { isTauri } from '@core/platform/files';
 import { logger } from '@core/platform/log';
+import { zwischenstandAbwarten } from '@core/platform/zwischenstand';
 import { LogDialog } from '@core/ui/LogDialog';
 import { TitleBar } from '@core/ui/TitleBar';
 import type { GewaehltesProjekt } from '@core/ui/ProjektWahl';
@@ -28,12 +29,39 @@ import { bauteileAusModell, bauteileLaden } from './bauteile';
 import { IFC_OPTIONEN, oeffnen, speichern } from './datei';
 import type { MengenBezug } from './mengen';
 import { katalogUebernehmen } from './katalogSpeicher';
-import { neuesProjekt, useKosten } from './store';
+import { neuesProjekt, useKosten, verwerfenFrageAnmelden, vorgabeAbwarten } from './store';
 
 const log = logger('app');
 
 /** Zeilen des IFC-Berichts, die auf ein Problem hinweisen (die übrigen sind Erfolgsmeldungen) */
 const istWarnung = (z: string) => /keine|nicht|fehlt|ohne|Abweichung|prüfen|übersprungen|falsch|Fehler/i.test(z) && !/Abweichung zum Modell 0,0 %/.test(z);
+
+/** liefert true, wenn gespeichert wurde */
+async function projektSpeichern(unter = false): Promise<boolean> {
+  eingabeAbschliessen();
+  await speichernAbwarten(); // Strg+S während eines Speicherns: danach den aktuellen Stand speichern
+  const { project, datei, basis, dokument } = useKosten.getState();
+  try {
+    const r = await speichern(project, datei, basis, unter);
+    // während des Speicherns weitergearbeitet? Dann bleibt der neue Stand ungespeichert (mit den Änderungen aus der Datei).
+    if (r) useKosten.getState().markSaved(r.datei, r.project, project, dokument);
+    return !!r;
+  } catch (e) {
+    log.error('Speichern fehlgeschlagen', e instanceof Error ? e.message : String(e));
+    await meldung('Speichern fehlgeschlagen', 'Das Projekt ließ sich nicht speichern. Die Änderungen bleiben in der App erhalten.', e);
+    return false;
+  }
+}
+
+/** vor Öffnen/Neu: ungespeicherte Änderungen speichern, verwerfen oder abbrechen */
+async function verwerfenOk(): Promise<boolean> {
+  // erst wenn der Zwischenstand der letzten Sitzung gelesen ist, stimmt „ungespeichert“
+  await zwischenstandAbwarten();
+  eingabeAbschliessen();
+  return !useKosten.getState().dirty || (await aenderungenSpeichern(useKosten.getState().project.name, () => projektSpeichern()));
+}
+
+verwerfenFrageAnmelden(verwerfenOk);
 
 export function App() {
   const name = useKosten((s) => s.project.name);
@@ -78,17 +106,11 @@ export function App() {
     void bauteileLaden(useKosten.getState().project);
   }, [dateien]);
 
-  /** vor Öffnen/Neu: ungespeicherte Änderungen speichern, verwerfen oder abbrechen */
-  const weiterNachRueckfrage = async () => {
-    eingabeAbschliessen();
-    return !useKosten.getState().dirty || (await aenderungenSpeichern(useKosten.getState().project.name, () => onSave()));
-  };
-
   // „Neues Projekt“: leeres Projekt (z. B. nur Lageplan bzw. Mengen von Hand); verwirft auch den Zwischenstand
   const [begonnen, setBegonnen] = useState(false);
   /** Projekt aus der Projektübersicht bzw. aus dem Projektbrowser von ATLAS übernehmen – false, wenn abgebrochen */
   const projektGewaehlt = async (g: GewaehltesProjekt) => {
-    if (!(await weiterNachRueckfrage())) return false;
+    if (!(await verwerfenOk())) return false;
     useKosten.getState().load(g.project, g.datei, g.project);
     setBericht([]);
     setBegonnen(true);
@@ -97,7 +119,12 @@ export function App() {
   };
   useProjektdateiAusAtlas(APP_NAMEN.kosten.name, projektGewaehlt);
   const onNeu = async () => {
-    if (!(await weiterNachRueckfrage())) return;
+    if (!(await verwerfenOk())) return;
+    const { dokument, project } = useKosten.getState();
+    await vorgabeAbwarten();
+    // beim Warten weitergearbeitet: erst nach Rückfrage ersetzen
+    const jetzt = useKosten.getState();
+    if ((jetzt.dokument !== dokument || jetzt.project !== project) && !(await verwerfenOk())) return;
     useKosten.getState().load(neuesProjekt());
     setBericht([]);
     setBegonnen(true);
@@ -108,14 +135,16 @@ export function App() {
   const einstieg = !hatGebaeude && !hatPositionen && !begonnen && !dirty && !datei;
 
   const onOpen = async () => {
-    if (!(await weiterNachRueckfrage())) return;
+    if (!(await verwerfenOk())) return;
     const vorher = useKosten.getState();
     try {
       const r = await oeffnen(setBusy, vorher.datei);
       if (r) {
         // während der Dateiwahl bzw. des Lesens weitergearbeitet: erst nach Rückfrage ersetzen
         const jetzt = useKosten.getState();
-        if ((jetzt.dokument !== vorher.dokument || jetzt.project !== vorher.project) && !(await weiterNachRueckfrage())) return;
+        if ((jetzt.dokument !== vorher.dokument || jetzt.project !== vorher.project) && !(await verwerfenOk())) return;
+        // Wände des neuen Modells erst jetzt: nach „Abbrechen“ bleibt das offene Projekt mit seinen eigenen
+        if (r.extract) bauteileAusModell(r.project, r.extract);
         useKosten.getState().load(r.project, r.datei, r.basis);
         setBericht(r.bericht);
         setBegonnen(true);
@@ -140,23 +169,6 @@ export function App() {
       fortschritt: setBusy,
     });
 
-  /** liefert true, wenn gespeichert wurde */
-  const onSave = async (unter = false): Promise<boolean> => {
-    eingabeAbschliessen();
-    await speichernAbwarten(); // Strg+S während eines Speicherns: danach den aktuellen Stand speichern
-    const { project, datei, basis, dokument } = useKosten.getState();
-    try {
-      const r = await speichern(project, datei, basis, unter);
-      // während des Speicherns weitergearbeitet? Dann bleibt der neue Stand ungespeichert (mit den Änderungen aus der Datei).
-      if (r) useKosten.getState().markSaved(r.datei, r.project, project, dokument);
-      return !!r;
-    } catch (e) {
-      log.error('Speichern fehlgeschlagen', e instanceof Error ? e.message : String(e));
-      await meldung('Speichern fehlgeschlagen', 'Das Projekt ließ sich nicht speichern. Die Änderungen bleiben in der App erhalten.', e);
-      return false;
-    }
-  };
-
   const geaendert = useProjektApp({
     app: APP_NAMEN.kosten.name,
     name,
@@ -165,8 +177,8 @@ export function App() {
       neu: busy ? undefined : () => void onNeu(),
       oeffnen: busy ? undefined : () => void onOpen(),
       // auf dem Startbildschirm gibt es nichts zu speichern (wie der gesperrte Knopf)
-      speichern: einstieg ? undefined : () => void onSave(),
-      speichernUnter: einstieg ? undefined : () => void onSave(true),
+      speichern: einstieg ? undefined : () => void projektSpeichern(),
+      speichernUnter: einstieg ? undefined : () => void projektSpeichern(true),
       drucken: hatPositionen ? () => setDruckOpen(true) : undefined,
       rueckgaengig: () => useKosten.getState().undo(),
       wiederholen: () => useKosten.getState().redo(),
@@ -177,14 +189,22 @@ export function App() {
   const mengenAktiv = ansicht === 'mengen' && hatGebaeude;
   return (
     <div className="app">
-      <TitleBar app={APP_NAMEN.kosten.name} name={name} dirty={geaendert} onOpenLog={() => setLogOpen(true)} regeln="kosten" onProjekte={() => setProjekteOffen(true)} onSpeichern={() => onSave()} />
+      <TitleBar
+        app={APP_NAMEN.kosten.name}
+        name={name}
+        dirty={geaendert}
+        onOpenLog={() => setLogOpen(true)}
+        regeln="kosten"
+        onProjekte={() => setProjekteOffen(true)}
+        onSpeichern={() => projektSpeichern()}
+      />
       <Werkzeugleiste
         name="Werkzeugleiste"
         teile={[
           dateiTeil({
             neu: { aktion: () => void onNeu(), titel: 'Neues, leeres Projekt (fragt bei ungespeicherten Änderungen nach)' },
             oeffnen: { aktion: () => void onOpen(), titel: 'Projekt (.oap) oder IFC-Modell öffnen' },
-            speichernUnter: { aktion: () => void onSave(true), gesperrt: einstieg && 'Erst Projekt öffnen oder neu beginnen' },
+            speichernUnter: { aktion: () => void projektSpeichern(true), gesperrt: einstieg && 'Erst Projekt öffnen oder neu beginnen' },
             eigene: [
               {
                 text: 'IFC aktualisieren …',
@@ -199,7 +219,7 @@ export function App() {
             drucken: { aktion: () => setDruckOpen(true), gesperrt: !hatPositionen && 'Erst Positionen anlegen', titel: 'Druckbare Kostenermittlung – über den Druckdialog auch als PDF' },
             beschaeftigt: !!busy,
           }),
-          speichernTeil({ geaendert, aktion: () => void onSave(), gesperrt: einstieg && 'Erst Projekt öffnen oder neu beginnen' }),
+          speichernTeil({ geaendert, aktion: () => void projektSpeichern(), gesperrt: einstieg && 'Erst Projekt öffnen oder neu beginnen' }),
           verlaufTeil({
             zurueck: () => useKosten.getState().undo(),
             vor: () => useKosten.getState().redo(),
@@ -213,7 +233,12 @@ export function App() {
             id: 'ansicht',
             inhalt: (
               <div className="segment" role="group" aria-label="Ansicht">
-                <button aria-pressed={kostenAktiv} onClick={() => setAnsicht('kosten')} title="Grundlagen, Positionen und Kostenübersicht">
+                <button
+                  aria-pressed={kostenAktiv}
+                  onClick={() => setAnsicht('kosten')}
+                  disabled={einstieg}
+                  title={einstieg ? 'Erst Projekt öffnen oder neu beginnen' : 'Grundlagen, Positionen und Kostenübersicht'}
+                >
                   Kosten
                 </button>
                 <button
@@ -243,16 +268,17 @@ export function App() {
                 className="primary"
                 onClick={() => setDruckOpen(true)}
                 disabled={!hatPositionen}
+                aria-label="Kosten drucken …"
                 title={hatPositionen ? 'Druckbare Kostenermittlung – über den Druckdialog auch als PDF (Strg+P)' : 'Erst Positionen anlegen'}
               >
-                <Symbol name="drucken" /> Kosten drucken …
+                <Symbol name="drucken" /> <span className="tb-text">Kosten drucken …</span>
               </button>
             ),
           },
         ]}
       />
       {wiederhergestellt !== null && dirty && (
-        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void onSave()} onVerwerfen={() => useKosten.getState().verwerfen()} />
+        <ZwischenstandHinweis stand={wiederhergestellt} datei={hatBasis ? (datei ?? '') : null} onSpeichern={() => void projektSpeichern()} onVerwerfen={() => useKosten.getState().verwerfen()} />
       )}
       {bericht.length > 0 && (
         <Bericht

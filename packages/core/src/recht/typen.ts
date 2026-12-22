@@ -25,7 +25,7 @@ export type QuellenRef =
 
 /** Eine Fassung einer Norm mit Prüfsummen */
 export interface Fassung extends Gesetz {
-  /** gültig ab (JJJJ-MM-TT); bei gesetze-im-internet.de der Stand der Datei; mit `datumUnbekannt` nur der Tag des ersten Abrufs */
+  /** gültig ab (JJJJ-MM-TT); bei gesetze-im-internet.de nur der Tag, an dem die Datei erzeugt wurde (`istDateistand`); mit `datumUnbekannt` nur der Tag des ersten Abrufs */
   gueltigAb: string;
   /** die Quelle nennt kein Datum: seit wann der Text gilt, ist unbekannt – `gueltigAb` ordnet dann nur ein */
   datumUnbekannt?: true;

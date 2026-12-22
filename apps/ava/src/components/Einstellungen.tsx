@@ -1,6 +1,5 @@
 import { useId, useState } from 'react';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
-import { ordnerWaehlen } from '@core/platform/projektordner';
 import { KonfigNichtErreichbar, konfigNeuLesen } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
 import { modernisieren } from '@core/platzhalter';
@@ -13,7 +12,7 @@ import { ART_TYPEN, artenAusText, artTyp, mitArtTyp, nameErkennen } from '../abr
 import { mailVariablen } from '../platzhalter';
 import type { AvaEinstellungen, MailVorlage } from '../einstellungen';
 import { useBueroAngaben } from '../buero';
-import { EinstellungenKonflikt, VORGABE } from '../einstellungen';
+import { EinstellungenKonflikt, entwurfAnwenden, VORGABE } from '../einstellungen';
 import type { LvDruckStil } from '../lv/druckStile';
 import { dateiname } from '@core/platform/pfade';
 import { DRUCK_STILE } from '../lv/druckStile';
@@ -23,7 +22,7 @@ import { Field, NumberField, TextField } from '@core/ui/fields';
 
 /**
  * Seite „FABRIO“ im zentralen Einstellungsdialog (docs/design.md, „Einstellungen“): Rechnungen, Prüfung, Deckblatt,
- * Scanordner, Mailvorlagen, Leistungsverzeichnisse und LV als PDF. Ablage, Rechnungsmuster und der Name neuer LV-Dateien stehen auf
+ * Scans, Mailvorlagen, Leistungsverzeichnisse und LV als PDF. Ablage, Scanordner, Rechnungsmuster und der Name neuer LV-Dateien stehen auf
  * „Pfade und Benennung“ (Verweise). Änderungen gelten mit „Übernehmen“ und werden wie bisher mit `einstellungenSetzen`
  * in den Bereich `ava` des gemeinsamen Konfigurationsordners geschrieben; im Notbetrieb ist die Seite gesperrt.
  */
@@ -38,8 +37,14 @@ const liste = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-/** Entwurf der Seite; null = nichts geändert (es gilt der gespeicherte Stand) */
-export const useFabrioEntwurf = create<{ entwurf: AvaEinstellungen | null }>(() => ({ entwurf: null }));
+/**
+ * Entwurf der Seite; null = nichts geändert (es gilt der gespeicherte Stand). `basis` ist der Stand, auf dem der Entwurf
+ * begonnen wurde: Der Store liest nach, sobald ein anderer Rechner die Einstellungen ändert – nur gegen `basis` ist zu
+ * erkennen, was auf dieser Seite geändert wurde.
+ */
+export const useFabrioEntwurf = create<{ entwurf: AvaEinstellungen | null; basis: AvaEinstellungen | null }>(() => ({ entwurf: null, basis: null }));
+const entwurfLeeren = () => useFabrioEntwurf.setState({ entwurf: null, basis: null });
+
 
 /**
  * zentral eingestellte Angaben (Pfade und Benennung, Allgemein): es gilt immer der aktuelle Stand, nie der des Entwurfs.
@@ -49,6 +54,7 @@ export const useFabrioEntwurf = create<{ entwurf: AvaEinstellungen | null }>(() 
 const mitZentral = (e: AvaEinstellungen, z: AvaEinstellungen): AvaEinstellungen => ({
   ...e,
   ablage: z.ablage,
+  scan: { ...e.scan, ordner: z.scan.ordner },
   rechnungen: { ...e.rechnungen, muster: z.rechnungen.muster },
   lv: { ...e.lv, dateiname: z.lv.dateiname },
   deckblatt: { ...e.deckblatt, buero: z.deckblatt.buero, briefbogen: z.deckblatt.briefbogen, fusszeile: z.deckblatt.fusszeile },
@@ -58,23 +64,30 @@ const mitZentral = (e: AvaEinstellungen, z: AvaEinstellungen): AvaEinstellungen 
 
 export const FABRIO_ENTWURF: SeitenEntwurf = {
   geaendert: () => {
-    const e = useFabrioEntwurf.getState().entwurf;
-    const g = useAva.getState().einstellungen;
-    return !!e && JSON.stringify(mitZentral(e, g)) !== JSON.stringify(g);
+    const { entwurf: e, basis } = useFabrioEntwurf.getState();
+    const b = basis ?? useAva.getState().einstellungen;
+    return !!e && JSON.stringify(mitZentral(e, b)) !== JSON.stringify(b);
   },
   uebernehmen: async () => {
-    const e = useFabrioEntwurf.getState().entwurf;
+    const { entwurf: e, basis } = useFabrioEntwurf.getState();
     if (!e) return;
     try {
-      // „Pfade und Benennung“ kann im selben „Übernehmen“ eben in den Bereich „ava“ geschrieben haben (Ablage, Muster,
-      // LV-Dateiname): erst frisch lesen, damit diese Werte nicht mit dem alten Stand überschrieben werden. Hat sich
-      // dabei etwas geändert, das zu dieser Seite gehört (anderer Rechner), wird nichts überschrieben.
-      const basis = useAva.getState().einstellungen;
+      // Erst frisch lesen: „Pfade und Benennung“ kann im selben „Übernehmen“ eben in den Bereich „ava“ geschrieben haben,
+      // ein anderer Rechner jederzeit. Geschrieben wird nur, was auf dieser Seite geändert wurde; dieselbe Angabe an
+      // beiden Stellen geändert: nichts überschreiben, den fremden Wert zeigen und nachfragen lassen.
+      const b = basis ?? useAva.getState().einstellungen;
       await useAva.getState().einstellungenLaden();
       const frisch = useAva.getState().einstellungen;
-      if (JSON.stringify(mitZentral(basis, frisch)) !== JSON.stringify(frisch)) throw new EinstellungenKonflikt();
-      await useAva.getState().einstellungenSetzen(mitZentral(e, frisch));
-      useFabrioEntwurf.setState({ entwurf: null });
+      const { ergebnis, konflikt } = entwurfAnwenden(b, mitZentral(e, b), frisch);
+      if (konflikt) {
+        useFabrioEntwurf.setState({ entwurf: ergebnis, basis: frisch });
+        einstellungenEntwurfMelden();
+        throw new EinstellungenKonflikt(
+          'Einstellungen auf der Seite FABRIO wurden inzwischen auf einem anderen Rechner geändert. Dort zeigt die Seite jetzt die Werte des anderen Rechners – bitte prüfen, bei Bedarf noch einmal ändern und erneut übernehmen.',
+        );
+      }
+      await useAva.getState().einstellungenSetzen(mitZentral(ergebnis, frisch));
+      entwurfLeeren();
     } catch (x) {
       // anderer Rechner oder Netzlaufwerk weg: die Meldung erklärt es selbst
       if (x instanceof EinstellungenKonflikt || x instanceof KonfigNichtErreichbar) throw x;
@@ -82,7 +95,7 @@ export const FABRIO_ENTWURF: SeitenEntwurf = {
       throw new Error('Der gemeinsame Konfigurationsordner ließ sich nicht schreiben.');
     }
   },
-  verwerfen: () => useFabrioEntwurf.setState({ entwurf: null }),
+  verwerfen: entwurfLeeren,
 };
 
 /** Seite beim Start von FABRIO anmelden – „Datei → Einstellungen …“ öffnet dann auf ihr */
@@ -91,7 +104,7 @@ export function fabrioSeiteAnmelden(): () => void {
     id: FABRIO_SEITE,
     app: 'ava',
     titel: 'FABRIO',
-    text: 'Rechnungen, Prüfung, Deckblatt, Scanordner, Mailvorlagen, LV als PDF',
+    text: 'Rechnungen, Prüfung, Deckblatt, Scans, Mailvorlagen, LV als PDF',
     symbol: 'liste',
     inhalt: () => <FabrioSeite />,
     entwurf: FABRIO_ENTWURF,
@@ -100,7 +113,7 @@ export function fabrioSeiteAnmelden(): () => void {
   // Speicherort gewechselt bzw. Netzlaufwerk weg oder wieder da: der Entwurf stammt vom alten Stand – verwerfen
   const neuLesen = konfigNeuLesen(() => {
     if (!useFabrioEntwurf.getState().entwurf) return;
-    useFabrioEntwurf.setState({ entwurf: null });
+    entwurfLeeren();
     einstellungenEntwurfMelden();
     void meldung(
       'Einstellungen neu geladen',
@@ -132,7 +145,8 @@ export function FabrioSeite() {
   const buero = useBueroAngaben(gespeichert);
   const [probe, setProbe] = useState('K62 R021 Musterbau 251024 AB1.pdf');
   const setzeAlles = (neu: AvaEinstellungen) => {
-    useFabrioEntwurf.setState({ entwurf: neu });
+    const { entwurf: alt, basis } = useFabrioEntwurf.getState();
+    useFabrioEntwurf.setState({ entwurf: neu, basis: (alt && basis) ?? gespeichert });
     einstellungenEntwurfMelden();
   };
   const setze = <K extends keyof AvaEinstellungen>(k: K, patch: Partial<AvaEinstellungen[K]>) => setzeAlles({ ...e, [k]: { ...e[k], ...patch } });
@@ -235,22 +249,10 @@ export function FabrioSeite() {
           </div>
         </Abschnitt>
 
-        <Abschnitt titel="Scanordner">
+        <Abschnitt titel="Scans">
+          <p className="muted small-text">{gespeichert.scan.ordner ? `Scanordner: ${gespeichert.scan.ordner}` : 'Noch kein Scanordner gewählt'} – eingestellt auf „Pfade und Benennung“.</p>
+          <PfadeVerweis fokus="ablage.fabrio.scanordner" text="Scanordner …" />
           <div className="feldraster">
-            <Field label="Scanordner" hint="Ordner, in dem der Scanner die Dateien ablegt (z. B. \\server\Scans)" breite="breit">
-              <div className="ava-reihe">
-                <TextField value={e.scan.ordner} onChange={(ordner) => setze('scan', { ordner })} />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const o = await ordnerWaehlen('Scanordner wählen');
-                    if (o) setze('scan', { ordner: o });
-                  }}
-                >
-                  Ordner wählen …
-                </button>
-              </div>
-            </Field>
             <Field label="Dateiendungen" hint="durch Komma getrennt">
               <TextField value={e.scan.endungen.join(', ')} onChange={(s) => setze('scan', { endungen: liste(s).map((x) => x.replace(/^\./, '')) })} />
             </Field>

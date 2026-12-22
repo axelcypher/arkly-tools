@@ -246,7 +246,9 @@ describe('Formulare', () => {
     expect(text).toContain("          Lines.Strings = (\r\n            'Musterweg 7')\r\n          ParentFont = False");
     expect(gespeichert.length - MUSTER.length).toBe("          Lines.Strings = (\r\n            'Musterweg 7')\r\n".length);
     expect(host.textContent).toContain('gespeichert');
-    expect(knopfGenau(host, 'Speichern').disabled).toBe(true);
+    // nichts mehr zu speichern: nicht gesperrt, nur nicht mehr hervorgehoben
+    expect(knopfGenau(host, 'Speichern').disabled).toBe(false);
+    expect(knopfGenau(host, 'Speichern').classList.contains('ungespeichert')).toBe(false);
 
     await klick(knopfMit(host, 'Projekt schließen'));
     expect(ds.dateien.has(SPERRE)).toBe(false);
@@ -387,7 +389,7 @@ describe('Formulare', () => {
     expect(kreuz(host, 'Sonderbau').checked).toBe(false);
     await klick(knopfMit(host, 'Rückgängig'));
     expect(feld(host, 'Bauherrschaft', 1).value).toBe('');
-    expect(knopfGenau(host, 'Speichern').disabled).toBe(true);
+    expect(knopfGenau(host, 'Speichern').classList.contains('ungespeichert')).toBe(false);
     expect(knopfMit(host, 'Rückgängig').disabled).toBe(true);
     await klick(knopfMit(host, 'Wiederholen'));
     expect(feld(host, 'Bauherrschaft', 1).value).toBe('Musterweg 7');
@@ -576,7 +578,7 @@ describe('Formulare', () => {
     expect(menue.lastElementChild!.classList.contains('gefahr')).toBe(true);
     expect(menue.lastElementChild!.previousElementSibling!.classList.contains('menue-trenner')).toBe(true);
     expect(menue.lastElementChild!.getAttribute('aria-disabled')).toBe('true');
-    expect(menue.lastElementChild!.textContent).toContain('nichts geändert');
+    expect(menue.lastElementChild!.textContent).toContain('Erst etwas ändern');
     taste(document.activeElement!, 'Escape');
     await warte();
     // mit Änderung: Speichern trägt den Punkt, Verwerfen nimmt sie zurück
@@ -1139,6 +1141,31 @@ describe('Formulare', () => {
     await warte();
     expect(speichern.classList.contains('ungespeichert')).toBe(true);
     expect(speichern.getAttribute('aria-label')).toBe('Speichern – ungespeicherte Änderungen');
+  });
+
+  it('„Speichern“ ohne Änderung ist nicht gesperrt: Hinweis „ist schon gespeichert“ (kein Banner), geschrieben wird nichts', async () => {
+    const host = await oeffneMuster();
+    const vorher = [...ds.schreibvorgaenge];
+    const speichern = knopfGenau(host.querySelector('.toolbar.werkzeugleiste')!, 'Speichern');
+    expect(speichern.disabled).toBe(false);
+    await klick(speichern);
+    expect(host.querySelector('.hinweise')!.textContent).toContain('001-Muster ist schon gespeichert.');
+    expect(host.querySelector('.fo-meldung')).toBeNull();
+    expect(ds.schreibvorgaenge).toEqual(vorher);
+  });
+
+  it('Strg+Umschalt+S speichert das Formular unter anderem Namen (kein PDF-Dialog); „Exportieren“ enthält die PDF', async () => {
+    await oeffneMuster();
+    const echt = useFormulare.getState().speichernUnter;
+    const unter = vi.fn(async () => undefined);
+    act(() => useFormulare.setState({ speichernUnter: unter }));
+    act(() => useFormulare.getState().setAnsicht('seite'));
+    await warte();
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'S', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })));
+    await warte();
+    useFormulare.setState({ speichernUnter: echt });
+    expect(unter).toHaveBeenCalledTimes(1);
+    expect(useExportDialog.getState().pfad).toBeNull();
   });
 
   it('Werkzeugleiste im schmalen Fenster: erst Suchen, dann Zoom, dann Ansicht wandern ins Menü „Mehr“; Speichern und PDF bleiben', async () => {

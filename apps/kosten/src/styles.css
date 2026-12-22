@@ -10,7 +10,7 @@
 /* abgeleitete Mengen stehen als Platzhalter im Feld – lesbar wie ein Wert, nur nicht fett */
 .summary-table td.ko-menge input::placeholder {
   color: var(--text);
-  opacity: 0.85;
+  opacity: 1;
 }
 .summary-table tr.festgelegt td.ko-menge input {
   font-weight: 600;
@@ -27,12 +27,6 @@
 }
 .ko-zurueck {
   margin-left: var(--s1);
-  min-width: 24px;
-  min-height: 24px;
-}
-.ko-loeschen {
-  min-width: 26px;
-  min-height: 26px;
 }
 .ko-stand-neu input {
   flex: 1;
@@ -62,8 +56,9 @@
 .ko-pos select {
   min-width: 96px;
 }
-.ko-pos tr.aus td {
-  opacity: 0.5;
+/* ausgeschaltet, aber weiter bearbeitbar: gedämpfte Schrift statt Deckkraft */
+.ko-pos tr.aus :is(td, input, select) {
+  color: var(--muted);
 }
 .ko-pos tr.warn td:first-child {
   box-shadow: inset 3px 0 0 var(--warn-border);

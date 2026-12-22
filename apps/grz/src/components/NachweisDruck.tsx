@@ -16,6 +16,7 @@ import {
   AUFENTHALT,
   BILANZ_REST,
   BILANZ_UEBER,
+  einstufungText,
   flaechenVergleich,
   garagenFreiText,
   gfOffenWas,
@@ -334,7 +335,7 @@ export function NachweisDruck({ onClose }: { onClose: () => void }) {
               <td className="num">{fmt2(g.ueberGelaende)} m</td>
               <td className="num">{g.oberirdisch ? fmtPercent(g.anteil) : '–'}</td>
               <td className="strong">
-                {g.vollgeschoss ? 'Vollgeschoss' : 'kein Vollgeschoss'}
+                {einstufungText(g)}
                 {!g.automatisch && ' (von Hand festgelegt)'}
               </td>
               <td>{g.begruendung}</td>

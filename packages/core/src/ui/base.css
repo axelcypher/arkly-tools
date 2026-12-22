@@ -474,6 +474,29 @@ body,
 .zeichen-fuss:empty {
   display: none;
 }
+/* Maßstabsleiste in der Fußzeile (Massstabsleiste.tsx): in den Farben der Oberfläche (hell und dunkel) */
+.massstab {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  color: var(--muted);
+}
+.massstab-balken {
+  height: 5px;
+  border: 1px solid var(--text);
+  border-top: none;
+  background: linear-gradient(90deg, var(--text) 50%, var(--panel) 50%);
+}
+/* Werkzeuge der Zeichenfläche als Gruppe in der Werkzeugleiste (design.md „Zeichenfläche“) */
+.tb-werkzeuge {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
 .zeichen-flaeche {
   position: relative;
   flex: 1;
@@ -1730,6 +1753,11 @@ code {
   white-space: nowrap;
 }
 
+/* Zahlenspalten: Kopf und Werte rechts, wie .summary-table.text */
+.report-table :is(th, td).num {
+  text-align: right;
+}
+
 .report-table td {
   padding: 3px var(--s2);
   border-bottom: 1px solid #e5e7eb;
@@ -1836,6 +1864,14 @@ code {
   #root {
     height: auto;
     overflow: visible;
+  }
+
+  /* Papier ist weiß, auch wenn die App dunkel ist oder eine Hülle eigenen Grund hat (!important: gegen jede App-Regel) */
+  html,
+  body,
+  #root,
+  #root > .app {
+    background: #fff !important;
   }
 
   .app > :not(.report-backdrop) {
@@ -3859,8 +3895,11 @@ html.zieht * {
 
 /* Marke.tsx: Marke als Knopf, Umschalt-Chip */
 button.marke {
+  justify-content: center;
   height: auto;
-  min-height: 0;
+  /* Zielgröße 24px wie alle kleinen Knöpfe (docs/design.md „Zielgrößen“) */
+  min-height: var(--ctl-h-s);
+  min-width: var(--ctl-h-s);
   border: none;
   font-family: inherit;
   cursor: pointer;
@@ -3887,6 +3926,12 @@ button.marke:hover:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
+/* teils an: Rand wie an, aber gestrichelt, ohne Tönung */
+.chip[aria-pressed='mixed'] {
+  border-style: dashed;
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
 .chip-zahl {
   color: var(--muted);
   font-size: var(--fs-xs);
@@ -3894,6 +3939,77 @@ button.marke:hover:not(:disabled) {
 }
 .chip[aria-pressed='true'] .chip-zahl {
   color: inherit;
+}
+
+/* Auswahlkarte.tsx: Einfachauswahl mit Erläuterung – Optionsfelder als Karten */
+.auswahlkarten {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--auswahlkarte-min, 240px), 100%), 1fr));
+  gap: var(--s2);
+}
+.auswahlkarte {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--s2);
+  min-width: 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--fs-m);
+  cursor: pointer;
+}
+.auswahlkarte:hover:not(.gesperrt) {
+  background: var(--hover);
+}
+.auswahlkarte.gewaehlt,
+.auswahlkarte.gewaehlt:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.auswahlkarte.gesperrt {
+  background: var(--bg);
+  cursor: default;
+}
+.auswahlkarte:has(input:focus-visible) {
+  outline: 2px solid var(--fokus);
+  outline-offset: 2px;
+}
+.auswahlkarte input[type='radio'] {
+  flex: none;
+  width: auto;
+  margin: 3px 0 0;
+}
+.auswahlkarte input[type='radio']:focus-visible {
+  outline: none;
+}
+.auswahlkarte-inhalt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.auswahlkarte-titel {
+  font-weight: 600;
+}
+.auswahlkarte.gesperrt .auswahlkarte-titel,
+.auswahlkarte-text {
+  color: var(--muted);
+}
+.auswahlkarte-text {
+  font-size: var(--fs-s);
+}
+
+/* KuerzelHilfe.tsx: die Taste in der Zeilenüberschrift hervorgehoben */
+.kuerzel-tabelle th[scope='row'] {
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  vertical-align: top;
 }
 
 /* Balken.tsx: Fortschritt und Verteilung */

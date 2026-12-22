@@ -169,6 +169,8 @@ export function writeFormulaResults(ws: Worksheet) {
   const cells = new Map<string, EvalValue | { formula: string }>();
   ws.eachRow({ includeEmpty: false }, (row) =>
     row.eachCell({ includeEmpty: false }, (cell) => {
+      // verbundene Zellen: ExcelJS liefert für jede den Wert der Hauptzelle – in Excel sind die übrigen leer
+      if (cell.isMerged && cell.master !== cell) return;
       const f = formulaOf(cell);
       if (f !== null) cells.set(cell.address, { formula: f });
       else {

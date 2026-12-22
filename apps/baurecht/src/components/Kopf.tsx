@@ -3,6 +3,8 @@ import type { MenuePunkt } from '@core/ui/Menue';
 import { useMenueOffen, zeigeMenueAn } from '@core/ui/Menue';
 import { dateiTeil, speichernTeil } from '@core/ui/dateiMenue';
 import { datumZeit } from '@core/datum';
+import { anzahl } from '@core/format';
+import { MarkenKnopf } from '@core/ui/Marke';
 import { Symbol } from '@core/ui/Symbol';
 import type { LeistenTeil } from '@core/ui/Werkzeugleiste';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
@@ -123,7 +125,7 @@ export function Kopf({
             text: 'Lage abfragen',
             aktion: onLage,
             deaktiviert: lageLaeuft,
-            hinweis: lageLaeuft ? 'läuft' : undefined,
+            hinweis: lageLaeuft ? 'Vorgang läuft' : undefined,
             titel: 'Gemeindeschlüssel, Flurstück und Schutzgebiete aus den Geodiensten am Grundstück',
           },
           {
@@ -154,12 +156,13 @@ export function Kopf({
   const modulMarken = agsWiderspruch || agsVorschlag || !!lageText || stand.fehlend.length > 0;
   const rechtsstandTitel = `${paket.herkunft === 'nachgeladen' ? 'Regelpaket nachgeladen' : 'Regelpaket des Builds'} ${paket.version}${paketMeldung ? ` – ${paketMeldung}` : ''}${zeiten.length ? ` · Normen zuletzt an der Quelle bestätigt zwischen ${datumZeit(zeiten[0])} und ${datumZeit(zeiten[zeiten.length - 1])}` : ''}`;
   const teile: LeistenTeil[] = [
-    // kein „Drucken …“ und kein „Exportieren“ (docs/design.md, „Kopf- und Werkzeugleisten“): Gedruckt wird über den
-    // Hauptknopf „Prüfprotokoll …“ (Strg+P, daraus auch PDF), eine andere Ausgabe in eine Datei gibt es nicht
+    // „Drucken …“ steht wie in jeder druckenden App auch hier (derselbe Weg wie der Hauptknopf „Prüfprotokoll …“); kein
+    // „Exportieren“: eine andere Ausgabe in eine Datei als den Druck (auch PDF) gibt es nicht
     dateiTeil({
       neu: { aktion: onNeu, titel: 'Neues, leeres Projekt (fragt bei ungespeicherten Änderungen nach)' },
       oeffnen: { aktion: onOeffnen },
       speichernUnter: { aktion: onSpeichernUnter },
+      drucken: { aktion: onProtokoll, titel: 'Prüfprotokoll ansehen, drucken oder als PDF speichern' },
     }),
     speichernTeil({ geaendert, aktion: onSpeichern, danach: <GespeichertMeldung /> }),
     {
@@ -217,36 +220,33 @@ export function Kopf({
             inhalt: (
               <span className="br-kopf-marken">
                 {agsWiderspruch && (
-                  <button
-                    type="button"
-                    className="marke fehler br-marke-ziel"
+                  <MarkenKnopf
+                    art="fehler"
                     onClick={zurAgs}
                     title={`Gemeindeschlüssel widersprüchlich: ${ags?.widerspruch ?? ''} – bis zur Klärung gelten die Werte der Gebietsmodule nur als Hinweis. Klick: zur Angabe.`}
                   >
                     Gemeinde widersprüchlich
-                  </button>
+                  </MarkenKnopf>
                 )}
                 {agsVorschlag && (
-                  <button
-                    type="button"
-                    className="marke warnung br-marke-ziel"
+                  <MarkenKnopf
+                    art="warnung"
                     onClick={zurAgs}
                     title={`Der Gemeindeschlüssel ist nur vorgeschlagen – bis zur Bestätigung gelten die Werte der Gebietsmodule nur als Hinweis. Klick: zur Angabe${desktop ? ' (oder „Lage abfragen“)' : ''}.`}
                   >
                     Gemeinde unbestätigt
-                  </button>
+                  </MarkenKnopf>
                 )}
                 {lageText &&
                   (desktop ? (
-                    <button
-                      type="button"
-                      className="marke warnung br-marke-ziel"
+                    <MarkenKnopf
+                      art="warnung"
                       onClick={onLage}
-                      disabled={lageLaeuft}
+                      deaktiviert={lageLaeuft}
                       title={lageLaeuft ? `${lageTitel} Die Lage wird gerade abgefragt.` : `${lageTitel} Klick: Lage abfragen.`}
                     >
                       {lageText}
-                    </button>
+                    </MarkenKnopf>
                   ) : (
                     <span className="marke warnung" title={lageTitel} tabIndex={0}>
                       {lageText}
@@ -280,7 +280,7 @@ export function Kopf({
           {lageLaeuft ? (
             <span className="br-laedt">Lage wird abgefragt …</span>
           ) : laedt.length ? (
-            <span className="br-laedt">{laedt.length} Texte werden geholt …</span>
+            <span className="br-laedt">{anzahl(laedt.length, 'Text wird', 'Texte werden')} geholt …</span>
           ) : !desktop ? (
             <span className="br-leise">Web-Version: ohne Gesetzestexte</span>
           ) : zeiten.length ? (
@@ -306,19 +306,17 @@ export function Kopf({
                 </span>
                 <span className="br-kopf-marken br-nur-schmal">
                   {/* Sammelmarke als Knopf: öffnet die festen Punkte von „Mehr“ (Warnungen im Einzelnen an „Rechtsstand prüfen“) */}
-                  <button
-                    type="button"
-                    ref={marke}
-                    className="marke warnung br-marke-ziel"
+                  <MarkenKnopf
+                    knopf={marke}
+                    art="warnung"
                     title={[...warnText, ablageText].filter(Boolean).join(' · ')}
-                    aria-haspopup="menu"
-                    aria-expanded={markeOffen}
+                    menueOffen={markeOffen}
                     // kurz „N Warnungen“ (die Marke steht beim Rechtsstand); der Name beginnt mit dem sichtbaren Text
-                    aria-label={warnText.length === 1 ? undefined : `${warnText.length} Warnungen zum Rechtsstand`}
+                    name={warnText.length === 1 ? undefined : `${warnText.length} Warnungen zum Rechtsstand`}
                     onClick={(e) => zeigeMenueAn(e.currentTarget, mehrPunkte(), 'Rechtsstand')}
                   >
                     {warnText.length === 1 ? warnText[0] : `${warnText.length} Warnungen`}
-                  </button>
+                  </MarkenKnopf>
                 </span>
               </>
             ),
@@ -355,7 +353,7 @@ export function Kopf({
       ),
     },
   ];
-  return <Werkzeugleiste teile={teile} mehr={mehrPunkte} name="Prüfung" className="br-kopf" />;
+  return <Werkzeugleiste teile={teile} mehr={mehrPunkte} name="Werkzeugleiste" className="br-kopf" />;
 }
 
 /** „Klärt am meisten“: die Angaben, die die meisten offenen Paragrafen entscheiden (oben in den Angaben) */
@@ -370,19 +368,18 @@ export function Klaeren({ stand }: { stand: Pruefstand }) {
     <div className="br-klaeren" role="group" aria-label="Angaben, die am meisten klären">
       <h3 className="br-klaeren-titel">Klärt am meisten</h3>
       {liste.map((k) => (
-        <button
+        <MarkenKnopf
           key={k.id}
-          type="button"
-          className="marke info br-chip-knopf"
+          art="info"
           onClick={() => useBaurecht.getState().fokusSetzen(k.bestaetigen ? `${k.id}:bestaetigen` : k.id)}
-          title={k.bestaetigen ? `Bestätigen entscheidet ${k.anzahl} Paragrafen, die nur wegen dieses Hinweises offen sind` : `Diese Angabe entscheidet ${k.anzahl} offene Paragrafen`}
+          title={k.bestaetigen ? `Bestätigen entscheidet ${k.anzahl} Paragrafen, ${k.anzahl === 1 ? 'der nur wegen dieses Hinweises offen ist' : 'die nur wegen dieses Hinweises offen sind'}` : `Diese Angabe entscheidet ${k.anzahl} ${k.anzahl === 1 ? 'offenen' : 'offene'} Paragrafen`}
         >
           {/* bei schmaler Leiste wird nur der Name gekürzt – die Zahl bleibt stehen */}
           <span className="br-chip-name">{k.titel}</span>{' '}
           <span className="br-chip-zahl">
             {k.bestaetigen ? 'bestätigen klärt' : 'klärt'} {k.anzahl}
           </span>
-        </button>
+        </MarkenKnopf>
       ))}
     </div>
   );

@@ -150,7 +150,7 @@ export function SicherungEinstellungen() {
             <ul className="sg-liste">
               {bereicheIn(geladen.sicherung).map((b) => (
                 <li key={b.schluessel}>
-                  <label>
+                  <label className="toggle">
                     <input type="checkbox" checked={wahl.has(b.schluessel)} onChange={(e) => umschalten(b.schluessel, e.target.checked)} />
                     <span>{b.titel}</span>
                   </label>

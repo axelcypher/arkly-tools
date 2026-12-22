@@ -284,11 +284,13 @@ derselbe Ort, nie auf dem Netzlaufwerk. Einstellungen früherer Fassungen (lokal
 liegen die Einstellungen im Speicher des Browsers.
 
 `projektordner.json` wird kurz nach der letzten Änderung geschrieben (nicht bei jedem Tastendruck) und nur, wenn
-die Datei seit dem Lesen unverändert ist. Hat ein anderer Rechner sie inzwischen geändert, überschreibt das Tool
+die Datei seit dem Lesen unverändert ist. **Speichern** in der Kopfleiste (Strg+S) schreibt sofort und übernimmt vorher den
+gültigen Text der Ordnerliste; der Punkt am Knopf zeigt, dass etwas nicht gespeichert ist. Hat ein anderer Rechner sie inzwischen geändert, überschreibt das Tool
 sie nicht, sondern meldet „Die Struktur wurde inzwischen von einem anderen Rechner geändert – neu laden?“ mit
 „Neu laden“ (die eigene Fassung bleibt über „Rückgängig“ erreichbar) und „Meine Fassung trotzdem speichern“ – dabei
 kommt die Fassung des anderen Rechners vorher in die Sicherungen (siehe unten), mit Eintrag im Protokoll. Beim
-Wechsel in „Struktur“ und „Vorlagen“ und nach Änderungen in den zentralen Einstellungen liest die App die Datei frisch.
+Wechsel in „Struktur“ und „Vorlagen“ und nach Änderungen in den zentralen Einstellungen liest die App die Datei frisch
+– eine eigene, noch nicht geschriebene Änderung schreibt sie vorher; gelingt das nicht, bleibt die eigene Fassung stehen.
 Fällt das Netzlaufwerk weg, bleibt eine noch nicht gespeicherte Änderung der Struktur mit der Meldung „Einstellungen nicht
 gespeichert“ stehen. Ist es wieder da, schreibt ATLAS sie; hat inzwischen ein anderer Rechner die Struktur geändert,
 kommt die Meldung oben.

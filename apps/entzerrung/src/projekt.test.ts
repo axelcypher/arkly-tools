@@ -20,6 +20,8 @@ const datei = vi.hoisted(() => ({
   /** Antworten der Reihe nach (überschreibt `antwort`, solange welche da sind) */
   antworten: [] as string[],
   knoepfe: [] as string[][],
+  /** läuft vor dem Lesen jedes Fotos */
+  vorFoto: null as null | ((name: string) => void | Promise<void>),
   tauri: false,
   gezeigt: [] as string[],
   /** Rückfragen „Änderungen speichern?“ und ihre Antwort (true = weiter) */
@@ -76,6 +78,18 @@ vi.mock('@core/ui/Rueckfrage', async (original) => ({
   // vor Neu/Öffnen mit ungespeicherten Änderungen: „Nicht speichern“
   aenderungenSpeichern: async () => (datei.rueckfragen++, datei.weiter),
 }));
+
+vi.mock('./bilder', async (original) => {
+  const o = await original<typeof import('./bilder')>();
+  return {
+    ...o,
+    fotoEinlesen: async (f: File) => {
+      if (!datei.vorFoto) return o.fotoEinlesen(f);
+      await datei.vorFoto(f.name);
+      return { name: f.name.replace(/\.[^.]+$/, ''), mime: 'image/png', breite: 10, hoehe: 8, daten: new Uint8Array(await f.arrayBuffer()) };
+    },
+  };
+});
 
 /** kleine IndexedDB-Attrappe: zwei Speicher, Ergebnisse asynchron wie im Browser */
 function attrappe() {
@@ -148,6 +162,7 @@ beforeEach(() => {
   datei.antworten = [];
   datei.knoepfe = [];
   datei.tauri = false;
+  datei.vorFoto = null;
   datei.idbFehler = false;
   datei.idbAbbruch = false;
   datei.idbWarten = null;
@@ -633,6 +648,30 @@ describe('Speichern unter während eines laufenden Speicherns', () => {
   });
 });
 
+describe('Fotos hinzufügen und Dokumentwechsel (R1)', () => {
+  const fotos = () => [new File([bytes(4, 1) as BlobPart], 'a.png'), new File([bytes(4, 2) as BlobPart], 'b.png'), new File([bytes(4, 3) as BlobPart], 'c.png')];
+  const namen = () => useEntz.getState().doc.fotos.map((f) => f.name);
+
+  it('wechselt das Dokument vor dem zweiten Foto, landen die übrigen nicht im neuen, sondern werden gemeldet', async () => {
+    datei.vorFoto = async (name) => {
+      if (name === 'b.png') await neu();
+    };
+    await fotosHinzufuegen(fotos());
+    expect(namen()).toEqual([]);
+    expect(useEntz.getState().dirty).toBe(false);
+    expect(datei.meldungen).toHaveLength(1);
+    expect(datei.meldungen[0]).toMatch(/^2 Fotos nicht hinzugefügt\|Inzwischen ist eine andere Entzerrung offen/);
+  });
+
+  it('Gegenprobe: ohne Wechsel alle Fotos, das erste gewählt, keine Meldung', async () => {
+    datei.vorFoto = () => undefined;
+    await fotosHinzufuegen(fotos());
+    expect(namen()).toEqual(['a', 'b', 'c']);
+    expect(useEntz.getState().fotoId).toBe(useEntz.getState().doc.fotos[0].id);
+    expect(datei.meldungen).toEqual([]);
+  });
+});
+
 describe('Zwischenstand beim Start und ein inzwischen begonnenes Dokument', () => {
   const g = globalThis as { window?: unknown };
   let vorher: unknown;
@@ -686,7 +725,7 @@ describe('Zwischenstand beim Start und ein inzwischen begonnenes Dokument', () =
     datei.antwort = 'verwerfen';
     let ende = await start(() => useEntz.getState().fotoHinzufuegen('neu', 'Neu', 'image/png', 10, 8, bytes(4, 2)));
     await new Promise((r) => setTimeout(r, 0));
-    expect(datei.fragen).toEqual(['Ungespeicherte Entzerrung der letzten Sitzung']);
+    expect(datei.fragen).toEqual(['Ungespeicherte Änderungen der letzten Sitzung']);
     expect(namen()).toEqual(['Neu']);
     ende();
     useEntz.getState().laden({ fotos: [] }, {}, null);
@@ -697,6 +736,45 @@ describe('Zwischenstand beim Start und ein inzwischen begonnenes Dokument', () =
     expect(datei.rueckfragen).toBe(1);
     expect(namen()).toEqual(['Alt']);
     expect(useEntz.getState().bilder.alt).toEqual(bytes(4, 1));
+    ende();
+  });
+
+  it('solange der alte Stand angeboten wird, überschreibt ihn nichts; nach der Antwort wird nachgeholt', async () => {
+    ablegenAlt(true);
+    let antworten: (w: string) => void = () => undefined;
+    datei.antwort = new Promise<string>((r) => (antworten = r)) as unknown as string;
+    const ende = await start(() => useEntz.getState().fotoHinzufuegen('neu', 'Neu', 'image/png', 10, 8, bytes(4, 2)));
+    const inDb = () => (idb.stand.get('stand') as { doc: { fotos: { name: string }[] } }).doc.fotos.map((f) => f.name);
+    expect(await datei.vorbereitung!()).toBe(false);
+    expect(inDb()).toEqual(['Alt']);
+    expect(idb.fotos.has('alt')).toBe(true);
+    antworten('verwerfen');
+    await vi.waitFor(() => expect(inDb()).toEqual(['Neu']));
+    expect(await datei.vorbereitung!()).toBe(true);
+    ende();
+  });
+
+  it('Fotos, die während des Lesens hinzugefügt werden, kommen zum alten Stand dazu', async () => {
+    ablegenAlt(true);
+    datei.antwort = 'verwerfen';
+    datei.vorFoto = () => undefined;
+    let lauf: Promise<void> = Promise.resolve();
+    const ende = await start(() => void (lauf = fotosHinzufuegen([new File([bytes(4, 2) as BlobPart], 'Neu.png')])));
+    await lauf;
+    expect(datei.fragen).toEqual([]);
+    expect(namen()).toEqual(['Alt', 'Neu']);
+    ende();
+  });
+
+  it('„Neu“ während des Lesens wartet auf den alten Stand und fragt nach ihm', async () => {
+    ablegenAlt(true);
+    datei.antwort = 'verwerfen'; // käme stattdessen das Angebot, soll es enden
+    datei.weiter = false;
+    let lauf: Promise<unknown> = Promise.resolve();
+    const ende = await start(() => void (lauf = Promise.resolve(neu())));
+    await lauf;
+    expect(datei.rueckfragen).toBe(1);
+    expect(namen()).toEqual(['Alt']);
     ende();
   });
 

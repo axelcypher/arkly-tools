@@ -1,10 +1,12 @@
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Karte } from '@core/ui/Karte';
 import { useState } from 'react';
 import { bestaetigen } from '@core/ui/Rueckfrage';
-import { Symbol } from '@core/ui/Symbol';
 import { gewerkZweistellig } from '../../abrechnung/gewerk';
 import { heuteIso } from '@core/datum';
 import { neueId } from '../../lv/modell';
+import type { Notiz } from '../../avaDaten';
 import { useAva } from '../../store';
 import { DatumField, TextField } from '@core/ui/fields';
 import { datumDE } from '../../anzeige';
@@ -30,6 +32,10 @@ export function Notizen() {
     setFrist(undefined);
   };
 
+  const entfernen = async (n: Notiz) => {
+    if (await bestaetigen('Notiz entfernen?', n.text.slice(0, 120), 'Entfernen', true)) await speichern((a) => ({ ...a, notizen: a.notizen.filter((x) => x.id !== n.id) }));
+  };
+
   return (
     <Karte als="main" titel="Notizen und Aufgaben">
       <div className="ava-notiz-neu">
@@ -49,7 +55,7 @@ export function Notizen() {
             </span>
             <DatumField value={frist} onChange={setFrist} title="Frist (macht die Notiz zur Aufgabe)" label="Frist" />
           </span>
-          <button className="primary" onClick={neu} disabled={!text.trim()}>
+          <button className="primary" onClick={neu} disabled={!text.trim()} title={text.trim() ? undefined : 'Erst einen Text eingeben'}>
             Hinzufügen
           </button>
           <span className="tb-spacer" />
@@ -88,21 +94,12 @@ export function Notizen() {
                 {n.erledigt && ' · erledigt'}
               </span>
             </div>
-            <button
-              className="small icon"
-              title="Notiz entfernen"
-              aria-label={`Notiz „${kurz}“ entfernen`}
-              onClick={async () => {
-                if (await bestaetigen('Notiz entfernen?', n.text.slice(0, 120), 'Entfernen', true)) await speichern((a) => ({ ...a, notizen: a.notizen.filter((x) => x.id !== n.id) }));
-              }}
-            >
-              <Symbol name="schliessen" />
-            </button>
+            <EntfernenKnopf was={`Notiz „${kurz}“`} aktion={() => void entfernen(n)} />
           </li>
           );
         })}
-        {!liste.length && <li className="muted">{projekt.ava.notizen.length ? 'Keine Einträge für diesen Filter.' : 'Noch keine Notizen – oben eintragen und „Hinzufügen“.'}</li>}
       </ul>
+      {!liste.length && <Leerzustand klein>{projekt.ava.notizen.length ? 'Keine Einträge für diesen Filter.' : 'Noch keine Notizen – oben eintragen und „Hinzufügen“.'}</Leerzustand>}
     </Karte>
   );
 }

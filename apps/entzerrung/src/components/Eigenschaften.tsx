@@ -1,5 +1,5 @@
 import { FlaechenSpalte, Karte } from '@core/ui/Karte';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { anzahl, fmt2, fmt3, fmtPlain, zahlText } from '@core/format';
 import { logger } from '@core/platform/log';
@@ -8,6 +8,7 @@ import { entzerrung } from '../geo/ebene';
 import type { Entzerrung, Ergebnis } from '../geo/ebene';
 import { ausgabe, autoAufloesung, bereichVon, messwert, VERDREHT } from '../geo/messen';
 import { linseGueltig, schaetzeLinse } from '../geo/verzeichnung';
+import { WERKZEUGE } from '../werkzeuge';
 import { ECKEN, MESS_NAMEN } from '../model';
 import type { Ebene, Foto, Methode } from '../model';
 import { aktuell, mitEbene, mitFoto, useEntz } from '../store';
@@ -15,35 +16,28 @@ import type { Werkzeug } from '../store';
 import { BenannteListe } from './BenannteListe';
 import { ExportDialog } from './ExportDialog';
 import type { Format } from '../export/export';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
+import { zeigeHinweis } from '@core/ui/Hinweis';
 import { Symbol } from '@core/ui/Symbol';
 
 const log = logger('eigenschaften');
 
-export const WERKZEUG_NAMEN: Record<Werkzeug, string> = {
-  auswahl: 'Auswahl',
-  hilfslinie: 'Hilfslinie',
-  ecken: 'Ecken setzen',
-  passpunkt: 'Passpunkt setzen',
-  waagerecht: 'Waagerechte',
-  senkrecht: 'Senkrechte',
-  mass: 'Bekanntes Maß',
-  strecke: 'Strecke',
-  linienzug: 'Linienzug',
-  flaeche: 'Fläche',
-  ausschnitt: 'Ausschnitt ziehen',
-};
-
-/** Knopf für ein Werkzeug; Name immer aus `WERKZEUG_NAMEN`, `anzahl` als Zusatz */
-export function WerkzeugKnopf({ w, anzahl, title, primaer = false }: { w: Werkzeug; anzahl?: number; title?: string; primaer?: boolean }) {
+/** Knopf für ein Werkzeug: Name, Symbol, Erklärung und Taste aus `WERKZEUGE`; `anzahl` als Zusatz, `leiste`: in schmalen Fenstern nur das Symbol */
+export function WerkzeugKnopf({ w, anzahl, title, primaer = false, leiste = false }: { w: Werkzeug; anzahl?: number; title?: string; primaer?: boolean; leiste?: boolean }) {
   const aktiv = useEntz((s) => s.werkzeug === w);
+  const { name, symbol, gedreht, titel, taste } = WERKZEUGE[w];
   return (
     <button
       className={`${aktiv ? 'active' : ''}${primaer && !aktiv ? ' primary' : ''}`}
       aria-pressed={aktiv}
-      title={title}
+      aria-label={leiste ? name : undefined}
+      title={`${title ?? titel} (${taste})`}
       onClick={() => useEntz.getState().setze({ werkzeug: aktiv ? 'auswahl' : w, entwurf: [] })}
     >
-      {WERKZEUG_NAMEN[w]}
+      <span className={gedreht ? 'ef-gedreht' : undefined}>
+        <Symbol name={symbol} />
+      </span>{' '}
+      <span className={leiste ? 'tb-text' : undefined}>{name}</span>
       {anzahl !== undefined && <span className="ef-zaehler"> ({anzahl})</span>}
     </button>
   );
@@ -131,15 +125,15 @@ function ReferenzPanel({ foto, ebene, ergebnis }: { foto: Foto; ebene: Ebene; er
           </button>
         ))}
       </div>
-      <p className="muted small-text">{METHODEN.find((m) => m.id === ebene.methode)!.text}</p>
+      <p className="field-hint">{METHODEN.find((m) => m.id === ebene.methode)!.text}</p>
 
       {ebene.methode === 'rechteck' && (
         <>
           <div className="field-row">
-            <Field label="Breite (m)">
+            <Field label="Breite [m]">
               <NumberField value={ebene.rechteck.breite} min={0} digits={3} allowEmpty onChange={(v) => aendern((e) => ({ ...e, rechteck: { ...e.rechteck, breite: v } }), 'Breite')} />
             </Field>
-            <Field label="Höhe (m)">
+            <Field label="Höhe [m]">
               <NumberField value={ebene.rechteck.hoehe} min={0} digits={3} allowEmpty onChange={(v) => aendern((e) => ({ ...e, rechteck: { ...e.rechteck, hoehe: v } }), 'Höhe')} />
             </Field>
           </div>
@@ -147,7 +141,7 @@ function ReferenzPanel({ foto, ebene, ergebnis }: { foto: Foto; ebene: Ebene; er
             Ecken: {ebene.rechteck.ecken.length} von 4{ebene.rechteck.ecken.length < 4 && <span className="muted"> – als Nächstes {ECKEN[ebene.rechteck.ecken.length]}</span>}
           </p>
           <div className="button-row">
-            {ebene.rechteck.ecken.length < 4 && <WerkzeugKnopf w="ecken" primaer title="Ecken der Reihe nach anklicken: links unten, rechts unten, rechts oben, links oben" />}
+            {ebene.rechteck.ecken.length < 4 && <WerkzeugKnopf w="ecken" primaer />}
             {ebene.rechteck.ecken.length > 0 && (
               <button
                 title="Alle vier Ecken löschen und neu setzen (Strg+Z nimmt es zurück)"
@@ -174,9 +168,11 @@ function ReferenzPanel({ foto, ebene, ergebnis }: { foto: Foto; ebene: Ebene; er
               <thead>
                 <tr>
                   <th />
-                  <th>x (m)</th>
-                  <th>y (m)</th>
-                  <th title="Abweichung nach dem Ausgleich">Rest</th>
+                  <th className="num">x [m]</th>
+                  <th className="num">y [m]</th>
+                  <th className="num" title="Abweichung nach dem Ausgleich">
+                    Rest
+                  </th>
                   <th />
                 </tr>
               </thead>
@@ -211,14 +207,7 @@ function ReferenzPanel({ foto, ebene, ergebnis }: { foto: Foto; ebene: Ebene; er
                     </td>
                     <td className="num muted">{restText(p.id)}</td>
                     <td>
-                      <button
-                        className="icon small danger"
-                        title={`Passpunkt P${i + 1} entfernen`}
-                        aria-label={`Passpunkt P${i + 1} entfernen`}
-                        onClick={() => aendern((e) => ({ ...e, passpunkte: e.passpunkte.filter((q) => q.id !== p.id) }), 'Passpunkt gelöscht')}
-                      >
-                        <Symbol name="muell" />
-                      </button>
+                      <EntfernenKnopf was={`Passpunkt P${i + 1}`} aktion={() => aendern((e) => ({ ...e, passpunkte: e.passpunkte.filter((q) => q.id !== p.id) }), 'Passpunkt gelöscht')} />
                     </td>
                   </tr>
                 ))}
@@ -241,8 +230,10 @@ function ReferenzPanel({ foto, ebene, ergebnis }: { foto: Foto; ebene: Ebene; er
               <thead>
                 <tr>
                   <th />
-                  <th>Länge (m)</th>
-                  <th>Rest</th>
+                  <th className="num">Länge [m]</th>
+                  <th className="num" title="Abweichung nach dem Ausgleich">
+                    Rest
+                  </th>
                   <th />
                 </tr>
               </thead>
@@ -269,14 +260,10 @@ function ReferenzPanel({ foto, ebene, ergebnis }: { foto: Foto; ebene: Ebene; er
                     </td>
                     <td className="num muted">{restText(m.id)}</td>
                     <td>
-                      <button
-                        className="icon small danger"
-                        title={`Maß M${i + 1} entfernen`}
-                        aria-label={`Maß M${i + 1} entfernen`}
-                        onClick={() => aendern((e) => ({ ...e, fluchtlinien: { ...e.fluchtlinien, masse: e.fluchtlinien.masse.filter((q) => q.id !== m.id) } }), 'Maß gelöscht')}
-                      >
-                        <Symbol name="muell" />
-                      </button>
+                      <EntfernenKnopf
+                        was={`Maß M${i + 1}`}
+                        aktion={() => aendern((e) => ({ ...e, fluchtlinien: { ...e.fluchtlinien, masse: e.fluchtlinien.masse.filter((q) => q.id !== m.id) } }), 'Maß gelöscht')}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -308,7 +295,7 @@ function ReferenzPanel({ foto, ebene, ergebnis }: { foto: Foto; ebene: Ebene; er
             Ebene ist entzerrbar.
           </div>
           <div className="button-row">
-            <button className="primary" onClick={() => s().setze({ ansicht: 'entzerrt', werkzeug: 'auswahl', entwurf: [], auswahl: null })}>
+            <button className="primary" title="Entzerrte Ebene zum Messen und Exportieren (E)" onClick={() => s().setze({ ansicht: 'entzerrt', werkzeug: 'auswahl', entwurf: [], auswahl: null })}>
               Entzerrt ansehen
             </button>
           </div>
@@ -398,7 +385,7 @@ function ObjektivPanel({ foto }: { foto: Foto }) {
           Foto korrigiert anzeigen
         </label>
         {hat && (
-          <button className="small" onClick={() => setzeLinse({ k1: 0, k2: 0 })}>
+          <button className="small" title="Verzeichnung nicht mehr herausrechnen" onClick={() => setzeLinse({ k1: 0, k2: 0 })}>
             Zurücksetzen
           </button>
         )}
@@ -414,7 +401,6 @@ function MessPanel({ foto, ebene, e }: { foto: Foto; ebene: Ebene; e: Entzerrung
   const s = useEntz.getState;
   const aendern = (f: (x: Ebene) => Ebene, aktion: string) => s().aendern(mitEbene(foto.id, ebene.id, f), { aktion });
   const werte = useMemo(() => new Map(ebene.messungen.map((m) => [m.id, messwert(e, m)])), [ebene.messungen, e]);
-  const [kopiert, setKopiert] = useState<string | null>(null);
   const kopieren = async () => {
     const zeilen = [['Name', 'Art', 'Länge bzw. Umfang [m]', 'Fläche [m²]'].join('\t')];
     for (const m of ebene.messungen) {
@@ -425,19 +411,12 @@ function MessPanel({ foto, ebene, e }: { foto: Foto; ebene: Ebene; e: Entzerrung
     try {
       if (!navigator.clipboard) throw new Error('Zwischenablage nicht verfügbar');
       await navigator.clipboard.writeText(zeilen.join('\n'));
-      setKopiert(`${anzahl(ebene.messungen.length, 'Messung', 'Messungen')} kopiert – in Excel einfügen.`);
+      zeigeHinweis({ id: 'kopieren', text: `${anzahl(ebene.messungen.length, 'Messung', 'Messungen')} kopiert – in Excel einfügen.` });
     } catch (e) {
       log.warn('Kopieren fehlgeschlagen', e);
-      setKopiert('Kopieren nicht möglich – die Zwischenablage ist gesperrt.');
+      zeigeHinweis({ id: 'kopieren', art: 'fehler', text: 'Kopieren nicht möglich – die Zwischenablage ist gesperrt.' });
     }
   };
-  const kopiertRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => {
-    if (!kopiert) return;
-    clearTimeout(kopiertRef.current);
-    kopiertRef.current = setTimeout(() => setKopiert(null), 4000);
-    return () => clearTimeout(kopiertRef.current);
-  }, [kopiert]);
   return (
     <Karte
       titel={`Messen · ${ebene.name}`}
@@ -449,15 +428,10 @@ function MessPanel({ foto, ebene, e }: { foto: Foto; ebene: Ebene; e: Entzerrung
         )
       }
     >
-      {kopiert && (
-        <div className={`meldung ${kopiert.startsWith('Kopieren nicht') ? 'fehler' : 'ok'}`} role={kopiert.startsWith('Kopieren nicht') ? 'alert' : 'status'}>
-          {kopiert}
-        </div>
-      )}
       <div className="button-row">
         <WerkzeugKnopf w="strecke" />
         <WerkzeugKnopf w="linienzug" />
-        <WerkzeugKnopf w="flaeche" title="Geometrische Fläche in der entzerrten Ebene (z. B. Fassaden- oder Wandfläche) – keine Fläche nach DIN 277 oder WoFlV" />
+        <WerkzeugKnopf w="flaeche" />
       </div>
       {!ebene.messungen.length && <p className="muted small-text">Werkzeug wählen und Punkte im entzerrten Bild anklicken. Umschalt hält waagerecht/senkrecht, vorhandene Punkte werden gefangen.</p>}
       <BenannteListe
@@ -533,14 +507,18 @@ function BildPanel({ foto, ebene, e }: { foto: Foto; ebene: Ebene; e: Entzerrung
         <div className="meldung fehler" role="alert">
           {err instanceof Error ? err.message : String(err)}
         </div>
-        {ebene.ausschnitt && <button onClick={() => aendern((x) => ({ ...x, ausschnitt: undefined }), 'Ausschnitt automatisch')}>Automatisch</button>}
+        {ebene.ausschnitt && (
+          <button title="Ausschnitt wieder automatisch: alles, was das Foto von der Ebene zeigt" onClick={() => aendern((x) => ({ ...x, ausschnitt: undefined }), 'Ausschnitt automatisch')}>
+            Automatisch
+          </button>
+        )}
       </Karte>
     );
   }
   return (
     <Karte titel="Bild" hoehe="inhalt">
       <div className="field-row">
-        <Field label="Auflösung (mm je Pixel)" hint={ebene.aufloesung === undefined ? 'automatisch: etwa wie im Foto' : undefined}>
+        <Field label="Auflösung [mm/px]" hint={ebene.aufloesung === undefined ? 'automatisch: etwa wie im Foto' : undefined}>
           <NumberField
             value={ebene.aufloesung !== undefined ? ebene.aufloesung * 1000 : undefined}
             placeholder={fmt2(auto * 1000)}
@@ -559,9 +537,13 @@ function BildPanel({ foto, ebene, e }: { foto: Foto; ebene: Ebene; e: Entzerrung
         </span>
       </p>
       <div className="button-row">
-        <WerkzeugKnopf w="ausschnitt" title="Rechteck in der entzerrten Ansicht aufziehen – nur dieser Teil wird exportiert" />
-        {ebene.ausschnitt && <button onClick={() => aendern((x) => ({ ...x, ausschnitt: undefined }), 'Ausschnitt automatisch')}>Automatisch</button>}
-        <button onClick={() => setDialog('png')}>
+        <WerkzeugKnopf w="ausschnitt" />
+        {ebene.ausschnitt && (
+          <button title="Ausschnitt wieder automatisch: alles, was das Foto von der Ebene zeigt" onClick={() => aendern((x) => ({ ...x, ausschnitt: undefined }), 'Ausschnitt automatisch')}>
+            Automatisch
+          </button>
+        )}
+        <button title="Entzerrte Ebene als Bild (PNG, JPEG) oder als PDF im Maßstab ausgeben" onClick={() => setDialog('png')}>
           <Symbol name="export" /> Exportieren …
         </button>
       </div>

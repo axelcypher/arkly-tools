@@ -12,9 +12,9 @@ import { nw010001Leer } from './__fixtures__/synthetisch';
 import { App } from './App';
 import { useAntrag } from './antragStore';
 import { VORBELEGT } from './merkmalAbgleich';
-import { useDateiMerkmale } from './merkmalWerte';
+import { useDateiMerkmale } from './dateiMerkmale';
 import { useFeldFilter } from './pruefen';
-import { useFormulare } from './store';
+import { abdruckVon, useFormulare } from './store';
 
 const datei = vi.hoisted(() => ({ bytes: null as Uint8Array | null }));
 vi.mock('@core/platform/files', async (original) => ({
@@ -24,7 +24,8 @@ vi.mock('@core/platform/files', async (original) => ({
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const DATEI = 'datei|Bauantrag.frmsjf';
+/** Schlüssel der Datei (Name und Fingerabdruck des Inhalts) */
+const dateiJetzt = () => `datei|Bauantrag.frmsjf|${abdruckVon(datei.bytes!)}`;
 let root: ReturnType<typeof createRoot> | null = null;
 
 beforeEach(() => {
@@ -105,7 +106,7 @@ describe('Widersprüchliche Kreuze (U-04)', () => {
 
 describe('Formular und Antragsmerkmale abgleichen (U-05)', () => {
   it('leeres Kästchen aus dem Merkmal vorbelegt und gekennzeichnet – ein Schritt im Verlauf, rückgängig zu machen', async () => {
-    useDateiMerkmale.getState().setzen(DATEI, 'Gebäudeklasse', '3');
+    useDateiMerkmale.getState().setzen(dateiJetzt(), 'Gebäudeklasse', '3');
     const host = await oeffnen();
     expect(feld(host, '0:CheckBox6').checked).toBe(true);
     expect(feld(host, '0:CheckBox6').closest('.fo-feld')!.classList.contains('vorbelegt')).toBe(true);
@@ -121,7 +122,7 @@ describe('Formular und Antragsmerkmale abgleichen (U-05)', () => {
 
   it('bereits angekreuzt: nichts überschrieben, die Abweichung erscheint in der Prüfliste und am Feld', async () => {
     datei.bytes = nw010001Leer({ '0:CheckBox4': true });
-    useDateiMerkmale.getState().setzen(DATEI, 'Gebäudeklasse', '3');
+    useDateiMerkmale.getState().setzen(dateiJetzt(), 'Gebäudeklasse', '3');
     const host = await oeffnen();
     expect(feld(host, '0:CheckBox4').checked).toBe(true);
     expect(feld(host, '0:CheckBox6').checked).toBe(false);
@@ -137,7 +138,7 @@ describe('Formular und Antragsmerkmale abgleichen (U-05)', () => {
     const dialog = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].find((d) => d.textContent?.includes('als Antragsmerkmal übernehmen?'))!;
     expect(dialog.textContent).toContain('Gebäudeklasse 4 als Antragsmerkmal übernehmen?');
     await klick(knopf(dialog, 'Übernehmen'));
-    expect(useDateiMerkmale.getState().werte[DATEI]).toEqual({ Gebäudeklasse: '4' });
+    expect(useDateiMerkmale.getState().werte[dateiJetzt()]).toEqual({ Gebäudeklasse: '4' });
   });
 });
 

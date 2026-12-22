@@ -40,4 +40,12 @@ describe('„Nach Raumnamen vorschlagen“', () => {
     p.storeys[0].shapes.push(raum, abzug);
     expect(wohnflaecheVorschlagen(p.storeys[0]).shapes).toEqual([raum, abzug]);
   });
+
+  it('passt schon alles, bleibt das Geschoss dasselbe Objekt (kein Rückgängig-Schritt)', () => {
+    const p = createProject('Haus');
+    p.storeys[0].shapes.push(createRoom(rectPoints({ x: 0, y: 0 }, { x: 5, y: 4 }), '0.01', 'Wohnen'), createRoom(rectPoints({ x: 6, y: 0 }, { x: 8, y: 4 }), '0.02', 'Heizraum'));
+    const einmal = wohnflaecheVorschlagen(p.storeys[0]);
+    expect(einmal).not.toBe(p.storeys[0]); // Gegenprobe: beim ersten Mal ändert sich etwas
+    expect(wohnflaecheVorschlagen(einmal)).toBe(einmal);
+  });
 });

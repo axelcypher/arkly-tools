@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { Fragment, useMemo, useState } from 'react';
 import { AnsichtKarte } from '../AnsichtKarte';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
@@ -44,7 +45,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
   const vergeben = async (id: number) => {
     const r = rang.find((x) => x.id === id);
     if (!(await vergabeWechselOk(lv!, id))) return;
-    if (r?.unvollstaendig && !(await bestaetigen('Unvollständiges Angebot', `Im Angebot von „${lv!.bieter.find((b) => b.id === id)?.name}“ fehlen ${r.ohnePreis} Preis(e). Angebote ohne alle geforderten Preise sind in der Regel auszuschließen (§ 16a Abs. 2 VOB/A) – trotzdem die Vergabe an diesen Bieter vermerken?`, 'Trotzdem vermerken'))) return;
+    if (r?.unvollstaendig && !(await bestaetigen('Unvollständiges Angebot', `Im Angebot von „${lv!.bieter.find((b) => b.id === id)?.name}“ ${r.ohnePreis === 1 ? 'fehlt' : 'fehlen'} ${anzahl(r.ohnePreis, 'Preis', 'Preise')}. Angebote ohne alle geforderten Preise sind in der Regel auszuschließen (§ 16a Abs. 2 VOB/A) – trotzdem die Vergabe an diesen Bieter vermerken?`, 'Trotzdem vermerken'))) return;
     aendern((l) => mitAuftrag(l, id, nurAslv), 'Vergabe vermerkt');
   };
 
@@ -182,7 +183,7 @@ export function AuftragAnsicht({ gewerk }: { gewerk: string }) {
               key={x.lv}
               was="Nachträge"
               lv={x.lv}
-              umfang={`${x.anzahl} ${x.anzahl === 1 ? 'Nachtrag' : 'Nachträge'}`}
+              umfang={anzahl(x.anzahl, 'Nachtrag', 'Nachträge')}
               belegt={lv.nachtraege.length ? 'dieses LV hat schon eigene Nachträge.' : null}
             />
           ))}

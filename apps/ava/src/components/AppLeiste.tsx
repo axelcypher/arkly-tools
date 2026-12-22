@@ -63,7 +63,7 @@ export function AppLeiste({ onProjekte, projektwahlOffen = false }: { onProjekte
       symbol: 'datei',
       titel: gewerk ? `LV-Dateien von ${gewerkZweistellig(gewerk)}` : 'LV-Dateien je Gewerk',
       unter,
-      ...sperre(ohneProjekt ?? (unter.length ? null : gewerk ? 'Kein LV im Gewerk' : 'Keine LV-Dateien')),
+      ...sperre(ohneProjekt ?? (unter.length ? null : gewerk ? 'Erst ein LV anlegen' : 'Erst im Gewerk ein LV anlegen')),
     };
   };
 
@@ -99,9 +99,9 @@ export function AppLeiste({ onProjekte, projektwahlOffen = false }: { onProjekte
             symbol: 'export',
             ...sperre(ohneLv),
             unter: [
-              { text: 'PDF …', symbol: 'export', titel: 'Langtext-LV, Kurztext-LV oder Blankett als PDF – mit Deckblatt, Seitenzahlen und Summen', aktion: () => lvDialog('druck') },
+              { text: 'PDF …', symbol: 'formular', titel: 'Langtext-LV, Kurztext-LV oder Blankett als PDF – mit Deckblatt, Seitenzahlen und Summen', aktion: () => lvDialog('druck') },
               { text: 'GAEB …', symbol: 'export', titel: 'Das offene LV als GAEB DA XML oder GAEB 90 für die Bieter bzw. andere AVA-Software (X81–X86, D81–D86)', aktion: () => useGaebExport.getState().oeffnen() },
-              { text: 'Excel …', symbol: 'export', titel: 'Das offene LV mit Preisen und Preisspiegel als Excel-Mappe (.xlsx)', aktion: () => useExcelExport.getState().oeffnen() },
+              { text: 'Excel …', symbol: 'tabelle', titel: 'Das offene LV mit Preisen und Preisspiegel als Excel-Mappe (.xlsx)', aktion: () => useExcelExport.getState().oeffnen() },
             ],
           },
           drucken: { aktion: () => lvDialog('druck'), gesperrt: ohneLv, titel: 'Das offene LV als PDF ansehen und drucken – Langtext-LV, Kurztext-LV oder Blankett' },

@@ -1,3 +1,5 @@
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { anzahl } from '@core/format';
 import { useState } from 'react';
 import type { Abschnitt, Hinweis, Lv, LvElement, Position, PositionsArt } from '../../lv/modell';
 import { aendereElement, finde, POSITIONSARTEN } from '../../lv/modell';
@@ -49,7 +51,7 @@ export function ElementPanel({ onZurueck }: { onZurueck?: () => void } = {}) {
   if (!el) {
     return (
       <div className="ava-panel">
-        <p className="muted">Ein Element in der Tabelle wählen, um Kurz- und Langtext, Menge, Einheit und Art zu bearbeiten.</p>
+        <Leerzustand klein>Ein Element in der Tabelle wählen, um Kurz- und Langtext, Menge, Einheit und Art zu bearbeiten.</Leerzustand>
         <p className="muted small-text">Tastatur in der Tabelle: ↑/↓ wählen, Enter bearbeiten (Esc zurück), Einfg neue Position, Strg+D duplizieren, Entf entfernen, Strg+Z rückgängig, Strg+S speichern.</p>
       </div>
     );
@@ -182,12 +184,12 @@ function collectKg(el: LvElement[]): string[] {
 function AbschnittInfo({ a }: { a: Abschnitt }) {
   const offen = useAva((s) => s.lv)!;
   const s = summen(offen.lv).abschnitte.get(a.id);
-  const anzahl = (function zaehle(el: LvElement[]): number {
+  const anzahlPositionen = (function zaehle(el: LvElement[]): number {
     return el.reduce((n, e) => n + (e.art === 'position' ? 1 : e.art === 'abschnitt' ? zaehle(e.kinder) : 0), 0);
   })(a.kinder);
   return (
     <div className="ava-panel-summe">
-      {anzahl} Position(en) · Summe Kostenansatz: <strong>{euro(s?.get(0) ?? 0)}</strong>
+      {anzahl(anzahlPositionen, 'Position', 'Positionen')} · Summe Kostenansatz: <strong>{euro(s?.get(0) ?? 0)}</strong>
     </div>
   );
 }
@@ -205,7 +207,7 @@ function MehrfachPanel({ ids, lv, nurAslv }: { ids: string[]; lv: Lv; nurAslv: b
     useAva.getState().lvAendern((l) => ({ ...l, elemente: pos.reduce((liste, p) => aendereElement(liste, p.id, (e) => ({ ...(e as Position), ...patch })), l.elemente) }), `${pos.length} Positionen geändert`);
   const abschnitte = elemente.filter((e) => e.art === 'abschnitt').length;
   const sonst = elemente.length - pos.length - abschnitte;
-  const teile = [pos.length && `${pos.length} Position${pos.length === 1 ? '' : 'en'}`, abschnitte && `${abschnitte} Abschnitt${abschnitte === 1 ? '' : 'e'}`, sonst && `${sonst} Hinweis${sonst === 1 ? '' : 'e'}`].filter(Boolean);
+  const teile = [pos.length && anzahl(pos.length, 'Position', 'Positionen'), abschnitte && anzahl(abschnitte, 'Abschnitt', 'Abschnitte'), sonst && anzahl(sonst, 'Hinweis', 'Hinweise')].filter(Boolean);
   return (
     <div className="ava-panel">
       <div className="ava-panel-kopf">

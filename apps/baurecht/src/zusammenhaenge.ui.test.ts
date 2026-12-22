@@ -89,7 +89,7 @@ describe('Zusammenhänge', () => {
     act(() => useBaurecht.getState().waehlen('nw/bauo-nrw/31'));
     const abschnitt = [...host.querySelectorAll('.br-detail section')].find((s) => s.querySelector('h3')?.textContent === 'Zusammenhänge')!;
     expect(abschnitt).toBeTruthy();
-    const chips = [...abschnitt.querySelectorAll<HTMLButtonElement>('.br-chip-knopf')];
+    const chips = [...abschnitt.querySelectorAll<HTMLButtonElement>('button.marke')];
     expect(chips.map((c) => text(c))).toEqual(['Welche Fläche zählt bei der Deckenöffnung innerhalb einer Nutzungseinheit bis 400 m²?']);
     act(() => chips[0].click());
     expect(useBaurecht.getState().zusammenhang).toBe('nw/deckenoeffnung-flaeche-nutzungseinheit');

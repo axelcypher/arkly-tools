@@ -21,6 +21,7 @@ import { sperrPfad, sperreSchreiben, zeitstempel } from './forma/sperre';
 import { sperreVergessen, sperreVermerken } from './eigeneSperren';
 import { profilSchluessel } from './profil';
 import type { FormularEintrag } from './projekte';
+import type { Meldung } from './store';
 import { ablageVon, dateiEntwurfVerschieben, dateiSchluessel, dateiVerlassen, formularLokalVergessen, formularLokalVerschieben, hatEntwurf, unterordnerAnbindung, useFormulare } from './store';
 import { verbinde } from '@core/platform/pfade';
 
@@ -146,7 +147,7 @@ export async function formularLoeschen(f: FormularEintrag) {
     // Eingaben und Verlauf auch: ein neues Formular mit demselben Namen bekäme sonst die alten
     formularLokalVergessen(projekt, f.pfad);
     if (useFormulare.getState().projekt === projekt) await useFormulare.getState().formulareNeuLesen();
-    useFormulare.getState().setMeldung({ art: 'info', text: `„${f.name}“ gelöscht – die Sicherungskopie liegt im Ordner „Sicherungen“ der App.` });
+    useFormulare.getState().setMeldung({ art: 'ok', text: `„${f.name}“ gelöscht – die Sicherungskopie liegt im Ordner „Sicherungen“ der App.` });
   } catch (e) {
     fehler('Löschen', e);
   }
@@ -218,7 +219,7 @@ export async function verknuepfen(basis: string, pfad: string, umfangId: string,
   const projekt = useFormulare.getState().projekt;
   if (!ds || !projekt) return;
   const st = useAntrag.getState();
-  const melde = (art: 'info' | 'fehler', text: string) => useFormulare.getState().setMeldung({ art, text });
+  const melde = (art: Meldung['art'], text: string) => useFormulare.getState().setMeldung({ art, text });
   // die Fassung des Menüs (sonst die aktive) und ihr Ordner: liegt die Datei schon dort, wird nur verknüpft
   const aktiv = aktiveFassung(st, projekt);
   const fassung = o.fassung ?? aktiv;
@@ -257,7 +258,7 @@ export async function verknuepfen(basis: string, pfad: string, umfangId: string,
     // die Kopie ist angelegt – gemeldet wird nach dem Speichern, was daraus wurde (nicht noch einmal kopieren)
     const f = useFormulare.getState();
     const verknuepft = useAntrag.getState().projektdatei?.umfang?.find((u) => u.id === umfangId)?.dateien?.[fassung] === name;
-    if (info.geschrieben || verknuepft) melde('info', `„${name}“ in ${fassung} kopiert und verknüpft.`);
+    if (info.geschrieben || verknuepft) melde('ok', `„${name}“ in ${fassung} kopiert und verknüpft.`);
     else if (info.dialog) {
       // die Zusage nur, solange der Dialog noch offen ist (abgebrochen: die Rücknahme ist schon gemeldet)
       if (f.stammdatenDialog || f.ordnerDialog) melde('info', `„${name}“ in ${fassung} kopiert – verknüpft wird nach dem Anlegen der Projektdatei.`);
@@ -484,7 +485,7 @@ export async function formularUmbenennen(f: FormularEintrag) {
     if (fehlgeschlagen) fehler('Umbenennen', zuordnungPruefen);
     else
       useFormulare.getState().setMeldung({
-        art: lokalOk ? 'info' : 'fehler',
+        art: lokalOk ? 'ok' : 'fehler',
         text: `„${f.name}“ in „${name}“ umbenannt${verweise ? ' – die Zuordnung im Antragsumfang ist erhalten geblieben' : ''}.${ohneEingaben}`,
       });
   });

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { zeigeHinweis } from '@core/ui/Hinweis';
+import { useMemo, useState } from 'react';
 import { AnsichtKarte } from '../AnsichtKarte';
 import { Modal } from '@core/ui/Dialog';
 import { MenueKnopf } from '@core/ui/Menue';
@@ -28,12 +29,6 @@ export function RechnungenAnsicht({ gewerk }: { gewerk?: string }) {
   const [nurHinweise, setNurHinweise] = useState(false);
   const [suche, setSuche] = useState('');
   const [ansehen, setAnsehen] = useState<RechnungsDatensatz | null>(null);
-  const [hinweis, setHinweis] = useState<string | null>(null);
-  useEffect(() => {
-    if (!hinweis) return;
-    const t = setTimeout(() => setHinweis(null), 8000);
-    return () => clearTimeout(t);
-  }, [hinweis]);
   const kk = projekt.kk?.kk ?? null;
   const arten = useAva((s) => s.einstellungen.rechnungen.arten);
   const abrechnungen = useMemo(() => {
@@ -67,7 +62,7 @@ export function RechnungenAnsicht({ gewerk }: { gewerk?: string }) {
     try {
       const ava = await schreibend(mailEntwurf(k, d, projekt.ava, v));
       useAva.setState((s) => (s.projekt?.ordner === projekt.ordner ? { projekt: { ...s.projekt, ava } } : {}));
-      setHinweis(`Mailentwurf für Nr. ${String(nr ?? '')} geöffnet – bitte im Mailprogramm prüfen und senden.`);
+      zeigeHinweis({ id: 'mail', text: `Mailentwurf für Nr. ${String(nr ?? '')} geöffnet – bitte im Mailprogramm prüfen und senden.` });
     } catch (x) {
       await meldung('Mailentwurf nicht erstellt', String(x instanceof Error ? x.message : x), x);
     }
@@ -112,14 +107,7 @@ export function RechnungenAnsicht({ gewerk }: { gewerk?: string }) {
   return (
     <AnsichtKarte
       titel="Rechnungen"
-      leiste={
-        <>
-          {werkzeuge}
-          <div className={`ava-leiste-status${hinweis ? ' meldung ok' : ''}`} role="status" title={hinweis ?? undefined}>
-            {hinweis ?? ''}
-          </div>
-        </>
-      }
+      leiste={werkzeuge}
     >
       {a1 && (
         <div className="metric-row">

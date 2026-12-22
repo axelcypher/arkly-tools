@@ -1591,7 +1591,7 @@ Ergebnis:
 | `{{geschoss.flaeche_hoch}}` | Fläche mit der geforderten Höhe | m² |
 | `{{geschoss.bezugsflaeche}}` | Bezugsfläche der Anteilsregel | m² |
 | `{{geschoss.vollgeschoss}}` | „ja“ bei Vollgeschossen |  |
-| `{{geschoss.ergebnis}}` | „Vollgeschoss“ bzw. „kein Vollgeschoss“ |  |
+| `{{geschoss.ergebnis}}` | „Vollgeschoss“, „kein Vollgeschoss“ oder „Vollgeschoss prüfen“ (Einstufung offen) |  |
 | `{{geschoss.festlegung}}` | „automatisch“ oder „festgelegt“ |  |
 | `{{geschoss.begruendung}}` | Begründung der Vollgeschossprüfung |  |
 | `{{geschoss.gf}}` | Geschossfläche des Geschosses | m² |

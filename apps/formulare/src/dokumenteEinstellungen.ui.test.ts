@@ -103,7 +103,7 @@ describe('Einstellungen › Antrag & Export › Antragsdokumente', () => {
     expect(katalogEintrag('bauantrag')!.titel).toBe('Bauantrag (Formular)');
     // Art: Datei aus dem Projektordner – Quelle und Muster mit Vorgaben als Platzhalter
     const z2 = zeile('Bauantrag (Formular)');
-    await klick([...z2.querySelectorAll<HTMLInputElement>('.es-dok-art input')][1]);
+    await klick([...z2.querySelectorAll<HTMLInputElement>('.auswahlkarte input')][1]);
     expect(katalogEintrag('bauantrag')!.art).toBe('extern');
     const z3 = zeile('Bauantrag (Formular)');
     expect(feld(z3, 'Formular (Teil des Namens oder Kennung)')).toBeUndefined();
@@ -111,7 +111,7 @@ describe('Einstellungen › Antrag & Export › Antragsdokumente', () => {
     // Quelle und Muster im Feldraster aus core (Beschriftung oben, Felder fluchten)
     const dokRaster = z3.querySelector('.feldraster.es-dok-felder')!;
     expect(dokRaster.querySelectorAll(':scope > label')).toHaveLength(2);
-    expect(dokRaster.querySelector('.es-dok-feld')).toBeNull();
+    expect(dokRaster.querySelector('.field')).toBeNull();
     eingabe(feld(z3, 'Muster des Dateinamens')!, '*Bauantrag*.pdf');
     await warte();
     expect(zeile('Bauantrag (Formular)').querySelector('.es-dok-unter')!.textContent).toBe(`Datei aus ${VORGABE_EXPORT.berechnungsordner} · *Bauantrag*.pdf`);

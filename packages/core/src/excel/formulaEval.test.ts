@@ -80,4 +80,17 @@ describe('Formelrechner', () => {
     expect(ws.getCell('B2').result).toBe(1);
     expect(ws.getCell('B3').result).toBeUndefined();
   });
+
+  it('Export: verbundene Zellen zählen einmal (Hauptzelle), auch mit Formel', () => {
+    const ws = new ExcelJS.Workbook().addWorksheet('Blatt');
+    ws.getCell('A1').value = 100;
+    ws.mergeCells('A1:C1');
+    ws.getCell('A2').value = { formula: 'A1*2' } as never;
+    ws.mergeCells('A2:B3');
+    ws.getCell('D1').value = { formula: 'SUM(A1:C1)' } as never;
+    ws.getCell('D2').value = { formula: 'COUNTA(A1:C1)' } as never;
+    ws.getCell('D3').value = { formula: 'SUM(A2:B3)' } as never;
+    writeFormulaResults(ws);
+    expect(['D1', 'D2', 'D3', 'A2'].map((a) => ws.getCell(a).result)).toEqual([100, 1, 200, 200]);
+  });
 });

@@ -11,6 +11,7 @@ import { ifcReference, loadIfc } from '@core/platform/ifc';
 import { addDatei } from '@core/model';
 import { pickFile } from '@core/platform/files';
 import { useEditor } from '../store/store';
+import { Auswahlkarten } from '@core/ui/Auswahlkarte';
 import { NumberField } from '@core/ui/fields';
 import { logger } from '@core/platform/log';
 import { verwerfenOk } from './Toolbar';
@@ -166,7 +167,12 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
           </>
         )}
         {step.kind === 'options' && (
-          <>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void doImport(step.x, step.file);
+            }}
+          >
             <p className="small-text">
               <strong>{step.file}</strong> ({step.x.schema}) – {anzahl(step.x.storeys.length, 'Geschoss', 'Geschosse')}, {anzahl(step.x.spaces.length, 'Raum/Zone', 'Räume/Zonen')},{' '}
               {anzahl(step.x.elements.length, 'Bauteil', 'Bauteile')}
@@ -186,25 +192,20 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
             </ul>
             <fieldset className="ifc-block">
               <legend>Art des Imports</legend>
-              <label className="toggle block">
-                <input type="radio" name="ifc-modus" checked={opts.modus === 'aktualisieren'} onChange={() => setOpts({ ...opts, modus: 'aktualisieren' })} />
-                aktuelles Projekt aktualisieren
-              </label>
-              <label className="toggle block">
-                <input type="radio" name="ifc-modus" checked={opts.modus === 'neu'} onChange={() => setOpts({ ...opts, modus: 'neu' })} />
-                als neues Projekt öffnen
-              </label>
-              <label className="toggle block">
-                <input type="radio" name="ifc-modus" checked={opts.modus === 'hinzufuegen'} onChange={() => setOpts({ ...opts, modus: 'hinzufuegen' })} />
-                Geschosse zum aktuellen Projekt hinzufügen
-              </label>
-              <p className="muted small-text ifc-modus-text">
-                {opts.modus === 'aktualisieren'
-                  ? 'Für einen erneuten Export desselben Modells: Räume werden über die IFC-GlobalId zugeordnet und erhalten die neue Geometrie; von Hand geänderte Angaben bleiben, neue Zonen kommen hinzu.'
-                  : opts.modus === 'neu'
-                    ? 'Ersetzt das geöffnete Projekt durch ein neues aus dem Modell (vorher wird nach ungespeicherten Änderungen gefragt).'
-                    : 'Fügt die Geschosse des Modells zum geöffneten Projekt hinzu; vorhandene Geschosse bleiben unverändert.'}
-              </p>
+              <Auswahlkarten
+                name="Art des Imports"
+                wert={opts.modus}
+                aendern={(modus) => setOpts({ ...opts, modus })}
+                optionen={[
+                  {
+                    wert: 'aktualisieren',
+                    titel: 'Aktuelles Projekt aktualisieren',
+                    text: 'Für einen erneuten Export desselben Modells: Räume werden über die IFC-GlobalId zugeordnet und erhalten die neue Geometrie; von Hand geänderte Angaben bleiben, neue Zonen kommen hinzu.',
+                  },
+                  { wert: 'neu', titel: 'Als neues Projekt öffnen', text: 'Ersetzt das geöffnete Projekt durch ein neues aus dem Modell (vorher wird nach ungespeicherten Änderungen gefragt).' },
+                  { wert: 'hinzufuegen', titel: 'Geschosse zum aktuellen Projekt hinzufügen', text: 'Vorhandene Geschosse bleiben unverändert.' },
+                ]}
+              />
             </fieldset>
             <fieldset className="ifc-block">
               <legend>Übernehmen</legend>
@@ -270,12 +271,14 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
               )}
             </fieldset>
             <div className="dialog-buttons">
-              <button onClick={onClose}>Abbrechen</button>
-              <button className="primary" autoFocus onClick={() => doImport(step.x, step.file)}>
+              <button type="button" onClick={onClose}>
+                Abbrechen
+              </button>
+              <button type="submit" className="primary" autoFocus>
                 {opts.modus === 'aktualisieren' ? 'Aktualisieren' : 'Importieren'}
               </button>
             </div>
-          </>
+          </form>
         )}
         {step.kind === 'done' && (
           <>

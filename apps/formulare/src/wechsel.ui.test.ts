@@ -8,19 +8,24 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readProjectFile, writeArchive } from '@core/archive';
 import { createProject, leereMeta } from '@core/model';
+import { DateiVonAussenGeaendert, type SaveMergedOptions } from '@core/platform/files';
 import { nachKarteGespeichert, planAusfuehren, planFuer, uebernehmenOffen, unterlagenAktualisieren, useAktualisieren } from './aktualisieren';
 import { useAntrag } from './antragStore';
 import { formularLoeschen } from './dateiAktionen';
+import { useDateiMerkmale } from './dateiMerkmale';
 import { SpeicherDateisystem } from './dateisystem';
 import { cp1252Schreiben } from './forma/cp1252';
 import { felderDerSeite } from './forma/felder';
 import { parseFormular } from './forma/formular';
 import type { Projektkarte } from './forma/projektkarte';
 import { sperreSchreiben, sperrPfad } from './forma/sperre';
-import { ablageVon, auswahlVon, entwurfVon, hatEntwurf, sperrAnbindung, useFormulare, wertVon } from './store';
+import { mitZuordnung, zuordnungVon } from './projekte';
+import { abdruckVon, ablageVon, auswahlVon, dokSchluessel, entwurfVon, hatEntwurf, sperrAnbindung, useFormulare, wertVon } from './store';
 
 /** Rückfragen beantwortet der Test: Kennung des Knopfs bzw. null (Esc) */
 const frage = vi.hoisted(() => ({ antwort: null as string | null, titel: [] as string[] }));
+/** im Speicherdialog gewählter Pfad (null: abgebrochen) */
+const ziel = vi.hoisted(() => ({ pfad: null as string | null }));
 const datei = vi.hoisted(() => ({ bytes: new Uint8Array() as Uint8Array }));
 vi.mock('@core/ui/Rueckfrage', async (original) => ({
   ...(await original<typeof import('@core/ui/Rueckfrage')>()),
@@ -43,6 +48,13 @@ vi.mock('@core/platform/files', async (original) => ({
   ...(await original<typeof import('@core/platform/files')>()),
   pickFile: async () => new File([datei.bytes as BlobPart], 'Bauantrag.frmsjf'),
   saveBinaryFile: async () => true,
+  /** Speicherdialog von Windows: `ziel` ist die Wahl des Nutzers, geschrieben wird wie im Original nur bei passendem Stand */
+  saveMergedFile: async (o: SaveMergedOptions) => {
+    if (!ziel.pfad) return null;
+    if (o.stand === null && ds.dateien.has(ziel.pfad)) throw new DateiVonAussenGeaendert(ziel.pfad);
+    ds.dateien.set(ziel.pfad, o.build(null));
+    return ziel.pfad;
+  },
 }));
 
 const MUSTER = new Uint8Array(readFileSync(path.resolve(__dirname, '__fixtures__/muster.frmsjf')));
@@ -97,7 +109,7 @@ const inDatei = (k: string, name: string) => {
   return felderDerSeite(f.seiten[0], 0).find((x) => x.name === name)!.original;
 };
 /** hält eine Methode an, bis `weiter()` gerufen wird */
-function anhalten<K extends 'projektkarteSchreiben' | 'sperreSetzen' | 'sperreLoesen'>(methode: K) {
+function anhalten<K extends 'projektkarteSchreiben' | 'sperreSetzen' | 'sperreLoesen' | 'sperrePruefen'>(methode: K) {
   const echt = (ds[methode] as (...a: unknown[]) => Promise<unknown>).bind(ds);
   let weiter: () => void = () => undefined;
   const tor = new Promise<void>((r) => (weiter = r));
@@ -113,6 +125,7 @@ beforeEach(async () => {
   localStorage.clear();
   frage.antwort = null;
   frage.titel = [];
+  ziel.pfad = null;
   einstellungen.fehler = null;
   datei.bytes = MUSTER;
   ds = new SpeicherDateisystem({ benutzer: 't.test', computer: 'HELEN', prozess: 4242 });
@@ -248,6 +261,131 @@ describe('Projekt wählen, während anderes läuft', () => {
   });
 });
 
+describe('Fremde Sperre prüfen bzw. aufheben, während gewechselt wird', () => {
+  const ZWEITES = 'BS9/002-Zweites.frmsjf';
+  /** BS9 mit zwei Formularen; das erste ist fremd gesperrt und wird nur angesehen */
+  const fremdGesperrt = async () => {
+    ds.dateien.set(`${ROOT}/${ZWEITES}`, MUSTER);
+    ds.dateien.set(`${ROOT}/${sperrPfad(FORMULAR('BS9'))}`, sperreSchreiben({ benutzer: 'a.beispiel', computer: 'ANDERER', angemeldet: '09.11.2026 10:17:12', inGebrauch: '67802' }));
+    await waehlen('BS9');
+    expect((await oeffnen('BS9')).sperre.art).toBe('fremd');
+  };
+  const zweitesOeffnen = () => S().formularOeffnen(S().formulare.find((f) => f.pfad === ZWEITES)!);
+
+  it('„Erneut prüfen“, dann anderes Projekt: das alte Formular öffnet sich dort nicht und wird nicht gesperrt', async () => {
+    await fremdGesperrt();
+    ds.dateien.delete(`${ROOT}/${sperrPfad(FORMULAR('BS9'))}`);
+    const weiter = anhalten('sperrePruefen');
+    const lauf = S().sperreNeuPruefen();
+    await waehlen('H24');
+    weiter();
+    await lauf;
+    await warte();
+    expect(S().projekt!.ordner).toBe('H24');
+    expect(S().offen).toBeNull();
+    expect(ds.dateien.has(`${ROOT}/${sperrPfad(FORMULAR('BS9'))}`)).toBe(false);
+  });
+
+  it('„Erneut prüfen“, dann anderes Formular: das zuletzt gewählte bleibt offen – ohne die fremde Sperre', async () => {
+    await fremdGesperrt();
+    const weiter = anhalten('sperrePruefen');
+    const lauf = S().sperreNeuPruefen();
+    await kurz();
+    const zweites = zweitesOeffnen();
+    weiter();
+    await Promise.all([lauf, zweites]);
+    await warte();
+    expect(S().offen).toMatchObject({ pfad: ZWEITES, sperre: { art: 'eigen' } });
+  });
+
+  it('„Sperre aufheben“, dann anderes Projekt: dort öffnet sich nichts, keine Erfolgsmeldung zum alten Formular', async () => {
+    await fremdGesperrt();
+    let weiter: () => void = () => undefined;
+    const tor = new Promise<void>((r) => (weiter = r));
+    const echt = S().sperrdateiAufheben;
+    useFormulare.setState({
+      sperrdateiAufheben: async () => {
+        await tor;
+        return true;
+      },
+    });
+    try {
+      const lauf = S().sperreAufheben();
+      await waehlen('H24');
+      weiter();
+      await lauf;
+      await warte();
+      expect(S().projekt!.ordner).toBe('H24');
+      expect(S().offen).toBeNull();
+      expect(S().meldung?.text ?? '').not.toContain('aufgehoben');
+    } finally {
+      useFormulare.setState({ sperrdateiAufheben: echt });
+    }
+  });
+});
+
+describe('„Speichern unter …“: das Formular (.frmsjf) unter anderem Namen', () => {
+  const NEU = 'BS9/002-Tektur.frmsjf';
+
+  it('im Projekt: neue Datei mit den Eingaben ist geöffnet, die bisherige bleibt auf ihrem gespeicherten Stand', async () => {
+    await waehlen('BS9');
+    await oeffnen('BS9');
+    S().wertSetzen(memo(), 'Nur in der neuen');
+    ziel.pfad = `${ROOT}/${NEU}`;
+    await S().speichernUnter();
+    await warte();
+    expect(ds.dateien.get(`${ROOT}/${FORMULAR('BS9')}`)).toBe(MUSTER);
+    expect(felderDerSeite(parseFormular(ds.dateien.get(`${ROOT}/${NEU}`)!).seiten[0], 0).find((f) => f.name === 'Memo3')!.original).toBe('Nur in der neuen');
+    expect(S().offen).toMatchObject({ pfad: NEU, aenderungen: {}, sperre: { art: 'eigen' } });
+    expect(S().meldung).toEqual({ art: 'ok', text: 'Als „002-Tektur.frmsjf“ gespeichert – sie ist jetzt geöffnet.' });
+    // kein Rest-Entwurf an der bisherigen, ihre Sperre ist gelöst
+    expect(hatEntwurf(S().projekt!, FORMULAR('BS9'))).toBe(false);
+    expect(await ds.sperrePruefen(ROOT, sperrPfad(FORMULAR('BS9')))).toBeNull();
+  });
+
+  it('überschreibt keine vorhandene Datei – auch nicht nach der Rückfrage von Windows', async () => {
+    const da = new Uint8Array([...MUSTER]);
+    ds.dateien.set(`${ROOT}/${NEU}`, da);
+    await waehlen('BS9');
+    await oeffnen('BS9');
+    S().wertSetzen(memo(), 'Meins');
+    ziel.pfad = `${ROOT}/${NEU}`;
+    await S().speichernUnter();
+    expect(ds.dateien.get(`${ROOT}/${NEU}`)).toBe(da);
+    expect(S().meldung).toMatchObject({ art: 'fehler', text: expect.stringContaining('gibt es dort schon') });
+    expect(S().offen).toMatchObject({ pfad: FORMULAR('BS9'), aenderungen: { [memo().schluessel]: 'Meins' } });
+  });
+
+  it('außerhalb des Projekts bzw. abgebrochen: geöffnet bleibt das bisherige samt Eingaben', async () => {
+    await waehlen('BS9');
+    await oeffnen('BS9');
+    S().wertSetzen(memo(), 'Meins');
+    await S().speichernUnter();
+    expect(S().meldung).toBeNull();
+    ziel.pfad = 'D:/Ablage/Kopie.frmsjf';
+    await S().speichernUnter();
+    expect(ds.dateien.has('D:/Ablage/Kopie.frmsjf')).toBe(true);
+    expect(S().meldung).toMatchObject({ art: 'ok', text: expect.stringContaining('sie liegt nicht bei den Formularen des Projekts') });
+    expect(S().offen).toMatchObject({ pfad: FORMULAR('BS9'), aenderungen: { [memo().schluessel]: 'Meins' } });
+  });
+});
+
+describe('Formularordner entfällt aus den Einstellungen', () => {
+  it('das Projekt daraus wird geschlossen, eines aus einem anderen Ordner bleibt offen', async () => {
+    const { formulareKonfigAendern, formulareKonfigNeuLaden, mitFeld } = await import('./formulareKonfig');
+    await formulareKonfigNeuLaden();
+    await formulareKonfigAendern(mitFeld('projektordner', [ROOT, 'D:/FORMA2']));
+    await warte();
+    await waehlen('BS9');
+    await formulareKonfigAendern(mitFeld('projektordner', [ROOT]));
+    await warte();
+    expect(S().projekt?.ordner).toBe('BS9');
+    await formulareKonfigAendern(mitFeld('projektordner', ['D:/FORMA2']));
+    await warte();
+    expect(S().projekt).toBeNull();
+  });
+});
+
 describe('Projektordner zuordnen', () => {
   const konfig = () => JSON.parse(localStorage.getItem('arch-tools:konfig:formulare') ?? '{}') as { ordnerWahl?: Record<string, string> };
 
@@ -281,6 +419,33 @@ describe('Projektordner zuordnen', () => {
     await S().projektordnerWaehlen('Z:/Projekte/H24 Hofstraße 24');
     expect(ablageVon(S(), b)!.name).toBe('H24 Hofstraße 24');
     expect(ablageVon(S(), a)!.name).toBe('BS9 Musterstraße 9');
+  });
+});
+
+describe('Projektdatei zuordnen (oapWahl) wie beim Projektordner', () => {
+  it('unter anderem Laufwerksbuchstaben eingetragen gilt sie auch hier; beim Ändern bleibt kein zweiter Eintrag', () => {
+    const p = { root: 'C:/FORMA', ordner: 'BS9' };
+    const wahl = { 'Y:/FORMA|BS9': 'Planung/Alt.oap' };
+    expect(zuordnungVon(wahl, p, [p])).toBe('Planung/Alt.oap');
+    expect(mitZuordnung(wahl, p, [p], 'Planung/Neu.oap')).toEqual({ BS9: 'Planung/Neu.oap' });
+    expect(mitZuordnung({ ...wahl, BS9: 'Planung/Alt.oap' }, p, [p], null)).toEqual({});
+  });
+
+  it('gleiches Kürzel in zwei Formularordnern: der Eintrag eines anderen Laufwerks wird nicht geraten, jedes hat seinen eigenen', () => {
+    const [a, b] = [
+      { root: 'C:/FORMA', ordner: 'BS9' },
+      { root: 'D:/FORMA', ordner: 'BS9' },
+    ];
+    expect(zuordnungVon({ 'Y:/FORMA|BS9': 'x.oap' }, a, [a, b])).toBeUndefined();
+    const wahl = mitZuordnung({}, b, [a, b], 'b.oap');
+    expect([zuordnungVon(wahl, a, [a, b]), zuordnungVon(wahl, b, [a, b])]).toEqual([undefined, 'b.oap']);
+  });
+
+  it('die gewählte Projektdatei wird geladen, auch wenn ein Rechner mit anderem Laufwerksbuchstaben sie gewählt hat', async () => {
+    ds.dateien.set(`${ORDNER.BS9}/Planung/Variante.oap`, oap('BS9-V'));
+    useFormulare.setState({ oapWahl: { 'Y:/FORMA|BS9': 'Planung/Variante.oap' } });
+    await waehlen('BS9');
+    expect(S().oap).toMatchObject({ pfad: 'Planung/Variante.oap' });
   });
 });
 
@@ -365,7 +530,10 @@ describe('Web-Version: gleichnamige Dateien (M6)', () => {
     const { mitAenderungen } = await import('./store');
     return mitAenderungen(MUSTER, { '0:Memo3': 'Projekt B' });
   };
-  beforeEach(() => useFormulare.setState({ ds: null }));
+  beforeEach(() => {
+    useFormulare.setState({ ds: null });
+    useDateiMerkmale.setState({ werte: {} });
+  });
 
   it('Eingaben der ersten Datei stehen nicht in der zweiten – und sind in der ersten wieder da', async () => {
     await S().dateiOeffnen();
@@ -392,6 +560,32 @@ describe('Web-Version: gleichnamige Dateien (M6)', () => {
     await S().dateiOeffnen();
     expect(S().offen!.aenderungen).toEqual({ '0:Memo1': 'Von früher' });
     expect(JSON.parse(localStorage.getItem('formulare:entwuerfe')!)).not.toHaveProperty(['datei|Bauantrag.frmsjf']);
+  });
+
+  it('Antragsmerkmale: gelten nicht für die gleichnamige andere Datei, folgen der eigenen nach dem Herunterladen', async () => {
+    const merkmale = () => useDateiMerkmale.getState().werte;
+    await S().dateiOeffnen();
+    useDateiMerkmale.getState().setzen(dokSchluessel(S().offen!), 'Gebäudeklasse', '4');
+    S().wertSetzen(memo('Memo1'), 'Bauherrin A');
+    await S().speichern();
+    const neu = dokSchluessel(S().offen!);
+    expect(neu).not.toBe(`datei|Bauantrag.frmsjf|${abdruckVon(MUSTER)}`);
+    expect(merkmale()[neu]).toEqual({ Gebäudeklasse: '4' });
+    datei.bytes = await anderes();
+    await S().dateiOeffnen();
+    expect(merkmale()[dokSchluessel(S().offen!)]).toBeUndefined();
+  });
+
+  it('Antragsmerkmale aus früheren Versionen (nur unter dem Dateinamen) nur nach Rückfrage', async () => {
+    const alt = 'datei|Bauantrag.frmsjf';
+    useDateiMerkmale.getState().setzen(alt, 'Gebäudeklasse', '4');
+    await S().dateiOeffnen();
+    const k = dokSchluessel(S().offen!);
+    expect(frage.titel).toEqual(['Frühere Antragsmerkmale übernehmen?']);
+    expect(useDateiMerkmale.getState().werte).toEqual({ [alt]: { Gebäudeklasse: '4' } });
+    frage.antwort = 'uebernehmen';
+    await S().dateiOeffnen();
+    expect(useDateiMerkmale.getState().werte).toEqual({ [k]: { Gebäudeklasse: '4' } });
   });
 });
 

@@ -98,7 +98,9 @@ export function FotoWahl({
               <button onClick={() => void anderenOrdner()} title="Fotos aus einem anderen Ordner">
                 Anderer Ordner …
               </button>
-              <button onClick={onAnderesProjekt}>Anderes Projekt</button>
+              <button onClick={onAnderesProjekt} title="Projektübersicht öffnen">
+                Anderes Projekt …
+              </button>
             </>
           }
           leiste={

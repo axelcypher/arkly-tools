@@ -260,16 +260,40 @@ export interface VollgeschossPruefung {
    * unsicher – das Geschoss steht in der GF-Spanne und führt zu „prüfen“ statt still nicht zu zählen
    */
   hoeheUnklar?: boolean;
+  /**
+   * ob es ein Vollgeschoss ist, hängt davon ab, welche Geschosse als darunter- bzw. darüberliegend gelten (nur teilweise
+   * überdeckt, z. B. Garage neben dem EG) – behandelt wie hoeheUnklar
+   */
+  bezugUnklar?: boolean;
 }
+
+/** Einstufung offen (Höhe oder Bezugsfläche nicht eindeutig, nicht von Hand festgelegt): „prüfen“, zählt nur im oberen Wert der GF-Spanne */
+export const einstufungOffen = (g: Pick<VollgeschossPruefung, 'hoeheUnklar' | 'bezugUnklar' | 'vollgeschoss' | 'automatisch'>): boolean =>
+  g.automatisch && !g.vollgeschoss && !!(g.hoeheUnklar || g.bezugUnklar);
 
 /** Fußböden liegen geschosshoch auseinander [m]; darunter ist es ein Höhenversatz (Split-Level, Anbau), kein Geschoss darüber */
 const GESCHOSSHOCH = 1.5;
 
-/** Grundrisse liegen übereinander: gemeinsame Fläche von mindestens 10 % des kleineren (nicht nur eine gemeinsame Außenwand) */
-function uebereinander(a: MultiPolygon, b: MultiPolygon): boolean {
+/** gemeinsame Fläche als Anteil des kleineren Grundrisses (0 … 1) */
+function ueberdeckung(a: MultiPolygon, b: MultiPolygon): number {
   const kleiner = Math.min(areaMP(a), areaMP(b));
-  return kleiner > 1e-6 && areaMP(intersectMP(a, b)) >= 0.1 * kleiner;
+  return kleiner > 1e-6 ? areaMP(intersectMP(a, b)) / kleiner : 0;
 }
+
+/**
+ * Grundrisse liegen übereinander: gemeinsame Fläche von mindestens 10 % des kleineren (nicht nur eine gemeinsame Außenwand).
+ * Festlegung des Tools, keine Schwelle der Bauordnung: Kippt mit ihr die Einstufung, bleibt sie offen (bezugUnklar)
+ */
+const uebereinander = (a: MultiPolygon, b: MultiPolygon): boolean => ueberdeckung(a, b) >= 0.1;
+
+/** Überdeckung ohne Zweifel: überwiegend – darunter kommt auch die andere Lesart (Geschoss daneben) in Betracht */
+const UEBERWIEGEND = 0.5;
+
+/** kleinere Überdeckungen sind Zeichenungenauigkeit [m²] (5 cm auf 10 m Wandlänge) und bleiben außer Betracht */
+const UEBERDECKUNG_MIN = 0.5;
+
+/** Ergebnis der Prüfung für eine Lesart: vg = Vollgeschoss, decke = Deckenoberkante über ±0,00 */
+type Einstufungsergebnis = Omit<VollgeschossPruefung, 'storeyId' | 'name' | 'automatisch' | 'vollgeschoss' | 'vollgeschossAuto'> & { vg: boolean; decke: number };
 
 /* ---------- Aufenthaltsräume ---------- */
 
@@ -678,121 +702,156 @@ export function massNachweis(project: Project): Nachweis {
   // Baumasse (§ 21 Abs. 2): Außenmaße vom Fußboden des untersten bis zur Decke des obersten Vollgeschosses – vereinfacht
   // als Grundfläche × Geschosshöhe je Vollgeschoss
   let baumasse = 0;
+  /** Baumasse, die hinzukommt, wenn Geschosse mit offener Bezugsfläche Vollgeschosse sind */
+  let baumasseOffen = 0;
+  // früherer IFC-Import: Geschosshöhe = Höhenversatz zum nächsthöheren Geschoss, auch wenn es daneben liegt (0,30 m, 1,80 m …).
+  // Bis zur üblichen Höhe eines Geschosses – lichte Höhe für Aufenthaltsräume (2,40 m, BauO NW 1962/1970: 2,50 m) und
+  // Decken-/Dachaufbau – könnte allein dieser Wert die Einstufung verfälschen; darüber ist die geforderte Höhe erreicht
+  const ueblicheHoehe = (re.bauo === 'nw1962' ? 2.5 : 2.4) + aufbau;
+  const hoeheFraglich = new Set<string>();
   geschosse.forEach(({ st, e }, idx) => {
     const gr = grundrissR.get(st.id)!;
     const A = areaMP(gr);
     // Geschoss darüber: geschosshoch höher und über diesem Grundriss – ein Anbau daneben mit etwas höherem Fußboden ist keins
     const next = geschosse.slice(idx + 1).find((x) => x.e - e >= GESCHOSSHOCH && uebereinander(grundriss.get(st.id)!, grundriss.get(x.st.id)!));
-    // früherer IFC-Import: Geschosshöhe = Höhenversatz zum Geschoss daneben (z. B. 0,30 m) – damit lässt sich nicht einstufen
-    const hoeheUnklar =
-      st.vollgeschoss === undefined &&
-      !next &&
-      st.hoehe < GESCHOSSHOCH &&
-      !outlinesOf(st).some((o) => o.dach) &&
-      geschosse.some((x) => x.e > e + 1e-6 && Math.abs(x.e - e - st.hoehe) < 0.02 && !uebereinander(grundriss.get(st.id)!, grundriss.get(x.st.id)!));
-    const decke = next ? next.e : e + st.hoehe;
     const gel = gelaendeVon(gr);
-    const ueber = decke - gel.mittel;
     // Geschoss darunter: alle Geschosse unmittelbar unter diesem Grundriss (nebeneinanderliegende zählen zusammen, auch mit
     // Höhenversatz); was selbst schon unter einem davon liegt, ist nicht mehr das Geschoss darunter
     const tiefer = geschosse.filter((x) => e - x.e >= GESCHOSSHOCH && uebereinander(gr, grundrissR.get(x.st.id)!));
     const unten = tiefer.filter((x) => !tiefer.some((y) => y.e - x.e >= GESCHOSSHOCH && uebereinander(grundrissR.get(x.st.id)!, grundrissR.get(y.st.id)!)));
-    const darunter = !unten.length ? A : areaMP(unionMP(...unten.map((x) => grundrissR.get(x.st.id)!)));
     // Höhenraster über dem Grundriss
     const samples = rasterHoehen(project, st, e, gr);
     const schraeg = samples.some((s) => s.schraeg);
-    // Staffelgeschoss (BauO NW 1984/1995, BauO NRW 2000): nur das oberste Geschoss, zurückgesetzt gegenüber einem
-    // oberirdischen Geschoss darunter – ein EG über größerem Keller bzw. Tiefgarage ist keins
-    const untenOberirdisch = unten.length > 0 && unten.every((x) => pruefungen.find((q) => q.storeyId === x.st.id)?.oberirdisch);
-    const staffel = !next && untenOberirdisch && A < darunter - 1 && !schraeg;
     const anteilVon = (soll: number, licht: boolean, bezug: number) => {
       // Anteil der Rasterpunkte × Außenmaß-Fläche: Die Rasterfläche selbst weicht am Rand ab (sonst z. B. 100,4 %)
       const hoch = samples.length ? (samples.filter((s) => (licht ? s.h - aufbau : s.h) >= soll - 1e-9).length / samples.length) * A : 0;
       return { hoch, anteil: bezug > 0 ? hoch / bezug : 0 };
     };
-    let p: Omit<VollgeschossPruefung, 'storeyId' | 'name' | 'automatisch' | 'vollgeschoss' | 'vollgeschossAuto'> & { vg: boolean };
-    if (re.bauo === 'nrw2019') {
-      const ob = ueber > 1.6;
-      const { hoch, anteil } = anteilVon(2.3, true, darunter);
-      p = {
-        gelaende: gel,
-        ueberGelaende: ueber,
-        oberirdisch: ob,
-        anteil,
-        anteilSoll: 0.75,
-        hoeheSoll: 2.3,
-        licht: true,
-        bezug: 'darunter',
-        flaecheHoch: hoch,
-        flaeche: A,
-        bezugsflaeche: darunter,
-        vg: ob && anteil > 0.75,
-        begruendung: !ob
-          ? `Decke im Mittel ${fmtM(ueber)} über Gelände (≤ 1,60 m): kein oberirdisches Geschoss`
-          : `lichte Höhe ≥ 2,30 m auf ${pctNah(anteil, 0.75)} der Grundfläche des Geschosses darunter (mehr als 75 % gefordert)`,
-      };
+    // Einstufung für eine Lesart: welche Geschosse unter diesem liegen und welches darüber
+    const einstufen = (unten: typeof geschosse, next: (typeof geschosse)[number] | undefined): Einstufungsergebnis => {
+      const decke = next ? next.e : e + st.hoehe;
+      const ueber = decke - gel.mittel;
+      const darunter = !unten.length ? A : areaMP(unionMP(...unten.map((x) => grundrissR.get(x.st.id)!)));
+      // Staffelgeschoss (BauO NW 1984/1995, BauO NRW 2000): nur das oberste Geschoss, zurückgesetzt gegenüber einem
+      // oberirdischen Geschoss darunter – ein EG über größerem Keller bzw. Tiefgarage ist keins
+      const untenOberirdisch = unten.length > 0 && unten.every((x) => pruefungen.find((q) => q.storeyId === x.st.id)?.oberirdisch);
+      const staffel = !next && untenOberirdisch && A < darunter - 1 && !schraeg;
+      if (re.bauo === 'nrw2019') {
+        const ob = ueber > 1.6;
+        const { hoch, anteil } = anteilVon(2.3, true, darunter);
+        return {
+          gelaende: gel,
+          ueberGelaende: ueber,
+          oberirdisch: ob,
+          anteil,
+          anteilSoll: 0.75,
+          hoeheSoll: 2.3,
+          licht: true,
+          bezug: 'darunter',
+          flaecheHoch: hoch,
+          flaeche: A,
+          bezugsflaeche: darunter,
+          decke,
+          vg: ob && anteil > 0.75,
+          begruendung: !ob
+            ? `Decke im Mittel ${fmtM(ueber)} über Gelände (≤ 1,60 m): kein oberirdisches Geschoss`
+            : `lichte Höhe ≥ 2,30 m auf ${pctNah(anteil, 0.75)} der Grundfläche des Geschosses darunter (mehr als 75 % gefordert)`,
+        };
+      } else if (re.bauo === 'nw1985') {
+        const ob = ueber > 1.6;
+        const bezug = staffel ? darunter : A;
+        const soll = staffel ? 2 / 3 : schraeg ? 0.75 : 0;
+        const { hoch, anteil } = anteilVon(2.3, false, bezug);
+        const vgHoehe = soll === 0 ? samples.length > 0 && samples.every((s) => s.h >= 2.3 - 1e-9) : anteil > soll;
+        return {
+          gelaende: gel,
+          ueberGelaende: ueber,
+          oberirdisch: ob,
+          anteil,
+          anteilSoll: soll,
+          hoeheSoll: 2.3,
+          licht: false,
+          bezug: staffel ? 'darunter' : 'eigene',
+          flaecheHoch: hoch,
+          flaeche: A,
+          bezugsflaeche: bezug,
+          decke,
+          vg: ob && vgHoehe,
+          begruendung: !ob
+            ? `Decke im Mittel ${fmtM(ueber)} über Gelände (≤ 1,60 m)`
+            : staffel
+              ? `Staffelgeschoss: Höhe ≥ 2,30 m (bis OK Dachhaut/Fußboden darüber) auf ${pctNah(anteil, 2 / 3)} der Grundfläche darunter (mehr als zwei Drittel gefordert)`
+              : schraeg
+                ? `geneigte Dachflächen: Höhe ≥ 2,30 m bis OK Dachhaut auf ${pctNah(anteil, 0.75)} der eigenen Grundfläche (mehr als drei Viertel gefordert)`
+                : `Geschosshöhe ${vgHoehe ? '≥' : '<'} 2,30 m`,
+        };
+      } else {
+        // BauO NW 1962/1970: „vollständig über der festgelegten Geländeoberfläche“ – auch am höchsten Punkt des Geländes
+        const vollUeber = e >= gel.max - 0.005;
+        const soll = schraeg || m.einfamilienhaus ? 2.3 : 2.5;
+        const { hoch, anteil } = anteilVon(soll, true, A);
+        // Kellergeschoss: BauO NW 1970 „im Lichten“ (bis UK Decke = OK Decke − Decken-/Dachaufbau), davor bis OK Decke
+        const ueberKeller = kellerImLichten ? ueber - aufbau : ueber;
+        const keller = !vollUeber && ueberKeller > 1.4;
+        return {
+          gelaende: gel,
+          ueberGelaende: ueber,
+          oberirdisch: vollUeber,
+          anteil,
+          anteilSoll: 2 / 3,
+          hoeheSoll: soll,
+          licht: true,
+          bezug: 'eigene',
+          flaecheHoch: hoch,
+          flaeche: A,
+          bezugsflaeche: A,
+          decke,
+          vg: vollUeber ? anteil >= 2 / 3 - 1e-9 : keller,
+          begruendung: vollUeber
+            ? `lichte Höhe ≥ ${fmtM(soll)} auf ${pctNah(anteil, 2 / 3)} der eigenen Grundfläche (mindestens zwei Drittel gefordert)`
+            : keller
+              ? `Kellergeschoss ragt im Mittel ${fmtM(ueberKeller)} ${kellerImLichten ? 'im Lichten ' : ''}über Gelände (mehr als 1,40 m): wird angerechnet`
+              : `nicht vollständig über der Geländeoberfläche (Fußboden ${fmtM(e - gel.max)} unter dem höchsten Geländepunkt), ${kellerImLichten ? `im Lichten ${fmtM(ueberKeller)}` : `Decke im Mittel ${fmtM(ueber)}`} darüber: kein Vollgeschoss`,
+        };
+      }
+    };
+    const p = einstufen(unten, next);
+    // andere Lesarten bei nur teilweiser Überdeckung: Sie dürfen das Ergebnis nicht ändern, sonst ist es offen
+    const teilweise = geschosse
+      .filter((x) => e - x.e >= GESCHOSSHOCH)
+      .map((x) => ({ x, flaeche: areaMP(intersectMP(gr, grundrissR.get(x.st.id)!)) }))
+      .filter((k) => k.flaeche > UEBERDECKUNG_MIN);
+    const kandidaten = teilweise.filter(({ x }) => !teilweise.some(({ x: y }) => y.e - x.e >= GESCHOSSHOCH && ueberdeckung(grundrissR.get(x.st.id)!, grundrissR.get(y.st.id)!) >= UEBERWIEGEND));
+    const groesste = Math.max(0, ...kandidaten.map((k) => k.flaeche));
+    const untenLesarten = [unten, ...kandidaten.filter((k) => k.flaeche >= UEBERWIEGEND * groesste).map((k) => [k.x]), ...(kandidaten.length ? [kandidaten.map((k) => k.x)] : [])];
+    const ueberwiegendDarueber = (x: (typeof geschosse)[number]) => ueberdeckung(grundriss.get(st.id)!, grundriss.get(x.st.id)!) >= UEBERWIEGEND;
+    const nextLesarten = !next || ueberwiegendDarueber(next) ? [next] : [next, geschosse.slice(idx + 1).find((x) => x.e - e >= GESCHOSSHOCH && ueberwiegendDarueber(x))];
+    const lesarten = nextLesarten.flatMap((o) => untenLesarten.map((u) => einstufen(u, o)));
+    const andere = lesarten.find((x) => x.vg !== p.vg);
+    const bezugUnklar = st.vollgeschoss === undefined && !!andere;
+    if (bezugUnklar) {
+      const [ja, nein] = p.vg ? [p, andere!] : [andere!, p];
+      const lesart = (x: Einstufungsergebnis) =>
+        [
+          Math.abs(ja.bezugsflaeche - nein.bezugsflaeche) > 0.005 && `Bezugsfläche ${fmtA(x.bezugsflaeche)}: ${pctNah(x.anteil, x.anteilSoll)}`,
+          Math.abs(ja.decke - nein.decke) > 0.005 && `Decke ${fmtM(x.ueberGelaende)} über Gelände`,
+        ]
+          .filter(Boolean)
+          .join(', ') || x.begruendung;
+      p.begruendung = `Einstufung offen, weil Geschosse nur teilweise übereinanderliegen: Vollgeschoss (${lesart(ja)}) oder kein Vollgeschoss (${lesart(nein)})`;
+      p.vg = false;
+    } else if (re.bauo === 'nrw2019' && p.oberirdisch && !p.vg && A > 0 && p.flaecheHoch / A > 0.75)
       // kein Vollgeschoss nur, weil das Geschoss darunter größer ist (z. B. EG über Tiefgarage)?
-      if (ob && anteil <= 0.75 && A > 0 && hoch / A > 0.75)
-        hinweise.push({
-          text: `${st.name}: kein Vollgeschoss nur wegen der größeren Grundfläche des Geschosses darunter (${fmtA(darunter)} gegenüber ${fmtA(A)}); auf die eigene Grundfläche bezogen ${pct(hoch / A)}. Ob der Bezug auf ein größeres Geschoss darunter (z. B. Keller, Tiefgarage) so gemeint ist, mit der Bauaufsicht klären (§ 2 Abs. 6 BauO NRW 2018).`,
-          art: 'sachlich',
-        });
-    } else if (re.bauo === 'nw1985') {
-      const ob = ueber > 1.6;
-      const bezug = staffel ? darunter : A;
-      const soll = staffel ? 2 / 3 : schraeg ? 0.75 : 0;
-      const { hoch, anteil } = anteilVon(2.3, false, bezug);
-      const vgHoehe = soll === 0 ? samples.length > 0 && samples.every((s) => s.h >= 2.3 - 1e-9) : anteil > soll;
-      p = {
-        gelaende: gel,
-        ueberGelaende: ueber,
-        oberirdisch: ob,
-        anteil,
-        anteilSoll: soll,
-        hoeheSoll: 2.3,
-        licht: false,
-        bezug: staffel ? 'darunter' : 'eigene',
-        flaecheHoch: hoch,
-        flaeche: A,
-        bezugsflaeche: bezug,
-        vg: ob && vgHoehe,
-        begruendung: !ob
-          ? `Decke im Mittel ${fmtM(ueber)} über Gelände (≤ 1,60 m)`
-          : staffel
-            ? `Staffelgeschoss: Höhe ≥ 2,30 m (bis OK Dachhaut/Fußboden darüber) auf ${pctNah(anteil, 2 / 3)} der Grundfläche darunter (mehr als zwei Drittel gefordert)`
-            : schraeg
-              ? `geneigte Dachflächen: Höhe ≥ 2,30 m bis OK Dachhaut auf ${pctNah(anteil, 0.75)} der eigenen Grundfläche (mehr als drei Viertel gefordert)`
-              : `Geschosshöhe ${vgHoehe ? '≥' : '<'} 2,30 m`,
-      };
-    } else {
-      // BauO NW 1962/1970: „vollständig über der festgelegten Geländeoberfläche“ – auch am höchsten Punkt des Geländes
-      const vollUeber = e >= gel.max - 0.005;
-      const soll = schraeg || m.einfamilienhaus ? 2.3 : 2.5;
-      const { hoch, anteil } = anteilVon(soll, true, A);
-      // Kellergeschoss: BauO NW 1970 „im Lichten“ (bis UK Decke = OK Decke − Decken-/Dachaufbau), davor bis OK Decke
-      const ueberKeller = kellerImLichten ? ueber - aufbau : ueber;
-      const keller = !vollUeber && ueberKeller > 1.4;
-      p = {
-        gelaende: gel,
-        ueberGelaende: ueber,
-        oberirdisch: vollUeber,
-        anteil,
-        anteilSoll: 2 / 3,
-        hoeheSoll: soll,
-        licht: true,
-        bezug: 'eigene',
-        flaecheHoch: hoch,
-        flaeche: A,
-        bezugsflaeche: A,
-        vg: vollUeber ? anteil >= 2 / 3 - 1e-9 : keller,
-        begruendung: vollUeber
-          ? `lichte Höhe ≥ ${fmtM(soll)} auf ${pctNah(anteil, 2 / 3)} der eigenen Grundfläche (mindestens zwei Drittel gefordert)`
-          : keller
-            ? `Kellergeschoss ragt im Mittel ${fmtM(ueberKeller)} ${kellerImLichten ? 'im Lichten ' : ''}über Gelände (mehr als 1,40 m): wird angerechnet`
-            : `nicht vollständig über der Geländeoberfläche (Fußboden ${fmtM(e - gel.max)} unter dem höchsten Geländepunkt), ${kellerImLichten ? `im Lichten ${fmtM(ueberKeller)}` : `Decke im Mittel ${fmtM(ueber)}`} darüber: kein Vollgeschoss`,
-      };
-    }
-    const { vg, ...rest } = p;
+      hinweise.push({
+        text: `${st.name}: kein Vollgeschoss nur wegen der größeren Grundfläche des Geschosses darunter (${fmtA(p.bezugsflaeche)} gegenüber ${fmtA(A)}); auf die eigene Grundfläche bezogen ${pct(p.flaecheHoch / A)}. Ob der Bezug auf ein größeres Geschoss darunter (z. B. Keller, Tiefgarage) so gemeint ist, mit der Bauaufsicht klären (§ 2 Abs. 6 BauO NRW 2018).`,
+        art: 'sachlich',
+      });
+    // gespeicherte Höhe = Versatz zu einem Geschoss, das nicht (überwiegend) über diesem liegt
+    const imVersatz = geschosse.filter((x) => x.e > e + 1e-6 && Math.abs(x.e - e - st.hoehe) < 0.02);
+    // Umrisse mit Dach oder eigener Höhe brauchen die Geschosshöhe nur für die Lage der Decke zum Gelände
+    const eigeneHoehen = outlinesOf(st).every((o) => o.subtract || o.umschliessung === 'S' || !!o.dach || o.hoehe !== undefined);
+    if (st.hoehe < ueblicheHoehe - 1e-6 && imVersatz.length && !imVersatz.some(ueberwiegendDarueber) && (!eigeneHoehen || (!next && !p.vg && !p.oberirdisch))) hoeheFraglich.add(st.id);
+    const { vg, decke, ...rest } = p;
     pruefungen.push({
       ...rest,
       storeyId: st.id,
@@ -800,16 +859,35 @@ export function massNachweis(project: Project): Nachweis {
       automatisch: st.vollgeschoss === undefined,
       vollgeschoss: st.vollgeschoss ?? vg,
       vollgeschossAuto: vg,
-      hoeheUnklar: hoeheUnklar || undefined,
+      hoeheUnklar: (st.vollgeschoss === undefined && hoeheFraglich.has(st.id)) || undefined,
+      bezugUnklar: bezugUnklar || undefined,
     });
     if (st.vollgeschoss ?? vg) baumasse += A * (decke - e);
+    else if (bezugUnklar) baumasseOffen += A * (Math.max(...lesarten.map((x) => x.decke)) - e);
   });
-  const unklar = pruefungen.filter((x) => x.hoeheUnklar && !x.vollgeschoss);
-  if (unklar.length)
+  const unklar = pruefungen.filter(einstufungOffen);
+  const hoeheVon = (x: VollgeschossPruefung) => `${x.name} (${fmtM(project.storeys.find((s) => s.id === x.storeyId)!.hoehe)})`;
+  const ohneHoehe = unklar.filter((x) => x.hoeheUnklar);
+  if (ohneHoehe.length)
     hinweise.push({
-      text: `Geschosshöhe unklar: ${unklar.map((x) => `${x.name} (${fmtM(project.storeys.find((s) => s.id === x.storeyId)!.hoehe)})`).join(', ')} – die Höhe entspricht nur dem Versatz zu einem Geschoss daneben. Ob es Vollgeschosse sind, ist zu prüfen; GF und Zahl der Vollgeschosse gelten ohne sie.`,
+      text: `Geschosshöhe unklar: ${ohneHoehe.map(hoeheVon).join(', ')} – die Höhe entspricht nur dem Versatz zu einem Geschoss daneben. Ob es Vollgeschosse sind, ist zu prüfen; GF und Zahl der Vollgeschosse gelten ohne sie.`,
       art: 'sachlich',
       tipp: 'IFC-Modell erneut einlesen („IFC aktualisieren …“), die Geschosshöhe in QUADRIO eintragen oder das Geschoss von Hand einstufen.',
+    });
+  // eingestuft, aber die Höhe bleibt falsch: Baumasse und Lage zum Gelände hängen daran
+  const hoeheOffen = pruefungen.filter((x) => hoeheFraglich.has(x.storeyId) && !ohneHoehe.includes(x));
+  if (hoeheOffen.length)
+    hinweise.push({
+      text: `Geschosshöhe prüfen: ${hoeheOffen.map(hoeheVon).join(', ')} – die Höhe entspricht nur dem Versatz zu einem Geschoss daneben; Baumasse und Lage zum Gelände sind damit unsicher.`,
+      art: 'sachlich',
+      tipp: 'IFC-Modell erneut einlesen („IFC aktualisieren …“) oder die Geschosshöhe in QUADRIO eintragen.',
+    });
+  const ohneBezug = unklar.filter((x) => x.bezugUnklar);
+  if (ohneBezug.length)
+    hinweise.push({
+      text: `Vollgeschoss nicht eindeutig: ${ohneBezug.map((x) => x.name).join(', ')} – Geschosse liegen nur teilweise übereinander, und je nachdem, welche als darunter- bzw. darüberliegend gelten, ist es ein Vollgeschoss oder nicht. GF und Zahl der Vollgeschosse gelten ohne sie, die Spanne mit ihnen; mit der Bauaufsicht klären.`,
+      art: 'sachlich',
+      tipp: 'Danach das Geschoss von Hand einstufen.',
     });
   if (re.bauo === 'nw1962')
     hinweise.push({
@@ -819,7 +897,9 @@ export function massNachweis(project: Project): Nachweis {
     });
 
   // Hauptanlage: oberirdische Geschosse (bzw. nicht vollständig unter Gelände); vor 1990 ohne Balkone usw. (1968/77)
-  const oberirdisch = new Set(pruefungen.filter((x) => x.ueberGelaende > 0 || (x.hoeheUnklar && geschosse.find((g) => g.st.id === x.storeyId)!.e + 2.3 > x.gelaende.mittel)).map((x) => x.storeyId));
+  const oberirdisch = new Set(
+    pruefungen.filter((x) => x.ueberGelaende > 0 || (hoeheFraglich.has(x.storeyId) && geschosse.find((g) => g.st.id === x.storeyId)!.e + ueblicheHoehe > x.gelaende.mittel)).map((x) => x.storeyId),
+  );
   const hauptTeile = geschosse.filter(({ st }) => oberirdisch.has(st.id)).map(({ st }) => geschossFlaeche(st, re.baunvo === '1968', true));
   const haupt = unionMP(...hauptTeile);
   const hauptanlage = areaMP(haupt);
@@ -1045,13 +1125,16 @@ export function massNachweis(project: Project): Nachweis {
       ),
     );
     const garage = (areaMP(nurAnlagen) - neben) * garageGfFrei;
-    gfOhneNeben += neben;
-    gfOhneGarage += garage;
-    return { flaeche: areaMP(r) - neben - garage, abzug: neben + garage > 1e-9 ? neben + garage : undefined };
+    return { flaeche: areaMP(r) - neben - garage, neben, garage };
   };
   const gfJeGeschoss: Nachweis['gfJeGeschoss'] = geschosse.map(({ st }) => {
     const pr = pruefungen.find((x) => x.storeyId === st.id)!;
-    if (pr.vollgeschoss) return { storeyId: st.id, name: st.name, ...gfVollgeschoss(st), art: 'vollgeschoss' as const };
+    if (pr.vollgeschoss) {
+      const { flaeche, neben, garage } = gfVollgeschoss(st);
+      gfOhneNeben += neben;
+      gfOhneGarage += garage;
+      return { storeyId: st.id, name: st.name, flaeche, abzug: neben + garage > 1e-9 ? neben + garage : undefined, art: 'vollgeschoss' as const };
+    }
     if (vorher1990) {
       const a = aufenthaltsFlaeche(
         st,
@@ -1068,25 +1151,25 @@ export function massNachweis(project: Project): Nachweis {
   // Räume, die nach Nutzung Aufenthaltsräume sind, aber die lichte Höhe nicht erreichen: zum Aufenthalt bestimmt
   // (§ 2 Abs. 7 BauO NRW) – die GF wird ohne und mit ihnen angegeben (Spanne wie bei der GRZ)
   const zuPruefen = raeume.filter((r) => r.zuPruefen);
-  let gfMitPruefen: number | undefined;
+  // Oberer Wert der GF: Geschosse mit offener Einstufung zählen nach Außenmaßen wie ein Vollgeschoss
+  const obereFlaeche = (g: Nachweis['gfJeGeschoss'][number]): number => {
+    if (g.art === 'vollgeschoss') return g.flaeche;
+    const st = geschosse.find((x) => x.st.id === g.storeyId)!.st;
+    const eigene = raeume.filter((x) => x.storeyId === g.storeyId);
+    const mitRaeumen = eigene.some((x) => x.zuPruefen)
+      ? aufenthaltsFlaeche(
+          st,
+          grundriss.get(st.id)!,
+          wand,
+          eigene.map((x) => (x.zuPruefen ? { ...x, ergebnis: 'ja' as const } : x)),
+        )
+      : g.flaeche;
+    return unklar.some((x) => x.storeyId === g.storeyId) ? Math.max(mitRaeumen, gfVollgeschoss(st).flaeche) : mitRaeumen;
+  };
+  const gfMitPruefen = zuPruefen.length || unklar.length ? gfJeGeschoss.reduce((a, g) => a + obereFlaeche(g), 0) : undefined;
   if (zuPruefen.length) {
-    gfMitPruefen = 0;
-    for (const g of gfJeGeschoss) {
-      const eigene = raeume.filter((x) => x.storeyId === g.storeyId);
-      if (!eigene.some((x) => x.zuPruefen) || g.art === 'vollgeschoss') {
-        gfMitPruefen += g.flaeche;
-        continue;
-      }
-      const st = geschosse.find((x) => x.st.id === g.storeyId)!.st;
-      gfMitPruefen += aufenthaltsFlaeche(
-        st,
-        grundriss.get(st.id)!,
-        wand,
-        eigene.map((x) => (x.zuPruefen ? { ...x, ergebnis: 'ja' as const } : x)),
-      );
-    }
     hinweise.push({
-      text: `Nach Nutzung Aufenthaltsräume, aber ohne die geforderte lichte Höhe: ${zuPruefen.map((r) => r.name).join(', ')}. Als zum Aufenthalt bestimmte Räume zählen sie zur Geschossfläche; die GF ist ohne und mit ihnen angegeben (mit: ${fmtA(gfMitPruefen)}).`,
+      text: `Nach Nutzung Aufenthaltsräume, aber ohne die geforderte lichte Höhe: ${zuPruefen.map((r) => r.name).join(', ')}. Als zum Aufenthalt bestimmte Räume zählen sie zur Geschossfläche; die GF ist ohne und mit ihnen angegeben (mit: ${fmtA(gfMitPruefen!)}).`,
       art: 'sachlich',
       tipp: 'Einstufung je Raum von Hand festlegen.',
     });
@@ -1105,9 +1188,6 @@ export function massNachweis(project: Project): Nachweis {
     ].filter(Boolean);
     hinweise.push({ text: `Nicht zur Geschossfläche gerechnet (Gebäudeteile in Vollgeschossen): ${teile.join('; ')}.`, art: 'sachlich' });
   }
-  // Geschosse mit unklarer Höhe: falls es Vollgeschosse sind, zählen sie nach Außenmaßen
-  if (unklar.length)
-    gfMitPruefen = (gfMitPruefen ?? gf) + unklar.reduce((a, x) => a + Math.max(0, areaMP(grundrissR.get(x.storeyId)!) - gfJeGeschoss.find((g) => g.storeyId === x.storeyId)!.flaeche), 0);
   const gfz = kennzahl(gf, G, m.gfz, gfMitPruefen);
 
   const anzahl = pruefungen.filter((x) => x.vollgeschoss).length;
@@ -1159,8 +1239,8 @@ export function massNachweis(project: Project): Nachweis {
   // ohne Grundstücksfläche ist die Kappung bei GRZ 0,8 (bzw. die festgesetzte GRZ II) nicht prüfbar
   if (gr2Absolut?.status === 'ok' && G === undefined && gr2Absolut.flaeche > m.grAbsolut! + 1e-9) gr2Absolut.status = 'pruefen';
   const gfAbsolut = absolut(gf, m.gfAbsolut, gfMitPruefen);
-  const bmz = m.bmz !== undefined ? kennzahl(baumasse, G, m.bmz) : undefined;
-  if (bmz?.status === 'ok' && unklar.length) bmz.status = 'pruefen';
+  const bmz = m.bmz !== undefined ? kennzahl(baumasse, G, m.bmz, baumasse + baumasseOffen) : undefined;
+  if (bmz?.status === 'ok' && (ohneHoehe.length || hoeheOffen.some((x) => x.vollgeschoss))) bmz.status = 'pruefen';
   if (m.bmz !== undefined) hinweise.push({ text: `Baumasse vereinfacht aus Grundfläche × Geschosshöhe der Vollgeschosse (${fmtA(baumasse).replace('m²', 'm³')}).`, art: 'sachlich' });
   if (m.traufhoeheMax !== undefined || m.firsthoeheMax !== undefined) {
     const t = [m.traufhoeheMax !== undefined && `Traufhöhe höchstens ${fmtM(m.traufhoeheMax)}`, m.firsthoeheMax !== undefined && `Firsthöhe höchstens ${fmtM(m.firsthoeheMax)}`]

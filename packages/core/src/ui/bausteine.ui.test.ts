@@ -3,14 +3,18 @@ import { act, createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Ansicht3D, Legende } from './Ansicht3D';
+import { Auswahlkarten } from './Auswahlkarte';
 import { Balken } from './Balken';
 import { Bericht, ZwischenstandHinweis } from './Bericht';
 import { Druckansicht, Unterschriften } from './Druckansicht';
+import { EntfernenKnopf } from './EntfernenKnopf';
+import { KuerzelKnopf } from './KuerzelHilfe';
 import { Leerzustand } from './Leerzustand';
 import { ListenEintrag } from './ListenEintrag';
 import { Chip, MarkenKnopf } from './Marke';
 import { RueckfrageHost } from './Rueckfrage';
 import { useDateiKuerzel } from './useDateiKuerzel';
+import { zwischenstandAnbieten } from './zwischenstandAnbieten';
 import { ZOOM_BREITE, zoomPunkte, zoomSchritt, ZoomWahl } from './ZoomWahl';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -57,6 +61,18 @@ describe('Leerzustand und Listenzeile', () => {
     act(() => b.click());
     expect(onWahl).toHaveBeenCalledOnce();
   });
+
+  it('Mehrfachauswahl: aria-pressed statt aria-current, die App bekommt den Klick (Umschalt, Strg)', () => {
+    const umschalt: boolean[] = [];
+    const zeile = (aktiv: boolean) => createElement(ListenEintrag, { key: String(aktiv), aktiv, mehrfach: true, onWahl: (e) => void umschalt.push(e.shiftKey), children: 'Raum' });
+    const [an, aus] = render(createElement('ul', { className: 'list' }, zeile(true), zeile(false))).querySelectorAll<HTMLButtonElement>('.list-btn');
+    expect([an, aus].map((b) => [b.getAttribute('aria-pressed'), b.getAttribute('aria-current')])).toEqual([
+      ['true', null],
+      ['false', null],
+    ]);
+    act(() => void aus.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })));
+    expect(umschalt).toEqual([true]);
+  });
 });
 
 describe('Marken, Balken, Zoom', () => {
@@ -72,6 +88,14 @@ describe('Marken, Balken, Zoom', () => {
     expect(chip.getAttribute('aria-pressed')).toBe('true');
     act(() => chip.click());
     expect(onChange).toHaveBeenCalledWith(false);
+  });
+
+  it('Chip, der nur für einen Teil gilt: aria-pressed „mixed“, ein Klick schaltet ganz ein', () => {
+    const onChange = vi.fn();
+    const chip = render(createElement(Chip, { an: 'mixed', onChange, children: 'LPH 5' })).querySelector('button')!;
+    expect(chip.getAttribute('aria-pressed')).toBe('mixed');
+    act(() => chip.click());
+    expect(onChange).toHaveBeenCalledWith(true);
   });
 
   it('Balken: Fortschritt begrenzt auf 0–100, Verteilung mit Text für Screenreader', () => {
@@ -213,5 +237,82 @@ describe('Druckansicht', () => {
     expect([b.disabled, b.title]).toEqual([true, 'Plan wird geladen']);
     taste('p', { ctrlKey: true });
     expect(onDrucken).not.toHaveBeenCalled();
+  });
+});
+
+describe('Kürzelhilfe, Entfernen, Auswahlkarten', () => {
+  it('KuerzelKnopf: Klick und Taste „?“ öffnen die Übersicht – nicht im Eingabefeld und nicht hinter Dialogen', () => {
+    const host = render(createElement(Fragment, null, createElement('input'), createElement(KuerzelKnopf, { kuerzel: [{ tasten: 'Strg+Z', text: 'rückgängig' }], titel: 'Tasten des Plans' })));
+    const dialog = () => host.querySelectorAll('[role="dialog"]');
+    taste('?', { shiftKey: true }, host.querySelector('input')!);
+    expect(dialog()).toHaveLength(0);
+    expect(taste('?', { shiftKey: true }).defaultPrevented).toBe(true);
+    taste('?', { shiftKey: true });
+    expect(dialog()).toHaveLength(1);
+    expect(dialog()[0].textContent).toContain('Tasten des Plans');
+    expect(dialog()[0].querySelector('th')!.textContent).toBe('Strg+Z');
+    act(() => knopf(dialog()[0], 'Schließen').click());
+    expect(dialog()).toHaveLength(0);
+    act(() => knopf(host, 'Alle Tastenkürzel …').click());
+    expect(dialog()).toHaveLength(1);
+  });
+
+  it('EntfernenKnopf: nennt den Gegenstand, löst die Zeile nicht mit aus; gesperrt mit Grund, aber erreichbar', () => {
+    const aktion = vi.fn();
+    const zeile = vi.fn();
+    const host = render(
+      createElement('div', { onClick: zeile }, createElement(EntfernenKnopf, { was: 'Zahlung 1', aktion }), createElement(EntfernenKnopf, { was: 'Zahlung 2', aktion, gesperrt: 'Erst freigeben' })),
+    );
+    const [frei, zu] = host.querySelectorAll('button');
+    expect(frei.getAttribute('aria-label')).toBe('Zahlung 1 entfernen');
+    expect(zu.title).toBe('Zahlung 2 entfernen – Erst freigeben');
+    expect(zu.disabled).toBe(false);
+    act(() => (frei.click(), zu.click()));
+    expect(aktion).toHaveBeenCalledOnce();
+    expect(zeile).not.toHaveBeenCalled();
+  });
+
+  it('Auswahlkarten: benannte Gruppe echter Optionsfelder, gesperrte Karte nennt den Grund', () => {
+    const aendern = vi.fn();
+    const host = render(
+      createElement(Auswahlkarten<'a' | 'b' | 'c'>, {
+        name: 'Ziel',
+        wert: 'a',
+        aendern,
+        optionen: [
+          { wert: 'a', titel: 'Vorgabe', text: 'Ordner der App' },
+          { wert: 'b', titel: 'Anderer Ordner' },
+          { wert: 'c', titel: 'Netz', gesperrt: 'Nur in der Desktop-App' },
+        ],
+      }),
+    );
+    const felder = [...host.querySelectorAll<HTMLInputElement>('[role="radiogroup"][aria-label="Ziel"] input[type="radio"]')];
+    expect(felder.map((f) => [f.checked, f.disabled])).toEqual([
+      [true, false],
+      [false, false],
+      [false, true],
+    ]);
+    expect(new Set(felder.map((f) => f.name)).size).toBe(1);
+    act(() => felder[1].click());
+    expect(aendern).toHaveBeenCalledExactlyOnceWith('b');
+    expect(host.querySelector('.auswahlkarte.gesperrt')!.textContent).toContain('Nur in der Desktop-App');
+  });
+
+  it('zwischenstandAnbieten: nur die ausdrückliche Wahl verwirft; Laden erst nach der Rückfrage der App', async () => {
+    const host = render(createElement(RueckfrageHost));
+    const laden = vi.fn();
+    const verwerfenOk = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    let fertig = false;
+    const lauf = zwischenstandAnbieten({ name: 'Musterhaus', verwerfenOk, laden }).then(() => (fertig = true));
+    const druecke = async (text: string) => act(async () => knopf(host, text).click());
+    await act(async () => {});
+    expect(host.textContent).toContain('„Musterhaus“');
+    await act(async () => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(fertig).toBe(false);
+    await druecke('Letzte Sitzung laden'); // Speichern des offenen Projekts abgebrochen: erneut fragen
+    expect(laden).not.toHaveBeenCalled();
+    await druecke('Letzte Sitzung laden');
+    await lauf;
+    expect(laden).toHaveBeenCalledOnce();
   });
 });

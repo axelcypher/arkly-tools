@@ -171,7 +171,7 @@ export function RoofEditor({
               )}
               {d.firstrichtung !== undefined && (
                 <button className="small" onClick={() => set({ firstrichtung: undefined })} title="Firstrichtung wieder automatisch entlang der längsten Kante">
-                  automatisch
+                  Automatisch
                 </button>
               )}
             </div>

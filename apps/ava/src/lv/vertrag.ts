@@ -154,6 +154,11 @@ export interface NachtraegeEintrag {
   gewerk: string;
   lv: string;
   nachtraege: Nachtrag[];
+  /**
+   * Speichern begonnen, die LV-Datei noch nicht geschrieben: `vorher` sind die Nachträge, die in ihrem Gesamtauftrag
+   * stecken, `datei` ist das Kennzeichen des Inhalts, der geschrieben werden sollte. Nach dem Schreiben entfällt der Vermerk.
+   */
+  schwebend?: { vorher: Nachtrag[]; datei: string };
 }
 
 const istNachtrag = (x: unknown): x is Nachtrag => {
@@ -166,11 +171,38 @@ export function nachtraegeVon(liste: unknown, gewerk: string, lv: string): Nacht
   return Array.isArray(e?.nachtraege) ? e.nachtraege.filter(istNachtrag) : [];
 }
 
-/** Nachträge eines LV in die Liste schreiben (leer = Eintrag entfernen); andere Einträge bleiben unverändert */
-export function nachtraegeSetzen(liste: unknown, gewerk: string, lv: string, nachtraege: Nachtrag[]): unknown[] {
+const eintragVon = (liste: unknown, gewerk: string, lv: string) =>
+  (Array.isArray(liste) ? liste : []).find((x) => x && typeof x === 'object' && x.gewerk === gewerk && x.lv === lv) as Partial<NachtraegeEintrag> | undefined;
+
+/** Kennzeichen des Inhalts einer LV-Datei (Länge und FNV-1a) – erkennt nur, ob es derselbe Inhalt ist */
+export function inhaltKennzeichen(daten: Uint8Array): string {
+  let h = 0x811c9dc5;
+  for (const b of daten) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+  return `${daten.length}-${h.toString(16)}`;
+}
+
+/** steht am Eintrag noch ein Vermerk über ein begonnenes Speichern? */
+export const nachtraegeSchwebend = (liste: unknown, gewerk: string, lv: string): boolean => eintragVon(liste, gewerk, lv)?.schwebend !== undefined;
+
+/**
+ * Nachträge, die im Gesamtauftrag der LV-Datei `daten` schon stecken: die der Projektdatei – außer das letzte Speichern
+ * kam nur bis zur Projektdatei. Dann gilt für die LV-Datei noch der Stand davor.
+ */
+export function nachtraegeInDatei(liste: unknown, gewerk: string, lv: string, daten: Uint8Array): Nachtrag[] {
+  const s = eintragVon(liste, gewerk, lv)?.schwebend;
+  if (!s || typeof s !== 'object' || !Array.isArray(s.vorher) || s.datei === inhaltKennzeichen(daten)) return nachtraegeVon(liste, gewerk, lv);
+  return s.vorher.filter(istNachtrag);
+}
+
+/**
+ * Nachträge eines LV in die Liste schreiben (leer und ohne Vermerk = Eintrag entfernen); andere Einträge bleiben
+ * unverändert. `schwebend`: Die LV-Datei wird erst danach geschrieben.
+ */
+export function nachtraegeSetzen(liste: unknown, gewerk: string, lv: string, nachtraege: Nachtrag[], schwebend?: NachtraegeEintrag['schwebend']): unknown[] {
   const alle: unknown[] = Array.isArray(liste) ? liste : [];
   const i = alle.findIndex((x) => !!x && typeof x === 'object' && (x as NachtraegeEintrag).gewerk === gewerk && (x as NachtraegeEintrag).lv === lv);
-  const neu = { ...(i >= 0 ? (alle[i] as object) : {}), gewerk, lv, nachtraege };
-  if (!nachtraege.length) return alle.filter((_, j) => j !== i);
+  const { schwebend: _s, ...alt } = (i >= 0 ? alle[i] : {}) as Partial<NachtraegeEintrag>;
+  const neu = { ...alt, gewerk, lv, nachtraege, ...(schwebend ? { schwebend } : {}) };
+  if (!nachtraege.length && !schwebend) return alle.filter((_, j) => j !== i);
   return i >= 0 ? alle.map((x, j) => (j === i ? neu : x)) : [...alle, neu];
 }

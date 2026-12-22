@@ -8,7 +8,7 @@ import { nutzungLabel, versiegelungInfo } from '@core/lageplan';
 import type { Project, RoomShape } from '@core/model';
 import type { Kennzahl, Nachweis } from '../massNutzung';
 import { aktiveVariante, baunvoLabel, bauoLabel, istAufenthaltsraum, massNachweis, sachlicheHinweise, varianten } from '../massNutzung';
-import { ANRECHNUNG, AUFENTHALT, flaechenVergleich, gfOffenWas, GELAENDE_QUELLE, GF_ART, GRUNDSTUECK_QUELLE, HAFTUNG, kennzahlStellenVon, roemisch, STATUS } from '../texte';
+import { ANRECHNUNG, AUFENTHALT, einstufungText, flaechenVergleich, gfOffenWas, GELAENDE_QUELLE, GF_ART, GRUNDSTUECK_QUELLE, HAFTUNG, kennzahlStellenVon, roemisch, STATUS } from '../texte';
 import { bebauungsplanText, GEBIETSARTEN } from '@core/model';
 import { datumText } from '@core/datum';
 import { flaechenNummern, rechenweg, teilName } from '../rechenweg';
@@ -170,7 +170,7 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
       flaeche_hoch: r2(g.flaecheHoch),
       bezugsflaeche: r2(g.bezugsflaeche),
       vollgeschoss: g.vollgeschoss ? 'ja' : '',
-      ergebnis: g.vollgeschoss ? 'Vollgeschoss' : 'kein Vollgeschoss',
+      ergebnis: einstufungText(g),
       festlegung: g.automatisch ? 'automatisch' : 'festgelegt',
       begruendung: g.begruendung,
       gf: r2(gf?.flaeche ?? 0),

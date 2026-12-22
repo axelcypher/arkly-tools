@@ -36,65 +36,80 @@ export function ProjektordnerDialog({ grund }: { grund: string }) {
       const p = await waehleOrdner(`Projektordner für ${projekt.ordner} wählen`);
       if (p) await projektordnerWaehlen(p);
     });
+  const anlegbar = !!stammordner.length && !laeuft && !!sichererDateiname(name);
+  const anlegen = () => (anlegbar ? ausfuehren(() => projektordnerAnlegen(ziel, name)) : undefined);
 
   return (
     // Esc schließt (nicht während einer laufenden Aktion), ein Klick daneben nicht – wie bisher
     <Modal titel={`Projektordner für ${projekt.ordner}`} kopf onClose={laeuft ? undefined : ordnerDialogSchliessen} breit klickDaneben={false} className="po-dialog">
-      <p className="muted small-text">{grund}</p>
+      <form
+        className="fo-dialog-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void anlegen();
+        }}
+      >
+        <p className="muted small-text">{grund}</p>
 
-      <section className="po-teil">
-        <h4>Vorhandenen Ordner wählen</h4>
-        <p className="muted small-text">Der Projektordner heißt anders als das Kürzel oder liegt woanders – die Zuordnung gilt danach für alle im Büro.</p>
-        <button disabled={laeuft} onClick={() => void waehlen()}>
-          <Symbol name="ordner" /> Ordner wählen …
-        </button>
-      </section>
+        <section className="po-teil">
+          <h4>Vorhandenen Ordner wählen</h4>
+          <p className="muted small-text">Der Projektordner heißt anders als das Kürzel oder liegt woanders – die Zuordnung gilt danach für alle im Büro.</p>
+          <button type="button" disabled={laeuft} onClick={() => void waehlen()}>
+            <Symbol name="ordner" /> Ordner wählen …
+          </button>
+        </section>
 
-      <section className="po-teil">
-        <h4>Neu anlegen</h4>
-        {stammordner.length ? (
-          <>
-            <div className="po-zeile">
-              {stammordner.length > 1 && (
-                <select value={ziel} onChange={(e) => setZiel(e.target.value)} aria-label="Stammordner">
-                  {stammordner.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Name des Projektordners" />
-            </div>
+        <section className="po-teil">
+          <h4>Neu anlegen</h4>
+          {stammordner.length ? (
+            <>
+              <div className="po-zeile">
+                {stammordner.length > 1 && (
+                  <select value={ziel} onChange={(e) => setZiel(e.target.value)} aria-label="Stammordner">
+                    {stammordner.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Name des Projektordners" />
+              </div>
+              <p className="muted small-text">
+                wird angelegt als <code>{verbinde(ziel, sichererDateiname(name) || '…')}</code>
+              </p>
+              <button type="submit" className="primary" disabled={!anlegbar}>
+                <Symbol name="plus" /> Ordner anlegen
+              </button>
+            </>
+          ) : (
             <p className="muted small-text">
-              wird angelegt als <code>{verbinde(ziel, sichererDateiname(name) || '…')}</code>
+              Es ist noch kein Stammordner für Projektordner eingestellt.{' '}
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  ordnerDialogSchliessen();
+                  einstellungenOeffnen('pfade', 'projekt.stammordner');
+                }}
+              >
+                Datei › Einstellungen › Pfade und Benennung
+              </button>
             </p>
-            <button className="primary" disabled={laeuft || !sichererDateiname(name)} onClick={() => void ausfuehren(() => projektordnerAnlegen(ziel, name))}>
-              <Symbol name="plus" /> Ordner anlegen
-            </button>
-          </>
-        ) : (
-          <p className="muted small-text">
-            Es ist noch kein Stammordner für Projektordner eingestellt.{' '}
-            <button
-              className="link"
-              onClick={() => {
-                ordnerDialogSchliessen();
-                einstellungenOeffnen('pfade', 'projekt.stammordner');
-              }}
-            >
-              Datei › Einstellungen › Pfade und Benennung
-            </button>
+          )}
+        </section>
+
+        {fehler && (
+          <p className="meldung fehler" role="alert">
+            {fehler}
           </p>
         )}
-      </section>
-
-      {fehler && <p className="warning">{fehler}</p>}
-      <div className="dialog-buttons">
-        <button disabled={laeuft} onClick={ordnerDialogSchliessen}>
-          Abbrechen
-        </button>
-      </div>
+        <div className="dialog-buttons">
+          <button type="button" disabled={laeuft} onClick={ordnerDialogSchliessen}>
+            Abbrechen
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }

@@ -3,6 +3,7 @@ import { APP_NAMEN } from '@core/appNamen';
 import { buildFromIfc } from '@core/ifcImport';
 import { projektAusIfc } from '@core/ifcAbgleich';
 import type { IfcImportOptions } from '@core/ifcImport';
+import type { IfcExtract } from '@core/ifcData';
 import type { Project } from '@core/model';
 import { addDatei } from '@core/model';
 import type { ProjektGespeichert } from '@core/platform/projektDatei';
@@ -10,8 +11,7 @@ import { projektDateiWaehlen, projektSpeichern, safeFileName } from '@core/platf
 import { endung, ohneEndung, ordnerVon, verbinde } from '@core/platform/pfade';
 import { logger } from '@core/platform/log';
 import { DateiLesenFehler, mitDatei } from '@core/platform/dateiFehler';
-import { bauteileAusModell } from './bauteile';
-import { mitUmsatzsteuer } from './store';
+import { mitUmsatzsteuer, vorgabeAbwarten } from './store';
 import { vorlage } from './vorlage';
 
 const log = logger('datei');
@@ -26,6 +26,8 @@ export interface Geoeffnet {
   basis: Project | null;
   /** Hinweise aus dem IFC-Import */
   bericht: string[];
+  /** gelesenes IFC-Modell (nur beim IFC-Import) – seine Bauteile übernimmt die App erst mit dem Projekt */
+  extract?: IfcExtract;
 }
 
 /**
@@ -45,13 +47,13 @@ export async function oeffnen(onProgress?: (msg: string) => void, bisher?: strin
     onProgress?.('Gebäude und Flächen werden ermittelt …');
     const r = buildFromIfc(x, IFC_OPTIONEN);
     let p = projektAusIfc(x.projectName || ohneEndung(f.name), r);
+    await vorgabeAbwarten();
     p = mitUmsatzsteuer(addDatei(p, f.name, 'ifc', bytes).project);
-    bauteileAusModell(p, x);
     log.info(`IFC übernommen: ${f.name}`, r.report);
     // noch keine Projektdatei (basis null): „Speichern“ fragt nach – Vorschlag im Ordner der IFC-Datei
     const ordner = ordnerVon(f.pfad);
     const name = `${safeFileName(p.name)}.${ARCHIV_ENDUNG}`;
-    return { project: p, datei: ordner ? verbinde(ordner, name) : name, basis: null, bericht: r.report };
+    return { project: p, datei: ordner ? verbinde(ordner, name) : name, basis: null, bericht: r.report, extract: x };
   }
   const p = mitDatei(f.name, () => readProjectFile(bytes));
   log.info(`Projekt geöffnet: ${f.pfad ?? f.name}`);

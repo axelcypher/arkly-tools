@@ -86,7 +86,7 @@ import type { FormularEintrag, Projekt } from './projekte';
 import { projektSchluessel } from './projekte';
 import type { FormularZustand, Zustaende } from './autofill';
 import { autoWerte } from './autofill';
-import type { DialogArt, OapDatei } from './store';
+import type { DialogArt, Meldung, OapDatei } from './store';
 import { ablageVon, autofillAnbindung, entwurfVon, formularOrdner, karteMitAenderungen, mitAenderungen, profilFuer as wirksamesProfil, sperrAnbindung, unterordnerAnbindung, useFormulare, wertVon } from './store';
 import { fragen } from '@core/ui/Rueckfrage';
 import { mitProjektAblage, projektAblageAus, projektAblageVon } from '@core/projektAblage';
@@ -293,7 +293,7 @@ interface AntragState {
    */
   dateiAufnehmen: (dateiname: string, o: { titel: string; nr?: string; ansicht?: string }) => Promise<SchreibInfo>;
   exportieren: (formularPfad: string, ziel: ExportZiel, ersetzen: boolean) => Promise<string | null>;
-  speichernUnter: (formularPfad: string) => Promise<boolean>;
+  pdfSpeichernUnter: (formularPfad: string) => Promise<boolean>;
   /** Formular für einen Eintrag anlegen – mit `ansicht` (aus einem Menü) nur, wenn noch diese Fassung angezeigt ist */
   formularAnlegen: (umfangId: string, o?: { ansicht?: string }) => Promise<string | null>;
   /** verfügbare Formulare zum Hinzufügen: Vorlagenordner und andere Projekte, je Formular der neueste Stand */
@@ -423,6 +423,9 @@ export function antragSperre(s: Pick<AntragState, 'projektdatei' | 'fassungen' |
   if (!e) return null;
   return `Antrag ${aktiveFassung(s, p)} ist eingereicht (${tagText(e.datum)}${e.manuell ? ', von Hand gesetzt' : ''}) und gesperrt. Zum Nachreichen den Status in den Antragsdaten vorübergehend auf „in Arbeit“ setzen.`;
 }
+
+/** die Sperre kurz, als Handlung – steht neben gesperrten Menüpunkten */
+export const SPERR_HANDLUNG = 'Erst den Antrag auf „in Arbeit“ setzen';
 
 /**
  * Antragsart einer Fassung: die der erkannten Fassung, sonst nach den Antragsarten der Einstellungen und des
@@ -698,7 +701,7 @@ async function uebernehmen(projekt: Projekt, alt: ProjektDatei) {
     // im bisherigen Format – das nächste Laden übernimmt die Angaben in die Anträge
     if (await useFormulare.getState().oapAendern((roh) => (roh.formulare === undefined ? { ...roh, formulare: altFormat(roh) } : roh))) {
       log.info(`${projekt.ordner}: ${ALTE_PROJEKTDATEI} in die Projektdatei ${o.pfad} übernommen`);
-      useFormulare.getState().setMeldung({ art: 'info', text: `Antragsumfang und Antragsfassung aus ${ALTE_PROJEKTDATEI} in die Projektdatei übernommen – die alte Datei bleibt liegen.` });
+      useFormulare.getState().setMeldung({ art: 'ok', text: `Antragsumfang und Antragsfassung aus ${ALTE_PROJEKTDATEI} in die Projektdatei übernommen – die alte Datei bleibt liegen.` });
     }
   } catch (e) {
     log.warn(`${ALTE_PROJEKTDATEI} nicht in die Projektdatei übernommen: ${e instanceof Error ? e.message : String(e)}`);
@@ -759,7 +762,7 @@ export const useAntrag = create<AntragState>((set, get) => {
       if (!(await projektdateiSchreiben(ziel, projekt, { basis: zielBasis }))) return;
       await get().laden();
       if (art === 'oap' && gewollt && ziel.aktiveFassung === gewollt && stabil(gewollt) !== stabil(basis?.aktiveFassung))
-        meldung('info', `Projektdatei angelegt – Antrag ${gewollt} ist das Ziel des Exports.`);
+        meldung('ok', `Projektdatei angelegt – Antrag ${gewollt} ist das Ziel des Exports.`);
     };
     // Dialog abgebrochen: die Zusage des Aufrufers zurücknehmen bzw. allgemein melden
     const abgebrochen = (art: DialogArt) =>
@@ -942,7 +945,7 @@ export const useAntrag = create<AntragState>((set, get) => {
     set({ projektdatei: neu });
     await stillSpeichern(neu, pd);
   };
-  const meldung = (art: 'info' | 'fehler', text: string) => useFormulare.getState().setMeldung({ art, text });
+  const meldung = (art: Meldung['art'], text: string) => useFormulare.getState().setMeldung({ art, text });
   /**
    * Warum der Antrag gerade nicht geändert werden kann (ohne Punkt): ein Antrag wird gerade geöffnet (`mitWechsel`) bzw.
    * er ist eingereicht – sonst null
@@ -1113,7 +1116,7 @@ export const useAntrag = create<AntragState>((set, get) => {
       }
       const ordner = [...new Set(ziele.map((z) => z.ziel.ordner || 'Projektordner'))].join(', ');
       const teile = [`${fertig.length} von ${ziele.length} Formularen als PDF nach ${ordner} exportiert`, uebersprungen ? `${uebersprungen} vorhandene übersprungen` : '', fehlgeschlagen.length ? `nicht exportiert: ${fehlgeschlagen.join('; ')}` : ''];
-      meldung(fehlgeschlagen.length ? 'fehler' : 'info', `${teile.filter(Boolean).join(' – ')}.`);
+      meldung(fehlgeschlagen.length ? 'fehler' : 'ok', `${teile.filter(Boolean).join(' – ')}.`);
       return fertig.length;
     },
 
@@ -1239,7 +1242,7 @@ export const useAntrag = create<AntragState>((set, get) => {
       try {
         if (await projektdateiSchreiben({ ...jetzt, antraege: { ...jetzt.antraege, [fassung]: { ...a, stand } } }, projekt)) {
           log.info(`${fassung}: Antragsstand von Hand neu festgehalten (${stand.dateien.length} Dateien)`);
-          meldung('info', `Stand von ${fassung} neu festgehalten – ${stand.dateien.length} ${stand.dateien.length === 1 ? 'Datei' : 'Dateien'}.`);
+          meldung('ok', `Stand von ${fassung} neu festgehalten – ${anzahl(stand.dateien.length, 'Datei', 'Dateien')}.`);
           await get().aktualisieren();
         }
       } catch (e) {
@@ -1595,7 +1598,7 @@ export const useAntrag = create<AntragState>((set, get) => {
         if (anderesProjekt(projekt)) return;
         await get().laden();
         // ist ein Dialog offen (Projektordner, Projektdatei), wird die Fassung erst danach aktiv – dann nichts melden
-        if (anlegen && !info.dialog) meldung('info', `Neue Antragsfassung ${name} angelegt – sie ist jetzt das Ziel des Exports.`);
+        if (anlegen && !info.dialog) meldung('ok', `Neue Antragsfassung ${name} angelegt – sie ist jetzt das Ziel des Exports.`);
       } catch (e) {
         fehler(`Antragsfassung ${name}`, e);
       }
@@ -1717,7 +1720,7 @@ export const useAntrag = create<AntragState>((set, get) => {
       // gesagt wird es nur, wenn er jetzt im Antragsumfang steht – in diesem Projekt und dieser Fassung
       const st = get().projektdatei;
       if (info.geschrieben && useFormulare.getState().projekt === projekt && st?.ansicht === fassung && st.umfang?.some((u) => u.id === id))
-        meldung('info', `„${o.titel}“ in den Antragsumfang von ${fassung} aufgenommen – verknüpft mit „${name}“.`);
+        meldung('ok', `„${o.titel}“ in den Antragsumfang von ${fassung} aufgenommen – verknüpft mit „${name}“.`);
       return info;
     },
 
@@ -1793,7 +1796,7 @@ export const useAntrag = create<AntragState>((set, get) => {
             umfang.map((u) => (u.id === doc.eintrag.id ? { ...u, formularDatei: formularSchluessel(formularPfad), dateien: { ...u.dateien, [fassung]: ziel.name } } : u)),
           );
         } else await get().aktualisieren();
-        meldung('info', `Als PDF exportiert: ${pfad}`);
+        meldung('ok', `Als PDF exportiert: ${pfad}`);
         return verbinde(basis, pfad);
       } catch (e) {
         fehler('PDF-Export', e);
@@ -1803,7 +1806,7 @@ export const useAntrag = create<AntragState>((set, get) => {
       }
     },
 
-    speichernUnter: async (formularPfad) => {
+    pdfSpeichernUnter: async (formularPfad) => {
       const { projekt, basis } = ctx();
       if (!projekt) return false;
       try {
@@ -1813,12 +1816,12 @@ export const useAntrag = create<AntragState>((set, get) => {
         const ordner = basis ? verbinde(basis, zielOrdner(get(), projekt)) : null;
         const ok = await saveBinaryFile({ defaultName: v.name, defaultDir: ordner, data: pdf, filterName: 'PDF', extension: 'pdf', mime: 'application/pdf' });
         if (ok) {
-          meldung('info', `${v.name} gespeichert.`);
+          meldung('ok', `${v.name} gespeichert.`);
           void get().aktualisieren();
         }
         return ok;
       } catch (e) {
-        fehler('Speichern unter', e);
+        fehler('PDF an anderem Ort speichern', e);
         return false;
       }
     },
@@ -1892,7 +1895,7 @@ export const useAntrag = create<AntragState>((set, get) => {
           : info.vorab === 'umfang'
             ? ` – ${klein(info.grund!)}`
             : `, aber nicht in den Antragsumfang aufgenommen – ${klein(info.grund ?? 'nicht gespeichert')}. Bitte später in den Antragsdaten${info.vorab === 'fassung' ? ` von ${fassung}` : ''} über „Dokument hinzufügen“ nachholen`;
-        meldung(nicht && info.vorab !== 'umfang' ? 'fehler' : 'info', `„${name}“ aus ${v.herkunft} angelegt${befuellt(neu.zustand)}${nachholen}.`);
+        meldung(!nicht ? 'ok' : info.vorab !== 'umfang' ? 'fehler' : 'info', `„${name}“ aus ${v.herkunft} angelegt${befuellt(neu.zustand)}${nachholen}.`);
         return pfad;
       } catch (e) {
         fehler(`Formular „${v.name}“ hinzufügen`, e);
@@ -1981,9 +1984,9 @@ export const useAntrag = create<AntragState>((set, get) => {
         if (eintrag) await useFormulare.getState().formularOeffnen(eintrag);
         // im selben Projekt nicht gespeichert (Projektdatei nicht lesbar): angelegt ist es – das Zuordnen nachholen
         if (info.geschrieben) {
-          meldung('info', `„${name}“ aus ${vorlage.herkunft} angelegt${neu.zustand ? `, „${u.titel}“ zugeordnet${befuellt(neu.zustand)}` : ` (leer) und „${u.titel}“ zugeordnet`}.`);
+          meldung('ok', `„${name}“ aus ${vorlage.herkunft} angelegt${neu.zustand ? `, „${u.titel}“ zugeordnet${befuellt(neu.zustand)}` : ` (leer) und „${u.titel}“ zugeordnet`}.`);
         } else if (info.dialog) {
-          meldung('info', `„${name}“ aus ${vorlage.herkunft} angelegt${befuellt(neu.zustand)}.`);
+          meldung('ok', `„${name}“ aus ${vorlage.herkunft} angelegt${befuellt(neu.zustand)}.`);
         } else if (info.vorab === 'eintrag' || info.vorab === 'umfang') {
           // den Eintrag gibt es nicht mehr – zuzuordnen ist nichts
           meldung('info', `„${name}“ aus ${vorlage.herkunft} angelegt${befuellt(neu.zustand)} – ${info.vorab === 'eintrag' ? `der Eintrag „${u.titel}“ ist inzwischen nicht mehr im Antragsumfang` : klein(info.grund!)}.`);
@@ -1992,7 +1995,7 @@ export const useAntrag = create<AntragState>((set, get) => {
           // „Zuordnen“ gibt es dort dann auch nicht; findet sie ein anderes, führt nur der Weg über die Navigation hin
           const gefunden = formularVon(u, useFormulare.getState().formulare);
           const in_ = info.vorab === 'fassung' ? ` in ${fassung}` : '';
-          if (gefunden?.pfad === pfad) meldung('info', `„${name}“ aus ${vorlage.herkunft} angelegt${befuellt(neu.zustand)} – „${u.titel}“${in_} findet es über den Namen.`);
+          if (gefunden?.pfad === pfad) meldung('ok', `„${name}“ aus ${vorlage.herkunft} angelegt${befuellt(neu.zustand)} – „${u.titel}“${in_} findet es über den Namen.`);
           else
             meldung(
               'fehler',

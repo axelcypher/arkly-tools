@@ -6,7 +6,7 @@ import { formularAktualisieren } from '../aktualisieren';
 import { useId, useMemo, useState } from 'react';
 import { oeffnePfad } from '../dateisystem';
 import { ablageVon, auswahlVon, formularDatei, hatEntwurf, istGeaendert, useFormulare } from '../store';
-import { aktiveFassung, aktiverEingereicht, antragSperre, useAntrag, wechselLaeuft, zeilenFassung } from '../antragStore';
+import { SPERR_HANDLUNG, aktiveFassung, aktiverEingereicht, antragSperre, useAntrag, wechselLaeuft, zeilenFassung } from '../antragStore';
 import { AntragsAblage, SammelExportKnopf } from './AntragsAblage';
 import type { FormularEintrag } from '../projekte';
 import { projektSchluessel } from '../projekte';
@@ -91,7 +91,7 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
   // ein Antrag wird gerade geöffnet: die Zeilen gehören noch zum bisherigen
   const wechsel = useAntrag((s) => !!wechselLaeuft(s, projekt));
   // so ausgegraut, mit Grund – wie überall bei eingereichtem bzw. gerade geöffnetem Antrag
-  const aus = gesperrt ? { deaktiviert: true, hinweis: 'Antrag eingereicht' } : wechsel ? { deaktiviert: true, hinweis: 'Antrag wird geöffnet' } : {};
+  const aus = gesperrt ? { deaktiviert: true, hinweis: SPERR_HANDLUNG } : wechsel ? { deaktiviert: true, hinweis: 'Antrag wird geöffnet' } : {};
   // zuletzt bearbeitet: Datei oder nicht gespeicherte Eingaben, was später ist
   const formularInfo = useAntrag((s) => s.formularInfo);
   // Sammelprojekt: Ampel der Formulare auf der obersten Ebene ohne Zuordnung im aktiven Antrag
@@ -117,8 +117,7 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
       { text: 'Öffnen', symbol: 'formular', aktion: () => void formularOeffnen(f) },
       // im geöffneten Formular mit Vorschau (Dialog), sonst wirkt es sofort
       { text: offen?.projekt === projekt && offen?.pfad === f.pfad ? 'Daten aktualisieren …' : 'Daten aktualisieren', symbol: 'neuLaden', aktion: () => void formularAktualisieren(f) },
-      { text: 'Als PDF exportieren …', symbol: 'export', deaktiviert: !ablage, ...(ablage ? {} : { hinweis: 'kein Projektordner' }), aktion: () => useExportDialog.getState().oeffnen(f.pfad) },
-      { text: 'Speichern unter …', symbol: 'datei', aktion: () => void useAntrag.getState().speichernUnter(f.pfad) },
+      { text: 'Als PDF exportieren …', symbol: 'formular', aktion: () => useExportDialog.getState().oeffnen(f.pfad) },
       { trenner: true },
       ...(umfang
         ? [
@@ -143,7 +142,7 @@ export function Seitenleiste({ onProjekte, onSperren }: { onProjekte: () => void
       { text: 'Ordner öffnen', symbol: 'ordnerOffen', aktion: () => void oeffnePfad(verbinde(projekt!.root, f.pfad.slice(0, f.pfad.lastIndexOf('/')))).catch(() => undefined) },
       { text: 'Pfad kopieren', symbol: 'kopie', aktion: () => void navigator.clipboard?.writeText(verbinde(projekt!.root, f.pfad)) },
       { trenner: true },
-      { text: 'Reihenfolge zurücksetzen', hinweis: 'alphabetisch', symbol: 'neuLaden', deaktiviert: !reihenfolge?.length, aktion: () => void useAntrag.getState().reihenfolgeSetzen(null) },
+      { text: 'Reihenfolge zurücksetzen', hinweis: reihenfolge?.length ? 'alphabetisch' : 'Schon alphabetisch', symbol: 'neuLaden', deaktiviert: !reihenfolge?.length, aktion: () => void useAntrag.getState().reihenfolgeSetzen(null) },
       { trenner: true },
       { text: 'Umbenennen …', symbol: 'stift', aktion: () => void formularUmbenennen(f) },
       { trenner: true },

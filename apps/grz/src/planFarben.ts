@@ -15,5 +15,7 @@ export const NACHBAR_RAND = '#9aa0a6';
 /** 3D: Geschosse nach Einstufung, Gelände aus der IFC, Ebene der gemittelten Geländeoberfläche */
 export const VOLLGESCHOSS = '#2e9d58';
 export const KEIN_VOLLGESCHOSS = '#8a8f99';
+/** Einstufung offen („prüfen“) */
+export const VOLLGESCHOSS_OFFEN = '#d9912b';
 export const GELAENDE = '#9cbf7a';
 export const GELAENDE_MITTEL = '#2a5bd7';

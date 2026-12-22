@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { anzahl } from '@core/format';
 import { heuteIso } from '@core/datum';
 import { saveTextFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
@@ -322,7 +323,7 @@ export function PruefView({
                     )}
                     {b.aktion === 'mailsBenennen' && onMails && g.pfad && g.ergebnis.falscheMails.length > 0 && (
                       <button className="small po-befund-aktion" onClick={() => onMails()} title="Zu den Mails: lesen und nach dem Schema benennen">
-                        {g.ergebnis.falscheMails.length} {g.ergebnis.falscheMails.length === 1 ? 'Mail' : 'Mails'} benennen
+                        {anzahl(g.ergebnis.falscheMails.length, 'Mail', 'Mails')} benennen
                       </button>
                     )}
                   </div>

@@ -289,7 +289,7 @@ describe('Formular einrichten', () => {
     await klick(imFormular(host, '0:CheckBox3'));
     expect(panel(host).textContent).toContain('Zählt über die Gruppe');
     await klick(knopf(panel(host), '„Gebäudeart“'));
-    const alle = [...panel(host).querySelectorAll<HTMLLabelElement>('.fo-ein-regel')].find((l) => l.textContent?.includes('alle nötig'))!;
+    const alle = [...panel(host).querySelectorAll<HTMLLabelElement>('.auswahlkarte')].find((l) => l.textContent?.includes('alle nötig'))!;
     await klick(alle.querySelector('input')!);
     expect(zahlImBaum()).toBe('2/4');
     // auflösen: wieder einzeln gezählt
@@ -610,7 +610,7 @@ describe('Projektdatei (.oap) als Quelle der Projektstammdaten', () => {
     act(() => void host.querySelector<HTMLSelectElement>('select[aria-label="Projektdatei"]')!.dispatchEvent(new Event('change', { bubbles: true })));
     await warte();
     expect(useFormulare.getState().oap).toMatchObject({ pfad: 'Planung/Berechnungen/Variante.oap' });
-    expect(useFormulare.getState().oapWahl).toEqual({ 'C:/FORMA|BS9': 'Planung/Berechnungen/Variante.oap' });
+    expect(useFormulare.getState().oapWahl).toEqual({ BS9: 'Planung/Berechnungen/Variante.oap' });
   });
 
   it('fehlt die Projektdatei, legt sie der Stammdaten-Dialog an – vorbelegt aus der Projektkarte, am gemeinsamen Ort', async () => {

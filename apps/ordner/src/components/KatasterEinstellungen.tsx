@@ -1,5 +1,7 @@
+import { Auswahlkarten } from '@core/ui/Auswahlkarte';
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
+import { anzahl } from '@core/format';
 import { usePfadWert } from '@core/einstellungen/pfade';
 import { PfadeVerweis } from '@core/ui/Einstellungen';
 import { Flaeche, Karte } from '@core/ui/Karte';
@@ -67,10 +69,10 @@ function PlanKarte({ plan, info, erster, letzter }: { plan: KatasterPlan; info: 
   return (
     <div className={`ka-plan${plan.aktiv ? '' : ' inaktiv'}`}>
       <div className="ka-plan-kopf">
-        <label className="ka-aktiv" title="Im Export-Dialog vorgewählt">
+        <label className="toggle" title="Im Export-Dialog vorgewählt">
           <input type="checkbox" checked={plan.aktiv} aria-label={`${plan.name} im Export vorwählen`} onChange={(e) => setzen({ aktiv: e.target.checked })} />
         </label>
-        <span className={`ka-art ${plan.art}`}>{plan.art.toUpperCase()}</span>
+        <span className={plan.art === 'dxf' ? 'marke info' : 'marke'}>{plan.art.toUpperCase()}</span>
         <span className="ka-name">
           <TextField value={plan.name} onChange={(v) => setzen({ name: v.trim() || plan.name })} label="Name des Plans" />
         </span>
@@ -255,11 +257,11 @@ export function KatasterEinstellungen() {
             <span className="ka-pfad kuerzen" title={e.vorlage}>
               {e.vorlage || <span className="muted">Keine Vorlage gewählt</span>}
             </span>
-            <button className="small" disabled={!desktop} onClick={() => void vorlageWaehlen()}>
+            <button className="small" disabled={!desktop} title={desktop ? undefined : 'Nur in der Desktop-App'} onClick={() => void vorlageWaehlen()}>
               <Symbol name="ordner" /> Wählen …
             </button>
             {e.vorlage && (
-              <button className="small" disabled={!desktop} title="Vorlage neu einlesen (nach Änderungen in QGIS)" onClick={() => void vorlageInfoLaden()}>
+              <button className="small" disabled={!desktop} title={desktop ? 'Vorlage neu einlesen (nach Änderungen in QGIS)' : 'Nur in der Desktop-App'} onClick={() => void vorlageInfoLaden()}>
                 Neu einlesen
               </button>
             )}
@@ -267,8 +269,8 @@ export function KatasterEinstellungen() {
           {vi?.fehler && <p className="warning small-text">Vorlage nicht lesbar: {vi.fehler}</p>}
           {info && (
             <p className="muted small-text">
-              {info.layouts.length} {info.layouts.length === 1 ? 'Layout' : 'Layouts'}
-              {info.layouts.length ? ` (${info.layouts.map((l) => l.name).join(', ')})` : ''} · {info.themen.length} {info.themen.length === 1 ? 'Kartenthema' : 'Kartenthemen'}
+              {anzahl(info.layouts.length, 'Layout', 'Layouts')}
+              {info.layouts.length ? ` (${info.layouts.map((l) => l.name).join(', ')})` : ''} · {anzahl(info.themen.length, 'Kartenthema', 'Kartenthemen')}
               {info.themen.length ? ` (${info.themen.join(', ')})` : ''}
             </p>
           )}
@@ -282,6 +284,7 @@ export function KatasterEinstellungen() {
             <button
               className="small"
               disabled={!desktop}
+              title={desktop ? undefined : 'Nur in der Desktop-App'}
               onClick={() =>
                 void programmSuchen()
                   .then(setGefunden)
@@ -314,20 +317,23 @@ export function KatasterEinstellungen() {
             </>
           }
         >
-          <div className="ex-ziele" role="radiogroup" aria-label="Ablage der Katasterpläne">
-            <label className={`ex-ziel${e.ziel === 'pfad' ? ' aktiv' : ''}`}>
-              <input type="radio" checked={e.ziel === 'pfad'} onChange={() => void aendern({ ziel: 'pfad' })} />
-              <span>
-                Ordner im Projektordner: <code>{e.zielpfad}</code>
-              </span>
-            </label>
-            <label className={`ex-ziel${e.ziel === 'antrag' ? ' aktiv' : ''}`}>
-              <input type="radio" checked={e.ziel === 'antrag'} onChange={() => void aendern({ ziel: 'antrag' })} />
-              <span>
-                Ordner des aktiven Antrags im Antragsordner (z. B. <code>{antragsordner(String(antragsWert))}/BAUA 2</code>) – der Antrag aus der Projektdatei, gepflegt in PERMIO (Formulare)
-              </span>
-            </label>
-          </div>
+          <Auswahlkarten
+            name="Ablage der Katasterpläne"
+            wert={e.ziel}
+            aendern={(ziel) => void aendern({ ziel })}
+            optionen={[
+              { wert: 'pfad', titel: 'Ordner im Projektordner', text: <code>{e.zielpfad}</code> },
+              {
+                wert: 'antrag',
+                titel: 'Ordner des aktiven Antrags',
+                text: (
+                  <>
+                    im Antragsordner (z. B. <code>{antragsordner(String(antragsWert))}/BAUA 2</code>) – der Antrag aus der Projektdatei, gepflegt in PERMIO (Formulare)
+                  </>
+                ),
+              },
+            ]}
+          />
           <p className="small-text">
             Dateiname: <code>{e.dateiname}</code>
           </p>

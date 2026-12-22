@@ -1,4 +1,4 @@
-import { fmt2 } from '@core/format';
+import { anzahl, fmt2 } from '@core/format';
 import type { Point } from '@core/geometry';
 import { bounds, labelPoint } from '@core/geometry';
 import { versiegelungInfo } from '@core/lageplan';
@@ -71,13 +71,7 @@ export function MengenPlan({
               <figcaption>
                 <strong>{s.name}</strong>
                 <span className="num">
-                  {teile.length
-                    ? eigen
-                      ? summe < 0
-                        ? `Abzug ${format(-summe)} ${einheit}`
-                        : `${format(summe)} ${einheit}`
-                      : `${teile.length} ${teile.length === 1 ? 'Teil' : 'Teile'}`
-                    : 'zählt nicht'}
+                  {teile.length ? (eigen ? (summe < 0 ? `Abzug ${format(-summe)} ${einheit}` : `${format(summe)} ${einheit}`) : anzahl(teile.length, 'Teil', 'Teile')) : 'zählt nicht'}
                 </span>
               </figcaption>
               <svg

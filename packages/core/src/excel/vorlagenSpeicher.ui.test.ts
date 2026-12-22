@@ -58,4 +58,25 @@ describe('vorlagenSpeicher', () => {
     const s = await speicher();
     await expect(s.hinterlegen('Neu.xlsx', new Uint8Array([1]))).rejects.toThrow();
   });
+
+  it('Lesefehler beim Start gilt nicht als „keine Vorlage“: Der Export liest frisch, das Archiv bekommt sie auch', async () => {
+    legeAn(ZIEL, { 'vorlage-grz': alt('Büro.xlsx', 'B') });
+    attrappe.unlesbar.add(ZIEL);
+    const s = await speicher();
+    const { VorlageNichtLesbar } = await import('./vorlage');
+    await new Promise((r) => setTimeout(r, 20));
+    const p = createProject('Haus');
+    expect(s.aktuelle(p)).toBeNull();
+    // bleibt sie unlesbar, bricht der Export ab statt das Standardlayout zu nehmen; Speichern geht trotzdem
+    await expect(s.aktuelleLesen(p)).rejects.toBeInstanceOf(VorlageNichtLesbar);
+    await s.mit.vorbereiten!(p);
+    expect(s.mit(p)).toBe(p);
+    attrappe.unlesbar.clear();
+    await s.mit.vorbereiten!(p);
+    expect(s.mit(p).dateien?.map((d) => d.name)).toEqual(['Büro.xlsx']);
+    expect((await s.aktuelleLesen(p))?.name).toBe('Büro.xlsx');
+    // eine eigene Vorlage des Projekts braucht die Einstellungen nicht
+    attrappe.unlesbar.add(ZIEL);
+    expect((await s.aktuelleLesen(s.setzen(p, 'Eigene.xlsx', new Uint8Array([1]))))?.name).toBe('Eigene.xlsx');
+  });
 });

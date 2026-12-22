@@ -443,12 +443,13 @@ export const useOrdner = create<OrdnerState>()((set, get) => {
     speichernJetzt,
     strukturSchreiben,
     neuLesen: async () => {
-      await speichernJetzt();
-      if (get().konflikt) return;
+      // auch ein gescheitertes Schreiben nachholen – steht inzwischen eine fremde Fassung dort, wird daraus der Konflikt
+      await strukturSchreiben();
+      if (eigenesOffen()) return;
       try {
         const roh = await konfigLesen(BEREICH);
-        // nur übernehmen, wenn es anderswo geändert ist und hier nichts ansteht
-        if (roh == null || konfigStand(roh) === get().konfigStandEigen || timer || get().konflikt) return;
+        // nur übernehmen, wenn es anderswo geändert ist und hier nichts ansteht (auch nichts, was beim Lesen dazukam)
+        if (roh == null || konfigStand(roh) === get().konfigStandEigen || eigenesOffen()) return;
         set({ ...eigenAus(roh), konfigStandEigen: konfigStand(roh), rueckgaengig: null });
       } catch (e) {
         set({ konfigFehler: `Einstellungen nicht lesbar: ${fehlertext(e)}` });
@@ -575,7 +576,7 @@ vorDemSchliessen(async () => {
 // nur, wenn nichts Eigenes offen ist (kein Konflikt, kein laufendes Speichern). Gemeinsame Angaben: nur diese.
 konfigBeobachten(BEREICH, () => {
   const s = useOrdner.getState();
-  if (s.geladen && !s.konflikt && !s.strukturNichtGeschrieben) void s.neuLesen();
+  if (s.geladen && !s.konflikt) void s.neuLesen();
 });
 konfigBeobachten('allgemein', () => {
   if (!useOrdner.getState().geladen) return;

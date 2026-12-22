@@ -87,14 +87,18 @@ export function MailListe({ dateien, gewerkVon }: { dateien: Datei[]; gewerkVon?
                 onFocus={() => setGewaehlt(d.pfad)}
                 onDoubleClick={() => oeffnen(d)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') oeffnen(d);
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    // die Leertaste rollte sonst die Liste
+                    e.preventDefault();
+                    oeffnen(d);
+                  }
                   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                     e.preventDefault();
                     const ziel = (e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling) as HTMLElement | null;
                     if (ziel?.tabIndex !== undefined && zeilen[i + (e.key === 'ArrowDown' ? 1 : -1)]) ziel.focus();
                   }
                 }}
-                title="Pfeiltasten wählen, Enter oder Doppelklick öffnet im Mailprogramm"
+                title="Pfeiltasten wählen, Enter, Leertaste oder Doppelklick öffnet im Mailprogramm"
               >
                 <td>{m && !(m instanceof Error) ? zeit(m.datum) : '…'}</td>
                 {gewerkVon && <td>{gewerkVon(d) ? gewerkZweistellig(gewerkVon(d)!) : ''}</td>}

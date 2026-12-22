@@ -473,9 +473,8 @@ export function OrdnerEditor({
     const kopierPunkt: MenuePunkt = {
       text: 'Kopieren',
       symbol: 'kopie',
-      tasten: 'Strg+C',
-      titel: gewaehlt.length ? 'Markierte Ordner samt Unterordnern kopieren' : 'Erst Ordner markieren',
-      deaktiviert: !gewaehlt.length,
+      titel: 'Markierte Ordner samt Unterordnern kopieren',
+      ...(gewaehlt.length ? { tasten: 'Strg+C' } : { deaktiviert: true, hinweis: 'Erst Ordner markieren' }),
       aktion: () => kopieren(gewaehlt),
     };
     const aufklappen: MenuePunkt[] = [
@@ -485,12 +484,17 @@ export function OrdnerEditor({
     return sperren(
       ohneLoseTrenner([
         kopierPunkt,
-        { text: 'Einfügen', symbol: 'einfuegen', tasten: 'Strg+V', titel: einfuegenTitel, deaktiviert: !ablage, aktion: () => ablage && einfuegenIn(ablage, gewaehlt, 'Kopie') },
+        {
+          text: 'Einfügen',
+          symbol: 'einfuegen',
+          titel: einfuegenTitel,
+          ...(ablage ? { tasten: 'Strg+V' } : { deaktiviert: true, hinweis: 'Erst Ordner kopieren' }),
+          aktion: () => ablage && einfuegenIn(ablage, gewaehlt, 'Kopie'),
+        },
         {
           text: 'Duplizieren',
-          tasten: 'Strg+D',
-          titel: einer ? 'Kopie samt Unterordnern direkt dahinter' : 'Erst einen Ordner markieren',
-          deaktiviert: !einer,
+          titel: 'Kopie samt Unterordnern direkt dahinter',
+          ...(einer ? { tasten: 'Strg+D' } : { deaktiviert: true, hinweis: 'Erst einen Ordner markieren' }),
           aktion: () => einer && dupl(einer.pfad),
         },
         TRENNER,
@@ -509,7 +513,12 @@ export function OrdnerEditor({
             <button className="small" title={grund ?? 'Ordner im Stamm anlegen'} disabled={gesperrt} onClick={() => anlegen('')}>
               <Symbol name="plus" /> Ordner
             </button>
-            <button className="small" title={grund ?? 'Unterordner im gewählten Ordner (Strg+N)'} disabled={!einer || gesperrt} onClick={() => einer && anlegen(einer.pfad)}>
+            <button
+              className="small"
+              title={grund ?? (einer ? 'Unterordner im gewählten Ordner (Strg+N)' : 'Erst einen Ordner markieren')}
+              disabled={!einer || gesperrt}
+              onClick={() => einer && anlegen(einer.pfad)}
+            >
               <Symbol name="plus" /> Unterordner
             </button>
             <button
@@ -907,18 +916,9 @@ function LphWahl({ titel, stand, onUmschalten, onAlle }: { titel: string; stand:
         {LPH.map((n) => {
           const s = stand(n);
           return (
-            <button
-              key={n}
-              type="button"
-              // `Chip` aus core kennt kein „teils“
-              className="chip"
-              aria-pressed={s === 'ja' ? true : s === 'teils' ? 'mixed' : false}
-              aria-label={`LPh ${n}`}
-              title={`LPh ${n} ${LEISTUNGSPHASEN[n - 1].label}`}
-              onClick={() => onUmschalten(n)}
-            >
+            <Chip key={n} an={s === 'teils' ? 'mixed' : s === 'ja'} name={`LPh ${n}`} title={`LPh ${n} ${LEISTUNGSPHASEN[n - 1].label}`} onChange={() => onUmschalten(n)}>
               {n}
-            </button>
+            </Chip>
           );
         })}
       </div>
@@ -957,57 +957,66 @@ function MehrereDialog({ ziele, onAbbrechen, onAnlegen }: { ziele: string[]; onA
   const wo = ziele.filter(Boolean);
   return (
     <Modal titel="Mehrere Ordner anlegen" kopf onClose={onAbbrechen} klickDaneben={false} breit>
-      <p className="muted small-text">
-        {wo.length === 0 ? 'Im Stamm des Projektordners' : wo.length === 1 ? `In „${wo[0]}“` : `In jedem der ${wo.length} markierten Ordner`}: eine Zeile je Ordner. Eingerückte Zeilen (Tab oder
-        Leerzeichen) werden Unterordner der Zeile darüber, „/“ trennt ebenfalls. Zusätze wie in der Textansicht: <code>| LPh 6-7</code>, <code>| Dateischema</code>. Gleichnamige vorhandene Ordner
-        werden zusammengeführt.
-      </p>
-      <div className="po-mehrere">
-        <textarea
-          className="po-ordnertext"
-          aria-label="Ordner, eine Zeile je Ordner"
-          autoFocus
-          spellCheck={false}
-          value={text}
-          placeholder={'Rohbau\n\tAngebote\n\tVergabe\nDach\n\tAngebote\n\tVergabe'}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            // Tab rückt ein statt das Feld zu verlassen
-            if (e.key === 'Tab') {
-              e.preventDefault();
-              const el = e.currentTarget;
-              const a = el.selectionStart;
-              const b = el.selectionEnd;
-              const neu = `${text.slice(0, a)}\t${text.slice(b)}`;
-              setText(neu);
-              requestAnimationFrame(() => el.setSelectionRange(a + 1, a + 1));
-            }
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && gelesen.ordner.length) onAnlegen(gelesen.ordner);
-          }}
-        />
-        <div className="po-mehrere-vorschau" aria-label="Vorschau">
-          <span className="field-label">Vorschau ({gelesen.ordner.length} Ordner)</span>
-          <pre>
-            {baumZeilen(gelesen.ordner)
-              .map((z) => `${'  '.repeat(z.tiefe)}${z.name}${z.regel?.lph?.length ? `  · LPh ${lphText(z.regel.lph)}` : ''}${z.regel?.dateischema ? '  · Schema' : ''}`)
-              .join('\n') || '—'}
-          </pre>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (gelesen.ordner.length) onAnlegen(gelesen.ordner);
+        }}
+      >
+        <p className="muted small-text">
+          {wo.length === 0 ? 'Im Stamm des Projektordners' : wo.length === 1 ? `In „${wo[0]}“` : `In jedem der ${wo.length} markierten Ordner`}: eine Zeile je Ordner. Eingerückte Zeilen (Tab oder
+          Leerzeichen) werden Unterordner der Zeile darüber, „/“ trennt ebenfalls. Zusätze wie in der Textansicht: <code>| LPh 6-7</code>, <code>| Dateischema</code>. Gleichnamige vorhandene Ordner
+          werden zusammengeführt.
+        </p>
+        <div className="po-mehrere">
+          <textarea
+            className="po-ordnertext"
+            aria-label="Ordner, eine Zeile je Ordner"
+            autoFocus
+            spellCheck={false}
+            value={text}
+            placeholder={'Rohbau\n\tAngebote\n\tVergabe\nDach\n\tAngebote\n\tVergabe'}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              // Tab rückt ein statt das Feld zu verlassen
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                const el = e.currentTarget;
+                const a = el.selectionStart;
+                const b = el.selectionEnd;
+                const neu = `${text.slice(0, a)}\t${text.slice(b)}`;
+                setText(neu);
+                requestAnimationFrame(() => el.setSelectionRange(a + 1, a + 1));
+              }
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit();
+            }}
+          />
+          <div className="po-mehrere-vorschau" aria-label="Vorschau">
+            <span className="field-label">Vorschau ({gelesen.ordner.length} Ordner)</span>
+            <pre>
+              {baumZeilen(gelesen.ordner)
+                .map((z) => `${'  '.repeat(z.tiefe)}${z.name}${z.regel?.lph?.length ? `  · LPh ${lphText(z.regel.lph)}` : ''}${z.regel?.dateischema ? '  · Schema' : ''}`)
+                .join('\n') || '—'}
+            </pre>
+          </div>
         </div>
-      </div>
-      {gelesen.meldungen.length > 0 && (
-        <ul className="warning po-ordnermeldungen">
-          {gelesen.meldungen.map((m) => (
-            <li key={`${m.zeile}:${m.text}`}>{m.text}</li>
-          ))}
-        </ul>
-      )}
-      <div className="dialog-buttons">
-        <span className="muted small-text po-mehrere-kuerzel">Strg+Enter legt an</span>
-        <button onClick={onAbbrechen}>Abbrechen</button>
-        <button className="primary" disabled={!gelesen.ordner.length} onClick={() => onAnlegen(gelesen.ordner)} title="Strg+Enter" aria-keyshortcuts="Control+Enter">
-          {wo.length > 1 ? `In ${wo.length} Ordnern anlegen` : 'Anlegen'}
-        </button>
-      </div>
+        {gelesen.meldungen.length > 0 && (
+          <ul className="warning po-ordnermeldungen">
+            {gelesen.meldungen.map((m) => (
+              <li key={`${m.zeile}:${m.text}`}>{m.text}</li>
+            ))}
+          </ul>
+        )}
+        <div className="dialog-buttons">
+          <span className="muted small-text po-mehrere-kuerzel">Strg+Enter legt an</span>
+          <button type="button" onClick={onAbbrechen}>
+            Abbrechen
+          </button>
+          <button type="submit" className="primary" disabled={!gelesen.ordner.length} title={gelesen.ordner.length ? 'Strg+Enter' : 'Erst einen Ordner eintragen'} aria-keyshortcuts="Control+Enter">
+            {wo.length > 1 ? `In ${wo.length} Ordnern anlegen` : 'Anlegen'}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }

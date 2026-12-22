@@ -175,16 +175,12 @@
   font-weight: 600;
 }
 /* Sprung zu einer Angabe bzw. einem Paragrafen: Marke, deren Text umbrechen darf */
-button.br-chip-knopf {
-  min-height: var(--ctl-h-s);
+.br-chips .marke,
+.br-klaeren .marke {
   padding: 0 var(--s2);
   font-size: var(--fs-s);
   white-space: normal;
   text-align: left;
-}
-/* Marken, die sich anklicken lassen: Zielgröße mindestens 24 px */
-button.br-marke-ziel {
-  min-height: var(--ctl-h-s);
 }
 .br-chip-zahl {
   font-size: var(--fs-xs);
@@ -816,8 +812,8 @@ button.br-marke-ziel {
 }
 
 /* Meldungen */
-/* Meldungen im Inhalt: .meldung aus den Grund-Styles; hier nur der Abstand zum Nachbarn (ohne Spezifität – eigene Abstände einzelner Meldungen gehen vor) */
-:where(.br-app) .meldung {
+/* Meldungen im Inhalt: .meldung aus den Grund-Styles; hier nur der Abstand zum Nachbarn, nicht an Meldungen über die volle Breite (.bericht) (ohne Spezifität – eigene Abstände einzelner Meldungen gehen vor) */
+:where(.br-app) .meldung:not(.bericht) {
   margin: var(--s2) 0;
   line-height: 1.4;
 }
@@ -1185,9 +1181,7 @@ button.br-marke-ziel {
 .br-gruppe-knopf .br-gruppe-stand {
   white-space: nowrap;
 }
-.br-angaben .br-chip-knopf {
-  white-space: normal;
-  text-align: left;
+.br-klaeren .marke {
   max-width: 100%;
 }
 .br-angaben .br-chip-zahl {
@@ -1256,7 +1250,7 @@ button.br-marke-ziel {
 }
 @container angaben (max-width: 300px) {
   /* je Chip eine Zeile: gekürzt wird nur der Name, die Zahl bleibt stehen */
-  .br-angaben .br-klaeren .br-chip-knopf {
+  .br-klaeren .marke {
     display: flex;
     align-items: baseline;
     gap: var(--s1);
@@ -1275,7 +1269,7 @@ button.br-marke-ziel {
   .br-klaeren .br-chip-zahl {
     flex-shrink: 0;
   }
-  .br-angaben .br-klaeren .br-chip-knopf:nth-of-type(n + 4) {
+  .br-klaeren .marke:nth-of-type(n + 4) {
     display: none;
   }
 }

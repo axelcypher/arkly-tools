@@ -7,6 +7,7 @@ import { base64ToBytes, bytesToBase64 } from '../platform/files';
 import { konfigAendern, konfigBeobachten, konfigLesen, konfigNeuLesen } from '../platform/konfig';
 import { lokalLesen } from '../platform/lokal';
 import { logger } from '../platform/log';
+import type { FuerDatei } from '../platform/projektDatei';
 
 /**
  * Excel-Vorlage einer App: Sie gehört zum Projekt (Project.dateien, eigene Art je App) und wird im Projektarchiv
@@ -43,13 +44,24 @@ export interface VorlagenSpeicher {
   hinterlegteEntfernen(): Promise<void>;
   /** Änderungen der hinterlegten Vorlage verfolgen; liefert das Abmelden */
   beobachten(f: () => void): () => void;
+  /** eingestellte Vorlage: die des Projekts, sonst die hinterlegte (zuletzt gelesener Stand – für die Anzeige) */
   aktuelle(p: Project): Vorlage | null;
-  /** Projekt mit Vorlage fürs Archiv: ohne eigene Vorlage wird die hinterlegte übernommen. */
-  mit(p: Project): Project;
+  /** eingestellte Vorlage für den Export: die hinterlegte frisch gelesen; wirft `VorlageNichtLesbar` – sonst käme still das Standardlayout heraus */
+  aktuelleLesen(p: Project): Promise<Vorlage | null>;
+  /** Projekt mit Vorlage fürs Archiv: ohne eigene Vorlage wird die hinterlegte übernommen. `projektSpeichern` ruft vorher `vorbereiten`. */
+  mit: FuerDatei;
   /** Vorlage ins Projekt übernehmen */
   setzen(p: Project, name: string, daten: Uint8Array): Project;
   /** Vorlage aus dem Projekt entfernen */
   entfernen(p: Project): Project;
+}
+
+/** Die für das Büro hinterlegte Vorlage ließ sich nicht lesen – ob es eine gibt, ist unbekannt */
+export class VorlageNichtLesbar extends Error {
+  constructor(grund: unknown) {
+    super(`Die für das Büro hinterlegte Excel-Vorlage lässt sich gerade nicht lesen (${grund instanceof Error ? grund.message : String(grund)}). Bitte erneut versuchen.`, { cause: grund });
+    this.name = 'VorlageNichtLesbar';
+  }
 }
 
 const APP_ZU_ART = { vorlage: 'flaechenrechner', 'vorlage-grz': 'grz', 'vorlage-kosten': 'kosten' } as const satisfies Record<VorlagenSpeicher['art'], AppKennung>;
@@ -64,11 +76,20 @@ const gleicheVorlage = (a: unknown, b: unknown) => vorlageAus(a)?.base64 === vor
 
 /** zuletzt gelesener Bereich; null, solange nichts gelesen ist */
 let bereich: Record<string, unknown> | null = null;
+/** das letzte Lesen ist gescheitert – `bereich` ist dann womöglich veraltet */
+let leseFehler = false;
 const hoerer = new Set<() => void>();
 let beobachtet = false;
 
 async function bereichLesen(): Promise<void> {
-  const roh = await konfigLesen(BEREICH);
+  let roh: unknown;
+  try {
+    roh = await konfigLesen(BEREICH);
+  } catch (e) {
+    leseFehler = true;
+    throw e;
+  }
+  leseFehler = false;
   bereich = roh && typeof roh === 'object' && !Array.isArray(roh) ? (roh as Record<string, unknown>) : {};
   hoerer.forEach((f) => f());
 }
@@ -112,34 +133,49 @@ export function vorlagenSpeicher(art: VorlagenSpeicher['art'], key: string): Vor
       return neu;
     });
     await bereichLesen();
-    // im Browser meldet der Einstellungsspeicher einen vollen Speicher nicht
-    if (t && !gleicheVorlage(bereich?.[art], t)) throw new Error('Die Vorlage ist zu groß für den Speicher dieses Browsers.');
+    // nur was wirklich dort steht, gilt als hinterlegt (inzwischen kann ein anderer Rechner geschrieben haben)
+    if (t && !gleicheVorlage(bereich?.[art], t)) throw new Error('In den Einstellungen steht eine andere Vorlage – ein anderer Rechner hat zugleich eine hinterlegt.');
     // bewusst gewählt bzw. entfernt: die alte Vorlage dieses Rechners meldet sich nicht mehr
     await lokaleUebernahmeEntscheiden(uebernahme, 'gemeinsam');
     hoerer.forEach((f) => f());
   };
+  const eigene = (p: Project): Vorlage | null => {
+    const d = p.dateien?.find((x) => x.art === art);
+    return d ? { name: d.name, daten: d.daten, datum: d.datum, ausProjekt: true } : null;
+  };
+  const globaleLesen = async () => {
+    await bereichLesen();
+    return globale();
+  };
   return {
     art,
     globale,
-    globaleLesen: async () => {
-      await bereichLesen();
-      return globale();
-    },
+    globaleLesen,
     hinterlegen: (name, daten) => schreiben({ name, base64: bytesToBase64(daten), date: new Date().toLocaleDateString('de-DE') }),
     hinterlegteEntfernen: () => schreiben(null),
     beobachten(f) {
       hoerer.add(f);
       return () => void hoerer.delete(f);
     },
-    aktuelle(p) {
-      const d = p.dateien?.find((x) => x.art === art);
-      return d ? { name: d.name, daten: d.daten, datum: d.datum, ausProjekt: true } : globale();
-    },
-    mit(p) {
-      if (p.dateien?.some((x) => x.art === art)) return p;
-      const g = globale();
-      return g ? addDatei(p, g.name, art, g.daten).project : p;
-    },
+    aktuelle: (p) => eigene(p) ?? globale(),
+    aktuelleLesen: async (p) =>
+      eigene(p) ??
+      (await globaleLesen().catch((e: unknown) => {
+        throw new VorlageNichtLesbar(e);
+      })),
+    mit: Object.assign(
+      (p: Project): Project => {
+        if (eigene(p)) return p;
+        const g = globale();
+        return g ? addDatei(p, g.name, art, g.daten).project : p;
+      },
+      {
+        // noch nicht (richtig) gelesen: nachholen; geht es wieder nicht, wird trotzdem gespeichert – mit dem letzten Stand
+        vorbereiten: async (p: Project) => {
+          if (!eigene(p) && (leseFehler || !bereich)) await bereichLesen().catch((e: unknown) => log.warn('Hinterlegte Excel-Vorlage nicht ins Archiv übernommen: nicht lesbar', e));
+        },
+      },
+    ),
     setzen: (p, name, daten) => addDatei(p, name, art, daten).project,
     entfernen: (p) => (p.dateien?.some((d) => d.art === art) ? { ...p, dateien: p.dateien.filter((d) => d.art !== art) } : p),
   };

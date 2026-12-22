@@ -18,6 +18,8 @@ export const attrappe = {
   /** Antwort des Ordnerdialogs */
   ordnerWahl: null as string | null,
   aufrufe: [] as string[],
+  /** Dateien, die sich gerade nicht lesen lassen (Zugriff verweigert, von einem anderen Programm gesperrt) */
+  unlesbar: new Set<string>(),
   /** solange gesetzt, wartet die Prüfung der Erreichbarkeit darauf (laufende Aktion im Dialog) */
   bremse: null as Promise<void> | null,
 };
@@ -49,6 +51,7 @@ async function invoke(befehl: string, a: Record<string, unknown>): Promise<unkno
       // ein getrenntes Laufwerk meldet unter Windows teils „Pfad nicht gefunden“ – Rust liefert dann `null`
       if (aufNas(a.path as string) && !attrappe.nasErreichbar && attrappe.nasWegAlsFehlt) return null;
       pruefeNas(a.path as string);
+      if (attrappe.unlesbar.has(a.path as string)) throw new Error(`${a.path as string}: Zugriff verweigert`);
       return fs.get(a.path as string) ?? null;
     case 'write_binary_file':
       pruefeNas(a.path as string);
@@ -84,5 +87,6 @@ export function installieren(): void {
   attrappe.ordnerWahl = null;
   attrappe.bremse = null;
   attrappe.aufrufe.length = 0;
+  attrappe.unlesbar.clear();
   (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke };
 }

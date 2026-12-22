@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readProjectFile, writeArchive } from './archive';
 import type { Project } from './model';
 import { addDatei, createOutline, createProject, createRoom } from './model';
+import { parseProject, serializeProject } from './serialize';
 import { gleichesProjekt, merge3, zusammenfuehren } from './zusammenfuehren';
 
 function projekt(): Project {
@@ -75,5 +76,27 @@ describe('Zusammenführen beim Speichern', () => {
 
   it('anderes Projekt wird nicht zusammengeführt', () => {
     expect(gleichesProjekt(projekt(), projekt())).toBe(false);
+  });
+});
+
+describe('Projektdatei ohne Geschosse', () => {
+  const lesen = (name: string, projektcode: string) => {
+    const roh = JSON.parse(serializeProject(createProject(name))) as { meta: object };
+    return parseProject(JSON.stringify({ ...roh, meta: { ...roh.meta, projektcode }, storeys: [] }));
+  };
+
+  it('bleibt dasselbe Projekt, wenn eine andere App Projektcode oder Name geändert hat – die Änderung wird übernommen', () => {
+    const basis = lesen('Haus', 'P1');
+    expect(gleichesProjekt(basis, lesen('Haus', 'P2'))).toBe(true);
+    expect(gleichesProjekt(basis, lesen('Haus am See', 'P1'))).toBe(true);
+    const p = zusammenfuehren(basis, basis, lesen('Haus', 'P2'));
+    expect(p.meta.projektcode).toBe('P2');
+    expect(p.storeys).toHaveLength(1);
+  });
+
+  it('andere Projekte ohne Geschosse bleiben fremd', () => {
+    expect(gleichesProjekt(lesen('Haus', 'P1'), lesen('Halle', 'P2'))).toBe(false);
+    expect(gleichesProjekt(lesen('Haus', ''), lesen('Halle', ''))).toBe(false);
+    expect(gleichesProjekt(lesen('Neues Projekt', 'P1'), lesen('Neues Projekt', 'P2'))).toBe(false);
   });
 });

@@ -1,3 +1,5 @@
+import { zeigeHinweis } from '@core/ui/Hinweis';
+import { anzahl } from '@core/format';
 import { useEffect, useId, useState } from 'react';
 import { create } from 'zustand';
 import { Modal } from '@core/ui/Dialog';
@@ -195,10 +197,10 @@ export async function angebotEinlesen(): Promise<number | null> {
     }
     const u = angebotUebernehmen(lv.lv, r.g, ersetzen);
     useAva.getState().lvAendern(() => u.lv, 'Angebot eingelesen');
-    await meldung(
-      'Angebot übernommen',
-      `${r.g.bieter?.name ?? 'Bieter'}: ${u.zugeordnet} Einheitspreis(e) übernommen.${u.ohneZuordnung.length ? `\n\nOhne passende Position im LV (OZ): ${u.ohneZuordnung.slice(0, 20).join(', ')}${u.ohneZuordnung.length > 20 ? ' …' : ''}` : ''}`,
-    );
+    const ergebnis = `${r.g.bieter?.name ?? 'Bieter'}: ${anzahl(u.zugeordnet, 'Einheitspreis', 'Einheitspreise')} übernommen.`;
+    // nicht zugeordnete Preise sind zu prüfen: dafür ein Dialog, sonst genügt der Hinweis
+    if (u.ohneZuordnung.length) await meldung('Angebot übernommen', `${ergebnis}\n\nOhne passende Position im LV (OZ): ${u.ohneZuordnung.slice(0, 20).join(', ')}${u.ohneZuordnung.length > 20 ? ' …' : ''}`);
+    else zeigeHinweis({ id: 'angebot', text: ergebnis });
     return u.bieterId;
   } catch (e) {
     log.error('GAEB-Import fehlgeschlagen', e);

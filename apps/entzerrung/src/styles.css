@@ -305,7 +305,6 @@
 /* Leisten */
 .ef-zaehler {
   font-variant-numeric: tabular-nums;
-  opacity: 0.75;
 }
 .ef-schritte {
   padding-left: var(--s4);
@@ -330,17 +329,10 @@
   cursor: pointer;
   color: var(--muted);
 }
-/* Entfernen/Umbenennen: größere Trefferfläche, erst bei Zeigen oder Fokus deutlich */
-.ef-entfernen {
-  min-width: var(--ctl-h-s);
-  min-height: var(--ctl-h-s);
-  opacity: 0.35;
-}
-.list li:hover .ef-entfernen,
-.list li:focus-within .ef-entfernen,
-.list li.active .ef-entfernen,
-.ef-entfernen:focus-visible {
-  opacity: 1;
+/* Symbol des waagerechten Strichs als Senkrechte */
+.ef-gedreht {
+  display: inline-flex;
+  transform: rotate(90deg);
 }
 
 .fw-vorschau {

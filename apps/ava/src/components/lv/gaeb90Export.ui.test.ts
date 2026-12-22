@@ -2,6 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HinweisHost } from '@core/ui/Hinweis';
 import { RueckfrageHost } from '@core/ui/Rueckfrage';
 import { demoLaden } from '../../demo';
 import { useAva } from '../../store';
@@ -44,7 +45,7 @@ beforeEach(async () => {
   document.body.appendChild(host);
   await act(() => {
     root = createRoot(host);
-    root.render(createElement('div', null, createElement(GaebExportHost), createElement(RueckfrageHost)));
+    root.render(createElement('div', null, createElement(GaebExportHost), createElement(RueckfrageHost), createElement(HinweisHost)));
   });
 });
 
@@ -84,10 +85,11 @@ describe('GAEB-Export als GAEB 90', () => {
     const vorher = lv.bieter.length;
     let id: number | null = null;
     const lauf = angebotEinlesen().then((x) => (id = x));
-    await warte(() => document.querySelector('.modal.rf')?.textContent?.includes('Angebot übernommen'));
-    expect(document.querySelector('.modal.rf')!.textContent).toMatch(/\d+ Einheitspreis\(e\) übernommen/);
-    await act(() => void [...document.querySelectorAll<HTMLButtonElement>('.modal.rf button')].find((b) => b.textContent === 'OK')!.click());
-    await lauf;
+    await act(() => lauf);
+    // alle Preise zugeordnet: nur ein Hinweis, kein Dialog zum Wegklicken
+    expect(document.querySelector('.modal.rf')).toBeNull();
+    await warte(() => document.querySelector('.hinweise .hinweis'));
+    expect(document.querySelector('.hinweise')!.textContent).toMatch(/\d+ Einheitspreise? übernommen/);
     const neu = useAva.getState().lv!.lv;
     expect(neu.bieter.length).toBe(vorher + 1);
     const ep = (l: typeof lv, b: number) => positionen(l).map(({ pos }) => pos.preise[String(b)]?.ep ?? null);

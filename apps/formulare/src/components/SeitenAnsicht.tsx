@@ -136,7 +136,7 @@ export function SeitenAnsicht({ offen, gesperrt }: { offen: OffenesFormular; ges
           <div className="fo-blatt-kopf" style={{ width: s.blatt.breite * faktor }}>
             Seite {s.i + 1} von {seiten.length}
           </div>
-          <div className="fo-papier" style={{ width: s.blatt.breite, height: s.blatt.hoehe, zoom: faktor }}>
+          <div className="fo-papier papier-hell" style={{ width: s.blatt.breite, height: s.blatt.hoehe, zoom: faktor }}>
             {/* das Formular selbst wird nicht beschnitten – nur das Blatt an seinem Rand */}
             <div className="fo-satz" style={{ left: s.blatt.links, top: s.blatt.oben }}>
               {s.kaesten.map((k, n) => (

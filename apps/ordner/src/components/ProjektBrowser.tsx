@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { anzahl as mitAnzahl } from '@core/format';
 import { datumZeit } from '@core/datum';
 import { dateiOeffnen, dateiZeigen } from '@core/platform/projektordner';
 import { inAppOeffnen, inAppOeffnenMoeglich } from '@core/platform/rahmen';
@@ -180,7 +181,7 @@ export function ProjektBrowser({
   };
 
   const kontextPunkte = (e: BrowserEintrag): MenuePunkt[] => {
-    const nurDesktop = desktop ? {} : { deaktiviert: true, hinweis: 'nur in der Desktop-App' };
+    const nurDesktop = desktop ? {} : { deaktiviert: true, hinweis: 'Nur in der Desktop-App' };
     if (e.ordner)
       return [
         { text: 'Öffnen', symbol: 'ordnerOffen', tasten: 'Enter', aktion: () => gehe(e.pfad) },
@@ -319,10 +320,10 @@ export function ProjektBrowser({
         leiste={
           <div className="po-browser-leiste" onKeyDown={kartenTasten}>
             <div className="po-browser-nav" role="group" aria-label="Navigation">
-              <button className="icon" title="Zurück (Alt+Links)" aria-label="Zurück" aria-keyshortcuts="Alt+ArrowLeft" disabled={!verlauf.zurueck.length} onClick={zurueck}>
+              <button className="icon" title="Zurück (Alt+←)" aria-label="Zurück" aria-keyshortcuts="Alt+ArrowLeft" disabled={!verlauf.zurueck.length} onClick={zurueck}>
                 <Symbol name="pfeilLinks" />
               </button>
-              <button className="icon" title="Vor (Alt+Rechts)" aria-label="Vor" aria-keyshortcuts="Alt+ArrowRight" disabled={!verlauf.vor.length} onClick={vor}>
+              <button className="icon" title="Vor (Alt+→)" aria-label="Vor" aria-keyshortcuts="Alt+ArrowRight" disabled={!verlauf.vor.length} onClick={vor}>
                 <Symbol name="pfeilRechts" />
               </button>
               <button className="icon" title="Nach oben (Rücktaste)" aria-label="Nach oben" disabled={!ordner} onClick={hoch}>
@@ -359,7 +360,7 @@ export function ProjektBrowser({
                 <span className="busy">Projektordner wird gelesen …</span>
               ) : (
                 <>
-                  {anzahl.ordner} Ordner, {anzahl.dateien} {anzahl.dateien === 1 ? 'Datei' : 'Dateien'}
+                  {anzahl.ordner} Ordner, {mitAnzahl(anzahl.dateien, 'Datei', 'Dateien')}
                   {roh.length > MAX_TREFFER && ` – die ersten ${MAX_TREFFER} gezeigt, bitte die Suche eingrenzen`}
                 </>
               )}

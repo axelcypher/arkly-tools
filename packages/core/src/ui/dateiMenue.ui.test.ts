@@ -150,6 +150,21 @@ describe('useDateiKuerzel', () => {
     for (const fn of Object.values(k)) expect(fn).not.toHaveBeenCalled();
   });
 
+  it('Strg+S, O, N, P kommen auch ohne Aktion und inaktiv nie zum Browser; ein zweiter Aufruf des Hooks darf sie ausführen', () => {
+    const drucken = vi.fn();
+    const App = () => {
+      useDateiKuerzel({ aktiv: false });
+      useDateiKuerzel({ drucken });
+      useDateiKuerzel({ drucken });
+      return null;
+    };
+    render(createElement(App));
+    for (const t of ['s', 'o', 'n', 'p']) expect(taste(t).defaultPrevented, t).toBe(true);
+    expect(drucken).toHaveBeenCalledOnce();
+    // andere Tasten bleiben beim Browser bzw. bei der App
+    expect(taste('f').defaultPrevented).toBe(false);
+  });
+
   it('Strg+S übernimmt vorher die laufende Eingabe', () => {
     const ablauf: string[] = [];
     const feld = einrichten({ speichern: () => ablauf.push('gespeichert') });
@@ -191,7 +206,7 @@ describe('useDateiKuerzel', () => {
     expect(speichern).toHaveBeenCalledOnce();
     act(() => root?.unmount());
     einrichten({ speichern, aktiv: false });
-    expect(taste('s').defaultPrevented).toBe(false);
+    expect(taste('s').defaultPrevented).toBe(true);
     expect(speichern).toHaveBeenCalledOnce();
   });
 });

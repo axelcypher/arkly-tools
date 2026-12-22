@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { zahlText } from '@core/format';
+import { zahlText, anzahl } from '@core/format';
 import { APP_NAMEN } from '@core/appNamen';
 import type { Beteiligter, ProjektStatus } from '@core/model';
 import { anschriftEinzeilig, bebauungsplanText, flurText, LEISTUNGSPHASEN } from '@core/model';
@@ -62,7 +62,7 @@ export interface Auftrag {
 const RUECKGAENGIG_MS = 10_000;
 
 /** „1 Datei“, „2 Dateien“ */
-const anzahlDateien = (n: number) => `${n} ${n === 1 ? 'Datei' : 'Dateien'}`;
+const anzahlDateien = (n: number) => anzahl(n, 'Datei', 'Dateien');
 
 /**
  * Satz zur Projektdatei je Lage: neu angelegt, auf dem Desktop gezielt ergänzt, nicht lesbar (bleibt unverändert); im

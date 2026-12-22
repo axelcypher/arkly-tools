@@ -10,7 +10,10 @@ import { verbinde } from '@core/platform/pfade';
 
 const ART: Record<OffeneDatei['art'], string> = { pdf: 'PDF', excel: 'Excel', word: 'Word', bild: 'Bild' };
 
-/** Strg+S in der App: die gerade gezeigte Ansicht speichert */
+/** „Speichern“ ohne Änderung ist nicht gesperrt, sondern sagt, dass nichts zu tun ist */
+export const schonGespeichert = (datei: OffeneDatei) => useFormulare.getState().setMeldung({ art: 'ok', text: `${datei.name} ist schon gespeichert.` });
+
+/** „Speichern“ der Werkzeugleiste und Strg+S: die gerade gezeigte Ansicht speichert */
 export function useSpeichernTaste(speichern: () => void, aktiv: boolean) {
   useEffect(() => {
     const beiTaste = () => aktiv && speichern();
@@ -20,8 +23,8 @@ export function useSpeichernTaste(speichern: () => void, aktiv: boolean) {
 }
 
 /**
- * Kopf über jedem Dokument: Art, Name, Pfad, Zustand und die Knöpfe zum Speichern, Verwerfen und Öffnen im
- * zugehörigen Programm. Die Ansicht darunter liefert ihre eigenen Werkzeuge (`werkzeuge`).
+ * Kopf über jedem Dokument: Art, Name, Pfad, Zustand und die Knöpfe zum Verwerfen, Neu laden und Öffnen im
+ * zugehörigen Programm („Speichern“ steht wie überall in der Werkzeugleiste). Die Ansicht darunter liefert ihre eigenen Werkzeuge (`werkzeuge`).
  */
 export function DateiKopf({
   datei,
@@ -29,17 +32,15 @@ export function DateiKopf({
   bearbeitbar,
   beschaeftigt = false,
   hinweis,
-  onSpeichern,
   onVerwerfen,
   werkzeuge,
 }: {
   datei: OffeneDatei;
   geaendert: boolean;
   bearbeitbar: boolean;
-  /** wird gerade gespeichert: Speichern, Verwerfen und Neu laden ruhen */
+  /** wird gerade gespeichert: Verwerfen und Neu laden ruhen */
   beschaeftigt?: boolean;
   hinweis?: string;
-  onSpeichern?: () => void;
   onVerwerfen?: () => void;
   werkzeuge?: ReactNode;
 }) {
@@ -57,15 +58,10 @@ export function DateiKopf({
       </div>
       <div className="dok-kopf-knoepfe">
         {werkzeuge}
-        {bearbeitbar && onSpeichern && (
-          <>
-            <button className="primary" disabled={!geaendert || beschaeftigt} title="In die Datei im Projektordner speichern (Strg+S); die vorige Fassung bleibt als Sicherung" onClick={onSpeichern}>
-              Speichern
-            </button>
-            <button disabled={!geaendert || beschaeftigt} onClick={onVerwerfen}>
-              Verwerfen
-            </button>
-          </>
+        {bearbeitbar && onVerwerfen && (
+          <button disabled={!geaendert || beschaeftigt} title={geaendert ? 'Alle ungespeicherten Änderungen dieses Dokuments verwerfen' : 'Erst etwas ändern'} onClick={onVerwerfen}>
+            Verwerfen
+          </button>
         )}
         <button title="Datei neu einlesen" disabled={beschaeftigt} onClick={() => void dateiNeuLaden()}>
           Neu laden

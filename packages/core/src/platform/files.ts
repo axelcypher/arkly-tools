@@ -6,7 +6,9 @@
  * Alles Plattformspezifische bleibt in dieser Datei – der Rest der App ist reine Web-Technik.
  */
 
+import { base64ToBytes, bytesToBase64 } from '../base64';
 import { dateiname, istPfad } from './pfade';
+export { base64ToBytes, bytesToBase64 };
 export { dateiname, istPfad, ohneEndung, ordnerVon } from './pfade';
 
 export function isTauri(): boolean {
@@ -185,20 +187,6 @@ function downloadBlob(blob: Blob, name: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export function bytesToBase64(bytes: Uint8Array): string {
-  let s = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  return btoa(s);
-}
-
-export function base64ToBytes(b64: string): Uint8Array {
-  const s = atob(b64);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-  return out;
 }
 
 /** Datei im Browser-Dialog wählen; mit `{ mehrere: true }` mehrere auf einmal (leere Liste bei Abbruch) */

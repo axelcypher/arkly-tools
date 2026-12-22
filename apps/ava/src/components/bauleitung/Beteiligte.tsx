@@ -1,3 +1,4 @@
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { useState } from 'react';
 import { AnsichtKarte } from '../AnsichtKarte';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
@@ -60,6 +61,10 @@ export function Beteiligte() {
     />
   );
 
+  const entfernen = async (b: Beteiligter) => {
+    if (await bestaetigen('Beteiligten entfernen?', [b.rolle, b.firma, b.name].filter(Boolean).join(' – '), 'Entfernen', true)) await speichern((a) => ({ ...a, beteiligte: a.beteiligte.filter((x) => x.id !== b.id) }));
+  };
+
   return (
     <AnsichtKarte titel="Beteiligte" leiste={werkzeuge}>
       <table className="summary-table text felder fest">
@@ -96,16 +101,7 @@ export function Beteiligte() {
               </td>
               <td>{b.gewerk ? gewerkZweistellig(b.gewerk) : ''}</td>
               <td>
-                <button
-                  className="small icon"
-                  title="Beteiligten entfernen"
-                  aria-label={`${wer} entfernen`}
-                  onClick={async () => {
-                    if (await bestaetigen('Beteiligten entfernen?', [b.rolle, b.firma, b.name].filter(Boolean).join(' – '), 'Entfernen', true)) await speichern((a) => ({ ...a, beteiligte: a.beteiligte.filter((x) => x.id !== b.id) }));
-                  }}
-                >
-                  <Symbol name="schliessen" />
-                </button>
+                <EntfernenKnopf was={wer} aktion={() => void entfernen(b)} />
               </td>
             </tr>
             );

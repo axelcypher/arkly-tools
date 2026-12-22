@@ -153,7 +153,7 @@ function NormKarte({
             {laedt && <span className="br-laedt">Text wird geholt …</span>}
             {n.fassung && (
               <span>
-                {n.fassung.datumUnbekannt ? `${n.fassung.text}, abgerufen am ${datum(n.fassung.gueltigAb)}` : `Fassung ${n.fassung.text}`}
+                {n.fassung.datumUnbekannt ? `${n.fassung.text}, abgerufen am ${datum(n.fassung.gueltigAb)}` : n.fassung.dateistand ? n.fassung.text : `Fassung ${n.fassung.text}`}
                 {n.fassung.texterkennung ? ' · Text aus Texterkennung' : ''}
               </span>
             )}
@@ -164,6 +164,7 @@ function NormKarte({
                 neue Fassung ab {datum(k.gueltigAb)}
               </span>
             ))}
+            {n.geaendertInDatei && <span className="br-warn-text">geänderter Text in der Datei vom {datum(n.geaendertInDatei)}</span>}
             {n.geltung === 'nein' && <span>entfällt: {n.geltungGrund ?? 'Anwendungsbereich nicht berührt'}</span>}
             {n.ohneRegel && <span className="br-warn-text">Für diese Norm gibt es noch keine Regeldatei – von Hand beurteilen.</span>}
           </div>

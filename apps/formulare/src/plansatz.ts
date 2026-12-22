@@ -19,6 +19,7 @@
  *    Diese Hinweise fangen auch fehlende Pläne am Ende der Reihe auf, die keine Lücke hinterlassen.
  */
 
+import { anzahl } from '@core/format';
 import type { Namensschema } from '@core/namensschema';
 import { dateinameZerlegen, indexVorgesehen, kuerzelZu, planNummerAus, planSchluessel } from '@core/namensschema';
 import type { Status } from './antrag';
@@ -267,7 +268,7 @@ export function plansatzPruefen(
     if (o.geschosse && o.geschosse > 0 && art !== 'ENTW') {
       const gr = da.filter(grundriss).length;
       const grundlage = mitParagraf ? ` (Grundrisse für alle Geschosse – § 4 Abs. 2 BauPrüfVO NRW${vorbescheid})` : '';
-      if (gr < o.geschosse) hinweise.push(`Projektdatei: ${o.geschosse} ${o.geschosse === 1 ? 'Geschoss' : 'Geschosse'}, ${gr} ${gr === 1 ? 'Grundriss' : 'Grundrisse'} erkannt${grundlage}`);
+      if (gr < o.geschosse) hinweise.push(`Projektdatei: ${anzahl(o.geschosse, 'Geschoss', 'Geschosse')}, ${anzahl(gr, 'Grundriss', 'Grundrisse')} erkannt${grundlage}`);
     }
   }
 
@@ -283,7 +284,7 @@ export function plansatzKurz(r: PlansatzErgebnis): string {
     const n = r.plaene.filter((p) => p.kuerzel === k);
     return n.length > 1 ? `${n[0].schluessel} bis ${n[n.length - 1].schluessel}` : n[0].schluessel;
   });
-  const teile = [`${da.length} ${da.length === 1 ? 'Plan' : 'Pläne'}`, reihen.join(', ')];
+  const teile = [anzahl(da.length, 'Plan', 'Pläne'), reihen.join(', ')];
   if (r.luecken.length) teile.push(`${r.luecken.join(', ')} ${r.luecken.length === 1 ? 'fehlt' : 'fehlen'}`);
   const q = r.plaene.filter((p) => p.zustand === 'quelle').length;
   const v = r.plaene.filter((p) => p.zustand === 'veraltet').length;

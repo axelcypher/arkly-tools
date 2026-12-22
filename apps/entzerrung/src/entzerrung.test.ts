@@ -10,7 +10,8 @@ import type { PdfLinie, PdfText } from './export/pdf';
 import { crc32, jpegDichte, jpegMitMassstab, pngDichte, pngMitMassstab } from './export/png';
 import { entzerrung } from './geo/ebene';
 import { neuesFoto } from './model';
-import { aktuell, ebeneHinzufuegen, mitEbene, useEntz } from './store';
+import { aktuell, ebeneHinzufuegen, mitEbene, useEntz, rueckgaengigName } from './store';
+import { verfuegbareWerkzeuge, WERKZEUGE, werkzeugPerTaste } from './werkzeuge';
 
 const bytes = (n: number, v = 7) => new Uint8Array(n).fill(v);
 
@@ -413,5 +414,79 @@ describe('Bearbeiten', () => {
     useEntz.getState().fotoHinzufuegen('f2', 'Nord', 'image/jpeg', 100, 100, bytes(3));
     useEntz.getState().waehleFoto('f1');
     expect(useEntz.getState().ebeneId).toBe(f.ebenen[0].id);
+  });
+
+  it('Rückgängig nimmt beim Zeichnen zuerst den letzten Punkt, fertige Schritte bleiben; erst danach der Schritt', () => {
+    mitReferenz().setze({ werkzeug: 'linienzug' });
+    const schritte = useEntz.getState().past.length;
+    expect(rueckgaengigName(useEntz.getState())).not.toBe('letzter Punkt');
+    klick({ x: 1, y: 1 });
+    klick({ x: 5, y: 1 });
+    expect(rueckgaengigName(useEntz.getState())).toBe('letzter Punkt');
+    useEntz.getState().rueckgaengig();
+    expect(useEntz.getState().entwurf).toEqual([{ x: 1, y: 1 }]);
+    useEntz.getState().rueckgaengig();
+    expect(useEntz.getState().entwurf).toEqual([]);
+    expect(useEntz.getState().past).toHaveLength(schritte);
+    useEntz.getState().rueckgaengig();
+    expect(useEntz.getState().past).toHaveLength(schritte - 1);
+  });
+
+  it('Wiederholen auf derselben Ebene lässt den Entwurf stehen, ein anderes Foto verwirft ihn', () => {
+    const s = mitReferenz();
+    useEntz.getState().rueckgaengig();
+    s.setze({ werkzeug: 'hilfslinie', entwurf: [{ x: 1, y: 1 }] });
+    useEntz.getState().wiederholen();
+    expect(useEntz.getState().entwurf).toHaveLength(1);
+    useEntz.getState().fotoHinzufuegen('f2', 'Nord', 'image/jpeg', 100, 100, bytes(3));
+    useEntz.setState({ entwurf: [] });
+    useEntz.getState().rueckgaengig();
+    s.setze({ entwurf: [{ x: 1, y: 1 }] });
+    useEntz.setState({ fotoId: 'weg' });
+    useEntz.getState().wiederholen();
+    expect(useEntz.getState().entwurf).toEqual([]);
+  });
+
+  it('dieselbe Art der Referenz noch einmal gewählt: weder ein Schritt noch „ungespeichert“', () => {
+    const s = mitReferenz();
+    s.gespeichert('/büro/Haus.entz', s.doc);
+    const { foto, ebene } = aktuell(useEntz.getState());
+    const schritte = useEntz.getState().past.length;
+    useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, methode: e.methode })), { aktion: 'Art der Referenz' });
+    expect([useEntz.getState().past.length, useEntz.getState().dirty]).toEqual([schritte, false]);
+  });
+
+  it('Tasten wählen nur Werkzeuge, deren Knopf gerade zu sehen ist', () => {
+    const { foto, ebene } = aktuell(mitFoto());
+    const werkzeug = (taste: string) => (werkzeugPerTaste(taste), useEntz.getState().werkzeug);
+    useEntz.getState().setze({ werkzeug: 'auswahl' });
+    expect(werkzeugPerTaste('p')).toBe(false); // Art „Rechteck“: keine Passpunkte
+    expect(werkzeugPerTaste('m')).toBe(false); // Strecke nur in der entzerrten Ansicht
+    expect(werkzeug('r')).toBe('ecken');
+    expect(werkzeug('r')).toBe('ecken'); // die Taste schaltet nicht wieder aus
+    expect(werkzeug('v')).toBe('auswahl');
+    useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, methode: 'fluchtlinien' })));
+    expect(['w', 's', 'k', 'h'].map(werkzeug)).toEqual(['waagerecht', 'senkrecht', 'mass', 'hilfslinie']);
+    useEntz.getState().laden({ fotos: [] }, {}, null);
+    mitReferenz().setze({ ansicht: 'entzerrt' });
+    expect(['m', 'l', 'p', 'a'].map(werkzeug)).toEqual(['strecke', 'linienzug', 'flaeche', 'ausschnitt']);
+  });
+
+  it('je Ansicht und Art der Referenz ist jede Taste eindeutig', () => {
+    mitFoto();
+    const pruefen = () => {
+      const tasten = verfuegbareWerkzeuge().map((w) => WERKZEUGE[w].taste);
+      expect(new Set(tasten).size).toBe(tasten.length);
+      expect(tasten.some((t) => t === 'E' || t === 'F')).toBe(false); // Ansicht wechseln, Einpassen
+    };
+    const { foto, ebene } = aktuell(useEntz.getState());
+    for (const methode of ['rechteck', 'passpunkte', 'fluchtlinien'] as const) {
+      useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, methode })));
+      pruefen();
+    }
+    useEntz.getState().laden({ fotos: [] }, {}, null);
+    mitReferenz().setze({ ansicht: 'entzerrt' });
+    expect(verfuegbareWerkzeuge()).toContain('strecke');
+    pruefen();
   });
 });

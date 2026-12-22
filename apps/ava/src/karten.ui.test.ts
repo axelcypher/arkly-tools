@@ -13,6 +13,7 @@ import { GewerkAnsicht } from './components/GewerkAnsicht';
 import { Maengel } from './components/bauleitung/Maengel';
 import { Bautagebuch } from './components/bauleitung/Bautagebuch';
 import { Preisspiegel } from './components/lv/Angebote';
+import { Uebersicht } from './components/Uebersicht';
 import { MailListe } from './components/bauleitung/Mailverlauf';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -190,6 +191,15 @@ describe('Kartenlayout (docs/design.md „Fläche und Karten“)', () => {
     for (const k of ['felder', 'fest']) expect(tabelle.classList.contains(k)).toBe(true);
     expect(tabelle.querySelectorAll('input.num.zelle').length).toBeGreaterThan(0);
     expect(host.querySelector('.ava-tabelle')).toBeNull();
+  });
+
+  it('Kostenübersicht: Zeile öffnet auch mit der Leertaste, die Seite rollt dabei nicht', async () => {
+    await zeige(createElement(Uebersicht));
+    await warte(() => host.querySelector('tbody tr[tabindex="0"]'));
+    const taste = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    act(() => void host.querySelector('tbody tr[tabindex="0"]')!.dispatchEvent(taste));
+    expect(taste.defaultPrevented).toBe(true);
+    expect(useAva.getState().ansicht).toMatchObject({ art: 'gewerk', tab: 'rechnungen' });
   });
 
   it('Mails ohne Treffer: Leertext als tr.leer im tbody, kein tfoot', async () => {

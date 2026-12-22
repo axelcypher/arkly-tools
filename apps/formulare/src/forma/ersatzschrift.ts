@@ -5,6 +5,8 @@
  * Zeichen; geladen wird die Schrift erst, wenn ein Formular sie braucht.
  */
 
+import { base64ToBytes } from '@core/base64';
+
 export interface Ersatzschrift {
   name: string;
   /** Nummer des Zeichens in der Schrift; 0 = gibt es nicht */
@@ -185,8 +187,7 @@ export function schriftLesen(name: string, datei: Uint8Array): Ersatzschrift {
 }
 
 function ausDatenUrl(url: string): Uint8Array {
-  const bin = atob(url.slice(url.indexOf(',') + 1));
-  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return base64ToBytes(url.slice(url.indexOf(',') + 1));
 }
 
 let geladen: Promise<Ersatzschriften> | null = null;

@@ -1,4 +1,5 @@
-import type { Anrechnung, GelaendeQuelle, Kennzahl, Nachweis, Status } from './massNutzung';
+import type { Anrechnung, GelaendeQuelle, Kennzahl, Nachweis, Status, VollgeschossPruefung } from './massNutzung';
+import { einstufungOffen } from './massNutzung';
 import type { BauNVOFassung, LageplanNutzung } from '@core/model';
 import { nutzungLabel } from '@core/lageplan';
 import { fmt2, zahlText } from '@core/format';
@@ -110,12 +111,15 @@ export function flaechenVergleich(kurz: string, k: Kennzahl): string | undefined
 
 /**
  * Was in der GF-Spanne offen ist: Räume mit Aufenthaltsnutzung ohne geforderte lichte Höhe und/oder Geschosse mit
- * unklarer Höhe – „Aufenthaltsräumen“, „Geschossen“ bzw. beides (für „mit zu prüfenden …“)
+ * offener Einstufung (unklare Höhe bzw. Bezugsfläche) – „Aufenthaltsräumen“, „Geschossen“ bzw. beides (für „mit zu prüfenden …“)
  */
 export function gfOffenWas(n: Pick<Nachweis, 'raeume' | 'geschosse'>): string {
-  const t = [n.raeume.some((r) => r.zuPruefen) && 'Aufenthaltsräumen', n.geschosse.some((g) => g.hoeheUnklar && !g.vollgeschoss) && 'Geschossen'].filter(Boolean);
+  const t = [n.raeume.some((r) => r.zuPruefen) && 'Aufenthaltsräumen', n.geschosse.some(einstufungOffen) && 'Geschossen'].filter(Boolean);
   return t.join(' und ') || 'Aufenthaltsräumen';
 }
+
+/** Ergebnis der Vollgeschossprüfung in Worten – eine offene Einstufung heißt überall „prüfen“ */
+export const einstufungText = (g: VollgeschossPruefung): string => (einstufungOffen(g) ? 'Vollgeschoss prüfen' : g.vollgeschoss ? 'Vollgeschoss' : 'kein Vollgeschoss');
 
 export const HAFTUNG = 'TERRIO rechnet nach und zeigt die angewandte Fassung; die Verantwortung für den Nachweis bleibt bei der Entwurfsverfasserin bzw. dem Entwurfsverfasser.';
 

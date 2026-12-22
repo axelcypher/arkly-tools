@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { MarkenKnopf } from '@core/ui/Marke';
 import type { ReactNode } from 'react';
 import { Karte } from '@core/ui/Karte';
 import { Symbol } from '@core/ui/Symbol';
@@ -342,15 +343,13 @@ export function Detail({ stand }: { stand: Pruefstand }) {
           <h3>Fehlende Angaben</h3>
           <div className="br-chips">
             {p.offen.filter((o) => !o.startsWith('paragraf:')).map((o) => (
-              <button
-                key={o}
-                type="button"
-                className="marke info br-chip-knopf"
+              <MarkenKnopf
+                key={o} art="info"
                 onClick={() => (o.startsWith('paragraf:') ? zuParagraf(o.slice(9)) : useBaurecht.getState().fokusSetzen(o))}
                 title={o.startsWith('paragraf:') ? 'zum Paragrafen' : 'zur Angabe'}
               >
                 {nb(offenText(o, ctx))}
-              </button>
+              </MarkenKnopf>
             ))}
           </div>
         </section>
@@ -363,9 +362,9 @@ export function Detail({ stand }: { stand: Pruefstand }) {
             {p.offen
               .filter((o) => o.startsWith('paragraf:'))
               .map((o) => (
-                <button key={o} type="button" className="marke info br-chip-knopf" onClick={() => zuParagraf(o.slice(9))} title="zum Paragrafen">
+                <MarkenKnopf key={o} art="info" onClick={() => zuParagraf(o.slice(9))} title="zum Paragrafen">
                   {nb(offenText(o, ctx))}
-                </button>
+                </MarkenKnopf>
               ))}
           </div>
         </section>
@@ -376,9 +375,9 @@ export function Detail({ stand }: { stand: Pruefstand }) {
           <div className="br-chips">
             {p.unsicher.map((o) => (
               // auch ein anderer Paragraf kann der unsichere Teil sein (Verweis auf eine Festlegung von Hand)
-              <button key={o} type="button" className="marke info br-chip-knopf" onClick={() => (o.startsWith('paragraf:') ? zuParagraf(o.slice(9)) : useBaurecht.getState().fokusSetzen(o))}>
+              <MarkenKnopf key={o} art="info" onClick={() => (o.startsWith('paragraf:') ? zuParagraf(o.slice(9)) : useBaurecht.getState().fokusSetzen(o))}>
                 {nb(offenText(o, ctx))}
-              </button>
+              </MarkenKnopf>
             ))}
           </div>
         </section>
@@ -389,9 +388,9 @@ export function Detail({ stand }: { stand: Pruefstand }) {
           <p className="br-leise">Zusammen mit anderen Normen beantwortet dieser Paragraf diese Fragen:</p>
           <div className="br-chips">
             {zusammenhaenge.map((e) => (
-              <button key={e.id} type="button" className="marke info br-chip-knopf" onClick={() => useBaurecht.getState().zusammenhangZeigen(e.id)} aria-haspopup="dialog">
+              <MarkenKnopf key={e.id} art="info" onClick={() => useBaurecht.getState().zusammenhangZeigen(e.id)} dialog>
                 {nb(e.z.frage)}
-              </button>
+              </MarkenKnopf>
             ))}
           </div>
         </section>

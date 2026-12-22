@@ -386,13 +386,15 @@ export interface NormErgebnis {
   paragrafen: ParagrafErgebnis[];
   zaehler: Record<Ampel, number>;
   /** Fassung des Texts, die verwendet wurde */
-  fassung?: { gueltigAb: string; /** Quelle ohne Datum: `gueltigAb` ist nur der Tag des ersten Abrufs */ datumUnbekannt?: true; text: string; url: string; abgerufen: string; texterkennung?: boolean };
+  fassung?: { gueltigAb: string; /** Quelle ohne Datum: `gueltigAb` ist nur der Tag des ersten Abrufs */ datumUnbekannt?: true; /** `gueltigAb` ist nur der Tag, an dem die Quelle die Datei erzeugt hat */ dateistand?: true; text: string; url: string; abgerufen: string; texterkennung?: boolean };
   /** Text fehlt (nicht abrufbar, Web-Version) */
   ohneText?: boolean;
   /** Regeldatei fehlt für diese Norm */
   ohneRegel?: boolean;
   fehler?: string;
   kuenftige?: { gueltigAb: string; url: string }[];
+  /** eine Datei der Quelle von diesem Tag (nach dem Stichtag) hat einen anderen Text – seit wann er gilt, ist offen */
+  geaendertInDatei?: string;
   /** letzte erfolgreiche Prüfung des Texts an der Quelle */
   geprueft?: string;
 }

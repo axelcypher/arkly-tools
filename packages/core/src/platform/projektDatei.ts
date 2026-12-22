@@ -69,6 +69,12 @@ export function projektDateiWaehlen(o: { mitIfc?: boolean; datei?: string | null
   });
 }
 
+/** Ergänzungen eines Projekts nur für die Datei; `vorbereiten` läuft einmal vor dem Schreiben (z. B. Einstellungen lesen) */
+export interface FuerDatei {
+  (p: Project): Project;
+  vorbereiten?: (p: Project) => Promise<void>;
+}
+
 /**
  * Speichert das Projekt als Archiv (.oap). Mit bekanntem Pfad, Basis und ohne `unter` direkt in diese Datei,
  * sonst über den Speichern-Dialog (Vorschlag: bisheriger Dateiname im bisherigen Ordner, sonst der
@@ -90,8 +96,8 @@ export async function projektSpeichern(o: {
   /** App und Version fürs Manifest */
   app: string;
   filterName?: string;
-  /** Ergänzungen nur für die Datei (z. B. die im Browser hinterlegte Excel-Vorlage) */
-  fuerDatei?: (p: Project) => Project;
+  /** Ergänzungen nur für die Datei (z. B. die für das Büro hinterlegte Excel-Vorlage) */
+  fuerDatei?: FuerDatei;
   /** Rückfrage, wenn sich der Inhalt der geöffneten Datei nicht übernehmen lässt (Vorgabe: Dialog der App) */
   nachfragen?: (g: ErsetzenGrund) => Promise<'ersetzen' | 'unter' | null>;
 }): Promise<ProjektGespeichert | null> {
@@ -145,6 +151,7 @@ async function ersetzenFragen(g: ErsetzenGrund): Promise<'ersetzen' | 'unter' | 
 }
 
 async function speichernIntern(o: Parameters<typeof projektSpeichern>[0]): Promise<ProjektGespeichert | null> {
+  await o.fuerDatei?.vorbereiten?.(o.project);
   try {
     return await schreiben(o, false);
   } catch (e) {

@@ -11,6 +11,7 @@ import { leererVerlauf, verlauf, weichtAb } from '@core/verlauf';
 import { lokalLesen, lokalLoeschen, lokalSchreiben, lokalText } from '@core/platform/lokal';
 import { logger } from '@core/platform/log';
 import { zwischenspeicher, zwischenstandAutomatik, zwischenstandLaden } from '@core/platform/zwischenstand';
+import { zwischenstandAnbieten } from '@core/ui/zwischenstandAnbieten';
 import type { KopieOptionen, Lage } from '../core/geschosse';
 import { geschossNameVorschlag, kopieAnpassen, naechsteRaumnummer, neueKote, raumNummernPraefix } from '../core/geschosse';
 
@@ -86,7 +87,7 @@ interface EditorState extends VerlaufStand<Project> {
   ifcModel: IfcReference | null;
 
   /**
-   * Änderung mit Undo-Schritt. `aktion` benennt ihn („Rückgängig: Raum löschen“); schnelle Folgen mit demselben
+   * Änderung mit Undo-Schritt; ohne inhaltliche Änderung geschieht nichts. `aktion` benennt ihn („Rückgängig: Raum löschen“); schnelle Folgen mit demselben
    * Schlüssel `zusammenfassen` ergeben einen Schritt.
    */
   update: (fn: (p: Project) => Project, aktion?: string, zusammenfassen?: string) => void;
@@ -166,7 +167,10 @@ export const useEditor = create<EditorState>((set, get) => {
 
     update: (fn, aktion, zusammenfassen) => {
       const { project } = get();
-      const r = schritte.aendern(get(), project, fn(project), { aktion, zusammenfassen });
+      const neu = fn(project);
+      // inhaltlich unverändert (derselbe Wert noch einmal gewählt): weder ein Schritt noch „ungespeichert“
+      if (gleich(neu, project)) return;
+      const r = schritte.aendern(get(), project, neu, { aktion, zusammenfassen });
       if (!r) return;
       set({ project: r.wert, ...r.verlauf, dirty: true });
       fixSelection(set, get);
@@ -201,7 +205,7 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     wiederherstellen: (p, basis, datei, zeit) => {
       get().loadProject(p, basis, datei);
-      const dirty = basis ? weichtAb(p, basis) : !projektLeer(p);
+      const dirty = ungespeichert(p, basis);
       if (dirty) log.info('Ungespeicherter Zwischenstand wiederhergestellt', { datei });
       set({ dirty, wiederhergestellt: dirty ? (zeit ?? Date.now()) : null });
     },
@@ -432,6 +436,9 @@ export async function restoreIfcModel(p: Project) {
   }
 }
 
+/** weicht der Zwischenstand von der Datei ab bzw. enthält er – ohne Datei – etwas? */
+const ungespeichert = (p: Project, basis: Project | null): boolean => (basis ? weichtAb(p, basis) : !projektLeer(p));
+
 /** leeres Projekt wie nach „Neu“: keine Flächen, kein Plan, nur ein Geschoss, ohne Name und Stammdaten */
 export function projektLeer(p: Project): boolean {
   return p.storeys.length <= 1 && !p.storeys.some((s) => s.shapes.length || s.background) && !p.dateien?.length && p.name === createProject().name && gleich(p.meta, leereMeta());
@@ -461,9 +468,17 @@ function zwischenstandLesen(roh: unknown): { project: Project; basis: Project | 
   };
 }
 
+/** von der Werkzeugleiste angemeldet: Rückfrage nach ungespeicherten Änderungen (true = weiter) */
+let verwerfenFrage: () => Promise<boolean> = async () => !useEditor.getState().dirty;
+
+export function verwerfenFrageAnmelden(fn: () => Promise<boolean>) {
+  verwerfenFrage = fn;
+}
+
 /**
  * Zwischenstand beim Start übernehmen – nur, solange weder bearbeitet noch ein anderes Projekt geöffnet wurde (ein
- * langsames Lesen überschreibt sonst das gewählte Projekt). Liefert, ob übernommen wurde.
+ * langsames Lesen überschreibt sonst das gewählte Projekt). Ein ungespeicherter Stand, der deshalb nicht geladen wird,
+ * geht nicht verloren, sondern wird angeboten. Liefert, ob übernommen wurde.
  */
 export const zwischenstandHolen = (): Promise<boolean> =>
   zwischenstandLaden({
@@ -478,6 +493,7 @@ export const zwischenstandHolen = (): Promise<boolean> =>
       useEditor.getState().wiederherstellen(r.project, r.basis, r.datei, r.zeit);
       void restoreIfcModel(r.project);
     },
+    abgelehnt: (r, laden) => (ungespeichert(r.project, r.basis) ? zwischenstandAnbieten({ name: r.project.name, verwerfenOk: () => verwerfenFrage(), laden }) : undefined),
   });
 void zwischenstandHolen();
 

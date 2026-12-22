@@ -216,8 +216,22 @@ describe('Rückgängig nennt den Schritt', () => {
     act(() => useKosten.getState().undo());
     expect(kosten().mwst ?? 19).toBe(19);
     const zahl = kosten().positionen.length;
-    act(() => host.querySelector<HTMLButtonElement>('button[aria-label*="löschen"]')!.click());
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label$="entfernen"]')!.click());
     expect(kosten().positionen).toHaveLength(zahl - 1);
-    expect(letzte()).toMatch(/löschen$/);
+    expect(letzte()).toMatch(/entfernen$/);
+  });
+});
+
+describe('Umsatzsteuersatz mit Nachkommastellen', () => {
+  it('8,1 % steht in Feld, Übersicht und Ausdruck als „8,1“ (Gegenprobe: 19 ohne Nachkommastellen)', () => {
+    const p = projektMitKosten();
+    useKosten.getState().load({ ...p, kosten: { ...p.kosten!, mwst: 8.1 } });
+    const host = ansicht();
+    const feld = () => [...host.querySelectorAll('label')].find((l) => l.textContent?.includes('Umsatzsteuer') && l.querySelector('input:not([type="checkbox"])'))!.querySelector('input')!;
+    expect(feld().value).toBe('8,1');
+    expect(host.textContent).toContain('+ 8,1 % USt.');
+    expect(host.textContent).not.toContain('8.1');
+    act(() => useKosten.getState().load({ ...p, kosten: { ...p.kosten!, mwst: 19 } }));
+    expect(host.textContent).toContain('+ 19 % USt.');
   });
 });

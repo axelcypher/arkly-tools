@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { useMemo } from 'react';
 import type { Nachtrag, Position } from '../../lv/modell';
 import { aendereElement } from '../../lv/modell';
@@ -138,7 +139,7 @@ export function NachtragPruefungTabelle({ n, druck = false }: { n: Nachtrag; dru
       </table>
       {p.ohnePruefung > 0 && (
         <p className="warning-text small-text">
-          {p.ohnePruefung} Position{p.ohnePruefung === 1 ? '' : 'en'} noch ohne geprüften Preis.
+          {anzahl(p.ohnePruefung, 'Position', 'Positionen')} noch ohne geprüften Preis.
         </p>
       )}
     </>

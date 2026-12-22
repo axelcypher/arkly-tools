@@ -402,6 +402,11 @@ describe('IFC-Import: Geschosshöhe bei Geschossen nebeneinander', () => {
     expect(hoehen([['Garage', -0.15], ['EG', 0], ['OG', 2.9]], [wand(0, 10, 16, -0.15, 2.6), wand(1, 0, 10, 0, 2.7), wand(2, 0, 10, 2.9, 5.4)])).toEqual({ Garage: 2.75, EG: 2.9, OG: 2.5 });
   });
 
+  it('Das OG ragt nur etwas über die Garage: es ist kein Geschoss über der Garage', () => {
+    // Überdeckung 1 m von 6 m Garagenbreite: vorher Garagenhöhe 3,05 m (Abstand zum OG) statt Wandhöhe
+    expect(hoehen([['Garage', -0.15], ['EG', 0], ['OG', 2.9]], [wand(0, 10, 16, -0.15, 2.6), wand(1, 0, 10, 0, 2.7), wand(2, 0, 11, 2.9, 5.4)])).toEqual({ Garage: 2.75, EG: 2.9, OG: 2.5 });
+  });
+
   it('Gegenprobe: niedriger Kriechkeller unter dem EG endet am EG, Dachspitze ohne Wände über dem DG zählt', () => {
     expect(hoehen([['Kriechkeller', -1.2], ['EG', 0], ['Dachspitze', 2.8]], [wand(0, 0, 10, -1.2, -0.2), wand(1, 0, 10, 0, 4)])).toMatchObject({ Kriechkeller: 1.2, EG: 2.8 });
   });

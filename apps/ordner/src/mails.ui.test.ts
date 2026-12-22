@@ -749,6 +749,11 @@ describe('Mails: Neu einlesen', () => {
     await warten();
     expect(thema().value).toBe('Raumaufteilung');
     expect(offen.at(-1)).toBe('1 von Hand geänderter Name');
+    // zurückgestellt: nichts mehr offen, auch nicht nach „Neu einlesen“
+    eintippen(thema(), 'Grundriss Sanierung Musterschule');
+    expect(offen.at(-1)).toBeNull();
+    eintippen(thema(), 'Raumaufteilung');
+    expect(offen.at(-1)).toBe('1 von Hand geänderter Name');
     act(() => root?.unmount());
     root = null;
     expect(offen.at(-1)).toBeNull();

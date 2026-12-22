@@ -8,7 +8,7 @@ import { exportDateiname, exportOrdner, projektDateiWaehlen, projektSpeichern, s
 import { EXPORT_ZUSATZ, excelExport, vorlage } from '../platform/excelExport';
 import type { Project } from '@core/model';
 import type { Tool } from '../store/store';
-import { restoreIfcModel, rueckgaengig, useEditor, useEinstieg } from '../store/store';
+import { restoreIfcModel, rueckgaengig, useEditor, useEinstieg, verwerfenFrageAnmelden } from '../store/store';
 import { planLaden } from './BackgroundPanel';
 import { IfcImportDialog } from './IfcImportDialog';
 import type { SymbolName } from '@core/ui/Symbol';
@@ -19,6 +19,8 @@ import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import { DirektExportKnopf, exportUntermenue, useDirektExport } from '@core/ui/DirektExportKnopf';
 import { logger } from '@core/platform/log';
 import { mitDatei } from '@core/platform/dateiFehler';
+import { zwischenstandAbwarten } from '@core/platform/zwischenstand';
+import { zeigeHinweis } from '@core/ui/Hinweis';
 import { aenderungenSpeichern, meldung, oeffnenFehlgeschlagen } from '@core/ui/Rueckfrage';
 
 const log = logger('datei');
@@ -42,13 +44,18 @@ export async function projektSpeichernAktion(unter = false): Promise<boolean> {
 
 /** vor Öffnen/Neu: ungespeicherte Änderungen speichern, verwerfen oder abbrechen; true = weiter */
 export async function verwerfenOk(): Promise<boolean> {
+  // erst wenn der Zwischenstand der letzten Sitzung gelesen ist, stimmt „ungespeichert“
+  await zwischenstandAbwarten();
   eingabeAbschliessen();
   return !useEditor.getState().dirty || (await aenderungenSpeichern(useEditor.getState().project.name, () => projektSpeichernAktion()));
 }
 
+verwerfenFrageAnmelden(verwerfenOk);
+
 /** Projektdatei über den Dateidialog öffnen (Strg+O, auch aus der Projektübersicht) */
 export async function projektDateiOeffnen() {
   if (!(await verwerfenOk())) return;
+  const beiFrage = useEditor.getState().project;
   let name = '';
   try {
     const f = await projektDateiWaehlen({ datei: useEditor.getState().datei });
@@ -56,6 +63,8 @@ export async function projektDateiOeffnen() {
     name = f.pfad ?? f.name;
     const done = log.time(`Öffnen: ${name}`);
     const p = mitDatei(f.name, () => readProjectFile(f.bytes));
+    // während des Dialogs kam etwas dazu (weitergearbeitet, Zwischenstand geladen): erneut fragen, sonst ginge es verloren
+    if (useEditor.getState().project !== beiFrage && !(await verwerfenOk())) return;
     useEditor.getState().loadProject(p, p, name);
     done({ bytes: f.bytes.byteLength, geschosse: p.storeys.length, dateien: p.dateien?.length ?? 0 });
     void restoreIfcModel(p);
@@ -95,7 +104,7 @@ export const EINSTIEG_GRUND = 'Erst Projekt öffnen oder neu beginnen';
 async function csvExportieren() {
   const { project: p, datei } = useEditor.getState();
   try {
-    await saveTextFile({
+    const ok = await saveTextFile({
       defaultName: exportDateiname({ datei, projektName: p.name, zusatz: EXPORT_ZUSATZ, endung: 'csv' }),
       defaultDir: exportOrdner(datei),
       contents: projectToCsv(p, computeProject(p)),
@@ -103,6 +112,7 @@ async function csvExportieren() {
       extension: 'csv',
       mime: 'text/csv;charset=utf-8',
     });
+    if (ok) zeigeHinweis({ id: 'export', text: 'Flächenaufstellung als CSV exportiert.' });
   } catch (e) {
     log.error('CSV-Export fehlgeschlagen', e);
     await meldung('Export fehlgeschlagen', 'Die CSV-Datei ließ sich nicht schreiben.', e);
@@ -236,8 +246,14 @@ export function Toolbar({ geaendert }: { geaendert: boolean }) {
           {
             id: 'haupt',
             inhalt: (
-              <button className="primary" disabled={einstieg} onClick={() => st.setReportOpen(true)} title={gesperrt || 'Flächenaufstellung zum Prüfen, Drucken und als PDF (Strg+P)'}>
-                <Symbol name="formular" /> Flächenaufstellung …
+              <button
+                className="primary"
+                aria-label="Flächenaufstellung …"
+                disabled={einstieg}
+                onClick={() => st.setReportOpen(true)}
+                title={gesperrt || 'Flächenaufstellung zum Prüfen, Drucken und als PDF (Strg+P)'}
+              >
+                <Symbol name="formular" /> <span className="tb-text">Flächenaufstellung …</span>
               </button>
             ),
           },

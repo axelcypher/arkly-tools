@@ -1,7 +1,7 @@
 import { eingabeAbschliessen } from '@core/platform/eingabe';
 import { logger } from '@core/platform/log';
-import { zwischenstandErsetzt, zwischenstandLadenErlaubt, zwischenstandWirdGeladen } from '@core/platform/startschutz';
-import { verzoegertesSchreiben, zwischenspeicherVorhanden } from '@core/platform/zwischenstand';
+import { zwischenstandErsetzt } from '@core/platform/startschutz';
+import { verzoegertesSchreiben, zwischenspeicherVorhanden, zwischenstandAbwarten, zwischenstandLaden } from '@core/platform/zwischenstand';
 import { dateiname, ordnerVon } from '@core/platform/pfade';
 import { DateiVonAussenGeaendert, isTauri, istPfad, openFileWithPath, pickFile, saveMergedFile } from '@core/platform/files';
 import type { ProjektordnerZugriff } from '@core/platform/projektordner';
@@ -14,6 +14,7 @@ import type { Dokument } from './model';
 import { fotoSchreiben, schreibenAbgeschlossen, schreibenGescheitert, standLesen, standSchreiben } from './speicher';
 import type { Stand } from './speicher';
 import { useEntz } from './store';
+import { zwischenstandAnbieten } from '@core/ui/zwischenstandAnbieten';
 import { aenderungenSpeichern, fragen, meldung, oeffnenFehlgeschlagen } from '@core/ui/Rueckfrage';
 import { dateiStandLesen } from './dateistand';
 
@@ -23,6 +24,8 @@ const log = logger('projekt');
 
 /** vor Neu/Öffnen: ungespeicherte Änderungen speichern, verwerfen oder abbrechen; true = weiter */
 export async function verwerfenOk(): Promise<boolean> {
+  // erst wenn der Zwischenstand der letzten Sitzung gelesen ist, stimmt „ungespeichert“
+  await zwischenstandAbwarten();
   // ein gerade bearbeitetes Feld zuerst übernehmen – sonst ginge die Eingabe ohne Rückfrage verloren
   eingabeAbschliessen();
   const s = useEntz.getState();
@@ -185,16 +188,26 @@ async function speichernJetzt(unterNeuemNamen: boolean): Promise<boolean> {
   }
 }
 
+/**
+ * Fotos ins offene Dokument aufnehmen. Wird währenddessen ein anderes geöffnet oder begonnen, landen die übrigen nicht
+ * dort, sondern werden gemeldet.
+ */
 export async function fotosHinzufuegen(dateien?: File[]) {
   let liste = dateien;
   if (!liste) {
     liste = await pickFile('image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', { mehrere: true });
   }
+  if (!liste.length) return;
+  // der Zwischenstand der letzten Sitzung gehört vor die neuen Fotos
+  await zwischenstandAbwarten();
+  const nr = dokumentNr;
   let erstes: string | null = null;
+  let gelesen = 0;
   const fehler: string[] = [];
   for (const d of liste) {
     try {
       const b = await fotoEinlesen(d);
+      if (nr !== dokumentNr) break;
       const id = neueId();
       // erst ins Dokument, dann in den Zwischenspeicher (so räumt ein laufendes Zwischenspeichern es nicht weg)
       useEntz.getState().fotoHinzufuegen(id, b.name, b.mime, b.breite, b.hoehe, b.daten);
@@ -206,6 +219,18 @@ export async function fotosHinzufuegen(dateien?: File[]) {
       log.error('Foto konnte nicht hinzugefügt werden', text);
       fehler.push(text.startsWith(d.name) ? text : `${d.name}: ${text}`);
     }
+    gelesen++;
+    if (nr !== dokumentNr) break;
+  }
+  if (nr !== dokumentNr) {
+    const uebrig = liste.length - gelesen;
+    log.info('Fotos nicht hinzugefügt – inzwischen ein anderes Dokument geöffnet', { uebrig });
+    if (uebrig || fehler.length) {
+      const zahl = uebrig + fehler.length;
+      const text = uebrig ? [`Inzwischen ist eine andere Entzerrung offen. ${uebrig === 1 ? 'Das Foto' : 'Die Fotos'} bei Bedarf dort erneut hinzufügen.`, ...fehler] : fehler;
+      await meldung(zahl === 1 ? 'Foto nicht hinzugefügt' : `${zahl} Fotos nicht hinzugefügt`, text.join('\n'));
+    }
+    return;
   }
   // bei mehreren: das erste der Auswahl zeigen, nicht das zuletzt gelesene
   if (erstes) useEntz.getState().waehleFoto(erstes);
@@ -317,33 +342,9 @@ const APP = 'entzerrung';
 
 type Gelesen = { stand: Stand; bilder: Record<string, Uint8Array> };
 
-function zwischenstandLaden({ stand, bilder }: Gelesen) {
-  zwischenstandWirdGeladen(APP);
+function zwischenstandUebernehmen({ stand, bilder }: Gelesen) {
   dokumentLaden(stand.doc, bilder, stand.dateiname, stand.dirty, stand.dateiStand, stand);
-  log.info('Zwischenstand wiederhergestellt', { fotos: stand.doc.fotos.length });
-}
-
-/**
- * Während des Lesens wurde schon ein Dokument begonnen: Es bleibt. Ungespeicherte Änderungen der letzten Sitzung gehen
- * dabei nicht still verloren, sondern werden angeboten.
- */
-async function zwischenstandAnbieten(z: Gelesen) {
-  log.info('Zwischenstand nicht geladen – inzwischen wurde ein Dokument begonnen', { ungespeichert: z.stand.dirty });
-  if (!z.stand.dirty) return;
-  const name = z.stand.dateiname ? dateiname(z.stand.dateiname) : z.stand.doc.fotos[0].name;
-  for (;;) {
-    const wahl = await fragen({
-      titel: 'Ungespeicherte Entzerrung der letzten Sitzung',
-      text: `Von der letzten Sitzung gibt es ungespeicherte Änderungen an „${name}“. Sie wurden nicht geladen, weil inzwischen eine andere Entzerrung offen ist.`,
-      knoepfe: [
-        { id: 'verwerfen', label: 'Änderungen verwerfen', art: 'danger' as const },
-        { id: 'laden', label: 'Letzte Sitzung laden', art: 'primary' as const },
-      ],
-    });
-    // nur die ausdrückliche Wahl verwirft – nach Esc wird erneut gefragt
-    if (wahl === 'verwerfen') return;
-    if (wahl === 'laden' && (await verwerfenOk())) return zwischenstandLaden(z);
-  }
+  log.info('Zwischenstand geladen', { fotos: stand.doc.fotos.length });
 }
 
 /** wiederhergestellten Zwischenstand verwerfen: zurück zum Stand der Datei bzw. zum leeren Projekt */
@@ -354,26 +355,47 @@ export function zwischenstandVerwerfen() {
   log.info('Zwischenstand verworfen');
 }
 
-/** Zwischenstand laden (nur in ein leeres, unverändertes Dokument) und danach jede Änderung zwischenspeichern */
+/**
+ * Zwischenstand laden (nur in ein leeres, unverändertes Dokument) und danach jede Änderung zwischenspeichern. Wurde
+ * während des Lesens schon ein Dokument begonnen, bleibt es; ungespeicherte Änderungen der letzten Sitzung gehen dabei
+ * nicht still verloren, sondern werden angeboten – bis zur Antwort überschreibt sie nichts.
+ */
 export async function zwischenspeicherStarten(): Promise<() => void> {
   const nr = dokumentNr;
   const anfangs = useEntz.getState().doc;
-  const z = zwischenstandLadenErlaubt(APP) ? await standLesen() : null;
-  const jetzt = useEntz.getState();
-  const begonnen = nr !== dokumentNr || jetzt.doc !== anfangs || jetzt.dirty || jetzt.doc.fotos.length > 0;
+  const begonnen = () => {
+    const jetzt = useEntz.getState();
+    return nr !== dokumentNr || jetzt.doc !== anfangs || jetzt.dirty || jetzt.doc.fotos.length > 0;
+  };
   /** schon geladen (React startet die App in der Entwicklung zweimal) */
-  const schonGeladen = () => {
-    const alt = JSON.stringify(z!.stand.doc);
+  const schonGeladen = (z: Gelesen) => {
+    const alt = JSON.stringify(z.stand.doc);
+    const jetzt = useEntz.getState();
     return [jetzt.doc, ...jetzt.past].some((d) => JSON.stringify(d) === alt);
   };
-  let anbieten = false;
-  if (z?.stand.doc.fotos.length) {
-    if (!begonnen) zwischenstandLaden(z);
-    else anbieten = !schonGeladen();
-  }
+  /** der abgelehnte Stand wird gerade angeboten; endet mit der Antwort */
+  let angebot: Promise<void> | null = null;
+  const geladen = await zwischenstandLaden<Gelesen>({
+    app: APP,
+    lesen: standLesen,
+    pruefen: (roh) => ((roh as Gelesen).stand.doc.fotos.length ? (roh as Gelesen) : null),
+    darf: () => !begonnen(),
+    uebernehmen: zwischenstandUebernehmen,
+    abgelehnt: (z, laden) => {
+      if (!z.stand.dirty || schonGeladen(z)) return;
+      const name = z.stand.dateiname ? dateiname(z.stand.dateiname) : z.stand.doc.fotos[0].name;
+      angebot = zwischenstandAnbieten({ name, verwerfenOk, laden }).finally(() => (angebot = null));
+      return angebot;
+    },
+  });
   /** ein Schreiben des Stands ist angestoßen und noch nicht fertig */
   let standLaeuft = false;
   const schreiben = verzoegertesSchreiben(async () => {
+    if (angebot) {
+      // nach der Antwort nachholen; bis dahin gilt der Stand als nicht gesichert (das Schließen fragt nach)
+      void angebot.then(() => schreiben.jetzt());
+      throw new Error('Der Zwischenstand der letzten Sitzung ist noch nicht entschieden');
+    }
     standLaeuft = true;
     try {
       const { doc, dateiname, dateiStand, dirty, basis, bilder } = useEntz.getState();
@@ -404,9 +426,9 @@ export async function zwischenspeicherStarten(): Promise<() => void> {
       standLaeuft = true;
       schreiben.planen();
     }
-    await schreiben.jetzt();
+    const geschrieben = await schreiben.jetzt();
     const ok = await schreibenAbgeschlossen();
-    return ok && !(speichernGescheitert && useEntz.getState().dirty);
+    return geschrieben && ok && !(speichernGescheitert && useEntz.getState().dirty);
   };
   const abmelden = vorDemSchliessen(vorbereiten);
   const ende = useEntz.subscribe((s, vorher) => {
@@ -414,8 +436,7 @@ export async function zwischenspeicherStarten(): Promise<() => void> {
     planen();
   });
   // schon vor der Anmeldung begonnen: diesen Stand ebenfalls zwischenspeichern
-  if (begonnen) planen();
-  if (anbieten) void zwischenstandAnbieten(z!);
+  if (!geladen && begonnen()) planen();
   return () => {
     ende();
     abmelden();

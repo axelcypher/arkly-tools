@@ -22,7 +22,7 @@ import { Modal } from './Dialog';
 import { dialogVerhaltenEinrichten } from './dialoge';
 import './einstellungen.css';
 import type { MenuePunkt } from './Menue';
-import { NamensschemaEintrag, schemaEntwurf } from './NamensschemaEinstellungen';
+import { NamensschemaEintrag, SCHEMA_APPS, schemaEntwurf } from './NamensschemaEinstellungen';
 import { inFeldEinfuegen, PlatzhalterChips } from './Platzhalter';
 import { aenderungenVerwerfen, fehlerText } from './Rueckfrage';
 import { SpeicherortZeile, useKonfigOrt } from './Speicherort';
@@ -776,9 +776,6 @@ const satz = (t: string) => (/[.!?…]$/.test(t) ? t : `${t}.`);
 
 const appsText = (e: PfadEinstellung) => e.apps.map((a) => APP_NAMEN[a].name).join(', ');
 
-/** Apps, die das Namensschema anwenden (Filter „App“) */
-const SCHEMA_APPS: readonly AppKennung[] = ['ordner', 'formulare', 'ava', 'flaechenrechner', 'grz', 'kosten'];
-
 function SeitePfade({ fokus }: { fokus?: string }) {
   const { werte, fehler: lesefehler, neuLesen } = usePfadWerteStand();
   const { abweichungen } = pfadStore();
@@ -1256,7 +1253,7 @@ function TextEinstellung({
 }
 
 /**
- * Liste vollständiger Ordner (z. B. Stammordner der Projekte): Reihenfolge zählt – der erste gilt für Neues. Je Zeile
+ * Liste vollständiger Ordner (z. B. Stammordner der Projekte): Reihenfolge zählt – bei den Stammordnern entstehen im ersten neue Projekte. Je Zeile
  * „Nach oben“, „Nach unten“ und „Entfernen“ (Tastatur: Tab und Enter; der Fokus bleibt am verschobenen Ordner), darunter
  * ein Feld zum Eintragen und – in der Desktop-App – „Ordner wählen …“.
  */
@@ -1281,6 +1278,8 @@ function OrdnerListeFeld({
     einstellungenEntwurfMelden();
   };
   const fehler = ordnerFehler(neu, ordner);
+  // nur bei den Stammordnern der Projekte entscheidet die Reihenfolge, wo Neues entsteht
+  const neueImErsten = e.id === 'projekt.stammordner';
   const listeRef = useRef<HTMLUListElement>(null);
   const fehlerId = `${feldId}-fehler`;
 
@@ -1324,7 +1323,7 @@ function OrdnerListeFeld({
               <code title={p}>{p}</code>
               {/* ungültig aus älteren Daten: kennzeichnen, damit klar ist, was „Übernehmen“ sperrt */}
               {!istAbsolut(p) && <span className="feld-meldung">nicht vollständig – entfernen</span>}
-              {i === 0 && <span className="einst-ordner-erster small-text">neue Projekte</span>}
+              {i === 0 && neueImErsten && <span className="einst-ordner-erster small-text">neue Projekte</span>}
               <button
                 type="button"
                 className="icon"
@@ -1362,7 +1361,9 @@ function OrdnerListeFeld({
           ))}
         </ul>
       ) : (
-        <p className="muted small-text">{isTauri() ? 'Ordner eintragen oder mit „Ordner wählen …“ wählen' : 'Ordner eintragen'} – im ersten entstehen neue Projekte.</p>
+        <p className="muted small-text">{isTauri() ? 'Ordner eintragen oder mit „Ordner wählen …“ wählen' : 'Ordner eintragen'}
+          {neueImErsten && ' – im ersten entstehen neue Projekte'}.
+        </p>
       )}
       <div className="einst-feldzeile">
         <input

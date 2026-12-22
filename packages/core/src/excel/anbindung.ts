@@ -63,7 +63,7 @@ export function excelAnbindung(a: ExcelAnbindungAngaben): ExcelAnbindung {
     auftrag: ({ project, datei }) => ({
       ...benennung(project),
       datei,
-      erzeugen: mitEingestellterVorlage({ vorlage: () => a.speicher.aktuelle(project), projekt: project, exportWithTemplate, exportDefault, pruefeVorlage }),
+      erzeugen: mitEingestellterVorlage({ vorlage: () => a.speicher.aktuelleLesen(project), projekt: project, exportWithTemplate, exportDefault, pruefeVorlage }),
     }),
     dialog: ({ project, datei, update, onClose, start }) => ({
       project,

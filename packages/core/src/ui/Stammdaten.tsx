@@ -5,6 +5,7 @@ import { Field, NumberField, TextField } from './fields';
 import type { Pruefung } from './pruefen';
 import { alle, email, ordnername, plz } from './pruefen';
 import { Modal } from './Dialog';
+import { EntfernenKnopf } from './EntfernenKnopf';
 import { Symbol } from './Symbol';
 import { abfragbar, adresseSchluessel, geokodierungMoeglich, koordinatenFuerQgis, koordinatenVeraltet, mitKoordinaten, QUELLE } from '../platform/geokodierung';
 import { wirksamesNamensschema } from '../namensschema';
@@ -366,14 +367,7 @@ export function StammdatenFelder({
                       <TextField value={b.kontakt} label={`Kontakt ${i + 1}`} onChange={(v) => setBeteiligte(beteiligte.map((x, k) => (k === i ? { ...x, kontakt: v } : x)))} />
                     </td>
                     <td>
-                      <button
-                        className="small danger"
-                        title={`Beteiligten ${i + 1} entfernen`}
-                        aria-label={`Beteiligten ${i + 1} entfernen`}
-                        onClick={() => setBeteiligte(beteiligte.filter((_, k) => k !== i))}
-                      >
-                        ×
-                      </button>
+                      <EntfernenKnopf was={`Beteiligten ${i + 1}`} aktion={() => setBeteiligte(beteiligte.filter((_, k) => k !== i))} />
                     </td>
                   </tr>
                 ))}

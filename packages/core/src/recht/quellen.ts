@@ -45,7 +45,27 @@ function plausibel(paragrafen: Record<string, Paragraf>, mindestens: number, was
 
 const GII = 'https://www.gesetze-im-internet.de';
 
-/** Paragrafen aus dem XML von gesetze-im-internet.de */
+/**
+ * `gueltigAb` ist nur der Tag, an dem gesetze-im-internet.de die Datei erzeugt hat (`builddate`): Die Quelle führt nur den
+ * laufenden Text und sagt nicht, seit wann er gilt. Der Tag ordnet die Fassungen, ist aber weder ein „gültig ab“ noch die
+ * Ankündigung einer neuen Fassung. Erkannt an der Kennung – so gilt es auch für ältere Ablagen.
+ */
+export const istDateistand = (f: { kennung?: string }): boolean => !!f.kennung?.startsWith('gii:');
+
+/**
+ * Datum der letzten Änderung, die der Text laut Datei enthält – das des Änderungsgesetzes, nicht das Inkrafttreten:
+ * „zuletzt geändert durch …“, dazu Hinweise auf neuere Änderungen, soweit „textlich nachgewiesen“
+ */
+export function giiLetzteAenderung(fassung: string): string | undefined {
+  const saetze = [...fassung.matchAll(/(?:zuletzt geändert|Änderung durch)[^;]*/gi)].map((m) => m[0]).filter((s) => /^zuletzt/i.test(s) || /textlich nachgewiesen/i.test(s));
+  return saetze
+    .map((s) => isoDatum(/\bv\.\s*(\d{1,2}\.\s?\d{1,2}\.\s?\d{4})/.exec(s)?.[1].replace(/\s/g, '')))
+    .filter((x): x is string => !!x)
+    .sort()
+    .pop();
+}
+
+/** Paragrafen aus dem XML von gesetze-im-internet.de; `stand` = letzte Änderung und Hinweise der Redaktion auf neuere */
 export function giiParagrafen(xml: string, pfad: string): { paragrafen: Record<string, Paragraf>; stand: string; builddate: string } {
   const paragrafen: Record<string, Paragraf> = {};
   let stand = '';
@@ -57,7 +77,8 @@ export function giiParagrafen(xml: string, pfad: string): { paragrafen: Record<s
     if (!stand) {
       const s = [...n.matchAll(/<standkommentar>([\s\S]*?)<\/standkommentar>/g)].map((x) => zeileNormal(entschluesseln(x[1].replace(/<[^>]+>/g, ''))));
       const z = s.find((x) => /zuletzt geändert/i.test(x)) ?? s.find((x) => /neugefasst/i.test(x));
-      if (z) stand = z;
+      const hinweise = s.filter((x) => x !== z && /^Änderung durch/i.test(x));
+      stand = [...(z ? [z] : []), ...hinweise].map((x) => x.replace(/;\s*$/, '')).join('; ');
     }
     const enbez = entschluesseln(/<enbez>([\s\S]*?)<\/enbez>/.exec(n)?.[1] ?? '').trim();
     const nr = /^§+\s*(\d+[a-z]*)$/i.exec(enbez)?.[1];
@@ -75,7 +96,7 @@ export function giiParagrafen(xml: string, pfad: string): { paragrafen: Record<s
  * Stand des Einlesens je Art der Quelle – erhöhen, wenn sich ändert, was aus derselben Datei gelesen wird (giiParagrafen
  * bzw. satzungParagrafen, satzungsDatum, pdfZeilen). Sonst bliebe bei unveränderter Quelle der alte Text in der Ablage
  */
-export const EINLESEN = { gii: 1, datei: 1 } as const;
+export const EINLESEN = { gii: 2, datei: 1 } as const;
 
 /** „unverändert“ gilt nur für eine Fassung, die genauso aufbereitet ist (Adresse, Einlesen, Text aus dem Paket) */
 const vergleichbar = <T extends Pick<Fassung, 'aufbereitung'>>(vorher: T | undefined, aufbereitung: string): T | undefined => (vorher?.aufbereitung === aufbereitung ? vorher : undefined);
@@ -97,11 +118,12 @@ export async function giiHolen(h: Holen, kopf: NormKopf, pfad: string, vorige?: 
   const xml = new TextDecoder('utf-8').decode(zip[datei]);
   const { paragrafen, stand, builddate } = giiParagrafen(xml, pfad);
   plausibel(paragrafen, 3, kopf.kurz);
+  if (!builddate) throw new QuellenFehler(`${kopf.kurz}: Stand der Datei von gesetze-im-internet.de nicht erkennbar`);
   return {
     id: kopf.id,
     kurz: kopf.kurz,
     titel: kopf.titel,
-    fassung: stand ? `Stand ${builddate.split('-').reverse().join('.')} (${stand})` : `Stand ${builddate.split('-').reverse().join('.')}`,
+    fassung: `Stand der Datei ${builddate.split('-').reverse().join('.')}${stand ? ` (${stand})` : ''}`,
     url: `${GII}/${pfad}/`,
     paragrafen,
     gueltigAb: builddate,

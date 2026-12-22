@@ -14,7 +14,7 @@
 import type { Holen } from './netz';
 import { holen as standardHolen } from './netz';
 import type { HolenOptionen, NormKopf } from './quellen';
-import { DATUM_UNBEKANNT, fassungHolen } from './quellen';
+import { DATUM_UNBEKANNT, fassungHolen, istDateistand } from './quellen';
 import { heuteIso } from '../datum';
 import { aenderungen, sha256 } from './text';
 import type { Aenderungen, Fassung, QuellenRef } from './typen';
@@ -79,6 +79,11 @@ export interface StandErgebnis {
   fehler?: string;
   /** spätere Fassungen, die nach dem Stichtag in Kraft treten */
   kuenftige?: { gueltigAb: string; url: string }[];
+  /**
+   * Quelle ohne „gültig ab“ (gesetze-im-internet.de): Die Datei von diesem Tag, nach dem Stichtag, hat einen anderen Text –
+   * seit wann er gilt, sagt die Quelle nicht
+   */
+  geaendertInDatei?: string;
   /** Zum Stichtag gilt laut Quelle schon eine neuere Fassung (ab diesem Tag), deren Text nicht vorliegt */
   ueberholtAb?: string;
   /** Geholtes ließ sich nicht ablegen (Grund) – es gilt nur in dieser Sitzung */
@@ -93,12 +98,15 @@ function spaeterZuerst(a: { nr?: number; abgerufen?: string }, b: { nr?: number;
   return (b.nr ?? 0) - (a.nr ?? 0) || (b.abgerufen ?? '').localeCompare(a.abgerufen ?? '');
 }
 
-type Einordnung = { gueltigAb: string; gueltigBis?: string; datumUnbekannt?: true; abgerufen?: string; nr?: number };
+type Einordnung = { gueltigAb: string; gueltigBis?: string; datumUnbekannt?: true; kennung?: string; abgerufen?: string; nr?: number };
+
+/** `gueltigAb` sagt nicht, seit wann der Text gilt: Tag des Abrufs bzw. der Datei – er kann auch schon vorher gegolten haben */
+const ohneGueltigAb = (f: Einordnung) => !!f.datumUnbekannt || istDateistand(f);
 
 /**
  * Fassung zum Stichtag aus einer Liste: jüngstes Gültig-ab, das nicht nach dem Stichtag liegt – und deren Gültig-bis
- * (falls bekannt) nicht vor dem Stichtag endet. Deckt keine den Stichtag ab, die zuerst abgerufene ohne bekanntes Datum:
- * sie kann auch vor ihrem Abruf gegolten haben (die Auswertung macht daraus einen Vorbehalt)
+ * (falls bekannt) nicht vor dem Stichtag endet. Deckt keine den Stichtag ab, die älteste, deren Quelle kein
+ * „gültig ab“ nennt: sie kann auch vorher schon gegolten haben (die Auswertung macht daraus einen Vorbehalt)
  */
 export function fassungZumStichtag<T extends Einordnung>(liste: T[], stichtag: string): T | undefined {
   const gedeckt = liste
@@ -107,7 +115,7 @@ export function fassungZumStichtag<T extends Einordnung>(liste: T[], stichtag: s
     // nach der laufenden Nummer im Verzeichnis, nicht nach der Uhr (die Ablage teilen sich mehrere Rechner)
     .sort((a, b) => b.gueltigAb.localeCompare(a.gueltigAb) || spaeterZuerst(a, b));
   if (gedeckt.length) return gedeckt[0];
-  return liste.filter((f) => f.datumUnbekannt && f.gueltigAb > stichtag).sort((a, b) => a.gueltigAb.localeCompare(b.gueltigAb) || spaeterZuerst(a, b))[0];
+  return liste.filter((f) => ohneGueltigAb(f) && f.gueltigAb > stichtag).sort((a, b) => a.gueltigAb.localeCompare(b.gueltigAb) || spaeterZuerst(a, b))[0];
 }
 
 /** Fassung aus einer älteren Ablage, die den Tag des Abrufs als Datum ausgab („Datei vom 11.11.2026“) */
@@ -149,6 +157,7 @@ export class Rechtsstand {
     let gelesen: NormVerzeichnis | null = null;
     try {
       gelesen = (await this.speicher.lesen(k)) as NormVerzeichnis | null;
+      if (gelesen != null && !Array.isArray(gelesen.fassungen)) throw new Error(`Verzeichnis der Fassungen „${k}“ ist beschädigt und wird nicht überschrieben`);
       this.unlesbar.delete(k);
     } catch (e) {
       // nicht lesbar ist nicht leer: gearbeitet wird mit dem Stand dieser Sitzung, geschrieben wird darüber nicht
@@ -309,8 +318,17 @@ export class Rechtsstand {
     // angezeigt werden
     const juengste = v.fassungen.length ? await this.fassungLesen(juengsteEintrag()) : null;
     const ueberholtAb = [...(juengste?.kuenftige ?? []), ...(fassung?.kuenftige ?? [])].filter((k) => k.gueltigAb <= stichtag && (!eintrag || k.gueltigAb > eintrag.gueltigAb)).map((k) => k.gueltigAb).sort().pop();
-    const kuenftige = [...(fassung?.kuenftige ?? []), ...(juengste?.kuenftige ?? []), ...v.fassungen.filter((e2) => e2.gueltigAb > stichtag && !e2.datumUnbekannt).map((e2) => ({ gueltigAb: e2.gueltigAb, url: '' }))]
+    const kuenftige = [...(fassung?.kuenftige ?? []), ...(juengste?.kuenftige ?? []), ...v.fassungen.filter((e2) => e2.gueltigAb > stichtag && !ohneGueltigAb(e2)).map((e2) => ({ gueltigAb: e2.gueltigAb, url: '' }))]
       .filter((k, i, l) => k.gueltigAb > stichtag && l.findIndex((x) => x.gueltigAb === k.gueltigAb) === i);
+    // spätere Datei ohne „gültig ab“: keine künftige Fassung – hat sie aber einen anderen Text, ist das ein Vorbehalt
+    let geaendertInDatei: string | undefined;
+    if (fassung && fassung.gueltigAb <= stichtag)
+      for (const e of v.fassungen.filter((x) => x.gueltigAb > stichtag && istDateistand(x)).sort((a, b) => a.gueltigAb.localeCompare(b.gueltigAb))) {
+        const spaeter = await this.fassungLesen(e);
+        if (!spaeter || summenText(spaeter) === summenText(fassung)) continue;
+        geaendertInDatei = e.gueltigAb;
+        break;
+      }
     return {
       fassung,
       ...(vorige ? { vorige, aenderungen: fassung ? aenderungen(vorige.summen, fassung.summen) : undefined } : {}),
@@ -318,6 +336,7 @@ export class Rechtsstand {
       ...(v.geprueft ? { geprueft: v.geprueft } : {}),
       ...(fehler ?? v.fehler ? { fehler: fehler ?? v.fehler } : {}),
       ...(kuenftige.length ? { kuenftige } : {}),
+      ...(geaendertInDatei ? { geaendertInDatei } : {}),
       ...(ueberholtAb ? { ueberholtAb } : {}),
       ...(ablageFehler ? { ablageFehler } : {}),
     };

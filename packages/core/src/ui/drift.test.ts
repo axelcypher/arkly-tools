@@ -52,7 +52,7 @@ describe('Drift je App', () => {
 });
 
 describe('Drift-Prüfer', () => {
-  const umfeld = { verwendet: codeWoerter(['<div className="eigen kern" /> `art-${x}`']), kernKlassen: new Set(['kern', 'modal']), kernVariablen: new Set(['--accent']) };
+  const umfeld = { verwendet: codeWoerter(['<div className="eigen kern modal entfaellt zieht" /> `art-${x}`']), kernKlassen: new Set(['kern', 'modal']), kernVariablen: new Set(['--accent']) };
   const css = (text: string) => cssFunde(text, 'a.css', umfeld).map((f) => f.regel);
 
   it('liest verschachtelte Regeln, Kommentare und Zeilen', () => {
@@ -71,6 +71,31 @@ describe('Drift-Prüfer', () => {
     expect(css('.eigen { font-size: 12px; padding: 4px; margin: 0 -8px }')).toEqual(['schriftgrade', 'abstaende', 'abstaende']);
     expect(css('.eigen { font-size: var(--fs-s); padding: var(--s1, 4px) 3px; gap: calc(-1 * var(--s2)); width: 40px }')).toEqual([]);
     expect(css('@media print { .eigen { font-size: 9pt } }')).toEqual([]);
+  });
+
+  it('Skalenwerte umrechnen: Schriftgrad nie, Abstand nur ganze Vielfache und Summen', () => {
+    expect(css('.eigen { font-size: calc(var(--fs-xl) * 1.5); padding: calc(var(--s2) * 1.5); gap: calc(0.5 * var(--s3)) }')).toEqual(['skalenRechnung', 'skalenRechnung', 'skalenRechnung']);
+    expect(css('.eigen { margin: calc(-1 * var(--s3)); padding: calc(var(--s2) + 1px) calc(2 * var(--s3)); width: calc(var(--s4) * 1.5) }')).toEqual([]);
+  });
+
+  it('Deckkraft unter 0,7: Text ja; gesperrt, gezogen, Symbole, Formen und Keyframes nein', () => {
+    expect(css('.eigen { opacity: 0.6 } .eigen.entfaellt { opacity: .5 }')).toEqual(['deckkraft', 'deckkraft']);
+    expect(css('.eigen { opacity: 0.7 } .eigen { opacity: 0 } .eigen:disabled { opacity: 0.4 } .eigen svg { opacity: 0.4 } .eigen.zieht { opacity: 0.4 }')).toEqual([]);
+    expect(css('@keyframes x { from { opacity: 0.2 } }')).toEqual([]);
+  });
+
+  it('Überschriften in Dialogen: jede Regel, die auch fremde Dialoge trifft', () => {
+    expect(css('.modal h3 { top: 0 } .modal .kern > h2:first-child { top: 0 } .modal:not(.eigen) h4 { top: 0 }')).toEqual(['dialogUeberschriften', 'dialogUeberschriften', 'dialogUeberschriften']);
+    expect(css('.modal.eigen h3 { top: 0 } .modal h3.eigen { top: 0 } .eigen h2 { top: 0 }')).toEqual([]);
+  });
+
+  it('Felder: Kästchen oder Beschriftung in einem Label mit eigener Klasse', () => {
+    const regeln = (code: string) => codeFunde(code, 'A.tsx').map((f) => f.regel);
+    expect(regeln('<label className="eigen">\n  <input type="checkbox" checked /> Text</label>')).toEqual(['felder']);
+    expect(regeln('<label className="eigen"><span className="field-label">Text</span></label>')).toEqual(['felder']);
+    expect(
+      regeln('<label className="toggle eigen"><input type="checkbox" /></label><label className="field"><span className="field-label">x</span></label><label><input type="radio" /></label>'),
+    ).toEqual([]);
   });
 
   it('Farben: feste Werte und neu gesetzte Kernvariablen; eigene Variablen dürfen Farben festlegen', () => {

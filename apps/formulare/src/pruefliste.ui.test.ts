@@ -9,7 +9,7 @@ import { nw010001Leer } from './__fixtures__/synthetisch';
 import { App } from './App';
 import { useAntrag } from './antragStore';
 import { formularBytes, parseFormular } from './forma/formular';
-import { useDateiMerkmale } from './merkmalWerte';
+import { useDateiMerkmale } from './dateiMerkmale';
 import { useFeldFilter } from './pruefen';
 import { useFormulare } from './store';
 

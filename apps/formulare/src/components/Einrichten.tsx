@@ -1,3 +1,5 @@
+import { Auswahlkarten } from '@core/ui/Auswahlkarte';
+import { anzahl } from '@core/format';
 import { useEffect, useMemo, useState } from 'react';
 import { useAntrag } from '../antragStore';
 import type { Bedingung } from '@core/bedingung';
@@ -341,7 +343,9 @@ export function EinrichtenPanel({ offen }: { offen: OffenesFormular }) {
       kontext={a.k}
       // von sich selbst kann nichts abhängen (in der Liste stehen diese Felder auch nicht)
       imFormularWaehlen={(fertig) =>
-        feldWaehlen((s) => (ohne.includes(s) ? useFormulare.getState().setMeldung({ art: 'info', text: 'Eine Angabe kann nicht von sich selbst abhängen – bitte ein anderes Feld wählen.' }) : fertig(s)))
+        feldWaehlen((s) =>
+          ohne.includes(s) ? useFormulare.getState().setMeldung({ art: 'info', text: 'Eine Angabe kann nicht von sich selbst abhängen – bitte ein anderes Feld wählen.' }) : fertig(s),
+        )
       }
     />
   );
@@ -440,7 +444,7 @@ function TitelFeld({ wert, vorschlag, label, onSetzen }: { wert: string; vorschl
 
 function Schalter({ an, onChange, children, label }: { an: boolean; onChange: (an: boolean) => void; children: React.ReactNode; label: string }) {
   return (
-    <label className="fo-ein-schalter">
+    <label className="toggle block">
       <input type="checkbox" role="switch" checked={an} aria-label={label} onChange={(e) => onChange(e.target.checked)} />
       <span>{children}</span>
     </label>
@@ -461,7 +465,7 @@ function AbschnittEinstellungen({ a, ab, seite, editor }: { a: Aufbau; ab: Absch
         <span className="marke info pille fo-ein-typ">Abschnitt</span>
         <strong>{abschnittTitel(ab, a.profil)}</strong>
         <span className="muted small-text">
-          Seite {seite + 1} · {ab.felder.length} Felder
+          Seite {seite + 1} · {anzahl(ab.felder.length, 'Feld', 'Felder')}
         </span>
       </div>
       <HerkunftZeile a={a} eintrag={{ art: 'abschnitt', id }} />
@@ -510,7 +514,8 @@ function GruppeEinstellungen({ a, g, editor, onFeld, onGruppe }: { a: Aufbau; g:
         <span className="marke info pille fo-ein-typ">Gruppe</span>
         <strong>{g.titel?.trim() || vorschlag}</strong>
         <span className="muted small-text">
-          {alle.length} Felder{unter.length ? ` in ${unter.length + (felder.length ? 1 : 0)} Teilen` : ''} zählen als eine Angabe
+          {anzahl(alle.length, 'Feld', 'Felder')}
+          {unter.length ? ` in ${unter.length + (felder.length ? 1 : 0)} Teilen` : ''} {alle.length === 1 ? 'zählt' : 'zählen'} als eine Angabe
         </span>
       </div>
       <HerkunftZeile a={a} eintrag={{ art: 'gruppe', id: g.id }} />
@@ -518,17 +523,12 @@ function GruppeEinstellungen({ a, g, editor, onFeld, onGruppe }: { a: Aufbau; g:
         <TitelFeld wert={g.titel ?? ''} vorschlag={vorschlag} label="Name der Gruppe" onSetzen={(titel) => setzen({ titel })} />
       </Abschnitt_>
       <Abschnitt_ titel="Ausgefüllt, wenn …">
-        <div className="fo-ein-regeln" role="radiogroup" aria-label="Wann die Gruppe ausgefüllt ist">
-          {REGELN.map((r) => (
-            <label key={r.id} className={`fo-ein-regel${g.regel === r.id ? ' an' : ''}`}>
-              <input type="radio" name={`regel-${g.id}`} checked={g.regel === r.id} onChange={() => setzen({ regel: r.id as Regel })} />
-              <span>
-                <strong>{r.text}</strong>
-                <span className="muted small-text">{r.lang}</span>
-              </span>
-            </label>
-          ))}
-        </div>
+        <Auswahlkarten
+          name="Wann die Gruppe ausgefüllt ist"
+          wert={g.regel}
+          aendern={(regel) => setzen({ regel })}
+          optionen={REGELN.map((r) => ({ wert: r.id as Regel, titel: r.text, text: r.lang }))}
+        />
       </Abschnitt_>
       <Abschnitt_ titel="Teil von">
         <div className="fo-ein-zeilen">
@@ -691,11 +691,7 @@ function Mehrfach({ a, felder, gruppen, editor, onGruppe }: { a: Aufbau; felder:
     <>
       <div className="fo-ein-was">
         <span className="marke info pille fo-ein-typ">Auswahl</span>
-        <strong>
-          {[felder.length && `${felder.length} ${felder.length === 1 ? 'Feld' : 'Felder'}`, gruppen.length && `${gruppen.length} ${gruppen.length === 1 ? 'Gruppe' : 'Gruppen'}`]
-            .filter(Boolean)
-            .join(', ')}
-        </strong>
+        <strong>{[felder.length && anzahl(felder.length, 'Feld', 'Felder'), gruppen.length && anzahl(gruppen.length, 'Gruppe', 'Gruppen')].filter(Boolean).join(', ')}</strong>
         <span className="muted small-text">{[...gruppen.map((g) => g.titel?.trim() || 'Gruppe'), ...felder.map((x) => feldTitel(x.f, a.profil))].join(', ')}</span>
       </div>
       <Abschnitt_ titel="Als eine Angabe zählen">

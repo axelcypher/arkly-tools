@@ -288,7 +288,7 @@ describe('QUADRIO: Kontextmenü der Zeichenfläche und Werkzeugleiste (gemeinsam
     expect(menue()?.getAttribute('aria-label')).toBe('BGF-Umriss');
     const gesperrt = punkt(/Einfügen/);
     expect(gesperrt.getAttribute('aria-disabled')).toBe('true');
-    expect(gesperrt.textContent).toMatch(/Nichts kopiert/);
+    expect(gesperrt.textContent).toMatch(/Erst Flächen kopieren/);
     expect(gesperrt.hasAttribute('aria-keyshortcuts')).toBe(false); // gesperrt: Grund statt Kürzel
     // Kürzel als tasten (vorgelesen), Löschen zuletzt hinter dem Trenner
     expect(punkt(/Fläche kopieren/).getAttribute('aria-keyshortcuts')).toBe('Control+C');
@@ -390,11 +390,11 @@ describe('QUADRIO: Kontextmenü der Zeichenfläche und Werkzeugleiste (gemeinsam
     const export_ = [...document.querySelectorAll<HTMLButtonElement>('.menue [role="menuitem"]')].find((b) => b.textContent?.trim().startsWith('Exportieren'))!;
     expect(export_.getAttribute('aria-haspopup')).toBe('menu');
     act(() => export_.click());
-    expect(menuePunkte().slice(-3)).toEqual(['Excel …', 'PDF …nur Desktop-App', 'CSV …']);
+    expect(menuePunkte().slice(-3)).toEqual(['Excel …', 'PDF …Nur in der Desktop-App', 'CSV …']);
     const unterpunkt = (t: string) => [...document.querySelectorAll<HTMLButtonElement>('.menue [role="menuitem"]')].find((b) => b.textContent?.trim().startsWith(t))!;
     // im Browser kein PDF: gesperrt, Grund steht daneben
     expect(unterpunkt('PDF …').getAttribute('aria-disabled')).toBe('true');
-    expect(unterpunkt('PDF …').textContent).toContain('nur Desktop-App');
+    expect(unterpunkt('PDF …').textContent).toContain('Nur in der Desktop-App');
     act(() => unterpunkt('Excel …').click());
     expect(useEditor.getState().excelOpen).toEqual({ art: 'excel' });
     act(() => useEditor.getState().setExcelOpen(null));
@@ -431,7 +431,7 @@ describe('QUADRIO: Kontextmenü der Zeichenfläche und Werkzeugleiste (gemeinsam
       const punkt = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.menue [role="menuitem"]')].find((b) => b.textContent?.includes(text));
       // Direktexport – im Browser gesperrt, der kurze Grund steht daneben; ein Klick tut nichts
       expect(punkt('Exportieren')!.getAttribute('aria-disabled')).toBe('true');
-      expect(punkt('Exportieren')!.textContent).toContain('nur Desktop-App');
+      expect(punkt('Exportieren')!.textContent).toContain('Nur in der Desktop-App');
       await act(async () => punkt('Exportieren')!.click());
       expect(useEditor.getState().excelOpen).toBeNull();
       // Gegenprobe: genug Platz – „Mehr“ verschwindet, „Exportieren“ steht wieder in der Leiste

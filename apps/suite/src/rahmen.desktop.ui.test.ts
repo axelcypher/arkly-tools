@@ -166,7 +166,23 @@ describe('Rahmen-App auf dem Desktop', () => {
     expect(useRahmen.getState()).toMatchObject({ tabs: ['flaechenrechner'], fenster: ['ordner'] });
     expect(fenster.offen.get('app-ordner')?.opts).toMatchObject({ url: 'apps/ordner/index.html?rahmen=fenster&app=ordner', decorations: false });
     expect(sperren.frei).toEqual(['ordner']);
-    // kann die App gerade nicht speichern (LEXIO ohne Projektdatei): nur Verwerfen
+    // kann die App gerade nicht speichern (FABRIO): nur Verwerfen
+    act(() => useRahmen.getState().oeffnen('ava'));
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { typ: 'arch-tools:status', app: 'FABRIO', name: 'B1', dirty: true, kannSpeichern: false },
+          origin: window.location.origin,
+          source: frame(host, 'ava').contentWindow,
+        }),
+      ),
+    );
+    await herausloesen(host, 'FABRIO');
+    expect(dialog(host)?.textContent).toContain('Änderungen an ‚FABRIO – B1‘ verwerfen?');
+    expect([...dialog(host)!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Abbrechen', 'Verwerfen und herauslösen']);
+    await antwort(host, 'Abbrechen');
+    act(() => useRahmen.getState().schliessen('ava'));
+    // LEXIO behält einen Zwischenstand: auch ohne Speichermöglichkeit geht nichts verloren, kein „verwerfen?“
     act(() => useRahmen.getState().oeffnen('baurecht'));
     act(() =>
       window.dispatchEvent(
@@ -178,8 +194,8 @@ describe('Rahmen-App auf dem Desktop', () => {
       ),
     );
     await herausloesen(host, 'LEXIO');
-    expect(dialog(host)?.textContent).toContain('Änderungen an ‚LEXIO – B1‘ verwerfen?');
-    expect([...dialog(host)!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Abbrechen', 'Verwerfen und herauslösen']);
+    expect(dialog(host)?.textContent).toContain('LEXIO herauslösen?Beim Herauslösen startet die App neu. Ungespeicherte Änderungen bleiben als Zwischenstand erhalten.');
+    expect([...dialog(host)!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Abbrechen', 'Herauslösen']);
     await antwort(host, 'Abbrechen');
     act(() => useRahmen.getState().schliessen('baurecht'));
     // QUADRIO verliert nichts: nur Bestätigen, kein Speichern

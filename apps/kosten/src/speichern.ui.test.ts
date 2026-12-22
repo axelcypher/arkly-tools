@@ -204,6 +204,6 @@ describe('Zwischenstand, Verlauf und Speichern', () => {
     await warten();
     expect(host.textContent).toContain('ließ sich nicht für das Büro hinterlegen');
     // der Katalog bleibt bis zum Schließen benutzbar
-    expect(host.textContent).toContain('1 Einträge');
+    expect(host.textContent).toContain('1 Eintrag');
   });
 });

@@ -4,10 +4,11 @@ import { Symbol } from './Symbol';
 
 /**
  * Wählbare Zeile einer Liste (`<ul className="list">`): ein echter Knopf über die ganze Breite (`.list-btn`) – mit Enter
- * und Leertaste bedienbar, die Auswahl steht in `aria-current`. Aktionen (Löschen, „⋯“) stehen als eigene Knöpfe daneben.
+ * und Leertaste bedienbar, die Auswahl steht in `aria-current`, bei Mehrfachauswahl (`mehrfach`) in `aria-pressed`. Aktionen (Löschen, „⋯“) stehen als eigene Knöpfe daneben.
  */
 export function ListenEintrag({
   aktiv = false,
+  mehrfach = false,
   onWahl,
   onDoppelklick,
   onMenue,
@@ -21,7 +22,9 @@ export function ListenEintrag({
 }: {
   /** ausgewählt bzw. angezeigt */
   aktiv?: boolean;
-  onWahl: () => void;
+  /** mehrere Zeilen zugleich wählbar (Umschalt bzw. Strg+Klick wertet die App am Ereignis aus) */
+  mehrfach?: boolean;
+  onWahl: (e: MouseEvent<HTMLButtonElement>) => void;
   onDoppelklick?: () => void;
   onMenue?: (e: MouseEvent) => void;
   symbol?: SymbolName;
@@ -37,7 +40,16 @@ export function ListenEintrag({
 }) {
   return (
     <li className={aktiv ? 'active' : undefined} onContextMenu={onMenue}>
-      <button type="button" className="list-btn" aria-current={aktiv || undefined} disabled={deaktiviert} title={title} onClick={onWahl} onDoubleClick={onDoppelklick}>
+      <button
+        type="button"
+        className="list-btn"
+        aria-current={(!mehrfach && aktiv) || undefined}
+        aria-pressed={mehrfach ? aktiv : undefined}
+        disabled={deaktiviert}
+        title={title}
+        onClick={onWahl}
+        onDoubleClick={onDoppelklick}
+      >
         {symbol && <Symbol name={symbol} />}
         <span className="list-btn-text">
           <span className="kuerzen">{children}</span>

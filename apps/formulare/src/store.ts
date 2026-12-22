@@ -1,6 +1,6 @@
 import { ansichtLesen, verknuepfteFelder } from '@core/ui/ansicht';
 import { create } from 'zustand';
-import { istGeaendert as dateiGeaendert, pickFile, saveBinaryFile } from '@core/platform/files';
+import { DateiVonAussenGeaendert, istGeaendert as dateiGeaendert, pickFile, saveBinaryFile, saveMergedFile } from '@core/platform/files';
 import { lokalText, lokalTextSchreiben } from '@core/platform/lokal';
 import { logger } from '@core/platform/log';
 import { APP_NAMEN } from '@core/appNamen';
@@ -23,7 +23,8 @@ import { finde } from './forma/dfm';
 import { gleicheFassung } from '@core/fassung';
 import { formularSchluessel } from './antrag';
 import type { FormularEintrag, Projekt, UnterordnerWahl } from './projekte';
-import { formulareMitUnterordner, projekteSuchen, projektSchluessel } from './projekte';
+import { formulareMitUnterordner, mitZuordnung, projekteSuchen, projektSchluessel, zuordnungVon } from './projekte';
+import { useDateiMerkmale } from './dateiMerkmale';
 import type { Adresse, EigeneAdresse } from './adressbuch';
 import { adressenAusKarte, eigeneAdressenAus, wirksameAdressen, zusammenfuehren } from './adressbuch';
 import { xlsxLesen } from '@core/dokumente/xlsx';
@@ -56,7 +57,7 @@ import { abgleichen, eintragen, eintragenMehrere, kannRueckgaengig, kannWiederho
 import { GRUNDSTUECK, PLZ_GRUNDSTUECK, istZusatz, mitZusatz } from './zusatz';
 import { adresseSchluessel, koordinatenVeraltet, mitKoordinaten } from '@core/platform/geokodierung';
 import { mitVerfolgung, standSpeichern, vorgang } from './ausstehend';
-import { verbinde } from '@core/platform/pfade';
+import { dateiname, ordnerVon, relativ, verbinde } from '@core/platform/pfade';
 
 /**
  * Zustand der App: Einstellungen, die gefundenen Projekte, das geöffnete Formular und die Projektkarte.
@@ -222,8 +223,9 @@ export interface KartenWert {
   wert: PkWert;
 }
 
+/** `info` (nicht getan, abgebrochen, läuft) und `fehler` stehen als Meldung im Inhalt, `ok` (Erfolg) erscheint als Hinweis unten rechts */
 export interface Meldung {
-  art: 'info' | 'fehler';
+  art: 'ok' | 'info' | 'fehler';
   text: string;
 }
 
@@ -287,8 +289,6 @@ interface FormulareState extends Gespeichert, Bueroeinstellungen {
   setVerlaufOffen: (o: boolean) => void;
   setGliederungOffen: (o: boolean) => void;
   setMeldung: (m: Meldung | null) => void;
-  ordnerHinzufuegen: (pfad: string) => Promise<void>;
-  ordnerEntfernen: (pfad: string) => Promise<void>;
   /** Pfadliste für ein Projekt; `null` = wieder die Vorgabe */
   setAuswahl: (projekt: Projekt, liste: string[] | null) => void;
   projekteLaden: () => Promise<void>;
@@ -319,6 +319,8 @@ interface FormulareState extends Gespeichert, Bueroeinstellungen {
   wiederholen: () => string | null;
   zuVerlaufsstand: (position: number) => void;
   speichern: () => Promise<void>;
+  /** offenes Formular unter anderem Namen oder an anderer Stelle speichern (nur Desktop, nur mit Projekt); im Projekt wird die neue Datei geöffnet */
+  speichernUnter: () => Promise<void>;
   /** Datei neu einlesen; eigene Änderungen bleiben erhalten */
   neuLaden: () => Promise<void>;
   /** Sperre des offenen Formulars neu bewerten; ist sie weg, wird das Formular zum Bearbeiten geöffnet */
@@ -516,7 +518,7 @@ const eigeneAendern = (aendern: (liste: EigeneAdresse[]) => EigeneAdresse[]) =>
 
 /* ---------- Entwürfe und Verlauf ---------- */
 
-const dokSchluessel = (o: Pick<OffenesFormular, 'projekt' | 'pfad' | 'abdruck'>) => (o.projekt ? `${o.projekt.root}|${o.pfad}` : `datei|${o.pfad}${o.abdruck ? `|${o.abdruck}` : ''}`);
+export const dokSchluessel = (o: Pick<OffenesFormular, 'projekt' | 'pfad' | 'abdruck'>) => (o.projekt ? `${o.projekt.root}|${o.pfad}` : `datei|${o.pfad}${o.abdruck ? `|${o.abdruck}` : ''}`);
 
 /** Kurzer Fingerabdruck eines Inhalts (Länge und zwei FNV-Prüfsummen) – unterscheidet gleichnamige Dateien */
 export function abdruckVon(bytes: Uint8Array): string {
@@ -1028,8 +1030,6 @@ export async function dateiVerlassen(): Promise<boolean> {
 let abweichungGemeldet = false;
 /** schon einmal nach Projekten gesucht – dann sucht jede Änderung der Ordner neu */
 let gesucht = false;
-/** Suche nach der letzten Änderung der Ordner (wer sie ändert, wartet darauf) */
-let projekteLauf: Promise<void> = Promise.resolve();
 
 export const useFormulare = create<FormulareState>()((set, get) => {
   const fehler = (text: string, e?: unknown) => {
@@ -1057,19 +1057,30 @@ export const useFormulare = create<FormulareState>()((set, get) => {
    */
   const alteEingabenUebernehmen = async (o: OffenesFormular, k: string) => {
     const alt = `datei|${o.pfad}`;
-    const eingaben = entwuerfe()[alt];
-    if (!eingaben || entwuerfe()[k]) return;
+    if (alt === k) return;
+    const { werte, kopieren, vergessen } = useDateiMerkmale.getState();
+    const eingaben = entwuerfe()[k] ? undefined : entwuerfe()[alt];
+    const merkmale = werte[k] ? undefined : werte[alt];
+    if (!eingaben && !merkmale) return;
+    const was = [
+      eingaben && anzahl(Object.keys(eingaben).length, 'nicht gespeicherte Eingabe', 'nicht gespeicherte Eingaben'),
+      merkmale && anzahl(Object.keys(merkmale).length, 'festgelegtes Antragsmerkmal', 'festgelegte Antragsmerkmale'),
+    ].filter(Boolean);
     const antwort = await fragen({
-      titel: 'Frühere Eingaben übernehmen?',
-      text: `Zu einer Datei „${o.name}“ gibt es ${anzahl(Object.keys(eingaben).length, 'nicht gespeicherte Eingabe', 'nicht gespeicherte Eingaben')}. Sie können auch zu einer gleichnamigen Datei eines anderen Projekts gehören.`,
+      titel: eingaben ? 'Frühere Eingaben übernehmen?' : 'Frühere Antragsmerkmale übernehmen?',
+      text: `Zu einer Datei „${o.name}“ gibt es ${was.join(' und ')}. Sie können auch zu einer gleichnamigen Datei eines anderen Projekts gehören.`,
       knoepfe: [
         { id: 'verwerfen', label: 'Verwerfen', art: 'danger' },
         { id: 'uebernehmen', label: 'Übernehmen', art: 'primary' },
       ],
     });
     if (antwort !== 'uebernehmen' && antwort !== 'verwerfen') return;
-    if (antwort === 'uebernehmen' && !sichernUnter(ENTWUERFE, k, eingaben, verlaufLaden(alt))) return;
-    lokalVergessen(alt);
+    if (antwort === 'uebernehmen') {
+      if (merkmale) kopieren(alt, k);
+      if (eingaben && !sichernUnter(ENTWUERFE, k, eingaben, verlaufLaden(alt))) return;
+    }
+    if (merkmale) vergessen(alt);
+    if (eingaben) lokalVergessen(alt);
   };
 
   const oeffnen = async (projekt: Projekt | null, pfad: string, name: string, bytes: Uint8Array, sperre: SperrZustand) => {
@@ -1089,8 +1100,14 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       offen,
       haupt: 'formular',
       konflikt: false,
-      meldung: wiederhergestellt ? { art: 'info', text: `${anzahl(wiederhergestellt, 'nicht gespeicherte Eingabe', 'nicht gespeicherte Eingaben')} vom letzten Mal wiederhergestellt.` } : null,
+      meldung: wiederhergestellt ? { art: 'ok', text: `${anzahl(wiederhergestellt, 'nicht gespeicherte Eingabe', 'nicht gespeicherte Eingaben')} vom letzten Mal wiederhergestellt.` } : null,
     });
+  };
+
+  /** Ist das nur angesehene Formular noch offen? Nach dem Warten auf die Sperrdatei kann ein anderes Formular oder Projekt gewählt sein. */
+  const nochAnzusehen = (o: OffenesFormular) => {
+    const jetzt = get().offen;
+    return !!jetzt && get().projekt === o.projekt && jetzt.projekt === o.projekt && jetzt.pfad === o.pfad && jetzt.sperre.art === 'fremd';
   };
 
   /** Neuer Stand des offenen Formulars: übernehmen und lokal sichern */
@@ -1136,6 +1153,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
     }
     // im Browser hängt der Schlüssel am Inhalt: Entwurf und Verlauf ziehen zur neuen Fassung um
     const abdruck = jetzt.projekt ? undefined : abdruckVon(datei.bytes);
+    if (abdruck) useDateiMerkmale.getState().kopieren(k, dokSchluessel({ ...jetzt, abdruck }));
     aktualisieren({ ...jetzt, ...datei, ...(abdruck ? { abdruck } : {}), aenderungen: bereinige(stand, datei.felder) });
     // die geöffnete Datei bleibt, wie sie war – mit ihrem Verlauf (B-08), aber ohne die jetzt gespeicherten Eingaben
     if (abdruck && abdruck !== jetzt.abdruck) sichernUnter(ENTWUERFE, k, {}, jetzt.verlauf);
@@ -1226,27 +1244,62 @@ export const useFormulare = create<FormulareState>()((set, get) => {
     set({ karte: neu });
   };
 
-  /** Formular in die Datei schreiben (nur über `speichern`, das parallele Läufe nacheinander abarbeitet) */
-  const formularSpeichern = async (): Promise<void> => {
+  /** Was beim Speichern in die Datei kommt: geleerte Felder bekommen den Auto-Wert (erzwungen leer ist ein Leerzeichen) */
+  const schreibFassung = (o: OffenesFormular) => {
+    const zustand = o.projekt ? autofillAnbindung.zustand(formularDatei(o.pfad)) : undefined;
+    const auto = autoWerteVon(o, get().karte);
+    const bezug = (k: string) => ({ aktuell: auto?.get(k)?.wert, zuletzt: zustand?.felder[k]?.auto });
+    const zugeordnet = autofillFelder(o.formular, o.felder);
+    const aenderungen = { ...o.aenderungen };
+    for (const [k, w] of Object.entries(aenderungen)) {
+      const b = bezug(k);
+      if (w === '' && zugeordnet.has(k) && (b.aktuell || b.zuletzt)) aenderungen[k] = (b.aktuell || b.zuletzt)!;
+    }
+    const geaendert = Object.keys(aenderungen).filter((k) => zugeordnet.has(k));
+    /** Autofill-Zustand nach dem Schreiben (unverändert, wenn kein zugeordnetes Feld geändert ist) */
+    const danach = geaendert.length ? zustandBeimSpeichern(zustand, geaendert, (k) => (typeof aenderungen[k] === 'string' ? (aenderungen[k] as string) : undefined), bezug) : zustand;
+    return { aenderungen, zustand, danach };
+  };
+
+  /**
+   * „Speichern unter …“: das offene Formular mit den Eingaben als eigene Datei. Eine vorhandene Datei wird nie überschrieben,
+   * die bisherige bleibt, wie sie ist. Liefert den Pfad der neuen Datei, sonst null.
+   */
+  const formularKopieSchreiben = async (o: OffenesFormular, aenderungen: Record<string, Wert>): Promise<string | null> => {
+    try {
+      return await saveMergedFile({
+        defaultName: `${o.name}.frmsjf`,
+        defaultDir: ordnerVon(verbinde(o.projekt!.root, o.pfad)),
+        filterName: 'Formular',
+        extension: 'frmsjf',
+        mime: 'application/octet-stream',
+        vorhandenLesen: false,
+        stand: null,
+        build: () => mitAenderungen(o.bytes, aenderungen),
+      });
+    } catch (e) {
+      if (e instanceof DateiVonAussenGeaendert) fehler('Nicht gespeichert: Eine Datei mit diesem Namen gibt es dort schon – bitte einen anderen Namen wählen');
+      else fehler(`${o.name} nicht unter anderem Namen gespeichert`, e);
+      return null;
+    }
+  };
+
+  /** Formular in die Datei schreiben (nur über `speichern`, das parallele Läufe nacheinander abarbeitet); `still`: nichts mehr zu tun ist keine Meldung wert */
+  const formularSpeichern = async (still: boolean): Promise<void> => {
     const { ds, konflikt } = get();
     let o = get().offen;
-    if (!o || !istGeaendert(o)) return;
+    if (!o) return;
+    // im Browser lädt „Speichern“ auch ohne Änderung die Datei herunter
+    if (!istGeaendert(o) && (o.projekt || still)) {
+      if (!still) set({ meldung: { art: 'ok', text: `${o.name} ist schon gespeichert.` } });
+      return;
+    }
     if (bearbeitungGesperrt(o)) return fehler(bearbeitungGesperrt(o)!);
     if (o.sperre.art === 'fremd') return fehler(`${o.name} ist bei ${o.sperre.sperre.benutzer || 'jemand anderem'} geöffnet – Speichern nicht möglich`);
     if (konflikt) return fehler('Die Datei wurde inzwischen geändert – bitte erst neu laden');
     try {
-      // Autofill: geleerte Felder bekommen den Auto-Wert (erzwungen leer ist ein Leerzeichen)
-      const datei = formularDatei(o.pfad);
-      const zustand = o.projekt ? autofillAnbindung.zustand(datei) : undefined;
-      const auto = autoWerteVon(o, get().karte);
-      const bezug = (k: string) => ({ aktuell: auto?.get(k)?.wert, zuletzt: zustand?.felder[k]?.auto });
-      const zugeordnet = autofillFelder(o.formular, o.felder);
       const alt = o.aenderungen;
-      const aenderungen = { ...alt };
-      for (const [k, w] of Object.entries(aenderungen)) {
-        const b = bezug(k);
-        if (w === '' && zugeordnet.has(k) && (b.aktuell || b.zuletzt)) aenderungen[k] = (b.aktuell || b.zuletzt)!;
-      }
+      const { aenderungen, zustand, danach } = schreibFassung(o);
       if (Object.keys(aenderungen).some((k) => aenderungen[k] !== alt[k])) o = aktualisieren({ ...o, aenderungen });
       // Stand, der jetzt geschrieben wird – Eingaben während des Schreibens kommen danach wieder obenauf
       const gespeichert = o.aenderungen;
@@ -1263,15 +1316,11 @@ export const useFormulare = create<FormulareState>()((set, get) => {
         if (!ok) return;
       }
       const { formular, felder, nurLesen } = aufbereiten(neu);
-      const geaendert = Object.keys(gespeichert).filter((k) => zugeordnet.has(k));
       nachDemSchreiben(o, gespeichert, { bytes: neu, formular, felder, nurLesen });
       // im Browser entsteht eine neue Datei (Download) – die geöffnete bleibt, wie sie war
-      set({ meldung: { art: 'info', text: o.projekt && ds ? `${o.name} gespeichert.` : `${o.name} heruntergeladen als „${o.name}.frmsjf“ – bitte die neue Datei weiterverwenden.` } });
-      if (o.projekt && geaendert.length) {
-        const z = zustandBeimSpeichern(zustand, geaendert, (k) => (typeof gespeichert[k] === 'string' ? (gespeichert[k] as string) : undefined), bezug);
-        if (JSON.stringify(z) !== JSON.stringify(zustand ?? { felder: {} })) autofillAnbindung.speichern(datei, z);
-      }
-      log.info(`Gespeichert: ${o.pfad} (${Object.keys(gespeichert).length} Feld(er))`);
+      set({ meldung: { art: 'ok', text: o.projekt && ds ? `${o.name} gespeichert.` : `${o.name} heruntergeladen als „${o.name}.frmsjf“ – bitte die neue Datei weiterverwenden.` } });
+      if (danach && JSON.stringify(danach) !== JSON.stringify(zustand ?? { felder: {} })) autofillAnbindung.speichern(formularDatei(o.pfad), danach);
+      log.info(`Gespeichert: ${o.pfad} (${anzahl(Object.keys(gespeichert).length, 'Feld', 'Felder')})`);
     } catch (e) {
       fehler(`${o.name} nicht gespeichert`, e);
     }
@@ -1312,7 +1361,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
           sichernUnter(PK_ENTWUERFE, karteSchluessel(k.projekt), karteMitWerten(neu, new Map(Object.entries(gemerkt))), verlaufLaden(karteSchluessel(k.projekt)));
         }
       }
-      set({ meldung: { art: 'info', text: `Projektdaten von ${k.projekt.ordner} gespeichert.` } });
+      set({ meldung: { art: 'ok', text: `Projektdaten von ${k.projekt.ordner} gespeichert.` } });
       if (alle.length && nochHier()) autofillAnbindung.karteGespeichert?.(k.karte, frisch, k.projekt);
       // die Projektdatei (.oap) im Projektordner gleich mitführen: geänderte Angaben mit Gegenstück
       const geaendert = new Set(alle.map((a) => pkSchluessel(a.gruppe, a.id)));
@@ -1323,11 +1372,11 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       }
       try {
         const text = await inProjektdatei(k.projekt, werte, oap);
-        if (text) set({ meldung: { art: 'info', text: `Projektdaten${nochHier() ? '' : ` von ${k.projekt.ordner}`} gespeichert – ${text}.` } });
+        if (text) set({ meldung: { art: 'ok', text: `Projektdaten${nochHier() ? '' : ` von ${k.projekt.ordner}`} gespeichert – ${text}.` } });
       } catch (e) {
         fehler('Projektdaten gespeichert, aber nicht in die Projektdatei übernommen', e);
       }
-      log.info(`Projektkarte gespeichert: ${pfad} (${aenderungen.length} Einträge${Object.keys(zusatz).length ? `, ${Object.keys(zusatz).length} Ergänzung(en) der App` : ''})`);
+      log.info(`Projektkarte gespeichert: ${pfad} (${anzahl(aenderungen.length, 'Eintrag', 'Einträge')}${Object.keys(zusatz).length ? `, ${anzahl(Object.keys(zusatz).length, 'Ergänzung', 'Ergänzungen')} der App` : ''})`);
     } catch (e) {
       fehler('Projektdaten nicht gespeichert', e);
     }
@@ -1393,21 +1442,6 @@ export const useFormulare = create<FormulareState>()((set, get) => {
     setGliederungOffen: (gliederungOffen) => set({ gliederungOffen }),
     setMeldung: (meldung) => set({ meldung }),
 
-    ordnerHinzufuegen: async (pfad) => {
-      if (get().projektordner.includes(pfad)) return;
-      const mit = (roh: KonfigRoh) => {
-        const da = strings(konfigFeld('projektordner', roh));
-        return da.includes(pfad) ? da : [...da, pfad];
-      };
-      if (await bueroAendern((roh) => ({ ...roh, projektordner: mit(roh) }), 'Ordner mit Formularprojekten')) await projekteLauf;
-    },
-
-    ordnerEntfernen: async (pfad) => {
-      if (!(await bueroAendern((roh) => ({ ...roh, projektordner: strings(konfigFeld('projektordner', roh)).filter((p) => p !== pfad) }), 'Ordner mit Formularprojekten'))) return;
-      if (get().projekt?.root === pfad) await get().projektWaehlen(null);
-      await projekteLauf;
-    },
-
     setAuswahl: (projekt, liste) => {
       const auswahl = { ...get().auswahl };
       if (liste) auswahl[projektSchluessel(projekt)] = auswahlBereinigt(liste);
@@ -1427,7 +1461,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       if (verwaist.length) {
         const namen = verwaist.map((v) => v.split('/').pop()!.replace(/\.frmtmp$/i, '')).join(', ');
         log.info(`Verwaiste eigene Sperren entfernt: ${verwaist.join(', ')}`);
-        set({ meldung: { art: 'info', text: `Nach einem Absturz liegen gebliebene ${verwaist.length === 1 ? 'Sperre' : 'Sperren'} entfernt: ${namen}.` } });
+        set({ meldung: { art: 'ok', text: `Nach einem Absturz liegen gebliebene ${verwaist.length === 1 ? 'Sperre' : 'Sperren'} entfernt: ${namen}.` } });
       }
       set({ sucht: true });
       try {
@@ -1508,7 +1542,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
     formularOeffnen: async (eintrag) => {
       const { ds, projekt } = get();
       if (!ds || !projekt) return;
-      if (!(await dateiVerlassen())) return;
+      if (!(await dateiVerlassen()) || get().projekt !== projekt) return;
       const nr = ++oeffnenNr;
       const ueberholt = () => nr !== oeffnenNr;
       // erst lesen und prüfen – ein fehlgeschlagenes Öffnen lässt das geöffnete Formular unverändert
@@ -1552,7 +1586,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
         gesperrt = null;
         const offen = get().offen;
         if (offen && !get().karte && autofillFelder(offen.formular, offen.felder).size) void get().karteLaden();
-        if (aufgeraeumt && !get().meldung) set({ meldung: { art: 'info', text: 'Eine verwaiste Sperre dieser App (nach einem Absturz) wurde entfernt.' } });
+        if (aufgeraeumt && !get().meldung) set({ meldung: { art: 'ok', text: 'Eine verwaiste Sperre dieser App (nach einem Absturz) wurde entfernt.' } });
         log.info(`Geöffnet: ${eintrag.pfad}${sperre.art === 'fremd' ? ` (nur ansehen: ${sperre.bewertung.art})` : ''}`);
         await get().formulareNeuLesen();
       } catch (e) {
@@ -1606,6 +1640,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       if (!o?.projekt || !ds || o.sperre.art !== 'fremd') return;
       const eintrag = formulare.find((f) => f.pfad === o.pfad) ?? { pfad: o.pfad, name: o.name, gesperrt: true };
       const probe = await ds.sperrePruefen(o.projekt.root, sperrPfad(o.pfad));
+      if (!nochAnzusehen(o)) return;
       if (!probe || (!probe.offen && istEigeneSperre(o.projekt.root, sperrPfad(o.pfad), probe.inhalt))) {
         // Sperre ist weg (Formular dort geschlossen) oder eine verwaiste eigene: jetzt selbst sperren und bearbeiten
         await get().formularOeffnen(eintrag);
@@ -1614,16 +1649,19 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       const sperre = sperreLesen(probe.inhalt);
       const bewertung = await sperreBewerten(ds, sperre, probe);
       const aktuell = get().offen;
-      if (aktuell?.pfad === o.pfad) set({ offen: { ...aktuell, sperre: { art: 'fremd', sperre, daten: probe.inhalt, bewertung } } });
+      if (aktuell && nochAnzusehen(o)) set({ offen: { ...aktuell, sperre: { art: 'fremd', sperre, daten: probe.inhalt, bewertung } } });
     },
 
     sperreAufheben: async () => {
       const { offen: o, formulare } = get();
       if (!o?.projekt || o.sperre.art !== 'fremd') return;
       const eintrag = formulare.find((f) => f.pfad === o.pfad) ?? { pfad: o.pfad, name: o.name, gesperrt: true };
-      if (await get().sperrdateiAufheben(sperrPfad(o.pfad), o.sperre.daten)) {
+      const aufgehoben = await get().sperrdateiAufheben(sperrPfad(o.pfad), o.sperre.daten);
+      if (!nochAnzusehen(o)) return;
+      if (aufgehoben) {
         await get().formularOeffnen(eintrag);
-        if (get().offen?.sperre.art === 'eigen') set({ meldung: { art: 'info', text: `Sperre von ${o.sperre.sperre.benutzer || 'unbekannt'} aufgehoben – ${o.name} ist jetzt hier zum Bearbeiten geöffnet.` } });
+        const offen = get().offen;
+        if (offen?.sperre.art === 'eigen' && offen.projekt === o.projekt && offen.pfad === o.pfad) set({ meldung: { art: 'ok', text: `Sperre von ${o.sperre.sperre.benutzer || 'unbekannt'} aufgehoben – ${o.name} ist jetzt hier zum Bearbeiten geöffnet.` } });
       } else {
         await get().sperreNeuPruefen();
       }
@@ -1714,7 +1752,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
         if (!bytes) throw new Error(`${pfad} nicht gefunden`);
         if (aufbereiten(bytes).nurLesen) return 'nurLesen';
         await ds.ersetze(projekt.root, pfad, mitAenderungen(bytes, werte));
-        log.info(`Aktualisiert: ${pfad} (${Object.keys(werte).length} Feld(er))`);
+        log.info(`Aktualisiert: ${pfad} (${anzahl(Object.keys(werte).length, 'Feld', 'Felder')})`);
         return 'gespeichert';
       } finally {
         if (zustand.art === 'eigen') {
@@ -1762,14 +1800,49 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       vorgang(async () => {
         // läuft schon ein Speichern (Strg+S doppelt, Speichern beim Beenden): abwarten, dann den Rest speichern – was
         // während des Schreibens eingegeben wurde; parallel verglichen beide mit demselben alten Stand
+        const gewartet = !!laufendFormular;
         while (laufendFormular) await laufendFormular;
-        const lauf = formularSpeichern();
+        const lauf = formularSpeichern(gewartet);
         laufendFormular = lauf;
         try {
           await lauf;
         } finally {
           if (laufendFormular === lauf) laufendFormular = null;
         }
+      }),
+
+    speichernUnter: () =>
+      vorgang(async () => {
+        while (laufendFormular) await laufendFormular;
+        const o = get().offen;
+        if (!o?.projekt || !get().ds) return;
+        const projekt = o.projekt;
+        const { aenderungen, danach } = schreibFassung(o);
+        const lauf = formularKopieSchreiben(o, aenderungen);
+        // Schließen und Speichern warten wie beim gewöhnlichen Speichern
+        const ende = lauf.then(() => undefined);
+        laufendFormular = ende;
+        const ziel = await lauf;
+        if (laufendFormular === ende) laufendFormular = null;
+        if (!ziel) return;
+        log.info(`Gespeichert unter: ${ziel}`);
+        const name = dateiname(ziel);
+        const kopie = (grund: string) => set({ meldung: { art: 'ok', text: `Als „${name}“ gespeichert – ${grund}` } });
+        if (get().projekt !== projekt) return;
+        await get().formulareNeuLesen();
+        // liegt die neue Datei bei den Formularen des Projekts, wird sie dort weiterbearbeitet
+        const rel = relativ(projekt.root, ziel)?.toLowerCase();
+        const eintrag = get().projekt === projekt && rel ? get().formulare.find((f) => f.pfad.toLowerCase() === rel) : undefined;
+        if (!eintrag) return kopie(`sie liegt nicht bei den Formularen des Projekts, geöffnet bleibt ${o.name}.`);
+        if (danach) autofillAnbindung.speichern(formularDatei(eintrag.pfad), danach);
+        // währenddessen ein anderes Formular gewählt oder weitergeschrieben: nicht dazwischenfunken
+        const jetzt = get().offen;
+        if (jetzt?.pfad !== o.pfad || jetzt.projekt !== projekt || jetzt.aenderungen !== o.aenderungen) return kopie('sie steht links bei den Formularen.');
+        await get().formularOeffnen(eintrag);
+        if (get().projekt !== projekt || get().offen?.pfad !== eintrag.pfad) return;
+        // die Eingaben stehen jetzt in der neuen Datei; die bisherige bleibt auf ihrem gespeicherten Stand
+        formularLokalVergessen(projekt, o.pfad);
+        kopie('sie ist jetzt geöffnet.');
       }),
 
     neuLaden: async () => {
@@ -1787,7 +1860,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
         const nach = new Map(felder.flat().map((f) => [f.schluessel, f]));
         neu.verlauf = abgleichen(jetzt.verlauf, (s) => (nach.has(s) ? wertVon(neu, nach.get(s)!) : undefined));
         aktualisieren(neu);
-        set({ konflikt: false, meldung: { art: 'info', text: 'Neu geladen – deine Eingaben sind eingetragen, aber noch nicht gespeichert.' } });
+        set({ konflikt: false, meldung: { art: 'ok', text: 'Neu geladen – deine Eingaben sind eingetragen, aber noch nicht gespeichert.' } });
       } catch (e) {
         fehler(`${o.name} nicht neu geladen`, e);
       }
@@ -1891,7 +1964,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       });
       // nur die geänderten Einträge zurück – nicht über Verknüpfungen auf andere übertragen
       get().karteMehrere(zurueck, 'Änderungen verworfen', { ohneVerknuepfungen: true });
-      set({ meldung: { art: 'info', text: 'Ungespeicherte Änderungen der Projektdaten verworfen – Strg+Z holt sie zurück.' } });
+      set({ meldung: { art: 'ok', text: 'Ungespeicherte Änderungen der Projektdaten verworfen – Strg+Z holt sie zurück.' } });
     },
 
     dateiAnsehen: async (root, pfad) => {
@@ -1935,7 +2008,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
         set({
           ...(gleichesDokument ? { datei: { ...jetzt, bytes: neu, stand: jetzt.stand + 1 } } : {}),
           dateiEntwuerfe: entwuerfe,
-          meldung: { art: 'info', text: `${d.name} gespeichert (die vorige Fassung liegt als Sicherung im App-Ordner).` },
+          meldung: { art: 'ok', text: `${d.name} gespeichert (die vorige Fassung liegt als Sicherung im App-Ordner).` },
         });
         log.info(`Dokument gespeichert: ${d.pfad}`);
         return true;
@@ -1975,9 +2048,8 @@ export const useFormulare = create<FormulareState>()((set, get) => {
     oapWaehlen: async (pfad) => {
       const p = get().projekt;
       if (!p) return;
-      const eigene = mitEintrag('oapWahl', projektSchluessel(p), pfad ?? undefined);
-      // zurück auf „automatisch“: auch der ältere Eintrag unter dem bloßen Kürzel
-      const gemerkt = await bueroAendern((roh) => (pfad ? eigene(roh) : mitEintrag('oapWahl', p.ordner, undefined)(eigene(roh))), `Projektdatei von ${p.ordner}`);
+      const projekte = get().projekte;
+      const gemerkt = await bueroAendern((roh) => ({ ...roh, oapWahl: mitZuordnung(zuordnungenAus(konfigFeld('oapWahl', roh)), p, projekte, pfad) }), `Projektdatei von ${p.ordner}`);
       if (gemerkt && get().projekt === p) await get().oapLaden();
     },
     oapLaden: async () => {
@@ -1992,7 +2064,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       const lauf = new Promise<void>((r) => (fertig = r));
       oapLadung = lauf;
       try {
-        const g = await projektdateiLaden(ds.projektordner, root, { gewaehlt: get().oapWahl[projektSchluessel(projekt)] ?? get().oapWahl[projekt.ordner] });
+        const g = await projektdateiLaden(ds.projektordner, root, { gewaehlt: zuordnungVon(get().oapWahl, projekt, get().projekte) });
         if (get().projekt !== projekt) return;
         if (nr !== oapLadeNr) return void (await oapLadung);
         if (!g) {
@@ -2077,7 +2149,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       p.namensschema = wirksamesNamensschema(undefined, get().namensschemaBuero);
       if (!(await projektdateiAnlegen(ds.projektordner, root, pfad, p, APP_NAMEN.formulare.name))) throw new Error(`${pfad}: Dort liegt schon eine Datei – bitte in den Projektdaten auswählen.`);
       log.info(`Projektdatei angelegt: ${pfad}`);
-      set({ stammdatenDialog: null, meldung: { art: 'info', text: `Projektdatei angelegt: ${pfad}` } });
+      set({ stammdatenDialog: null, meldung: { art: 'ok', text: `Projektdatei angelegt: ${pfad}` } });
       get().ordnerNeuLesen();
       await get().oapLaden();
       const weiter = nachAnlegen;
@@ -2115,15 +2187,8 @@ export const useFormulare = create<FormulareState>()((set, get) => {
     projektordnerWaehlen: async (pfad) => {
       const projekt = get().projekt;
       if (!projekt) return;
-      // unter dem Kürzel (gilt für alle Rechner, auch mit anderem Laufwerksbuchstaben); gibt es das Kürzel in einem zweiten
-      // Formularordner, unter dem ganzen Pfad – sonst bekäme das gleichnamige Projekt denselben Projektordner
-      const doppelt = get().projekte.some((p) => p.ordner === projekt.ordner && p.root !== projekt.root);
-      const k = doppelt ? projektSchluessel(projekt) : projekt.ordner;
-      const mit = (alt: Record<string, string>) => {
-        const neu = { ...alt, [k]: pfad };
-        if (!doppelt) delete neu[projektSchluessel(projekt)];
-        return neu;
-      };
+      const projekte = get().projekte;
+      const mit = (alt: Record<string, string>) => mitZuordnung(alt, projekt, projekte, pfad);
       const sofort = mit(get().ordnerWahl);
       set({ ordnerWahl: sofort, ordnerDialog: null, oap: null, oapFehler: null });
       let nichtGemerkt: unknown;
@@ -2210,7 +2275,7 @@ export const useFormulare = create<FormulareState>()((set, get) => {
       }
       try {
         const text = await inProjektdatei(projekt, werte);
-        if (text) set({ meldung: { art: 'info', text } });
+        if (text) set({ meldung: { art: 'ok', text } });
       } catch (e) {
         fehler('Nicht in die Projektdatei eingetragen', e);
       }
@@ -2323,7 +2388,13 @@ export const useFormulare = create<FormulareState>()((set, get) => {
     karteSpeichern: () =>
       vorgang(async () => {
         // läuft schon ein Speichern: abwarten, dann den Rest – parallel schickten beide dieselben Änderungen mit veraltetem „alt“
+        const gewartet = !!laufendKarte;
         while (laufendKarte) await laufendKarte;
+        const k = get().karte;
+        if (k && !karteGeaendert(k)) {
+          if (!gewartet) set({ meldung: { art: 'ok', text: `Projektdaten von ${k.projekt.ordner} sind schon gespeichert.` } });
+          return;
+        }
         const lauf = karteSchreiben();
         laufendKarte = lauf;
         try {
@@ -2433,7 +2504,10 @@ formulareKonfigAbonnieren((roh) => {
   const s = useFormulare.getState();
   useFormulare.setState({ ...teil, ...(teil.eigeneAdressen ? { adressbuch: wirksamesAdressbuch(s.adressbuchKarten, teil.eigeneAdressen) } : {}) });
   // vor der ersten Suche sucht der Start der App selbst
-  if (teil.projektordner && gesucht) projekteLauf = s.projekteLaden();
+  if (teil.projektordner && gesucht) void s.projekteLaden();
+  // der Ordner des geöffneten Projekts ist aus der Liste entfernt („Pfade und Benennung“): Projekt schließen, Eingaben bleiben als Entwurf
+  const root = s.projekt?.root;
+  if (root && teil.projektordner && s.projektordner.includes(root) && !teil.projektordner.includes(root)) void s.projektWaehlen(null);
 });
 
 // Speicherort der Einstellungen gewechselt (auch in einem anderen Fenster) bzw. Netzlaufwerk weg oder wieder da:

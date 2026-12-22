@@ -258,7 +258,7 @@ describe('Projektkarte speichern, während weiter getippt wird', () => {
     await zweites;
     expect(aufrufe).toBe(2);
     expect(useFormulare.getState().karte!.aenderungen).toEqual({});
-    expect(useFormulare.getState().meldung?.art).toBe('info');
+    expect(useFormulare.getState().meldung?.art).toBe('ok');
   });
 
   it('anderes Projekt während des Schreibens: die alte Karte kommt nicht zurück, ihr gemerkter Entwurf ist erledigt', async () => {

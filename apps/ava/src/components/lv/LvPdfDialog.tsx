@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { anschriftEinzeilig } from '@core/model';
@@ -342,7 +343,7 @@ export function LvPdfDialog({ onClose }: { onClose: () => void }) {
         <div className="ava-lvpdf-vorschau" aria-label="Vorschau" role="region" aria-busy={laeuft}>
           {!fehler && (
             <div className="ava-lvpdf-stand small-text muted" role="status">
-              {laeuft ? 'Vorschau wird erstellt …' : pdf ? `${pdf.seiten} ${pdf.seiten === 1 ? 'Seite' : 'Seiten'}${pdf.seiten > 30 ? ' – die Vorschau zeigt die ersten 30' : ''}` : ''}
+              {laeuft ? 'Vorschau wird erstellt …' : pdf ? `${anzahl(pdf.seiten, 'Seite', 'Seiten')}${pdf.seiten > 30 ? ' – die Vorschau zeigt die ersten 30' : ''}` : ''}
             </div>
           )}
           {fehler ? (

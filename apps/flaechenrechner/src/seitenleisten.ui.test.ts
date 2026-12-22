@@ -2,6 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { computeProject } from '@core/calc';
 import { rectPoints } from '@core/geometry';
 import type { Project } from '@core/model';
 import { createOutline, createProject, createRoom } from '@core/model';
@@ -141,6 +142,22 @@ describe('QUADRIO: Prüfliste (B8)', () => {
     expect(zeilen[1].shapeIds).toEqual(ids);
     // Gegenprobe: eine einzelne Meldung bleibt im Wortlaut (auch die schon in core zusammengefasste „keine-wofl“)
     expect(pruefZeilen(p, [{ art: 'hinweis', regel: 'ohne-wohnung', storeyId: p.storeys[0].id, shapeIds: [ids[0]], text: 'Raum 1 ohne Wohnung' }])[0].text).toBe('Raum 1 ohne Wohnung');
+  });
+
+  it('angerechnete Abzugsfläche ohne Wohnung in einem Raum mit Wohnung ist eine Warnung mit Wohnung und Abhilfe', () => {
+    const p = createProject('Haus');
+    const raum = { ...createRoom(rectPoints({ x: 0, y: 0 }, { x: 5, y: 4 }), '0.01', 'Wohnen'), wofl: { kategorie: 'voll' as const, wohnung: 'WE 01' } };
+    const abzug = { ...createRoom(rectPoints({ x: 1, y: 1 }, { x: 2, y: 2 }), '', 'Schacht'), subtract: true, wofl: { kategorie: 'voll' as const, wohnung: '' } };
+    p.storeys[0].shapes.push(raum, abzug);
+    const zeile = () => pruefZeilen(p, pruefeProjekt(p)).find((z) => z.text.startsWith('Abzugsfläche „Schacht“'))!;
+    expect(zeile()).toMatchObject({ art: 'warnung', shapeIds: [abzug.id, raum.id] });
+    expect(zeile().text).toContain('mindert die Wohnfläche von WE 01 nicht');
+    expect(computeProject(p).wohnungen.find((w) => w.wohnung === 'WE 01')!.wofl).toBeCloseTo(20, 6);
+    // Gegenprobe: andere Wohnung bleibt der allgemeine Hinweis, ohne eigene Anrechnung keine Meldung
+    p.storeys[0].shapes[1] = { ...abzug, wofl: { kategorie: 'voll', wohnung: 'WE 02' } };
+    expect(zeile().art).toBe('hinweis');
+    p.storeys[0].shapes[1] = { ...abzug, wofl: { kategorie: 'keine', wohnung: '' } };
+    expect(zeile()).toBeUndefined();
   });
 
   it('„keine Wohnfläche“ kommt als eine Zeile mit allen Räumen an; der Projekt-Hinweis erscheint bei Wohnräumen ohne Anrechnung', () => {

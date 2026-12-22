@@ -181,7 +181,7 @@ export async function formularAktualisieren(eintrag: FormularEintrag) {
     if (!p) return;
     if (!p.auto.size) return s.setMeldung({ art: 'info', text: `${eintrag.name}: keine Felder aus den Projektdaten.` });
     const text = await planAusfuehren(p);
-    useFormulare.getState().setMeldung({ art: 'info', text: `${text}.` });
+    useFormulare.getState().setMeldung({ art: 'ok', text: `${text}.` });
     useFormulare.getState().ordnerNeuLesen();
     void useAntrag.getState().aktualisieren();
   } catch (e) {
@@ -217,15 +217,20 @@ export async function unterlagenAktualisieren() {
   const plaene = useAktualisieren.getState().unterlagen ?? [];
   useAktualisieren.setState({ laeuft: true });
   const ergebnisse: string[] = [];
+  let gescheitert = 0;
   for (const p of plaene) {
     try {
       ergebnisse.push(await planAusfuehren(p));
     } catch (e) {
-      ergebnisse.push(`${p.eintrag.name}: ${e instanceof Error ? e.message : String(e)}`);
+      gescheitert++;
+      ergebnisse.push(`${p.eintrag.name} nicht aktualisiert: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   useAktualisieren.setState({ laeuft: false, unterlagen: null });
-  useFormulare.getState().setMeldung({ art: 'info', text: `Unterlagen aktualisiert – ${ergebnisse.join('; ')}.` });
+  useFormulare.getState().setMeldung({
+    art: gescheitert ? 'fehler' : 'ok',
+    text: `${!gescheitert ? 'Unterlagen aktualisiert' : gescheitert < plaene.length ? 'Unterlagen nur zum Teil aktualisiert' : 'Unterlagen nicht aktualisiert'} – ${ergebnisse.join('; ')}.`,
+  });
   useFormulare.getState().ordnerNeuLesen();
   void useAntrag.getState().aktualisieren();
 }

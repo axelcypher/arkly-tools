@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { zahlText } from '@core/format';
+import { useId, useState } from 'react';
+import { anzahl, zahlText } from '@core/format';
 import { pickFile, saveTextFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
 import { safeFileName } from '@core/platform/projektDatei';
@@ -10,7 +10,7 @@ import { katalogHinterlegen, katalogLesen, useKatalog } from '../katalogSpeicher
 import { MENGEN_INFO } from '../mengen';
 import { datumText } from '@core/datum';
 import type { MengenBezug } from '../mengen';
-import { addPositionen, setKosten, useKosten } from '../store';
+import { addPositionen, mitUmsatzsteuer, setKosten, useKosten } from '../store';
 import { Modal } from '@core/ui/Dialog';
 import { Leerzustand } from '@core/ui/Leerzustand';
 import { bestaetigen } from '@core/ui/Rueckfrage';
@@ -95,15 +95,18 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
   const uebernehmen = async (welche: Set<number> = auswahl) => {
     if (!katalog || !welche.size) return;
     const eintraege = [...welche].sort((a, b) => a - b).map((i) => katalog.eintraege[i]);
-    const { meldungen } = uebernahmeAus(useKosten.getState().project.kosten, katalog, eintraege);
+    const { meldungen } = uebernahmeAus(mitUmsatzsteuer(useKosten.getState().project).kosten, katalog, eintraege);
     if (meldungen.length && !(await bestaetigen('Kennwerte übernehmen?', meldungen.join(' '), 'Übernehmen'))) return;
-    useKosten.getState().update((p) => {
+    useKosten.getState().update((alt) => {
+      // Projekt ohne Kosten: der Satz des Büros gilt schon für die Umrechnung des Katalogs
+      const p = mitUmsatzsteuer(alt);
       const u = uebernahmeAus(p.kosten, katalog, eintraege);
       return setKosten(addPositionen(p, u.positionen), u.patch);
     }, 'Kennwerte übernehmen');
     onClose();
   };
 
+  const formular = useId();
   // Suche nach Kostengruppe (Anfang) oder Bezeichnung; „alle“ bezieht sich auf die gefundenen Einträge
   const s = suche.trim().toLowerCase();
   const treffer = katalog
@@ -120,6 +123,15 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal titel="Kennwertkatalog" tabelle kopf onClose={onClose}>
+      {/* Enter übernimmt die Auswahl; das Formular steht neben Tabelle und Knöpfen (Attribut form), damit die Knöpfe zum
+          Laden und Speichern nicht dazugehören */}
+      <form
+        id={formular}
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          void uebernehmen();
+        }}
+      />
       <p className="muted small-text">
         Eigene Kennwerte als Datei (JSON oder CSV aus Excel). Der zuletzt geladene Katalog gilt für das ganze Büro; übernommene Kennwerte stehen mit Quelle im Projekt.
       </p>
@@ -135,7 +147,12 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
         <button className="small" onClick={laden}>
           Katalog laden …
         </button>
-        <button className="small" onClick={() => void ausProjekt()} disabled={!project.kosten?.positionen.length} title="Kennwerte der Positionen dieses Projekts als Katalog für das nächste Projekt">
+        <button
+          className="small"
+          onClick={() => void ausProjekt()}
+          disabled={!project.kosten?.positionen.length}
+          title={project.kosten?.positionen.length ? 'Kennwerte der Positionen dieses Projekts als Katalog für das nächste Projekt' : 'Erst Positionen anlegen'}
+        >
           Aus Projektpositionen erstellen
         </button>
         {katalog && (
@@ -177,7 +194,7 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
             {katalog.quelle && ` · Quelle: ${katalog.quelle}`}
             {katalog.stand && ` · Stand: ${katalog.stand}`}
             {katalog.index !== undefined && ` · Baupreisindex ${zahlText(katalog.index, 3, 0)}`}
-            {katalog.brutto !== undefined && ` · ${katalog.brutto ? 'brutto' : 'netto'}`} · {katalog.eintraege.length} Einträge
+            {katalog.brutto !== undefined && ` · ${katalog.brutto ? 'brutto' : 'netto'}`} · {anzahl(katalog.eintraege.length, 'Eintrag', 'Einträge')}
           </p>
           <input
             type="search"
@@ -231,7 +248,14 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
                     title="Klick: auswählen · Doppelklick: sofort übernehmen"
                   >
                     <td>
-                      <input type="checkbox" checked={auswahl.has(i)} aria-label={`KG ${e.kg} ${e.bezeichnung} auswählen`} onChange={() => toggle(i)} onClick={(ev) => ev.stopPropagation()} />
+                      <input
+                        type="checkbox"
+                        form={formular}
+                        checked={auswahl.has(i)}
+                        aria-label={`KG ${e.kg} ${e.bezeichnung} auswählen`}
+                        onChange={() => toggle(i)}
+                        onClick={(ev) => ev.stopPropagation()}
+                      />
                     </td>
                     <td>{e.kg}</td>
                     <td>
@@ -262,7 +286,7 @@ export function KatalogDialog({ onClose }: { onClose: () => void }) {
       <div className="dialog-buttons">
         {katalog && <span className="muted small-text ko-katalog-info">{auswahl.size ? `${auswahl.size} ausgewählt` : 'Einträge ankreuzen oder doppelklicken'}</span>}
         <button onClick={onClose}>Schließen</button>
-        <button className="primary" onClick={() => void uebernehmen()} disabled={!auswahl.size}>
+        <button type="submit" form={formular} className="primary" disabled={!auswahl.size} title={auswahl.size ? undefined : 'Erst Einträge auswählen'}>
           Als Positionen übernehmen{auswahl.size ? ` (${auswahl.size})` : ''}
         </button>
       </div>

@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import type { InputHTMLAttributes } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -13,7 +14,7 @@ import { ausnahmenAnzahl, tagText } from '../ausnahmen';
 import { BedingungEditor } from './BedingungEditor';
 import { wiederAufnehmen } from './Ausnahme';
 import type { DokZustand, SchreibInfo } from '../antragStore';
-import { aktiveFassung, antragSperre, antragsarten, antragsOrdner, artVonFassung, nachtragName, namensschemaVon, quelleVonEintrag, useAntrag, wechselLaeuft, wirksameEinstellungen, zeilenFassung } from '../antragStore';
+import { SPERR_HANDLUNG, aktiveFassung, antragSperre, antragsarten, antragsOrdner, artVonFassung, nachtragName, namensschemaVon, quelleVonEintrag, useAntrag, wechselLaeuft, wirksameEinstellungen, zeilenFassung } from '../antragStore';
 import type { PlansatzErgebnis } from '../plansatz';
 import { PLAN_ZUSTAND_KURZ, PLAN_ZUSTAND_TEXT, plansatzKurz } from '../plansatz';
 import { oeffnePfad } from '../dateisystem';
@@ -207,7 +208,7 @@ function EinreichungsDatum({ wert, onSetzen, nach }: { wert: string; onSetzen: (
   };
   return (
     <>
-      <label>
+      <label className="field">
         <span className="field-label">eingereicht am</span>
         <input
           type="date"
@@ -245,7 +246,7 @@ function EinreichungsDatum({ wert, onSetzen, nach }: { wert: string; onSetzen: (
 /** „Stand vom 03.11.2026 festgehalten (3 Dateien)“ bzw. „Stand neu festgehalten am 20.11.2026 (3 Dateien)“ */
 export function standText(stand: { tag: string; dateien: unknown[]; festgehalten?: number }): string {
   const n = stand.dateien.length;
-  const dateien = n === 0 ? 'keine Dateien' : `${n} ${n === 1 ? 'Datei' : 'Dateien'}`;
+  const dateien = n === 0 ? 'keine Dateien' : anzahl(n, 'Datei', 'Dateien');
   return stand.festgehalten ? `${standFestgehaltenText(stand)} (${dateien})` : `Stand vom ${stand.tag.split('-').reverse().join('.')} festgehalten (${dateien})`;
 }
 
@@ -337,7 +338,7 @@ function AntragStatus() {
         )}
       </div>
       <div className="pu-status-wahl">
-        <label>
+        <label className="field">
           <span className="field-label">Status</span>
           <select value={wahl} aria-label="Status des Antrags" onChange={(e) => void setzen(e.target.value)}>
             <option value="auto">automatisch{daten?.eingereicht ? ` (erkannt: eingereicht ${tag(daten.eingereicht.datum)})` : ' (erkannt: in Arbeit)'}</option>
@@ -374,7 +375,7 @@ function Merkmale({ gesperrt }: { gesperrt: boolean }) {
     if (!m) return null;
     const erkl = MERKMAL_ERKLAERUNG[m.name];
     return (
-      <label className="pu-merkmal" title={erkl?.text}>
+      <label className="field" title={erkl?.text}>
         <span className="field-label">{o?.label || m.name}</span>
         <select value={werte[m.name] ?? ''} aria-label={o?.label || m.name} disabled={gesperrt} onChange={(e) => void st.merkmalSetzen(m.name, e.target.value)}>
           <option value="">–</option>
@@ -384,7 +385,7 @@ function Merkmale({ gesperrt }: { gesperrt: boolean }) {
             </option>
           ))}
         </select>
-        {erkl?.werte?.[werte[m.name] ?? ''] && <span className="muted small-text">{erkl.werte[werte[m.name]]}</span>}
+        {erkl?.werte?.[werte[m.name] ?? ''] && <span className="field-hint">{erkl.werte[werte[m.name]]}</span>}
       </label>
     );
   };
@@ -401,7 +402,7 @@ function Merkmale({ gesperrt }: { gesperrt: boolean }) {
       {weitere.length > 0 && (
         <>
           <button className="link small-text pk-nav-mehr" aria-expanded={alle} onClick={() => setAlle(!alle)}>
-            {weitere.length} weitere {weitere.length === 1 ? 'Merkmal' : 'Merkmale'} – {alle ? 'verbergen' : 'zeigen'}
+            {anzahl(weitere.length, 'weiteres Merkmal', 'weitere Merkmale')} – {alle ? 'verbergen' : 'zeigen'}
           </button>
           {alle && <AnsichtAnzeige ansicht={{ abschnitte: [{ id: 'weitere', titel: 'Weitere', felder: weitere.map((f) => f.id) }] }} katalog={katalog} feld={feld} />}
         </>
@@ -745,7 +746,7 @@ export function AntragsdatenAnsicht() {
               unter: vorlagen.map((v) => {
                 const fehlen = dokumenteDerVorlage(katalog, v).filter((k) => !umfang?.some((u) => u.id === k.id));
                 return {
-                  text: `${v.name} (${fehlen.length ? `${fehlen.length} fehlen` : 'vollständig'})`,
+                  text: `${v.name} (${fehlen.length ? anzahl(fehlen.length, 'fehlt', 'fehlen') : 'vollständig'})`,
                   deaktiviert: !fehlen.length,
                   aktion: () => void ergaenzen((aktuell) => dokumenteDerVorlage(katalog, v).filter((k) => !aktuell.some((u) => u.id === k.id)).map(alsUmfang), ansicht),
                 };
@@ -828,7 +829,7 @@ export function AntragsdatenAnsicht() {
               Antragsordner liegt; fehlende Formulare lassen sich per Klick anlegen.
             </p>
             <div className="pu-vorlage">
-              <label>
+              <label className="field">
                 <span className="field-label">Antragsvorlage</span>
                 <select value={vorlage?.id ?? ''} aria-label="Antragsvorlage" aria-describedby={ohneVorlage ? 'pu-ohne-vorlage' : undefined} onChange={(e) => setVorlageWahl(e.target.value)}>
                   {ohneVorlage && (
@@ -839,10 +840,10 @@ export function AntragsdatenAnsicht() {
                   {vorlagen.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name}
-                      {v.art ? ` (${v.art})` : ''} – {dokumenteDerVorlage(katalog, v).length} Dokumente
+                      {v.art ? ` (${v.art})` : ''} – {anzahl(dokumenteDerVorlage(katalog, v).length, 'Dokument', 'Dokumente')}
                     </option>
                   ))}
-                  {!vorlagen.length && <option value="">ganzer Katalog – {katalog.length} Dokumente</option>}
+                  {!vorlagen.length && <option value="">ganzer Katalog – {anzahl(katalog.length, 'Dokument', 'Dokumente')}</option>}
                 </select>
               </label>
               <button
@@ -888,7 +889,7 @@ export function AntragsdatenAnsicht() {
                     onContextMenu={(e) => {
                       // die Fassung der Zeile beim Öffnen – geändert wird nur dort; eingereicht: ausgegraut mit Grund
                       const ansichtJetzt = zeilenFassung(useAntrag.getState(), projekt);
-                      const aus = gesperrt ? { deaktiviert: true, hinweis: 'Antrag eingereicht' } : {};
+                      const aus = gesperrt ? { deaktiviert: true, hinweis: SPERR_HANDLUNG } : {};
                       zeigeMenue(e, [
                         { text: 'Bearbeiten', symbol: 'stift', aktion: () => setBearbeiten(u.id), ...aus },
                         { text: 'Nach oben', deaktiviert: i === 0, aktion: () => void eintragVerschieben(u.id, -1, ansichtJetzt, u.titel), ...aus },
@@ -944,7 +945,7 @@ export function AntragsdatenAnsicht() {
                             {d.plansatz.hinweise.length > 0 && (
                               <>
                                 <button className="link pu-hinweiszahl" title="Zu den Hinweisen unter der Liste der Pläne" aria-controls={plaeneOffen.includes(u.id) ? `plaene-${u.id}` : undefined} onClick={() => hinweiseZeigen(u.id)}>
-                                  {d.plansatz.hinweise.length === 1 ? '1 Hinweis' : `${d.plansatz.hinweise.length} Hinweise`}
+                                  {anzahl(d.plansatz.hinweise.length, 'Hinweis', 'Hinweise')}
                                 </button>
                                 {' · '}
                               </>
@@ -1152,6 +1153,8 @@ function ExportFuerProjekt() {
   const reihenfolge = useFormulare((s) => namensschemaVon(s).reihenfolge);
   const konflikt = useAntrag((s) => s.ablageKonflikt);
   const ohneProjektdatei = useFormulare((s) => s.oap === 'fehlt');
+  // nicht erreichbar, gesperrt oder beschädigt: Es gibt sie – sie ist nur gerade nicht lesbar
+  const oapFehler = useFormulare((s) => s.oapFehler);
   const { setUeberschreibung, ablageEntscheiden } = useAntrag.getState();
   const [offen, setOffen] = useState(!!ueber);
   const vorlageFeld = useRef<HTMLInputElement>(null);
@@ -1180,7 +1183,13 @@ function ExportFuerProjekt() {
           </div>
         </div>
       )}
-      {offen && ueber && ohneProjektdatei && <p className="field-hint">Das Projekt hat noch keine Projektdatei (.oap) – die Angaben bleiben bis dahin auf diesem Rechner.</p>}
+      {offen && ueber && ohneProjektdatei && (
+        <p className="field-hint">
+          {oapFehler
+            ? 'Die Projektdatei (.oap) ist gerade nicht lesbar – die Angaben bleiben bis dahin auf diesem Rechner.'
+            : 'Das Projekt hat noch keine Projektdatei (.oap) – die Angaben bleiben bis dahin auf diesem Rechner.'}
+        </p>
+      )}
       {offen && (
         <div className="feldraster pu-bearbeiten">
           <label>

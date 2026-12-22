@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { dateiname } from '@core/platform/pfade';
 import { Balken } from '@core/ui/Balken';
 import { Hinweisliste } from '@core/ui/Bericht';
@@ -131,10 +132,13 @@ export function Uebersicht() {
               <tr
                 key={z.gewerk}
                 tabIndex={0}
-                title="Rechnungen dieses Gewerks zeigen (Enter)"
+                title="Rechnungen dieses Gewerks zeigen (Enter oder Leertaste)"
                 onClick={() => oeffneGewerk(z.gewerk, 'rechnungen')}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && e.target === e.currentTarget) oeffneGewerk(z.gewerk, 'rechnungen');
+                  if ((e.key !== 'Enter' && e.key !== ' ') || e.target !== e.currentTarget) return;
+                  // die Leertaste rollte sonst die Karte
+                  e.preventDefault();
+                  oeffneGewerk(z.gewerk, 'rechnungen');
                 }}
               >
                 <td>
@@ -169,7 +173,7 @@ export function Uebersicht() {
                 </td>
                 <td>
                   {hinweise ? (
-                    <span className="ava-warn-marke" role="img" title={`${hinweise} Hinweis(e)`} aria-label={`${hinweise} Hinweis(e)`}>
+                    <span className="ava-warn-marke" role="img" title={anzahl(hinweise, 'Hinweis', 'Hinweise')} aria-label={anzahl(hinweise, 'Hinweis', 'Hinweise')}>
                       <Symbol name="warnung" /> {hinweise}
                     </span>
                   ) : null}
@@ -198,7 +202,7 @@ export function Uebersicht() {
             zeilen={[
               ...hinweise.map((text) => ({ text, art: 'warnung' as const })),
               ...(rechnungsHinweise > 0
-                ? [{ text: `${rechnungsHinweise} Rechnung(en) mit Abweichungen zwischen Rechnungsliste, Gewerkblatt und Auftragsordner – siehe „Rechnungen“.`, art: 'warnung' as const }]
+                ? [{ text: `${anzahl(rechnungsHinweise, 'Rechnung', 'Rechnungen')} mit Abweichungen zwischen Rechnungsliste, Gewerkblatt und Auftragsordner – siehe „Rechnungen“.`, art: 'warnung' as const }]
                 : []),
             ]}
           />

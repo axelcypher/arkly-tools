@@ -3,6 +3,7 @@
  * anlegen, aus GAEB, speichern. Jeder Wechsel fragt bei ungespeicherten Änderungen nach.
  */
 
+import { anzahl } from '@core/format';
 import { dateiname } from '@core/platform/pfade';
 import { create } from 'zustand';
 import { eingabeAbschliessen } from '@core/platform/eingabe';
@@ -42,7 +43,7 @@ export async function lvSpeichernMitMeldung(): Promise<boolean> {
   // .aslv kann manche Angaben nicht halten: vor dem Schreiben sagen, was verloren ginge
   const offen = useAva.getState().lv;
   if (offen?.format === 'aslv') {
-    const verluste = aslvVerluste(offen.basis, offen.lv);
+    const verluste = aslvVerluste(offen.basis, offen.lv, offen.bytes);
     if (
       verluste.length &&
       !(await bestaetigen(
@@ -138,7 +139,7 @@ export async function lvAusGaeb(gewerk: string): Promise<void> {
       'LV aus GAEB anlegen',
       r.g.lv.kopf.bezeichnung || bezeichnung,
       'Anlegen',
-      `${r.name} (${phasenName(r.g)}): ${r.g.lv.elemente.length} Element(e) auf oberster Ebene. Wird als ${formatText(format)} angelegt.`,
+      `${r.name} (${phasenName(r.g)}): ${anzahl(r.g.lv.elemente.length, 'Element', 'Elemente')} auf oberster Ebene. Wird als ${formatText(format)} angelegt.`,
     );
     if (!bez) return;
     await useAva.getState().lvNeu(g, gewerk, format, bez, r.g.lv);

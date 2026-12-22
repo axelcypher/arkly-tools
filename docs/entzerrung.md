@@ -110,6 +110,10 @@ die dann die Endung im Namen behält (`IMG_0012.png.entz`) und künftig zuerst g
 |---|---|
 | Mausrad | Zoomen |
 | Ziehen auf freier Fläche, mittlere Maustaste oder `Leertaste`+Ziehen | Verschieben |
+| `V` | Auswählen |
+| `R` / `P` / `W` / `S` / `K` / `H` | Foto: Ecken / Passpunkt / Waagerechte / Senkrechte / Bekanntes Maß / Hilfslinie (nur, was zur gewählten Art der Referenz gehört) |
+| `M` / `L` / `P` / `A` | Entzerrt: Strecke / Linienzug / Fläche / Ausschnitt |
+| `?` | alle Tastenkürzel der Zeichenfläche (auch der Knopf in der Fußzeile) |
 | Punkt ziehen | Punkt verschieben (Ecken, Passpunkte, Kanten, Hilfslinien, Messpunkte) |
 | `Enter`, Doppelklick, Rechtsklick | Linienzug, Fläche bzw. Hilfslinie abschließen |
 | Rechtsklick ohne laufendes Zeichnen | Kontextmenü zum angeklickten Element: Einpassen, Foto/Entzerrt, Rückgängig, Wiederholen und zuletzt „… löschen“ (z. B. „Strecke 1 löschen“) |
@@ -120,7 +124,7 @@ die dann die Endung im Namen behält (`IMG_0012.png.entz`) und künftig zuerst g
 | `E` | Foto- und entzerrte Ansicht wechseln |
 | `F2` | Ebene bzw. Messung in der Liste umbenennen (auch Stift-Knopf oder Doppelklick; Enter übernimmt, Esc verwirft) |
 | `F` oder `Pos1` | Einpassen (alles zeigen) |
-| `Strg+Z` / `Strg+Y` | Rückgängig / Wiederholen (der Knopf nennt den Schritt) |
+| `Strg+Z` / `Strg+Y` | Rückgängig (beim Zeichnen zuerst der letzte Punkt) / Wiederholen (der Knopf nennt den Schritt) |
 | `Strg+N` / `Strg+O` | Neu / Öffnen |
 | `Strg+S` / `Strg+Umschalt+S` | Speichern (ein gerade bearbeitetes Feld wird übernommen) / Speichern unter … (Desktop) |
 
@@ -148,7 +152,9 @@ unveränderten Originalfotos unter `fotos/`. Entzerrt wird bei jedem Öffnen neu
 Anwendung laufend im Browser-Speicher zwischen (IndexedDB) und stellt den Stand nach einem Neustart wieder her;
 beim Schließen wird der letzte Stand sofort geschrieben. War er nicht gespeichert, steht über der Fläche, von wann er
 ist; „Verwerfen …“ kehrt zum Stand der Datei zurück (ohne Datei: leer). Hat man beim Start schon etwas begonnen, bevor der Stand gelesen
-ist, bleibt das Begonnene offen; ungespeicherte Änderungen der letzten Sitzung bietet RECTIO dann zum Laden an. Ein
+ist, bleibt das Begonnene offen; ungespeicherte Änderungen der letzten Sitzung bietet RECTIO dann zum Laden an und
+überschreibt sie bis zur Antwort nicht. „Neu“, „Öffnen“ und „Fotos hinzufügen“ warten, bis der Stand gelesen ist. Wird während
+des Hinzufügens mehrerer Fotos eine andere Entzerrung geöffnet, kommen die übrigen nicht hinein, sondern werden gemeldet. Ein
 Zwischenspeichern, das länger als 10 s hängt, gilt als gescheitert. In Arkly warten Schließen, Andocken, Herauslösen und
 Update-Neustart außerdem höchstens 5 s, bis laufendes Schreiben (`.entz`, Zwischenstand, Fotos) fertig ist.
 Scheitert dabei ein Schreiben, meldet RECTIO das an Arkly (der Grund steht im Protokoll); Arkly fragt dann nach,

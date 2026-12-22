@@ -11,9 +11,9 @@ import { App } from './App';
 import { imLeistenMenue, leistenMenueTexte } from './testLeiste';
 import { useAntrag } from './antragStore';
 import { umfangZeigen } from './components/Antrag';
-import { useDateiMerkmale } from './merkmalWerte';
+import { useDateiMerkmale } from './dateiMerkmale';
 import { formulareKonfigNeuLaden } from './formulareKonfig';
-import { useFormulare } from './store';
+import { abdruckVon, useFormulare } from './store';
 
 const MUSTER = new Uint8Array(readFileSync(path.resolve(__dirname, '__fixtures__/muster.frmsjf')));
 
@@ -26,6 +26,9 @@ vi.mock('@core/platform/files', async (original) => ({
     return true;
   },
 }));
+
+/** Schlüssel der Datei (Name und Fingerabdruck des Inhalts) */
+const dateiSchluessel = `datei|Bauantrag.frmsjf|${abdruckVon(MUSTER)}`;
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -117,7 +120,7 @@ describe('Web-Version', () => {
     eingabe(feld(host, 'Bauherrschaft', 1), 'Musterweg 7');
     await klick(knopfGenau(host, 'Speichern')!);
     expect(datei.heruntergeladen).toEqual(['Bauantrag.frmsjf']);
-    const meldung = host.querySelector('.fo-meldung')!.textContent!;
+    const meldung = host.querySelector('.hinweise')!.textContent!;
     expect(meldung).toContain('heruntergeladen als „Bauantrag.frmsjf“ – bitte die neue Datei weiterverwenden');
     expect(meldung).not.toContain('gespeichert');
     // weiter in derselben Sitzung: Verlauf passt zur (heruntergeladenen) Fassung
@@ -162,11 +165,11 @@ describe('Web-Version', () => {
     expect(host.querySelector('.fo-gl-merkmal')).toBeNull();
     expect(memo2().classList.contains('offen')).toBe(false);
     expect(memo2().classList.contains('entfaellt')).toBe(true);
-    expect(JSON.parse(localStorage.getItem('formulare:merkmale-datei')!)).toEqual({ 'datei|Bauantrag.frmsjf': { Gebäudeart: 'Einfamilienhaus' } });
+    expect(JSON.parse(localStorage.getItem('formulare:merkmale-datei')!)).toEqual({ [dateiSchluessel]: { Gebäudeart: 'Einfamilienhaus' } });
     expect(useAntrag.getState().projektdatei).toBeNull();
 
     // am offenen Feld: das Info-Symbol öffnet dieselbe Auswahl
-    act(() => useDateiMerkmale.getState().setzen('datei|Bauantrag.frmsjf', 'Gebäudeart', ''));
+    act(() => useDateiMerkmale.getState().setzen(dateiSchluessel, 'Gebäudeart', ''));
     await warte();
     await klick(host.querySelector<HTMLButtonElement>('.fo-papier .fo-entfall-info.offen')!);
     const fenster = document.querySelector('.fo-gesetz')!;
@@ -175,7 +178,7 @@ describe('Web-Version', () => {
     expect(fenster.querySelector('.modal-kopf')!.textContent).toBe('Gebäudeart festlegen');
     expect(fenster.querySelector('.fo-gesetz-merkmale strong')).toBeNull();
     await klick(knopfGenau(fenster.querySelector('[aria-label="Gebäudeart festlegen"]')!, 'Mehrfamilienhaus')!);
-    expect(useDateiMerkmale.getState().werte['datei|Bauantrag.frmsjf']).toEqual({ Gebäudeart: 'Mehrfamilienhaus' });
+    expect(useDateiMerkmale.getState().werte[dateiSchluessel]).toEqual({ Gebäudeart: 'Mehrfamilienhaus' });
     expect(memo2().classList.contains('offen') || memo2().classList.contains('entfaellt')).toBe(false);
   });
 });

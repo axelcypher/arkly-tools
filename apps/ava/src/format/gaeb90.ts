@@ -10,6 +10,7 @@
  * Sätze 00, 21 und 23 folgen der Feldbeschreibung; Lesen ist großzügig und nimmt Zahlen auch aus verschobenen Spalten.
  */
 
+import { anzahl } from '@core/format';
 import { APP_NAMEN } from '@core/appNamen';
 import type { Formattext } from './rtf';
 import { alsText, ersteZeile, textAlsAbsaetze } from './rtf';
@@ -529,7 +530,7 @@ export function gaeb90Lesen(bytes: Uint8Array): GaebGelesen {
   lv.elemente = oben;
   lv.kopf.datum = heuteIso();
   if (mitGesamtbetrag.length) hinweise.push(bedarfMitGesamtbetrag(mitGesamtbetrag));
-  if (unbekannt) hinweise.push(`${unbekannt} Zeile(n) mit unbekannter Satzart übergangen.`);
+  if (unbekannt) hinweise.push(`${anzahl(unbekannt, 'Zeile', 'Zeilen')} mit unbekannter Satzart übergangen.`);
   if (dp === 84 && !preise.size) hinweise.push('Die Angebotsdatei enthält keine Einheitspreise.');
   return { dp, format: '90', lv, preise, ...(bieterName || dp === 84 ? { bieter: { name: bieterName ?? 'Bieter (GAEB 90)' } } : {}), hinweise };
 }

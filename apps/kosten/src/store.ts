@@ -9,6 +9,7 @@ import { leererVerlauf, verlauf, weichtAb } from '@core/verlauf';
 import { allgemeinLaden, umsatzsteuerVorgabe } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
 import { zwischenspeicher, zwischenstandAutomatik, zwischenstandLaden } from '@core/platform/zwischenstand';
+import { zwischenstandAnbieten } from '@core/ui/zwischenstandAnbieten';
 
 /**
  * Zustand von NUMIO: das Projekt im gemeinsamen Format (.oap) – Gebäude, Geschosse und
@@ -62,7 +63,7 @@ export const useKosten = create<KostenState>()((set, get) => ({
   },
   wiederherstellen: (p, datei, basis, zeit) => {
     get().load(p, datei, basis);
-    const dirty = basis ? !gleich(p, basis) : !istLeer(p);
+    const dirty = ungespeichert(p, basis);
     if (dirty) log.info('Ungespeicherter Zwischenstand wiederhergestellt', { datei, zeit });
     set({ dirty, wiederhergestellt: dirty ? (zeit ?? Date.now()) : null });
   },
@@ -97,28 +98,33 @@ function schrittEinsetzen(r: Schritt<Project> | null, set: (s: Partial<KostenSta
 }
 
 /**
- * Umsatzsteuersatz des Büros in ein neu angelegtes Projekt schreiben. Nur beim Anlegen („Neu“, IFC-Import): Der
- * Rechenkern nimmt ohne Angabe weiter 19 % (MWST_STANDARD), damit sich bestehende Kostenermittlungen nicht ändern.
+ * Umsatzsteuersatz des Büros in eine neue Kostenermittlung schreiben: bei „Neu“ und IFC-Import und beim ersten Eintrag in
+ * einem Projekt ohne Kosten (setKosten). Vorhandene Kosten bleiben, wie sie sind; ohne Angabe nimmt der Rechenkern dort
+ * weiter 19 % (MWST_STANDARD).
  */
 export const mitUmsatzsteuer = (p: Project): Project => (p.kosten ? p : { ...p, kosten: { positionen: [], mwst: umsatzsteuerVorgabe() } });
 
 /** neues, leeres Projekt */
 export const neuesProjekt = (): Project => mitUmsatzsteuer(createProject());
 
-/** Kosten wie beim Anlegen: ohne Positionen, nur mit dem vorbelegten Umsatzsteuersatz */
-const kostenUnberuehrt = (k: Kosten | undefined) => !k || gleich(k, { positionen: [], mwst: umsatzsteuerVorgabe() });
+/**
+ * Kosten wie beim Anlegen: ohne Positionen, nur mit einem Umsatzsteuersatz. Welcher das ist, zählt nicht – die Vorgabe des
+ * Büros ist beim Start womöglich noch nicht gelesen oder inzwischen eine andere
+ */
+const kostenUnberuehrt = (k: Kosten | undefined) => !k || gleich({ ...k, mwst: undefined }, { positionen: [], mwst: undefined });
 
 /** leeres Projekt (wie „Neues Projekt“) – ein solcher Zwischenstand gilt nicht als ungespeichert */
 export function istLeer(p: Project): boolean {
   return !p.storeys.some((s) => s.shapes.length) && kostenUnberuehrt(p.kosten) && !p.dateien?.length && gleich(p.meta, leereMeta()) && p.name === createProject().name;
 }
 
+/** weicht der Stand von der Datei ab bzw. ist er ohne Datei nicht leer? */
+const ungespeichert = (p: Project, basis: Project | null) => (basis ? !gleich(p, basis) : !istLeer(p));
+
 /* ---------- Änderungen am Projekt ---------- */
 
-const leer = (): Kosten => ({ positionen: [] });
-
 export function setKosten(p: Project, patch: Partial<Kosten>): Project {
-  const next: Kosten = { ...(p.kosten ?? leer()), ...patch };
+  const next: Kosten = { ...mitUmsatzsteuer(p).kosten!, ...patch };
   for (const k of Object.keys(next) as (keyof Kosten)[]) if (next[k] === undefined) delete next[k];
   return { ...p, kosten: next };
 }
@@ -153,15 +159,30 @@ const DB = 'kostenermittlung';
 const KEY = 'projekt';
 const speicher = zwischenspeicher({ db: DB, stores: ['autosave'] });
 
-/** Zwischenstand beim Start übernehmen – nie über ein inzwischen geöffnetes oder bearbeitetes Projekt; liefert, ob übernommen wurde */
+/** von der App angemeldet: Rückfrage nach ungespeicherten Änderungen (true = weiter) */
+let verwerfenFrage: () => Promise<boolean> = async () => !useKosten.getState().dirty;
+
+export function verwerfenFrageAnmelden(fn: () => Promise<boolean>) {
+  verwerfenFrage = fn;
+}
+
+// Umsatzsteuersatz des Büros für neue Kostenermittlungen – unabhängig vom Zwischenstand: der Ordner des Büros kann langsam sein
+const vorgabeGelesen = allgemeinLaden().then(
+  () => undefined,
+  (e: unknown) => log.warn('Einstellungen des Büros nicht gelesen', e instanceof Error ? e.message : String(e)),
+);
+
+/** vor „Neu“ und IFC-Import: Vorgaben des Büros abwarten, höchstens `ms` – ein hängender Ordner sperrt nichts */
+export const vorgabeAbwarten = (ms = 3_000): Promise<void> => Promise.race([vorgabeGelesen, new Promise<void>((r) => setTimeout(r, ms))]);
+
+/**
+ * Zwischenstand beim Start übernehmen – nie über ein inzwischen geöffnetes oder bearbeitetes Projekt; ein ungespeicherter
+ * Stand, der deshalb nicht geladen wird, wird angeboten. Liefert, ob übernommen wurde
+ */
 export const zwischenstandHolen = (): Promise<boolean> =>
   zwischenstandLaden({
     app: DB,
-    lesen: async () => {
-      // Umsatzsteuersatz des Büros zuerst: neue Projekte und die Frage, ob ein Stand noch leer ist, hängen daran
-      await allgemeinLaden().catch((e: unknown) => log.warn('Einstellungen des Büros nicht gelesen', e instanceof Error ? e.message : String(e)));
-      return speicher.lesen(KEY);
-    },
+    lesen: () => speicher.lesen(KEY),
     pruefen: (roh) => {
       const r = roh as { project: unknown; datei: string | null; basis?: unknown; zeit?: number };
       return {
@@ -176,6 +197,7 @@ export const zwischenstandHolen = (): Promise<boolean> =>
       return !st.dirty && !st.past.length && st.dokument === 0;
     },
     uebernehmen: (r) => useKosten.getState().wiederherstellen(r.project, r.datei, r.basis, r.zeit),
+    abgelehnt: (r, laden) => (ungespeichert(r.project, r.basis) ? zwischenstandAnbieten({ name: r.project.name, verwerfenOk: () => verwerfenFrage(), laden }) : undefined),
   });
 void zwischenstandHolen();
 

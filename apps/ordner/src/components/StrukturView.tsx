@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { anzahl } from '@core/format';
 import { heuteIso } from '@core/datum';
 import { openTextFile, saveTextFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
@@ -87,7 +88,7 @@ export function StrukturView() {
     if (geaendert) {
       const a = await fragen({
         titel: 'Geänderte Ordnerliste übernehmen?',
-        text: `Der Text ist noch nicht übernommen${gelesen.meldungen.length ? ` (${gelesen.meldungen.length} ${gelesen.meldungen.length === 1 ? 'Meldung' : 'Meldungen'})` : ''}. „Übernehmen“ ersetzt die Ordnerliste – vorher gesichert, mit „Rückgängig“; „Verwerfen“ zeigt wieder die bisherige.`,
+        text: `Der Text ist noch nicht übernommen${gelesen.meldungen.length ? ` (${anzahl(gelesen.meldungen.length, 'Meldung', 'Meldungen')})` : ''}. „Übernehmen“ ersetzt die Ordnerliste – vorher gesichert, mit „Rückgängig“; „Verwerfen“ zeigt wieder die bisherige.`,
         knoepfe: [
           { id: 'abbrechen', label: 'Abbrechen' },
           // „Verwerfen“ ohne Hervorhebung (wie „Nicht speichern“): Vorgabe für Enter und Fokus bleibt „Übernehmen“
@@ -158,7 +159,7 @@ export function StrukturView() {
       const ersetzt = await ersetzen(
         s,
         `Struktur „${s.name}“ aus ${f.name} laden?`,
-        `Struktur „${s.name}“ aus ${f.name} geladen (${s.ordner.length} Ordner, ${s.presets.length} ${s.presets.length === 1 ? 'Preset' : 'Presets'}).`,
+        `Struktur „${s.name}“ aus ${f.name} geladen (${s.ordner.length} Ordner, ${anzahl(s.presets.length, 'Preset', 'Presets')}).`,
       );
       if (ersetzt) log.info(`Struktur geladen: ${s.name}`, { ordner: s.ordner.length, presets: s.presets.length });
     } catch (e) {
@@ -339,10 +340,10 @@ export function StrukturView() {
             </div>
           )}
           <div className="button-row">
-            <button className="primary" disabled={!geaendert || gesperrt} title={grund} onClick={() => void ordnerUebernehmen()}>
+            <button className="primary" disabled={!geaendert || gesperrt} title={grund ?? (geaendert ? undefined : 'Erst die Ordnerliste ändern')} onClick={() => void ordnerUebernehmen()}>
               Ordnerliste übernehmen
             </button>
-            <button disabled={!geaendert || gesperrt} title={grund} onClick={textVerwerfen}>
+            <button disabled={!geaendert || gesperrt} title={grund ?? (geaendert ? undefined : 'Erst die Ordnerliste ändern')} onClick={textVerwerfen}>
               Verwerfen
             </button>
             {geaendert && <span className="muted small-text">noch nicht übernommen</span>}

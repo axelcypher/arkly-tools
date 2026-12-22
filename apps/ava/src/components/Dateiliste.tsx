@@ -18,7 +18,7 @@ export function Dateiliste({ gewerk }: { gewerk: string }) {
   if (!g)
     return (
       <AnsichtKarte titel="Dateien">
-        <p className="muted">Kein Gewerkeordner im Projekt.</p>
+        <Leerzustand>Kein Gewerkeordner im Projekt.</Leerzustand>
       </AnsichtKarte>
     );
   const oeffnen = (d: Datei) => void useAva.getState().fs.oeffnen(vollerPfad(projekt.ordner, d.pfad)).catch((e) => meldung('Datei ließ sich nicht öffnen', d.pfad, e));

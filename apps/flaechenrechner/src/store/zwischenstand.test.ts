@@ -85,6 +85,48 @@ describe('QUADRIO: Zwischenstand nach Neustart', () => {
     expect(useEditor.getState().begonnen).toBe(true);
   });
 
+  it('ungespeicherter Stand trifft auf ein inzwischen begonnenes Projekt: angeboten und bis zur Antwort nicht überschrieben; „Laden“ fragt nach dem offenen (Q1)', async () => {
+    ablegen({ project: projekt('Letzte Sitzung'), basis: null, datei: null });
+    vi.resetModules();
+    const fragen = vi.fn();
+    const antworten: ((wahl: string) => void)[] = [];
+    vi.doMock('@core/ui/Rueckfrage', async (original) => ({
+      ...(await original<typeof import('@core/ui/Rueckfrage')>()),
+      fragen: (f: { titel: string; text: string }) => (fragen(f.titel, f.text), new Promise((r) => antworten.push(r))),
+    }));
+    try {
+      const { useEditor, zwischenstandSichern, verwerfenFrageAnmelden } = await import('./store');
+      const verwerfen = vi.fn(async () => true);
+      verwerfenFrageAnmelden(verwerfen);
+      const b = projekt('Anderes');
+      useEditor.getState().loadProject(b, b, 'Anderes.oap');
+      await vi.waitFor(() => expect(fragen).toHaveBeenCalledTimes(1));
+      expect(fragen.mock.calls[0][0]).toBe('Ungespeicherte Änderungen der letzten Sitzung');
+      expect(fragen.mock.calls[0][1]).toContain('„Letzte Sitzung“');
+      useEditor.getState().update((p) => ({ ...p, name: 'Anderes, bearbeitet' }));
+      expect(await zwischenstandSichern()).toBe(false);
+      expect(gespeichert()?.project.name).toBe('Letzte Sitzung');
+      antworten[0]('laden');
+      await vi.waitFor(() => expect(useEditor.getState().project.name).toBe('Letzte Sitzung'));
+      expect(verwerfen).toHaveBeenCalledTimes(1);
+      expect(useEditor.getState().dirty).toBe(true);
+    } finally {
+      vi.doUnmock('@core/ui/Rueckfrage');
+    }
+  });
+
+  it('gespeicherter Stand trifft auf ein begonnenes Projekt: keine Frage', async () => {
+    const p = projekt('Gespeichert');
+    ablegen({ project: p, basis: structuredClone(p), datei: 'Haus.oap' });
+    vi.resetModules();
+    const { useEditor, zwischenstandSichern } = await import('./store');
+    useEditor.getState().loadProject(projekt('Anderes'), null, null);
+    useEditor.getState().update((q) => ({ ...q, name: 'Anderes 2' }));
+    // eine offene Frage hielte das Schreiben auf Dauer auf
+    await vi.waitFor(async () => expect(await zwischenstandSichern()).toBe(true));
+    expect(gespeichert()?.project.name).toBe('Anderes 2');
+  });
+
   it('ein Öffnen der Datenbank genügt für alle Schreibvorgänge (F9)', async () => {
     const { useEditor, zwischenstandSichern } = await neustart();
     for (const name of ['A', 'B', 'C']) {
@@ -107,6 +149,14 @@ describe('QUADRIO: ungespeichert nach Rückgängig', () => {
     expect(useEditor.getState().dirty).toBe(false);
     useEditor.getState().redo();
     expect([useEditor.getState().dirty, useEditor.getState().pastAktionen]).toEqual([true, ['Projektdaten ändern']]);
+  });
+
+  it('derselbe Wert noch einmal: weder ein Schritt noch „ungespeichert“ (Q3)', async () => {
+    const { useEditor } = await neustart();
+    const p = projekt('Haus');
+    useEditor.getState().loadProject(p, p, 'Haus.oap');
+    useEditor.getState().update((q) => ({ ...q, name: 'Haus', storeys: q.storeys.map((s) => ({ ...s })) }), 'Projektdaten ändern');
+    expect([useEditor.getState().dirty, useEditor.getState().past.length]).toEqual([false, 0]);
   });
 
   it('Pfeiltasten in schneller Folge ergeben einen benannten Schritt', async () => {

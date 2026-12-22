@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react';
+import { useFormulare } from '../store';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { pfadWertLesen } from '@core/einstellungen/pfade';
 import { einstellungenOeffnen } from '@core/ui/Einstellungen';
@@ -95,6 +96,7 @@ export function NeuesDokumentDialog({ kontext, onClose }: { kontext: string | nu
   const frei = datei && vorhanden ? freierDokumentname(vorhanden, datei) : '';
   const konflikt = !!frei && frei !== datei;
   const ohneOap = !mitProjektdatei();
+  const oapFehler = useFormulare((s) => s.oapFehler);
 
   const waehle = (v: DokumentVorlage) => {
     if (v.pfad !== wahl?.pfad) {
@@ -134,7 +136,7 @@ export function NeuesDokumentDialog({ kontext, onClose }: { kontext: string | nu
   return (
     <Modal titel="Neues Dokument aus Vorlage" kopf onClose={laeuft ? undefined : onClose} breit className="fh nd">
       <form
-        className="nd-form"
+        className="fo-dialog-form"
         onSubmit={(e) => {
           e.preventDefault();
           void los();
@@ -211,7 +213,7 @@ export function NeuesDokumentDialog({ kontext, onClose }: { kontext: string | nu
             )}
             {wahl && (
               <>
-                <label className="ex-feld">
+                <label className="field">
                   <span className="field-label">Dokumentname</span>
                   <input
                     aria-label="Dokumentname"
@@ -269,11 +271,12 @@ export function NeuesDokumentDialog({ kontext, onClose }: { kontext: string | nu
                 )}
                 {ohneOap && (
                   <p className="meldung" role="status">
-                    Zu diesem Projekt gibt es keine Projektdatei (.oap). Eingesetzt werden nur Kürzel, Titel, Datum und Antrag; die übrigen Platzhalter bleiben stehen.
+                    {oapFehler ? 'Die Projektdatei (.oap) dieses Projekts ist gerade nicht lesbar.' : 'Zu diesem Projekt gibt es keine Projektdatei (.oap).'} Eingesetzt werden nur Kürzel, Titel, Datum
+                    und Antrag; die übrigen Platzhalter bleiben stehen.
                   </p>
                 )}
-                <label className="ex-hinweis small-text">
-                  <input type="checkbox" checked={oeffnen} onChange={(e) => setOeffnen(e.target.checked)} /> danach in {PROGRAMM[wahl.art]} öffnen
+                <label className="toggle block">
+                  <input type="checkbox" checked={oeffnen} onChange={(e) => setOeffnen(e.target.checked)} /> <span>danach in {PROGRAMM[wahl.art]} öffnen</span>
                 </label>
               </>
             )}

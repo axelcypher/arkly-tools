@@ -1,3 +1,5 @@
+import { pfadSpeichern } from '@core/einstellungen/pfade';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { datumZeit } from '@core/datum';
 import { dateigroesse } from '@core/format';
 import { zeigeHinweis } from '@core/ui/Hinweis';
@@ -38,13 +40,6 @@ export function Eingang() {
   const [deckblatt, setDeckblatt] = useState(e.rechnungen.deckblattVoranstellen);
   const [pruefen, setPruefen] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
-  /** kurze Rückmeldung (z. B. „Mailentwurf geöffnet“) */
-  const [hinweis, setHinweis] = useState<string | null>(null);
-  useEffect(() => {
-    if (!hinweis) return;
-    const t = setTimeout(() => setHinweis(null), 8000);
-    return () => clearTimeout(t);
-  }, [hinweis]);
   const ordner = e.scan.ordner.trim();
   const offene = projekt.ava.rechnungen.filter((r) => r.status === 'erfasst' && !r.datei);
   const abgelegte = projekt.ava.rechnungen.filter((r) => r.status === 'abgelegt' && r.datei);
@@ -149,7 +144,7 @@ export function Eingang() {
     try {
       const ava = await schreibend(mailEntwurf(k, r, useAva.getState().projekt!.ava, vorlage));
       avaSetzen(ava);
-      setHinweis(`Mailentwurf für Nr. ${String(r.nr)} geöffnet – bitte im Mailprogramm prüfen und senden.`);
+      zeigeHinweis({ id: 'mail', text: `Mailentwurf für Nr. ${String(r.nr)} geöffnet – bitte im Mailprogramm prüfen und senden.` });
     } catch (x) {
       await meldung('Mailentwurf nicht erstellt', x instanceof Error ? x.message : String(x), x);
     }
@@ -164,7 +159,7 @@ export function Eingang() {
             className="primary"
             onClick={async () => {
               const o = await ordnerWaehlen('Scanordner wählen');
-              if (o) await useAva.getState().einstellungenSetzen({ ...e, scan: { ...e.scan, ordner: o } }).catch((x) => meldung('Scanordner nicht gespeichert', fehlerText(x)));
+              if (o) await pfadSpeichern('ablage.fabrio.scanordner', o).catch((x) => meldung('Scanordner nicht gespeichert', fehlerText(x)));
             }}
           >
             Scanordner wählen …
@@ -193,7 +188,8 @@ export function Eingang() {
             {ordner}
           </div>
           {fehler && <div className="meldung fehler" role="alert">{fehler}</div>}
-          <ul className="list" role="listbox" aria-label="Scans">
+          {scans && !scans.length && <Leerzustand klein>Keine Scans im Scanordner.</Leerzustand>}
+          <ul className="list" role="listbox" aria-label="Scans" hidden={!scans?.length}>
             {scans?.map((s, i) => (
               <li
                 key={s.pfad}
@@ -211,12 +207,11 @@ export function Eingang() {
                 </span>
               </li>
             ))}
-            {scans && !scans.length && <li className="muted">Keine Scans im Scanordner.</li>}
           </ul>
         </Karte>
       </BreitenLeiste>
       <Karte als="main" titel="Vorschau" vorschau>
-        {scan ? <PdfVorschau daten={vorschau} name={scan} laedt={vorschauLaedt} /> : <div className="muted">Kein Scan gewählt.</div>}
+        {scan ? <PdfVorschau daten={vorschau} name={scan} laedt={vorschauLaedt} /> : <Leerzustand>Links einen Scan wählen.</Leerzustand>}
       </Karte>
       <BreitenLeiste schluessel="ava:breite:zuordnen" vorgabe={340} seite="rechts" titel="Breite der Zuordnung">
         <Karte
@@ -229,13 +224,9 @@ export function Eingang() {
               Neue Rechnung prüfen …
             </button>
           </div>
-          {hinweis && (
-            <div className="meldung ok" role="status">
-              {hinweis}
-            </div>
-          )}
           <h3>Erfasst, noch ohne Scan</h3>
-          <ul className="list" role="listbox" aria-label="Erfasste Rechnungen ohne Scan">
+          {!offene.length && <Leerzustand klein>Keine – erst „Neue Rechnung prüfen“.</Leerzustand>}
+          <ul className="list" role="listbox" aria-label="Erfasste Rechnungen ohne Scan" hidden={!offene.length}>
             {offene.map((r, i) => (
               <li
                 key={r.id}
@@ -254,7 +245,6 @@ export function Eingang() {
                 </span>
               </li>
             ))}
-            {!offene.length && <li className="muted">Keine – erst „Neue Rechnung prüfen“.</li>}
           </ul>
           {(!d || !scan) && offene.length > 0 && (
             <p className="ava-eingang-hinweis">
@@ -267,7 +257,7 @@ export function Eingang() {
               <div className="ava-dateiname">{rechnungsDateiname(k, d)}</div>
               <div className="muted small-text">in {auftragsordner(k, gewerkOrdner(projekt, d.gewerk), d.gewerk)}</div>
               <label className="toggle">
-                <input type="checkbox" checked={deckblatt} onChange={(x) => setDeckblatt(x.target.checked)} disabled={!/\.pdf$/i.test(scan)} /> Deckblatt digital voranstellen
+                <input type="checkbox" checked={deckblatt} onChange={(x) => setDeckblatt(x.target.checked)} disabled={!/\.pdf$/i.test(scan)} title={/\.pdf$/i.test(scan) ? undefined : 'Nur bei PDF-Scans'} /> Deckblatt digital voranstellen
               </label>
               <button className="primary" disabled={laeuft} onClick={() => void ablegen()}>
                 {laeuft ? 'Wird abgelegt …' : 'Zuordnen und ablegen …'}

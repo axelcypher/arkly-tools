@@ -8,6 +8,7 @@ import type { Schritt, VerlaufStand } from '@core/verlauf';
 import { leererVerlauf, verlauf, weichtAb } from '@core/verlauf';
 import { logger } from '@core/platform/log';
 import { zwischenspeicher, zwischenstandAutomatik, zwischenstandLaden } from '@core/platform/zwischenstand';
+import { zwischenstandAnbieten } from '@core/ui/zwischenstandAnbieten';
 
 /**
  * Zustand von TERRIO: das Projekt im gemeinsamen Format (.oap) – Gebäude und Geschosse
@@ -34,7 +35,9 @@ interface GrzState extends VerlaufStand<Project> {
   /** alle gewählten Lageplan-Flächen (Mehrfachauswahl mit Umschalt) – enthält selected */
   selectedIds: string[];
   werkzeug: Werkzeug;
-  /** Nutzung, mit der neue Flächen gezeichnet werden (Vorlage in der Plan-Leiste) */
+  /** Mitte der App: Lageplan oder 3D-Ansicht; ein Werkzeug zu wählen führt in den Lageplan */
+  ansicht: 'plan' | '3d';
+  /** Nutzung, mit der neue Flächen gezeichnet werden (Vorlage in der Werkzeugleiste) */
   nutzungVorlage: LageplanNutzung;
   /** Zeitpunkt des ungespeicherten Zwischenstands, der beim Start wiederhergestellt wurde (Leiste „Speichern / Verwerfen“) */
   wiederhergestellt: number | null;
@@ -59,6 +62,7 @@ interface GrzState extends VerlaufStand<Project> {
   toggleSelect: (id: string) => void;
   selectMany: (ids: string[]) => void;
   setWerkzeug: (w: Werkzeug) => void;
+  setAnsicht: (a: 'plan' | '3d') => void;
   setNutzungVorlage: (n: LageplanNutzung) => void;
 }
 
@@ -72,6 +76,7 @@ export const useGrz = create<GrzState>()((set, get) => ({
   selected: null,
   selectedIds: [],
   werkzeug: 'auswahl',
+  ansicht: 'plan',
   wiederhergestellt: null,
   nutzungVorlage: 'zufahrt',
 
@@ -92,7 +97,7 @@ export const useGrz = create<GrzState>()((set, get) => ({
   },
   wiederherstellen: (p, datei, basis, zeit) => {
     get().load(p, datei, basis);
-    const dirty = basis ? !gleich(p, basis) : !istLeer(p);
+    const dirty = ungespeichert(p, basis);
     if (dirty) log.info('Ungespeicherter Zwischenstand wiederhergestellt', { datei, zeit });
     set({ dirty, wiederhergestellt: dirty ? (zeit ?? Date.now()) : null });
   },
@@ -128,7 +133,8 @@ export const useGrz = create<GrzState>()((set, get) => ({
     set({ selectedIds: next, selected: next.length ? next[next.length - 1] : null });
   },
   selectMany: (ids) => set({ selectedIds: ids, selected: ids.length ? ids[ids.length - 1] : null }),
-  setWerkzeug: (w) => set({ werkzeug: w }),
+  setWerkzeug: (w) => set({ werkzeug: w, ansicht: 'plan' }),
+  setAnsicht: (ansicht) => set({ ansicht }),
   setNutzungVorlage: (n) => set({ nutzungVorlage: n }),
 }));
 
@@ -190,6 +196,9 @@ export function istLeer(p: Project): boolean {
   return !p.storeys.some((s) => s.shapes.length) && !hatLageplan(p) && (!m || Object.keys(m).length === 0) && !p.dateien?.length && gleich(p.meta, leereMeta()) && p.name === createProject().name;
 }
 
+/** weicht der Stand von der Datei ab bzw. ist er ohne Datei nicht leer? */
+const ungespeichert = (p: Project, basis: Project | null) => (basis ? !gleich(p, basis) : !istLeer(p));
+
 /* ---------- Änderungen am Projekt ---------- */
 
 export function setMassNutzung(p: Project, patch: Partial<MassNutzung>): Project {
@@ -219,7 +228,17 @@ const DB = 'grz-nachweis';
 const KEY = 'projekt';
 const speicher = zwischenspeicher({ db: DB, stores: ['autosave'] });
 
-/** Zwischenstand beim Start übernehmen – nie über ein inzwischen geöffnetes oder bearbeitetes Projekt; liefert, ob übernommen wurde */
+/** von der App angemeldet: Rückfrage nach ungespeicherten Änderungen (true = weiter) */
+let verwerfenFrage: () => Promise<boolean> = async () => !useGrz.getState().dirty;
+
+export function verwerfenFrageAnmelden(fn: () => Promise<boolean>) {
+  verwerfenFrage = fn;
+}
+
+/**
+ * Zwischenstand beim Start übernehmen – nie über ein inzwischen geöffnetes oder bearbeitetes Projekt; ein ungespeicherter
+ * Stand, der deshalb nicht geladen wird, wird angeboten. Liefert, ob übernommen wurde
+ */
 export const zwischenstandHolen = (): Promise<boolean> =>
   zwischenstandLaden({
     app: DB,
@@ -238,6 +257,7 @@ export const zwischenstandHolen = (): Promise<boolean> =>
       return !st.dirty && !st.past.length && st.dokument === 0;
     },
     uebernehmen: (r) => useGrz.getState().wiederherstellen(r.project, r.datei, r.basis, r.zeit),
+    abgelehnt: (r, laden) => (ungespeichert(r.project, r.basis) ? zwischenstandAnbieten({ name: r.project.name, verwerfenOk: () => verwerfenFrage(), laden }) : undefined),
   });
 void zwischenstandHolen();
 

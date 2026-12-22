@@ -82,10 +82,6 @@ code.po-pfad,
 .po-konflikt button {
   margin-left: var(--s1);
 }
-.po-konflikt {
-  margin: 0;
-  border-radius: 0;
-}
 .po-sicherungen li {
   display: flex;
   gap: var(--s2);
@@ -313,11 +309,9 @@ code.po-pfad,
   font-size: var(--fs-m);
 }
 /* LPh-Vorschau: Ordner, die nicht entstehen */
-.po-k-flaeche .entfaellt .kuerzen,
-.po-k-flaeche .entfaellt .po-art {
-  opacity: 0.4;
-}
+.po-k-flaeche .entfaellt .po-art,
 .po-k-flaeche .entfaellt .kuerzen {
+  color: var(--muted);
   text-decoration: line-through;
 }
 /* „Aktionen“ nur an der Zeile, um die es geht – sonst stünde an jeder derselbe Knopf */
@@ -739,34 +733,6 @@ code.po-pfad,
   min-width: var(--ctl-h-s);
 }
 
-.ex-ziele {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-}
-.ex-ziel {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s2);
-  padding: var(--s2) var(--s3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  cursor: pointer;
-}
-.ex-ziel.aktiv {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-}
-.ex-ziel input {
-  width: auto;
-  margin: 3px 0 0;
-}
-.ex-ziel > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
 .ka-pfad {
   flex: 1;
   min-width: 0;
@@ -792,31 +758,15 @@ code.po-pfad,
   margin-top: var(--s2);
   background: var(--panel);
 }
-.ka-plan.inaktiv {
-  opacity: 0.65;
+.ka-plan.inaktiv,
+.ka-plan.inaktiv input {
+  color: var(--muted);
 }
 .ka-plan-kopf {
   display: flex;
   align-items: center;
   gap: var(--s1);
   margin-bottom: var(--s1);
-}
-.ka-art {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  padding: 1px var(--s1);
-  border-radius: var(--radius-xs);
-  background: var(--chip-bg);
-  color: var(--muted);
-}
-.ka-art.pdf {
-  /* neutral – Rot läse sich wie ein Fehler */
-  background: var(--chip-bg);
-  color: var(--text);
-}
-.ka-art.dxf {
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 /* Angaben eines Plans im Feldraster aus core: schmalere Spalten, damit Maßstab, Breite und Höhe nebeneinander passen */
 .ka-felder {
@@ -955,7 +905,9 @@ code.po-pfad,
 }
 /* Projektcode im Kopf der Karte: Beschriftung und Feld in einer Zeile */
 .po-mails-code {
-  display: flex;
+  flex: none;
+  flex-direction: row;
+  margin: 0;
   align-items: center;
   gap: var(--s2);
 }

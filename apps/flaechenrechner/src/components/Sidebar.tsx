@@ -26,8 +26,8 @@ async function neuesGeschoss(bezugId: string, bezugName: string) {
     text: `Wo soll das neue Geschoss liegen? Name und Fußbodenhöhe werden aus „${bezugName}“ abgeleitet und lassen sich danach ändern.`,
     knoepfe: [
       { id: 'abbrechen', label: 'Abbrechen' },
-      { id: 'darunter', label: `unter „${bezugName}“` },
-      { id: 'darueber', label: `über „${bezugName}“`, art: 'primary' },
+      { id: 'darunter', label: `Unter „${bezugName}“` },
+      { id: 'darueber', label: `Über „${bezugName}“`, art: 'primary' },
     ],
   });
   if (lage !== 'darueber' && lage !== 'darunter') return;

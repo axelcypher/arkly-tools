@@ -147,7 +147,7 @@ export function FelderAnsicht({ offen, gesperrt }: { offen: OffenesFormular; ges
         </button>
         {/* Trefferzahl beim Tippen ansagen: die Live-Region steht immer, ihr Text nur bei Suche */}
         <span className="muted small-text fo-treffer" aria-live="polite">
-          {eingeschraenkt && filter !== 'offen' ? (treffer === 1 ? '1 Treffer' : `${treffer} Treffer`) : ''}
+          {eingeschraenkt && filter !== 'offen' ? anzahl(treffer, 'Treffer', 'Treffer') : ''}
         </span>
       </div>
       {filter === 'offen' && (
@@ -197,7 +197,7 @@ export function FelderAnsicht({ offen, gesperrt }: { offen: OffenesFormular; ges
           {hinweise.length > 0 && (
             <>
               <h3>
-                Hinweise <span className="muted">{hinweise.length === 1 ? '1 Hinweis' : `${hinweise.length} Hinweise`}</span>
+                Hinweise <span className="muted">{anzahl(hinweise.length, 'Hinweis', 'Hinweise')}</span>
               </h3>
               {hinweise.map((h, i) => (
                 <div key={i} className={`fo-pruef-zeile warnung${h.art === 'fehler' ? ' fehler' : ''}`}>

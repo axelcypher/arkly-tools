@@ -96,7 +96,7 @@ export function KostenDruck({ onClose }: { onClose: () => void }) {
           <tr>
             <td>Umsatzsteuer</td>
             <td>
-              {e.mwst} %{k.kennwerteBrutto ? ' – die Kennwerte enthalten die Umsatzsteuer und wurden auf netto umgerechnet' : ' – Kennwerte netto'}
+              {zahlText(e.mwst, 2, 0)} %{k.kennwerteBrutto ? ' – die Kennwerte enthalten die Umsatzsteuer und wurden auf netto umgerechnet' : ' – Kennwerte netto'}
             </td>
           </tr>
         </tbody>
@@ -135,7 +135,7 @@ export function KostenDruck({ onClose }: { onClose: () => void }) {
           </tr>
           <tr>
             <td />
-            <td>Umsatzsteuer {e.mwst} %</td>
+            <td>Umsatzsteuer {zahlText(e.mwst, 2, 0)} %</td>
             <Betraege s={[e.gesamtBrutto[0] - e.gesamtNetto[0], e.gesamtBrutto[1] - e.gesamtNetto[1], e.gesamtBrutto[2] - e.gesamtNetto[2]]} bandbreite={bandbreite} />
           </tr>
           <tr className="sum">

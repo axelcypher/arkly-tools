@@ -219,6 +219,38 @@ export function fuerDatei(neu: AvaEinstellungen, roh: unknown): Record<string, u
   return aus;
 }
 
+/**
+ * Entwurf der Einstellungsseite auf den inzwischen gültigen Stand anwenden: Je Angabe gilt, was der Entwurf gegenüber
+ * `basis` (Stand, auf dem er begonnen wurde) geändert hat, sonst `frisch`. Haben beide Seiten dieselbe Angabe verschieden
+ * geändert, bleibt `frisch` stehen und `konflikt` ist gesetzt.
+ */
+export function entwurfAnwenden(basis: AvaEinstellungen, entwurf: AvaEinstellungen, frisch: AvaEinstellungen): { ergebnis: AvaEinstellungen; konflikt: boolean } {
+  let konflikt = false;
+  const waehle = (b: unknown, e: unknown, f: unknown) => {
+    if (gleich(b, e) || gleich(e, f)) return f;
+    if (gleich(b, f)) return e;
+    konflikt = true;
+    return f;
+  };
+  const aus: Record<string, unknown> = { ...frisch };
+  const [b, f] = [basis, frisch] as unknown as Record<string, unknown>[];
+  for (const [bereich, wert] of Object.entries(entwurf)) {
+    const [bb, ff] = [b[bereich], f[bereich]];
+    if (!istObj(wert) || !istObj(bb) || !istObj(ff)) {
+      aus[bereich] = waehle(bb, wert, ff);
+      continue;
+    }
+    const teil: Record<string, unknown> = { ...ff };
+    for (const k of new Set([...Object.keys(bb), ...Object.keys(wert)])) {
+      const neu = waehle(bb[k], wert[k], ff[k]);
+      if (neu === undefined) delete teil[k];
+      else teil[k] = neu;
+    }
+    aus[bereich] = teil;
+  }
+  return { ergebnis: aus as unknown as AvaEinstellungen, konflikt };
+}
+
 /** Stand der Datei beim letzten Lesen (`undefined` = noch nicht gelesen) – zum Vergleich vor dem Speichern */
 let stand: string | null | undefined;
 /** Inhalt der Datei beim letzten Lesen bzw. Speichern */
@@ -233,8 +265,8 @@ export async function einstellungenLaden(): Promise<AvaEinstellungen> {
 
 /** Die Einstellungen wurden seit dem Lesen auf einem anderen Rechner geändert – nichts gespeichert */
 export class EinstellungenKonflikt extends Error {
-  constructor() {
-    super('Die Einstellungen wurden inzwischen auf einem anderen Rechner geändert. Sie sind neu geladen – bitte die Änderung noch einmal vornehmen.');
+  constructor(text = 'Die Einstellungen wurden inzwischen auf einem anderen Rechner geändert. Sie sind neu geladen – bitte die Änderung noch einmal vornehmen.') {
+    super(text);
     this.name = 'EinstellungenKonflikt';
   }
 }

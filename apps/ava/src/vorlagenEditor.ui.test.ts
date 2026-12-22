@@ -130,7 +130,7 @@ describe('Vorlagen-Editor', () => {
     await warte(() => eintrag(kopie.id)?.getAttribute('aria-selected') === 'true');
     // Strg+Klick: zweite dazu
     await act(async () => void eintrag('t1')!.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })));
-    expect(bib().querySelector('.ava-bib-mehrere h3')!.textContent).toBe('2 Vorlagen gewählt');
+    expect(bib().querySelector('.ava-bib-mehrere h4')!.textContent).toBe('2 Vorlagen gewählt');
     await act(async () => bibKnopf('Verschieben nach …')!.click());
     await warte(() => document.querySelector('.ava-gruppe-dialog select'));
     await waehle(document.querySelector<HTMLSelectElement>('.ava-gruppe-dialog select')!, '\u0000neu');

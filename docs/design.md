@@ -6,8 +6,8 @@ Review-Agent `review-design`.
 
 > Stand: Grundlagen (Skalen, Fokus, Zielgrößen, Überschriften, Meldungen) und gemeinsame Komponenten (Dialoge,
 > Druckvorschau, Felder, Umschalter), Aufbau der Kopf- und Werkzeugleisten. Gestaltungsrichtung: C „Kachel“ – Farben,
-> App-Farbe, Knopfstufen der Werkzeugleiste, Titelleiste und das Kartenlayout („Fläche und Karten“) stehen hier; die
-> Apps stellen nach und nach um (`docs/nachziehen/`).
+> App-Farbe, Knopfstufen der Werkzeugleiste, Titelleiste und das Kartenlayout („Fläche und Karten“) stehen hier. Alle
+> Apps sind umgestellt; einzelne offene Punkte stehen in `docs/nachziehen/`.
 
 ## Grundsätze
 
@@ -72,8 +72,8 @@ Zeile darüber gewählt (Tönung und Akzentlinie). Beginnt eine Zelle im Grid ei
 die ganze Breite), trägt sie `td.zeilenanfang` und bekommt in der gewählten Zeile ebenfalls die Akzentlinie. Je Zeile
 höchstens eine Zusatzzeile. Tabellen ohne Felder mit mehrzeiligen Zellen (Rechenweg, Katalog) bekommen `.oben` (oben
 bündig, ohne den Ausgleich der Feldzeilen). Ein Verweisknopf im Text (`button.link`, z. B. ein Wert, der seine Prüfung
-öffnet) zählt in Feldzeilen als Text. Diese Tabelle soll die eigenen Tabellenklassen der Apps ersetzen; bis zur
-Umstellung bleiben diese bestehen.
+öffnet) zählt in Feldzeilen als Text. Eigene Tabellenklassen der Apps
+kommen nur dazu, wo eine Tabelle mehr braucht (Spaltenbreiten, Zeile als Grid) – neben `.summary-table`, nicht statt ihrer.
 
 Marken (`.marke`, z. B. das Kennzeichen „festgelegt“ in einer Zeile, die Marken der Projektübersicht): klein
 (`--fs-xs`), getönt mit `--chip-bg` und Text in `--muted`; Varianten `.warnung`, `.fehler`, `.ok`, `.info` (nicht
@@ -347,11 +347,15 @@ der er geöffnet wurde. Den Dialog stellt `packages/core/src/ui/Einstellungen.ts
   App-Marke und Ergebnis (`.einst-wirksam`). Der Filter „App“ zeigt die gemeinsame Angabe und nur die Abweichung dieser
   App.
 - **Ordnerliste** (Listen vollständiger Ordner, `zeilen: 'ordner'` – z. B. „Stammordner der Projekte“): Liste statt
-  Textfeld (`.einst-ordnerliste`), der erste Eintrag mit dem Hinweis „neue Projekte“; je Zeile Symbolknöpfe „Nach
+  Textfeld (`.einst-ordnerliste`), bei den Stammordnern der Projekte der erste Eintrag mit dem Hinweis „neue Projekte“; je Zeile Symbolknöpfe „Nach
   oben“, „Nach unten“ (`nachOben`, `nachUnten`), „Entfernen“ (`schliessen`: aus der Liste, der Ordner bleibt;
   `aria-label` „‹Pfad› nach oben“ …), nach dem Verschieben bleibt der Fokus am Ordner. Darunter ein Feld zum Eintragen
   mit „Ordner hinzufügen“ (`plus`) und in der Desktop-App „Ordner wählen …“; Enter trägt ein (statt zu übernehmen).
   Keine Vorschau; nicht vollständig oder schon vorhanden als `.feld-meldung` am Feld.
+- **Ausnahme „Angezeigte Pfade“ (PERMIO):** bleibt auf der Seite der App, obwohl Pfade darin stehen. Es ist ein
+  Anzeigefilter für die Navigation (mehrere Muster mit `*` und `?` je Ebene, je Projekt änderbar), kein Ablageort: Er
+  legt nichts an, keine andere App liest ihn, und die Pfadprüfung der gemeinsamen Seite lehnt Platzhalter zu Recht ab.
+  Die Ordner der Formularprojekte sind dagegen Pfade und stehen auf „Pfade und Benennung“.
 - **Was keine Einstellung ist, bleibt in seinem Dialog:** was nur ein Werkzeug betrifft (z. B. Vorlagen eines Exports)
   und Datenpflege mit eigenem Speichern je Eintrag (z. B. das Adressbuch von PERMIO). Der Einstellungsdialog kopiert
   es nicht, sondern verweist darauf: ein kurzer Satz (`muted small-text`) und ein Knopf mit dem Objekt und „ …“
@@ -371,6 +375,8 @@ der er geöffnet wurde. Den Dialog stellt `packages/core/src/ui/Einstellungen.ts
 - `.report-actions` ist eine eigene Zeile über dem Blatt und bleibt beim Blättern oben: Optionen links, Knöpfe rechts.
   Sie wird nie mitgedruckt. Hauptknopf (`.primary`) ist **„Drucken / PDF …“** (mit Auslassungspunkten, weil sich der
   Druckdialog öffnet), „Schließen“ ein normaler Knopf links davon.
+- Der Ausdruck hat immer weißen Grund (base.css, `@media print`); Apps setzen ihn nicht selbst. Zahlenspalten in
+  `.report-table` tragen `.num` an `th` und `td` und stehen rechtsbündig.
 - Hülle, Bedienzeile, Esc, Klick daneben und Strg+P liefert `Druckansicht`, die Unterschriftszeilen `Unterschriften`
   (siehe „Bausteine“).
 
@@ -514,7 +520,10 @@ oder Auswahlgruppe, wechseln ↑/↓ statt ←/→ (`aria-orientation="vertical"
 - Ansicht auf den ganzen Inhalt bringen heißt überall „Einpassen“ (Symbol `einpassen`, Taste F, Pos1 zusätzlich) – nicht
   „Alles“ oder „Alles zeigen“ (`EinpassenKnopf`).
 - Gründe für Gesperrtes sagen, was zu tun ist, und beginnen groß: „Erst Projekt öffnen“, „Erst ein Foto hinzufügen“ –
-  nicht den Zustand („Kein Gebäude“). Gibt es etwas nur in der Desktop-App: „Nur in der Desktop-App“.
+  nicht den Zustand („Kein Gebäude“). Gibt es etwas nur in der Desktop-App: „Nur in der Desktop-App“. Das gilt auch für den
+  kurzen Grund im Menü (`hinweis`).
+- Einzahl und Mehrzahl ausschreiben (`anzahl(3, 'Raum', 'Räume')`), nicht „Raum/Räume“ oder „Datei(en)“. Einheiten in der
+  Beschriftung stehen in eckigen Klammern: „Breite [m]“.
 - Texte sagen, was zu tun ist, nicht was fehlt; was es nur in der Desktop-App gibt, steht als Fußnote darunter.
 - Ordner im Dateimanager zeigen (`ordnerZeigen`): „Ordner öffnen“, Symbol `ordnerOffen` – nicht „Im Explorer öffnen“
   (hängt an Windows). Ist der Gegenstand nicht klar, mit Objekt: „Projektordner öffnen“.
@@ -535,12 +544,18 @@ Gemeinsamer Satz in `ui/Symbol.tsx` (Raster 24, Linie 2, runde Enden, Farbe des 
   `grenze` (Grundstücksgrenze mit Grenzpunkten), `ausrichten` (Unterlage auf einen Punkt schieben).
 - Befehle: `speichern`, `drucken`, `export`, `kopie`, `einfuegen`, `muell`, `rueckgaengig`, `wiederholen`, `plus`,
   `suche`, `stift`, `neuLaden` (neu einlesen), `zahnrad` (einstellen), `stapel` (Duplizieren).
-- Zustand: `haken` (trifft zu), `schliessen` (trifft nicht zu), `frage` (offen, unbekannt), `warnung`, `info`, `auge`,
-  `augeZu`, `stern`; `punkt` (gewählte Einfachauswahl im Menü).
+- Ausgaben, in jeder App gleich: PDF `formular`, Excel `tabelle`, Drucken `drucken`; `export` für „Exportieren“.
+- Weitere Befehle: `uebertragen` (Werte in eine andere Stelle übernehmen), `extern` (in einem anderen Programm oder Fenster
+  öffnen), `link` (zuordnen), `kette` (Felder verknüpft).
+- Zustand: `haken` (trifft zu), `schliessen` (trifft nicht zu; als Knopf Schließen bzw. Entfernen), `frage` (offen,
+  unbekannt), `warnung`, `info`, `auge`, `augeZu`, `stern`, `schloss` (gesperrt), `bedingung` (gilt nur unter einer
+  Bedingung), `ziel` (Fundstelle, Sprungziel); `punkt` (gewählte Einfachauswahl im Menü).
+- Gegenstände: `formular`, `tabelle`, `bild`, `karte`, `adressen`, `buero`, `gruppe`, `liste`; für Formulare und Pläne:
+  `textfeld`, `kaestchen`, `kreuz`, `strich` (Linie, auch „kleiner“ beim Zoom).
 - Navigation: `pfeilRechts`, `pfeilLinks`, `pfeilUnten`, `ordner`, `ordnerOffen`, `datei`, `verlauf` (zuletzt
   geöffnet); `menue` (drei Striche) nur für das
   Menü der Titelleiste (siehe „Titelleiste“).
-- Listen: `einruecken`, `ausruecken` (Gliederungsebene), `nachOben`, `nachUnten` zum Umsortieren (statt ↑/↓ als Schriftzeichen); `mehr` (drei Punkte, Knopf mit `aria-label="Aktionen"` und `title`; auch „Mehr“ am Ende einer Werkzeugleiste) für
+- Listen: `einruecken`, `ausruecken` (Gliederungsebene), `nachOben`, `nachUnten` zum Umsortieren (statt ↑/↓ als Schriftzeichen), `griff` (Zeile ziehen); `mehr` (drei Punkte, Knopf mit `aria-label="Aktionen"` und `title`; auch „Mehr“ am Ende einer Werkzeugleiste) für
   Zeilenknöpfe „Aktionen“, die ein Menü öffnen – `pfeilUnten` bleibt dem Aufklapp-Pfeil an Knöpfen mit Text vorbehalten.
 
 Neue Symbole kommen in diesen Satz, nicht in die App. Keine Emoji (📏 ✂ 🗑) und keine Schriftzeichen als Symbol.
@@ -585,7 +600,10 @@ mit `text`, optional `symbol`, `hinweis` (rechts, z. B. der Grund einer Sperre),
 „Datei“, „Speichern“, Rückgängig/Wiederholen und der Statustext kommen aus core (`dateiTeil`, `speichernTeil`,
 `verlaufTeil`, `statusTeil`), die Tasten dazu aus `useDateiKuerzel` (siehe „Bausteine“) – Reihenfolge, Namen, Symbole
 und Kürzel sind damit überall gleich: Strg+N, Strg+O, Strg+S, Strg+Umschalt+S, Strg+P, Strg+Z, Strg+Y bzw.
-Strg+Umschalt+Z. Hinter Dialogen ruhen sie.
+Strg+Umschalt+Z. Hinter Dialogen ruhen sie. Strg+S, Strg+O, Strg+N und Strg+P fängt `useDateiKuerzel` immer ab, auch wenn
+die App gerade keine Aktion dafür hat – sonst speicherte, öffnete oder druckte der Browser die Oberfläche selbst.
+„Speichern“ steht in jeder App mit einem speicherbaren Dokument in der Leiste und ist nie nur deshalb gesperrt, weil nichts
+geändert ist.
 
 Was sichtbar ist und was ins Menü gehört – für die Werkzeugleisten aller Apps; die Titelleiste regelt „Titelleiste“.
 
@@ -609,7 +627,7 @@ Zurücksetzen, Sonderfunktionen. Feste Namen, in allen Apps gleich:
 
 | Menü          | Inhalt                                                                                                                                                                                                                      |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| „Datei“       | in jeder App: Neu, Öffnen …, Speichern unter …, Import … bzw. Aktualisieren (ohne „ …“, wenn es sofort wirkt), „Exportieren“ (Untermenü), Drucken … (wenn es nicht der Hauptknopf ist), Trenner, „Einstellungen …“ (Strg+,) |
+| „Datei“       | in jeder App: Neu, Öffnen …, Speichern unter …, Import … bzw. Aktualisieren (ohne „ …“, wenn es sofort wirkt), „Exportieren“ (Untermenü), Drucken … (in jeder App, die druckt; Strg+P), Trenner, „Einstellungen …“ (Strg+,) |
 | „Exportieren“ | Untermenü in „Datei“ (Punkt mit `unter`, den Pfeil zeichnet das Menü – kein „▸“ im Text): Excel …, PDF …, CSV … – je mit Dialog (Ziel, bei Excel und PDF auch Vorlage); kein eigener Menüknopf in der Leiste                |
 | „Ansicht“     | Schalter der Darstellung (`haken`: Raster, Beschriftung) und Einfachauswahl (`gewaehlt`)                                                                                                                                    |
 | „Hinzufügen“  | Varianten eines Eintrags (siehe „Listen“); der häufigste bleibt daneben als eigener Knopf                                                                                                                                   |
@@ -661,11 +679,10 @@ Zurücksetzen, Sonderfunktionen. Feste Namen, in allen Apps gleich:
   sie zugleich der Hauptknopf oder der Knopf „Exportieren“ in der Leiste ist – so findet man jede Ausgabe in jeder App
   an derselben Stelle. Der Knopf „Exportieren“ gibt ohne den Exportdialog mit der eingestellten Vorlage aus, der
   Menüpunkt öffnet den Dialog; ist der Hauptknopf selbst eine Ausgabe mit Dialog („Als PDF exportieren …“), führen beide
-  zum selben Dialog, und sein Tastenkürzel steht auch am Menüpunkt (`tasten`). Anders „Drucken …“: Drucken ist keine
-  Ausgabe in eine Datei und steht nur dann in „Datei“, wenn es nicht der Hauptknopf ist; ein Hauptknopf „Drucken / PDF
-  …“ (Druckvorschau, daraus auch PDF) bringt deshalb keinen Punkt unter „Exportieren“ mit. Gibt eine App nichts in
-  eine Datei aus, entfällt „Exportieren“ in „Datei“ ganz (LEXIO: „Drucken / PDF …“ steckt im Hauptknopf
-  „Prüfprotokoll …“).
+  zum selben Dialog, und sein Tastenkürzel steht auch am Menüpunkt (`tasten`). Dasselbe gilt für „Drucken …“ (Strg+P):
+  Es steht in jeder App, die druckt, in „Datei“, auch wenn es der Hauptknopf ist (LEXIO: „Prüfprotokoll …“); beide öffnen
+  dieselbe Druckvorschau. Drucken ist keine Ausgabe in eine Datei und bringt deshalb keinen Punkt unter „Exportieren“ mit;
+  gibt eine App nichts in eine Datei aus, entfällt „Exportieren“ ganz (LEXIO).
 - **Aufbau:** links „Datei“ und „Speichern“, in der Mitte die Werkzeuge bzw. Hauptschritte, rechts der Hauptknopf,
   zuletzt „Mehr“.
 - **Zeilen:** Seltene Aktionen einer Tabellen- oder Listenzeile (FABRIO-Rechnung: Deckblatt, Mail an den Zahler)
@@ -964,6 +981,10 @@ Dazu sagt es der Knopf im `aria-label` („Speichern – ungespeicherte Änderun
 Namen in der Titelleiste (`TitleBar`, Feld `dirty`) bleibt davon unberührt. Der Fenstertitel lautet
 „• Projekt – APP“, der Punkt nur bei Änderungen (`useProjektApp`).
 
+Findet die App beim Start einen Zwischenstand, während schon ein anderes Projekt offen ist, verwirft sie ihn nicht still:
+`zwischenstandLaden` übergibt ihn an `abgelehnt`, und `zwischenstandAnbieten` fragt nach. Bis zur Antwort überschreibt die
+Automatik ihn nicht. Vor Öffnen und Neu wartet die App mit `zwischenstandAbwarten()`, bis der alte Stand gelesen ist.
+
 Vor einer Aktion, die das Projekt verlässt (Öffnen, Neu, Tab schließen, Beenden, Herauslösen oder Andocken, Neustart für
 ein Update), fragt `aenderungenSpeichern` „Änderungen an ‚`Name`‘ speichern?“ (im Dialog mit einfachen Anführungszeichen
 um den Namen) – in den Apps mit dem Projekt- oder Dateinamen, im Rahmen Arkly mit „`App – Projekt`“ – und bietet
@@ -1009,12 +1030,16 @@ Baustein erweitert.
 | Start der App (main.tsx)                    | `appStarten.tsx`: `appStarten(App, vorher?)`                                                 |
 | Tasten, Fenstertitel, Schutz beim Schließen | `useDateiKuerzel`, `useProjektApp` (Schließschutz ist Vorgabe)                               |
 | nichts da                                   | `Leerzustand` (`aufFlaeche` über einer Zeichenfläche, `klein` in Listen)                     |
-| wählbare Zeile in `.list`                   | `ListenEintrag` (`.list-btn`)                                                                |
+| wählbare Zeile in `.list`                   | `ListenEintrag` (`.list-btn`); `mehrfach`, wenn mehrere Zeilen gewählt sein können           |
+| Wahl aus Karten mit Titel und Erklärung     | `Auswahlkarten` (Breite über `--auswahlkarte-min`)                                           |
+| Zeile entfernen                             | `EntfernenKnopf` (Name „… entfernen“, `gesperrt` mit Grund)                                  |
+| Maßstab in der Fußzeile, Werkzeuggruppe     | `Massstabsleiste`, `.tb-werkzeuge`                                                           |
+| Tastenkürzel der Zeichenfläche              | `KuerzelKnopf` (Knopf, Taste „?“ und Liste)                                                  |
 | Ordner, Gliederung                          | `Baum`                                                                                       |
 | 3D-Ansicht, Legende                         | `Ansicht3D`, `EinpassenKnopf`, `Legende` (`.canvas-controls`, `.legende`)                    |
 | Ausdruck                                    | `Druckansicht`, `Unterschriften`, dazu `DruckKopf`                                           |
 | Bericht nach dem Öffnen, Hinweise           | `Bericht`, `Hinweisliste` (`.hinweisliste`), `ZwischenstandHinweis`                          |
-| Marke als Knopf, Umschalt-Chip              | `MarkenKnopf`, `Chip`                                                                        |
+| Marke als Knopf, Umschalt-Chip              | `MarkenKnopf`, `Chip` (`an: 'mixed'` = gilt nur für einen Teil der Auswahl)                  |
 | Fortschritt, Verteilung                     | `Balken`                                                                                     |
 | Zoom einer Seitenansicht                    | `ZoomWahl`, `zoomPunkte`, `zoomSchritt`                                                      |
 | Felder                                      | `NumberField`, `TextField`, `DatumField`, `Angabe` (siehe „Felder“)                          |
@@ -1033,7 +1058,9 @@ Ohne Oberfläche (`packages/core/src/`):
 | Zahlen                                     | `format.ts`: `zahlText`, `prozentText`, `anzahl`, `dateigroesse`, `runden`, `parseNum`   |
 | Pfade, Dateinamen                          | `platform/pfade.ts`: `dateiname`, `ordnerVon`, `verbinde`, `relativ`, `sichererName` …   |
 | Rückgängig, Wiederholen, „ungespeichert“   | `verlauf.ts`: `verlauf`, `weichtAb`, `naechsterSchritt`                                  |
-| Zwischenstand (IndexedDB)                  | `platform/zwischenstand.ts`: `zwischenspeicher`, `zwischenstandAutomatik`, `…Laden`      |
+| Zwischenstand (IndexedDB)                  | `platform/zwischenstand.ts`: `zwischenspeicher`, `zwischenstandAutomatik`, `…Laden`, `…Abwarten` |
+| Zwischenstand anbieten (mit Rückfrage)     | `ui/zwischenstandAnbieten.ts`: `zwischenstandAnbieten`                                   |
+| Bytes als Base64                           | `base64.ts`: `bytesToBase64`, `base64ToBytes`                                            |
 | Schutz beim Verlassen der Seite            | `platform/schliessenSchutz.ts`: `schliessenSchutz`, `useSchliessenSchutz`                |
 | IFC aktualisieren                          | `platform/ifcAktualisieren.ts`: `ifcAktualisierenAblauf`                                 |
 | Excel-Export (Dialog, Direktexport)        | `excel/anbindung.ts`: `excelAnbindung`, `zugehoerigkeit`                                 |
@@ -1133,13 +1160,16 @@ zeichnet in `flaeche`. `Druckansicht` legt sich selbst unter `.app`, `hoch` druc
 ## Drift-Prüfung
 
 `ui/drift.test.ts` zählt in jeder App und in core, was am gemeinsamen Bausatz vorbei gebaut ist: feste Schriftgrade,
-Abstände und Farben, tote Klassen, Regeln, die nur Kernklassen treffen, `localStorage`/`indexedDB` ohne Kern-Helfer,
+Abstände und Farben, umgerechnete Skalenwerte (`calc(var(--fs-xl) * 1.5)`; ganze Vielfache und Summen von `--s…` sind
+erlaubt), Text mit Deckkraft unter 0,7 (statt `--muted`), tote Klassen, Regeln, die nur Kernklassen treffen, Regeln auf
+`h2`–`h4` in jedem `.modal`, eigene Fassungen von `.field`, `.toggle` und Auswahlkarten (Kästchen im `label` mit eigener Klasse), `localStorage`/`indexedDB` ohne Kern-Helfer,
 eigene Datei-Menüs, Tasten, Dialog-Abfragen, Druckhüllen, Fenstertitel und Schließschutz. Die Obergrenzen je App stehen
 in `ui/drift/<app>.json` und **sinken nur**: Mehr Funde schlagen fehl, weniger auch – dann die Grenze mitsenken.
 
 - Die Desktop-Hüllen hält `ui/tauriEinheit.test.ts` gleich: Fenster (`dragDropEnabled`), Rechte, CSP, Updater,
   Befehlsliste, Port und Start. Was nur eine App braucht, steht dort mit Begründung in `ABWEICHUNGEN`. Vite und Tests
   aller Apps richtet `packages/core/vite.gemeinsam.ts` ein (`viteApp(app, port, zusatz?)`).
+- Eine neue Regel kommt erst dazu, wenn alle Apps sie halten: jede Regel gilt sofort überall mit Grenze 0.
 - Alle Fundstellen einer App: `DRIFT_LISTE=grz npx vitest run --project core packages/core/src/ui/drift.test.ts`
 - Grenzen auf den Bestand senken (hebt nie an): dieselbe Zeile mit `DRIFT_SENKEN=1`
 - Was bleiben muss (Papier, Zeichenfläche, Klassen fremder Bibliotheken), steht als Eintrag in `ausnahmen` mit `regel`,

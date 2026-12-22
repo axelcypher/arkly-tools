@@ -4,7 +4,7 @@ import type { Block, Lauf } from '../../dokumente/docx';
 import { docxAendern, docxLesen } from '../../dokumente/docx';
 import type { OffeneDatei } from '../../store';
 import { dateiSchluessel, useFormulare } from '../../store';
-import { DateiKopf, useSpeichernTaste } from './DateiAnsicht';
+import { DateiKopf, schonGespeichert, useSpeichernTaste } from './DateiAnsicht';
 
 /**
  * Bearbeitbares Textstück. Der Text wird nur beim ersten Zeichnen gesetzt – danach gehört er dem Benutzer;
@@ -66,13 +66,13 @@ export function WordAnsicht({ datei }: { datei: OffeneDatei }) {
   };
 
   const speichern = useCallback(async () => {
-    if (!aenderungen.size) return;
+    if (!aenderungen.size) return schonGespeichert(datei);
     try {
       if (await dateiSpeichern(docxAendern(datei.bytes, aenderungen))) setBearbeiten(false);
     } catch (e) {
       setFehler(e instanceof Error ? e.message : String(e));
     }
-  }, [aenderungen, datei.bytes, dateiSpeichern]);
+  }, [aenderungen, datei, dateiSpeichern]);
   useSpeichernTaste(() => void speichern(), bearbeitbar);
 
   const lauf = (l: Lauf, i: number) => {
@@ -122,7 +122,6 @@ export function WordAnsicht({ datei }: { datei: OffeneDatei }) {
             ? 'Nur ansehen: Das Dokument ist gerade in Word geöffnet.'
             : fehler || (bearbeiten ? 'Text direkt im Dokument ändern. Formatierung, Bilder, Kopf- und Fußzeilen bleiben unverändert.' : undefined)
         }
-        onSpeichern={() => void speichern()}
         onVerwerfen={() => {
           setDateiEntwurf(null);
           setRunde((r) => r + 1);
@@ -136,7 +135,7 @@ export function WordAnsicht({ datei }: { datei: OffeneDatei }) {
         }
       />
       <div className="dok-flaeche wd-flaeche">
-        {dok ? <article className={`wd-blatt${bearbeiten ? ' bearbeiten' : ''}`}>{bloecke(dok.bloecke)}</article> : <p className="warning">Das Dokument lässt sich nicht lesen{fehler ? `: ${fehler}` : ''}.</p>}
+        {dok ? <article className={`wd-blatt papier-hell${bearbeiten ? ' bearbeiten' : ''}`}>{bloecke(dok.bloecke)}</article> : <p className="warning">Das Dokument lässt sich nicht lesen{fehler ? `: ${fehler}` : ''}.</p>}
       </div>
     </div>
   );

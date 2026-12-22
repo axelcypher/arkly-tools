@@ -13,6 +13,8 @@ import { mul } from '../geo/mat';
 import type { Pt } from '../geo/mat';
 import { bereichVon, flaecheText, inEbene, pixelGroesse } from '../geo/messen';
 import { ZeichenKarte } from '@core/ui/Karte';
+import { KuerzelKnopf } from '@core/ui/KuerzelHilfe';
+import { KUERZEL } from '../werkzeuge';
 import { kuerzelErlaubt } from '../tastatur';
 import { ECKEN, ECKEN_KURZ } from '../model';
 import type { Dokument, Ebene, Foto } from '../model';
@@ -377,6 +379,7 @@ export function Arbeitsflaeche() {
               {hinweis}
             </span>
           )}
+          <KuerzelKnopf kuerzel={KUERZEL} />
           {/* Koordinaten nehmen ihren Platz auch ohne Maus ein (unsichtbarer Platzhalter gleicher Länge): sonst bräche der
               Hinweis je nach Mausposition um und die Fläche änderte ihre Höhe */}
           {foto && (

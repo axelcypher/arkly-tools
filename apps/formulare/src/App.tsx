@@ -12,9 +12,10 @@ import { auffrischen } from './dateiAktionen';
 import { formulareKonfigNeuLaden, useFormulareKonfig } from './formulareKonfig';
 import { AktualisierenDialog, UnterlagenDialog } from './components/AktualisierenDialog';
 import { GesetzModal } from './components/GesetzModal';
-import { permioSeiteAnmelden } from './components/Einstellungen';
+import { FORMULARPROJEKTE, permioSeiteAnmelden } from './components/Einstellungen';
 import { AdressbuchDialog, adressbuchOeffnen } from './components/AdressbuchDialog';
 import { einstellungenOeffnen } from '@core/ui/Einstellungen';
+import { schliesseHinweis, zeigeHinweis } from '@core/ui/Hinweis';
 import { dateiTeil, speichernTeil, statusTeil, verlaufTeil } from '@core/ui/dateiMenue';
 import type { DateiMenueOptionen } from '@core/ui/dateiMenue';
 import { useProjektApp } from '@core/ui/useProjektApp';
@@ -29,7 +30,7 @@ import type { MenuePunkt } from '@core/ui/Menue';
 import { MenueKnopf } from '@core/ui/Menue';
 import type { LeistenTeil } from '@core/ui/Werkzeugleiste';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
-import { antragSperre, useAntrag } from './antragStore';
+import { SPERR_HANDLUNG, antragSperre, useAntrag } from './antragStore';
 import { DateiAnsicht } from './components/dokumente/DateiAnsicht';
 import { Symbol } from '@core/ui/Symbol';
 import { ZoomWahl, zoomPunkte } from '@core/ui/ZoomWahl';
@@ -70,6 +71,15 @@ function sperrgrund(o: OffenesFormular): string | null {
   return `Nur ansehen: Das Formular ist bei ${wer(s)} geöffnet${s.angemeldet ? ` (seit ${s.angemeldet})` : ''}. ${o.sperre.bewertung.grund}`;
 }
 
+/** dasselbe kurz, als Handlung – steht neben gesperrten Menüpunkten */
+function sperrHandlung(o: OffenesFormular): string {
+  if (o.nurLesen) return 'Nur mit einem Formular, das sich bearbeiten lässt';
+  return bearbeitungGesperrt(o) ? SPERR_HANDLUNG : 'Erst die Sperre aufheben';
+}
+
+/** „Speichern“ im gezeigten Dokument (PDF, Excel, Word): die Ansicht selbst schreibt */
+const dokumentSpeichern = () => window.dispatchEvent(new Event('formulare:datei-speichern'));
+
 /** Formular drucken (auch als PDF): immer die Formularansicht, in Originalgröße */
 async function drucken() {
   const { ansicht, setAnsicht } = useFormulare.getState();
@@ -107,7 +117,7 @@ export function App() {
   const konflikt = useFormulare((s) => s.konflikt);
   const stammdaten = useFormulare((s) => s.stammdatenDialog);
   const ordnerDialog = useFormulare((s) => s.ordnerDialog);
-  const { setAnsicht, setZoom, setMeldung, speichern, neuLaden, dateiOeffnen, projekteLaden, rueckgaengig, wiederholen, setVerlaufOffen, setGliederungOffen, karteSpeichern, karteVerwerfen, karteRueckgaengig, karteWiederholen, sperreNeuPruefen, sperreAufheben } =
+  const { setAnsicht, setZoom, setMeldung, speichern, speichernUnter, neuLaden, dateiOeffnen, projekteLaden, rueckgaengig, wiederholen, setVerlaufOffen, setGliederungOffen, karteSpeichern, karteVerwerfen, karteRueckgaengig, karteWiederholen, sperreNeuPruefen, sperreAufheben } =
     useFormulare.getState();
   const [dialog, setDialog] = useState<'log' | 'schnellwahl' | 'aufheben' | 'sperren' | null>(null);
   const aktualisierenOffen = useAktualisieren((s) => s.dialog);
@@ -158,16 +168,27 @@ export function App() {
     kuerzel: {
       oeffnen: () => (ds ? useFormulare.getState().setHaupt('projekte') : void dateiOeffnen()),
       speichern: () => {
-        if (haupt === 'datei') window.dispatchEvent(new Event('formulare:datei-speichern'));
+        if (haupt === 'datei') dokumentSpeichern();
         else void (haupt === 'projektkarte' ? karteSpeichern() : speichern());
       },
-      speichernUnter: formularSichtbar && offen.projekt ? () => void useAntrag.getState().speichernUnter(offen.pfad) : undefined,
+      speichernUnter: formularSichtbar && offen.projekt ? () => void speichernUnter() : undefined,
       drucken: formularSichtbar ? () => void drucken() : undefined,
       verlaufImFeld: 'ohneVerlassen',
       rueckgaengig: haupt === 'projektkarte' && karte ? () => zeigeKarte(karteRueckgaengig()) : formularSichtbar ? () => zeige(rueckgaengig()) : undefined,
       wiederholen: haupt === 'projektkarte' && karte ? () => zeigeKarte(karteWiederholen()) : formularSichtbar ? () => zeige(wiederholen()) : undefined,
     },
   });
+
+  // Erfolge als Hinweis unten rechts (Kern); was danach kommt, ersetzt oder schließt ihn
+  useEffect(
+    () =>
+      useFormulare.subscribe((s, vorher) => {
+        if (s.meldung === vorher.meldung) return;
+        if (s.meldung?.art === 'ok') zeigeHinweis({ id: 'formulare', text: s.meldung.text });
+        else schliesseHinweis('formulare');
+      }),
+    [],
+  );
 
   // Seite „PERMIO“ im zentralen Einstellungsdialog
   useEffect(() => permioSeiteAnmelden(), []);
@@ -236,7 +257,7 @@ export function App() {
 
   // Werkzeugleiste nach design.md „Kopf- und Werkzeugleisten“: sichtbar nur, was man ständig braucht (Datei, Speichern
   // mit Rückgängig/Wiederholen, Umschalter Formular | Felder, Zoom, Hauptknopf PDF); Seltenes in „Ansicht“ und „Mehr“
-  const nurAnsehen = grund ? { hinweis: 'nur ansehen', titel: grund } : {};
+  const nurAnsehen = grund && offen ? { hinweis: sperrHandlung(offen), titel: grund } : {};
   const aktualisierbar = !!(formularSichtbar && ds && projekt && zugeordnet > 0);
   /** Menü „Datei“: Reihenfolge und Namen aus dem Kern (docs/design.md), hier nur, was PERMIO dazu beiträgt */
   const datenAktualisieren = (): MenuePunkt[] =>
@@ -245,7 +266,7 @@ export function App() {
           {
             text: 'Daten aktualisieren …',
             symbol: 'neuLaden',
-            titel: `${zugeordnet} Felder dieses Formulars kommen aus den Projektdaten (Projektkarte)`,
+            titel: `${anzahl(zugeordnet, 'Feld', 'Felder')} dieses Formulars aus den Projektdaten (Projektkarte)`,
             deaktiviert: !!grund,
             ...nurAnsehen,
             aktion: () => useAktualisieren.getState().dialogOeffnen(),
@@ -257,7 +278,7 @@ export function App() {
       ? { titel: 'Zur Projektübersicht – dort Projekt und Formular wählen', aktion: () => useFormulare.getState().setHaupt('projekte') }
       : { titel: 'Ein Formular (.frmsjf) öffnen', aktion: () => void dateiOeffnen() },
     ...(formularSichtbar && offen.projekt
-      ? { speichernUnter: { titel: 'Formular unter anderem Namen oder an anderer Stelle speichern', aktion: () => void useAntrag.getState().speichernUnter(offen.pfad) } }
+      ? { speichernUnter: { titel: 'Formular (.frmsjf) unter anderem Namen oder an anderer Stelle speichern', aktion: () => void speichernUnter() } }
       : {}),
     eigene: [
       ...datenAktualisieren(),
@@ -322,14 +343,13 @@ export function App() {
             text: 'Änderungen verwerfen',
             gefahr: true,
             deaktiviert: !geaendert,
-            ...(geaendert ? {} : { hinweis: 'nichts geändert' }),
+            ...(geaendert ? {} : { hinweis: 'Erst etwas ändern' }),
             titel: 'Alle ungespeicherten Änderungen der Projektdaten zurücknehmen (Strg+Z holt sie zurück)',
             aktion: karteVerwerfen,
           },
         ]
       : []),
   ];
-  const nichtsGeaendert = !geaendert && 'Alles gespeichert';
   const leistenTeile: LeistenTeil[] = [dateiTeil(dateiOptionen)];
   if (formularSichtbar)
     leistenTeile.push(
@@ -338,7 +358,7 @@ export function App() {
         aktion: () => void speichern(),
         gegenstand: 'Formular',
         herunterladen: !ds,
-        gesperrt: grund ?? (konflikt ? 'Die Datei wurde außerhalb geändert – erst neu laden' : nichtsGeaendert),
+        gesperrt: grund ?? (konflikt && 'Erst neu laden – die Datei wurde außerhalb geändert'),
         danach: konflikt && (
           <button title="Datei neu einlesen; deine Eingaben werden wieder eingetragen" onClick={() => void neuLaden()}>
             Neu laden
@@ -374,12 +394,22 @@ export function App() {
     );
   if (kartenansicht && karte)
     leistenTeile.push(
-      speichernTeil({ geaendert, aktion: () => void karteSpeichern(), gegenstand: 'Projektdaten', herunterladen: false, gesperrt: nichtsGeaendert }),
+      speichernTeil({ geaendert, aktion: () => void karteSpeichern(), gegenstand: 'Projektdaten', herunterladen: false }),
       verlaufTeil({
         zurueck: () => zeigeKarte(karteRueckgaengig()),
         vor: () => zeigeKarte(karteWiederholen()),
         kannZurueck: kannRueckgaengig(karte.verlauf),
         kannVor: kannWiederholen(karte.verlauf),
+      }),
+    );
+  if (haupt === 'datei' && datei && datei.art !== 'bild')
+    leistenTeile.push(
+      speichernTeil({
+        geaendert: dokumentSichtbar,
+        aktion: dokumentSpeichern,
+        gegenstand: 'Dokument',
+        herunterladen: false,
+        gesperrt: datei.inOffice && `Erst das Dokument in ${datei.art === 'excel' ? 'Excel' : 'Word'} schließen und hier neu laden`,
       }),
     );
   leistenTeile.push({ abstand: true });
@@ -423,7 +453,7 @@ export function App() {
           aria-keyshortcuts="Control+E"
           onClick={() => useExportDialog.getState().oeffnen(offen.pfad)}
         >
-          <Symbol name="export" /> Als PDF exportieren …
+          <Symbol name="formular" /> Als PDF exportieren …
         </button>
       ),
     });
@@ -450,9 +480,9 @@ export function App() {
         }
       />
       <Werkzeugleiste name="Werkzeugleiste" teile={leistenTeile} mehr={mehrPunkte} />
-      {(meldung || (formularSichtbar && grund)) && (
+      {((meldung && meldung.art !== 'ok') || (formularSichtbar && grund)) && (
         <>
-          {meldung && (
+          {meldung && meldung.art !== 'ok' && (
             // Fehler werden sofort angesagt (alert), Hinweise höflich (status) – je Meldung ein eigenes Element, denn ein
             // Rollenwechsel am selben Element wird nicht zuverlässig angesagt
             <div key={`${meldung.art}|${meldung.text}`} className={`meldung fo-meldung ${meldung.art === 'fehler' ? 'fehler' : 'info'}`} role={meldung.art === 'fehler' ? 'alert' : 'status'}>
@@ -502,7 +532,7 @@ export function App() {
           </BreitenLeiste>
         )}
         {ds && (!projekt || haupt === 'projekte') ? (
-          <ProjektUebersicht onEinstellungen={() => einstellungenOeffnen('formulare', 'formularprojekte')} />
+          <ProjektUebersicht onEinstellungen={() => einstellungenOeffnen('pfade', FORMULARPROJEKTE)} />
         ) : haupt === 'projektkarte' && projekt ? (
           <ProjektkarteAnsicht />
         ) : haupt === 'antrag' && projekt ? (
@@ -517,7 +547,7 @@ export function App() {
             {ansicht === 'felder' ? <FelderAnsicht offen={offen} gesperrt={!!grund} /> : <SeitenAnsicht offen={offen} gesperrt={!!grund} />}
           </FlaechenSpalte>
         ) : (
-          <Leer desktop={!!ds} onEinstellungen={() => einstellungenOeffnen('formulare', 'formularprojekte')} />
+          <Leer desktop={!!ds} onEinstellungen={() => einstellungenOeffnen('pfade', FORMULARPROJEKTE)} />
         )}
         {formularSichtbar && (einrichten || verlaufOffen) && (
           <BreitenLeiste

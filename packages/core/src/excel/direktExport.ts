@@ -63,7 +63,6 @@ export const GRUND_WEB = 'Direkt in den Berechnungsordner speichern geht nur in 
 export const GRUND_UNGESPEICHERT = 'Erst das Projekt speichern – der Berechnungsordner liegt im Projektordner. Bis dahin „Datei → Exportieren → Excel …“.';
 export const GRUND_KEIN_PROJEKTORDNER = 'Kein Berechnungsordner: Die Projektdatei liegt nicht im Projektordner. „Datei → Exportieren → Excel …“ wählt den Speicherort frei.';
 
-
 /** Wie der Export-Dialog startet: Excel oder PDF, ggf. mit den Hinweisen der Vorlagenprüfung */
 export interface ExportDialogStart {
   art: 'excel' | 'pdf';
@@ -141,15 +140,15 @@ export async function direktExportieren(a: DirektExportAuftrag, u: DirektExportU
  * das Standardlayout der App – dieselbe Wahl, mit der der Export-Dialog startet.
  */
 export function mitEingestellterVorlage<P>(o: {
-  /** erst beim Export gelesen (Vorlagen sind groß – nicht bei jedem Rendern für den Tooltip) */
-  vorlage: () => { name: string; daten: Uint8Array } | null;
+  /** erst beim Export gelesen (Vorlagen sind groß – nicht bei jedem Rendern für den Tooltip); wirft bei einem Lesefehler */
+  vorlage: () => { name: string; daten: Uint8Array } | null | Promise<{ name: string; daten: Uint8Array } | null>;
   projekt: P;
   exportWithTemplate: (t: Uint8Array, p: P) => Promise<Uint8Array>;
   exportDefault: (p: P) => Promise<Uint8Array>;
   pruefeVorlage?: (t: Uint8Array, p: P) => Promise<VorlagenHinweis[]>;
 }): DirektExportAuftrag['erzeugen'] {
   return async () => {
-    const v = o.vorlage();
+    const v = await o.vorlage();
     if (!v) return { daten: await o.exportDefault(o.projekt), vorlage: null, hinweise: [] };
     const daten = await o.exportWithTemplate(v.daten, o.projekt);
     const hinweise = o.pruefeVorlage ? await o.pruefeVorlage(v.daten, o.projekt).catch(() => []) : [];

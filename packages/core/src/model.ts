@@ -806,6 +806,9 @@ export function createStorey(name: string, hoehe = 3): Storey {
   return { id: newId('st'), name, hoehe, shapes: [] };
 }
 
+/** Kennung des Geschosses, das ein Projekt aus einer Datei ohne Geschosse bekommt – bei jedem Lesen dieselbe */
+export const ERSATZ_GESCHOSS = 'st_leer';
+
 export function createProject(name = 'Neues Projekt'): Project {
   return {
     format: 'arch-flaechen-tool',

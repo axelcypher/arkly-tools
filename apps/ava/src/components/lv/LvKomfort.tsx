@@ -162,7 +162,7 @@ export function SuchenErsetzen({ zeilen, onZeigen, onClose }: { zeilen: Zeilen; 
           <button type="button" onClick={onClose}>
             Schließen
           </button>
-          <button type="submit" className="primary" disabled={!ersetzbar}>
+          <button type="submit" className="primary" disabled={!ersetzbar} title={ersetzbar ? undefined : 'Erst einen Suchtext mit Fundstellen eingeben'}>
             Alle ersetzen{ersetzbar ? ` (${ersetzbar})` : ''}
           </button>
         </div>

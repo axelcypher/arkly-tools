@@ -52,6 +52,8 @@ interface Element {
   id: string;
   /** Kennung in der LV-Datei des Originalprogramms (Attribut ID) */
   xmlId?: number;
+  /** Stelle unter den Elementen gleicher Kennung (ab 1 beim zweiten) – nur bei doppelter Kennung in der LV-Datei */
+  xmlNr?: number;
   /** Kurztext (eine Zeile) */
   kurztext: string;
   /** Langtext */
@@ -360,24 +362,27 @@ export function neuNummerieren(elemente: LvElement[], maske: OzMaske, tiefe = 0)
  * neu angelegte Elemente noch einmal an.
  */
 export function xmlIdsUebernehmen(modell: Lv, gespeichert: Lv, gelesen: Lv): Lv {
-  const ids = new Map<string, number>();
+  const ids = new Map<string, Pick<LvElement, 'xmlId' | 'xmlNr'>>();
   const parallel = (a: LvElement[], b: LvElement[]) => {
     a.forEach((e, i) => {
       const x = b[i];
       if (!x || x.art !== e.art) return;
-      if (x.xmlId !== undefined) ids.set(e.id, x.xmlId);
+      if (x.xmlId !== undefined) ids.set(e.id, x);
       if (e.art === 'abschnitt' && x.art === 'abschnitt') parallel(e.kinder, x.kinder);
     });
   };
   parallel(gespeichert.elemente, gelesen.elemente);
+  const inDatei = new Set([...durchlaufen(gespeichert.elemente)].map(({ el }) => el.id));
   let geaendert = false;
   const setze = (liste: LvElement[]): LvElement[] =>
     liste.map((e) => {
-      const xmlId = ids.get(e.id);
+      // im gespeicherten LV nicht (mehr) enthalten: die alte Kennung kann inzwischen ein anderes Element tragen
+      const k = ids.get(e.id) ?? (inDatei.has(e.id) ? e : {});
       const kinder = e.art === 'abschnitt' ? setze(e.kinder) : undefined;
-      if ((xmlId === undefined || xmlId === e.xmlId) && (!kinder || kinder === (e as Abschnitt).kinder)) return e;
+      if (k.xmlId === e.xmlId && k.xmlNr === e.xmlNr && (!kinder || kinder === (e as Abschnitt).kinder)) return e;
       geaendert = true;
-      return { ...e, ...(xmlId !== undefined ? { xmlId } : {}), ...(kinder ? { kinder } : {}) } as LvElement;
+      const { xmlId: _i, xmlNr: _n, ...rest } = e;
+      return { ...rest, ...(k.xmlId !== undefined ? { xmlId: k.xmlId } : {}), ...(k.xmlNr ? { xmlNr: k.xmlNr } : {}), ...(kinder ? { kinder } : {}) } as LvElement;
     });
   const elemente = setze(modell.elemente);
   return geaendert ? { ...modell, elemente } : modell;
@@ -385,7 +390,7 @@ export function xmlIdsUebernehmen(modell: Lv, gespeichert: Lv, gelesen: Lv): Lv 
 
 /** Kopie eines Elements mit neuen Kennungen (ohne Bezug zur Datei) */
 export function elementKopie(el: LvElement): LvElement {
-  const basis = { ...structuredClone(el), id: neueId(), xmlId: undefined };
+  const basis = { ...structuredClone(el), id: neueId(), xmlId: undefined, xmlNr: undefined };
   if (basis.art === 'abschnitt') basis.kinder = el.art === 'abschnitt' ? el.kinder.map(elementKopie) : [];
   return basis;
 }

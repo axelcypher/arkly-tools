@@ -1,6 +1,6 @@
 import type { ProjectResult } from '@core/calc';
 import { computeProject, modellRoofParams, outlineVolume } from '@core/calc';
-import { fmt2 } from '@core/format';
+import { anzahl, fmt2 } from '@core/format';
 import type { Point } from '@core/geometry';
 import { distanceToEdges, perimeter, pointInPolygon, polygonArea } from '@core/geometry';
 import type { OutlineShape, Project, RoomShape, Storey } from '@core/model';
@@ -168,8 +168,7 @@ function berechneNachweis(project: Project, result: ProjectResult, waende: IfcWa
   const raeume = (s: Storey) => s.shapes.filter((x): x is RoomShape => x.kind === 'room' && x.points.length >= 3);
 
   const mengen = {} as Record<MengenBezug, MengeNachweis>;
-  const neu = (bezug: MengenBezug, ansicht: 'plan' | 'raum', extra: Partial<MengeNachweis> = {}): MengeNachweis =>
-    (mengen[bezug] = { bezug, teile: [], summe: 0, ansicht, ...extra });
+  const neu = (bezug: MengenBezug, ansicht: 'plan' | 'raum', extra: Partial<MengeNachweis> = {}): MengeNachweis => (mengen[bezug] = { bezug, teile: [], summe: 0, ansicht, ...extra });
 
   /* ---------- Grundflächen und Rauminhalt (DIN 277) ---------- */
   const bgf = neu('bgf', 'plan');
@@ -253,7 +252,13 @@ function berechneNachweis(project: Project, result: ProjectResult, waende: IfcWa
   let hoeher = false;
   for (const x of reihenfolge) {
     // Grundriss aller tieferen Geschosse (ohne Abzugsflächen)
-    const tiefer = reihenfolge.filter((y) => y.e < x.e - 1e-3).flatMap((y) => umrisse(y.s).filter((u) => !u.subtract).map((u) => u.points));
+    const tiefer = reihenfolge
+      .filter((y) => y.e < x.e - 1e-3)
+      .flatMap((y) =>
+        umrisse(y.s)
+          .filter((u) => !u.subtract)
+          .map((u) => u.points),
+      );
     const amGelaende = x.e <= gelaendeBis + 1e-9;
     const unten = amGelaende && tiefer.length ? unionAll(tiefer) : [];
     for (const u of umrisse(x.s)) {
@@ -296,7 +301,13 @@ function berechneNachweis(project: Project, result: ProjectResult, waende: IfcWa
       else {
         const ueber = diffMP([[ring(u.points)]], frei);
         gruenden(aFrei, { ansatz: `${fmt2(aFrei)} von ${fmt2(flaeche)} m² ohne Geschoss darunter`, plan: planVon(x.s.id, frei) });
-        def.teile.push({ ...teil, id: `def-${u.id}`, ansatz: `${fmt2(flaeche - aFrei)} von ${fmt2(flaeche)} m² über einem tieferen Geschoss`, wert: sign * (flaeche - aFrei), plan: planVon(x.s.id, ueber) });
+        def.teile.push({
+          ...teil,
+          id: `def-${u.id}`,
+          ansatz: `${fmt2(flaeche - aFrei)} von ${fmt2(flaeche)} m² über einem tieferen Geschoss`,
+          wert: sign * (flaeche - aFrei),
+          plan: planVon(x.s.id, ueber),
+        });
       }
     }
   }
@@ -308,14 +319,12 @@ function berechneNachweis(project: Project, result: ProjectResult, waende: IfcWa
     bgi.teile.length > 0
       ? `Grob: Gründungsfläche je Geschoss × Tiefe seines Fußbodens unter ±0,00 (${[...new Set(bgi.teile.map((t) => t.geschoss))].join(', ')}). Kennwertsammlungen beziehen den Baugrubenrauminhalt bis zur Baugrubensohle einschließlich Arbeitsraum und Böschung; für KG 310 Menge ggf. von Hand festlegen.`
       : 'Kein Geschoss der Gründungsfläche liegt unter ±0,00 – keine Baugrube abgeleitet.';
-  if (unterstes)
-    def.hinweis = `Geschossflächen über einem tieferen Geschoss; Geschosse mehr als ${fmt2(GELAENDE)} m über ${unterstes.s.name} bzw. ±0,00 zählen ganz (auch auskragende Teile).`;
+  if (unterstes) def.hinweis = `Geschossflächen über einem tieferen Geschoss; Geschosse mehr als ${fmt2(GELAENDE)} m über ${unterstes.s.name} bzw. ±0,00 zählen ganz (auch auskragende Teile).`;
 
   /* ---------- Außenwände und Dach ---------- */
   // Grundriss „umschlossen“ (R, ohne Abzugsflächen) je Geschoss
   const rUmrisse = (s: Storey) => umrisse(s).filter((u) => !u.subtract && u.umschliessung === 'R');
-  const innen = (s: Storey, p: Point) =>
-    rUmrisse(s).some((u) => pointInPolygon(p, u.points)) && !umrisse(s).some((u) => u.subtract && pointInPolygon(p, u.points));
+  const innen = (s: Storey, p: Point) => rUmrisse(s).some((u) => pointInPolygon(p, u.points)) && !umrisse(s).some((u) => u.subtract && pointInPolygon(p, u.points));
 
   const awf = neu('awf', 'raum', { kanten: true });
   const daf = neu('daf', 'raum');
@@ -519,7 +528,7 @@ function berechneNachweis(project: Project, result: ProjectResult, waende: IfcWa
       iwf.teile.push({
         id: `iwf-${s.id}`,
         geschoss: s.name,
-        bezeichnung: `${rr.length} ${rr.length === 1 ? 'Raum' : 'Räume'}`,
+        bezeichnung: anzahl(rr.length, 'Raum', 'Räume'),
         ansatz: `(Σ Raumumfänge ${fmt2(raumumfang)} m − Außenumfang ${fmt2(aussen)} m) / 2 × ${fmt2(s.hoehe)} m`,
         wert: (Math.max(0, raumumfang - aussen) / 2) * s.hoehe,
         plan: rr.map((r) => ({ storeyId: s.id, points: r.points })),
@@ -567,7 +576,7 @@ function berechneNachweis(project: Project, result: ProjectResult, waende: IfcWa
       id: `we-${w.wohnung}`,
       geschoss: [...new Set(w.rooms.map((r) => r.storeyName))].join(', '),
       bezeichnung: w.wohnung,
-      ansatz: `${w.rooms.length} ${w.rooms.length === 1 ? 'Raum' : 'Räume'}, ${fmt2(w.wofl)} m² Wohnfläche`,
+      ansatz: `${anzahl(w.rooms.length, 'Raum', 'Räume')}, ${fmt2(w.wofl)} m² Wohnfläche`,
       wert: 1,
       plan: w.rooms.map((r) => raumPlan.get(r.shapeId)).filter((x): x is PlanFlaeche => !!x),
     });

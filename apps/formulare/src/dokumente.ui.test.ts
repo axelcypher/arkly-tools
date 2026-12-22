@@ -124,7 +124,7 @@ describe('Dokumente aus dem Projektordner', () => {
     taste(feld, 'Enter');
     await warte();
     expect(host.querySelector('[data-zelle="B2"]')!.classList.contains('geaendert')).toBe(true);
-    expect(host.textContent).toContain('1 Zelle(n) geändert');
+    expect(host.textContent).toContain('1 Zelle geändert');
     // Seitenleiste markiert die ungespeicherte Datei
     expect(knopf(host, 'Flächen.xlsx').querySelector('.fo-ungespeichert')).not.toBeNull();
 
@@ -177,7 +177,9 @@ describe('Dokumente aus dem Projektordner', () => {
     expect(host.textContent).toContain('Nur ansehen: Die Mappe ist gerade in Excel geöffnet.');
     // die Besitzerdatei selbst erscheint nicht im Ordnerbaum
     expect(knopf(host, '~$Flächen')).toBeUndefined();
-    expect(knopfGenau(host, 'Speichern')).toBeUndefined();
+    // „Speichern“ steht in der Werkzeugleiste und nennt, was zu tun ist
+    expect(knopfGenau(host, 'Speichern').disabled).toBe(true);
+    expect(knopfGenau(host, 'Speichern').title).toBe('Erst das Dokument in Excel schließen und hier neu laden');
   });
 
   it('Word: Text bearbeiten und speichern; außerhalb geändert → nicht überschreiben', async () => {

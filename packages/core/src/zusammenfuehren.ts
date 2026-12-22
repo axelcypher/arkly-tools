@@ -1,4 +1,8 @@
 import type { Project } from './model';
+import { createProject, ERSATZ_GESCHOSS } from './model';
+
+/** Name neuer Projekte – sagt nichts darüber, ob zwei Dateien dasselbe Projekt sind */
+const OHNE_NAMEN = createProject().name;
 
 /**
  * Zusammenführen beim Speichern. QUADRIO, TERRIO und NUMIO arbeiten an derselben
@@ -21,17 +25,29 @@ export function zusammenfuehren(basis: Project, eigen: Project, datei: Project):
 
 /**
  * Gehört die Datei zum selben Projekt wie die Basis? Nur dann wird zusammengeführt – wer ein anderes Projekt
- * überschreibt, will es ersetzen. Erkannt an gemeinsamen Kennungen (sie entstehen zufällig beim Anlegen).
+ * überschreibt, will es ersetzen. Erkannt an gemeinsamen Kennungen (sie entstehen zufällig beim Anlegen);
+ * ohne Geschosse in der Datei an Name bzw. Projektcode.
  */
 export function gleichesProjekt(basis: Project, datei: Project): boolean {
-  const ids = (p: Project) => [
-    ...p.storeys.map((s) => s.id),
-    ...p.storeys.flatMap((s) => s.shapes.map((x) => x.id)),
-    ...(p.lageplan?.flaechen ?? []).map((f) => f.id),
-    ...(p.kosten?.positionen ?? []).map((x) => x.id),
-  ];
+  const ids = (p: Project) =>
+    [
+      ...p.storeys.map((s) => s.id),
+      ...p.storeys.flatMap((s) => s.shapes.map((x) => x.id)),
+      ...(p.lageplan?.flaechen ?? []).map((f) => f.id),
+      ...(p.kosten?.positionen ?? []).map((x) => x.id),
+    ].filter((id) => id !== ERSATZ_GESCHOSS);
   const a = new Set(ids(basis));
-  return ids(datei).some((id) => a.has(id));
+  return ids(datei).some((id) => a.has(id)) || (ohneGeschoss(basis) && ohneGeschoss(datei) && gleicheStammdaten(basis, datei));
+}
+
+/** Projekt aus einer Datei ohne Geschosse (Ersatzgeschoss aus serialize.ts; frühere Fassungen hängten eine Prüfsumme an) */
+const ohneGeschoss = (p: Project) => p.storeys.some((s) => s.id === ERSATZ_GESCHOSS || s.id.startsWith(`${ERSATZ_GESCHOSS}_`));
+
+/** Name oder Projektcode stimmt überein – eines von beiden kann eine andere App inzwischen geändert haben */
+function gleicheStammdaten(a: Project, b: Project): boolean {
+  const code = (p: Project) => p.meta.projektcode?.trim() ?? '';
+  if (a.name === b.name) return a.name !== OHNE_NAMEN || code(a) === code(b);
+  return code(a) !== '' && code(a) === code(b);
 }
 
 type Obj = Record<string, unknown>;

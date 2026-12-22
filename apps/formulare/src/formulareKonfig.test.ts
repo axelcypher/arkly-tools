@@ -79,6 +79,17 @@ describe('Übernahme früherer Werte dieses Rechners', () => {
     expect(await formulareKonfigNeuLaden()).toBe(0);
   });
 
+  it('auf die Vorgabe zurückgesetzt: ein abweichender früherer Wert meldet sich nicht wieder und kommt nicht zurück', async () => {
+    alt(DATEI, { profile: { 'nw1|2026A': profil('Büro') }, rollenVorgaben: { '202': 'ich' }, oapWahl: { BS9: 'Planung/Neu.oap' }, vorgabeAuswahl: ['Planung'], antrag: { arten: ['BAUA'] } });
+    alt('formulare:profile', { 'nw1|2026A': profil('Hier') });
+    alt('formulare:einstellungen', { rollenVorgaben: { '202': 'andere' }, oapWahl: { BS9: 'Planung/Alt.oap' }, vorgabeAuswahl: ['Früher'] });
+    alt('formulare:export', { arten: ['BAUA', 'DENK'] });
+    expect(await formulareKonfigNeuLaden()).toBeGreaterThan(0);
+    await formulareKonfigAendern((k) => ({ ...k, profile: {}, rollenVorgaben: {}, oapWahl: {}, vorgabeAuswahl: [], antrag: { arten: [] } }));
+    expect(await formulareKonfigNeuLaden()).toBe(0);
+    expect(zentral()).toMatchObject({ profile: {}, rollenVorgaben: {}, oapWahl: {}, vorgabeAuswahl: [], antrag: { arten: [] } });
+  });
+
   it('Formularordner werden vereinigt; gemerkte Adressen ergänzt, ohne vorhandene zu verdoppeln', async () => {
     const da = { schluessel: 'e:1', texte: { '40': 'Muster GmbH', '110': 'Musterstadt' }, geaendert: 5 };
     alt(DATEI, { projektordner: ['Z:/FORMA'], adressen: [da] });

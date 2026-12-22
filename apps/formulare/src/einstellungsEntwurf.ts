@@ -4,8 +4,9 @@ import { katalogAus, vorlagenAus, type AntragsVorlage, type ExportEinstellungen,
 import { mitAntragsEinstellung, useAntrag } from './antragStore';
 import { auswahlBereinigt } from './ablage';
 import { merkmaleAus, mitVorgabeMerkmalen, type Merkmal } from '@core/bedingung';
-import { formulareKonfigAendern, konfigFeld, mitEintrag, mitFeld, type KonfigAenderung } from './formulareKonfig';
+import { formulareKonfigAendern, mitEintrag, mitFeld, type KonfigAenderung } from './formulareKonfig';
 import { useFormulare } from './store';
+import { gleich } from './vorgabe';
 
 /**
  * Entwurf der Seite „PERMIO“ im zentralen Einstellungsdialog (docs/design.md, „Einstellungen“): Die Felder ändern
@@ -14,8 +15,6 @@ import { useFormulare } from './store';
  */
 
 export interface EntwurfWerte {
-  /** Ordner mit Formularprojekten */
-  projektordner: string[];
   /** angezeigte Pfade im Projektordner (Vorgabe) */
   vorgabeAuswahl: string[];
   /** Vorgabe-Adresse je Rolle (Gruppe → Schlüssel im Adressbuch) */
@@ -34,7 +33,6 @@ type FormularState = ReturnType<typeof useFormulare.getState>;
 type AntragState = ReturnType<typeof useAntrag.getState>;
 
 const AUS_FORMULARE: Partial<{ [K in EntwurfSchluessel]: (s: FormularState) => EntwurfWerte[K] }> = {
-  projektordner: (s) => s.projektordner,
   vorgabeAuswahl: (s) => s.vorgabeAuswahl,
   rollenVorgaben: (s) => s.rollenVorgaben,
 };
@@ -107,22 +105,6 @@ export function entwurfSetzen<K extends EntwurfSchluessel>(k: K, wert: EntwurfWe
   einstellungenEntwurfMelden();
 }
 
-/** gleiche Werte – Objekte unabhängig von der Reihenfolge der Schlüssel */
-export function gleich(a: unknown, b: unknown): boolean {
-  const sortiert = (x: unknown): unknown =>
-    Array.isArray(x)
-      ? x.map(sortiert)
-      : x && typeof x === 'object'
-        ? Object.fromEntries(
-            Object.entries(x as Record<string, unknown>)
-              .filter(([, v]) => v !== undefined)
-              .sort(([p], [q]) => p.localeCompare(q))
-              .map(([p, v]) => [p, sortiert(v)]),
-          )
-        : x;
-  return JSON.stringify(sortiert(a)) === JSON.stringify(sortiert(b));
-}
-
 /** geänderte Werte des Entwurfs (gegenüber dem Gespeicherten) */
 export function entwurfAenderungen(): EntwurfSchluessel[] {
   const { werte, vorgabe, fest } = useEntwurf.getState();
@@ -131,7 +113,7 @@ export function entwurfAenderungen(): EntwurfSchluessel[] {
 
 /**
  * Entwurf in einem Schritt in den gemeinsamen Speicher schreiben: nur das Geänderte, in den frisch gelesenen Stand –
- * Ordner, Rollen und Gliederungen je Eintrag, Listen als Ganzes. Gelingt das nicht (Netzlaufwerk weg), ist nichts
+ * Rollen und Gliederungen je Eintrag, Listen als Ganzes. Gelingt das nicht (Netzlaufwerk weg), ist nichts
  * geschrieben: Der Entwurf bleibt stehen, der Dialog meldet den Fehler.
  */
 export async function entwurfUebernehmen(): Promise<void> {
@@ -142,14 +124,6 @@ export async function entwurfUebernehmen(): Promise<void> {
   const oderVorgabe = <T>(k: EntwurfSchluessel, wert: T): T | undefined => (vorgabe.includes(k) ? undefined : wert);
   const schritte: KonfigAenderung[] = [];
 
-  if (geaendert.has('projektordner') && werte.projektordner) {
-    const neu = werte.projektordner;
-    const weg = f.projektordner.filter((x) => !neu.includes(x));
-    schritte.push((roh) => {
-      const da = ((konfigFeld('projektordner', roh) as string[] | undefined) ?? []).filter((x) => !weg.includes(x));
-      return { ...roh, projektordner: [...da, ...neu.filter((x) => !f.projektordner.includes(x) && !da.includes(x))] };
-    });
-  }
   if (geaendert.has('vorgabeAuswahl') && werte.vorgabeAuswahl) schritte.push(mitFeld('vorgabeAuswahl', auswahlBereinigt(werte.vorgabeAuswahl)));
   if (geaendert.has('rollenVorgaben') && werte.rollenVorgaben) {
     const neu = werte.rollenVorgaben;
@@ -166,9 +140,6 @@ export async function entwurfUebernehmen(): Promise<void> {
 
   if (schritte.length) await formulareKonfigAendern((roh) => schritte.reduce((o, s) => s(o), roh));
   useEntwurf.setState({ werte: {}, vorgabe: [], fest: [] });
-  // der Ordner des geöffneten Projekts ist entfernt
-  const jetzt = useFormulare.getState();
-  if (jetzt.projekt && f.projektordner.includes(jetzt.projekt.root) && !jetzt.projektordner.includes(jetzt.projekt.root)) await jetzt.projektWaehlen(null);
 }
 
 export function entwurfVerwerfen(): void {

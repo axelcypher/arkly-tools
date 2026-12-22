@@ -19,6 +19,8 @@ und Regionalfaktor.
 - **Zwischenstand:** NUMIO hält den Arbeitsstand laufend fest. Nach einem Absturz oder Neuladen kommt ein
   ungespeicherter Stand zurück und bleibt als ungespeichert markiert („•“, Leiste „Ungespeicherter Stand vom …
   wiederhergestellt – Speichern / Verwerfen“); vor dem Öffnen eines anderen Projekts wird nachgefragt.
+  „Neu“ und „Öffnen“ warten, bis der Stand der letzten Sitzung gelesen ist; ist schon etwas anderes offen, bietet NUMIO
+  ihn an („Letzte Sitzung laden“ oder „Änderungen verwerfen“), statt ihn zu überschreiben.
   Der Zwischenstand wird 0,6 s nach der letzten Änderung geschrieben; schließt Arkly das Fenster oder den Tab
   (auch beim Andocken, Beenden oder Update), schreibt NUMIO einen ausstehenden Stand vorher sofort.
   Lässt sich der Zwischenstand nicht schreiben (z. B. Speicher voll), meldet NUMIO das Arkly; Arkly fragt dann
@@ -121,7 +123,7 @@ Teile an oder ab) oder per Klick auf das Teil im Grundriss bzw. im 3D-Modell. Mi
 Tab zum Häkchen oder zum Teil im Grundriss, dann Leertaste (im Grundriss auch Enter); das fokussierte Teil wird
 im Bild hervorgehoben. Abgewählte Teile erscheinen grau und durchgestrichen – auch unter dem Mauszeiger bleiben
 sie grau, nur ihr Umriss wird orange – und zählen weder zur Menge noch zu den Kosten. Über dem Rechenweg setzen
-„alle“, „keine“ und „Standard“ die Auswahl der gewählten Menge auf einmal. In der Mengenliste trägt eine Menge
+„Alle“, „Keine“ und „Standard“ die Auswahl der gewählten Menge auf einmal. In der Mengenliste trägt eine Menge
 mit geänderter Auswahl das Kennzeichen „Auswahl geändert“. Die Auswahl wird im Projekt gespeichert (nur
 Abweichungen vom Standard) und gilt auch für Druck, Excel und Kostenstände. Ist eine Menge von Hand festgelegt,
 wirkt die Auswahl erst, wenn der Handwert entfernt ist.
@@ -232,8 +234,9 @@ Risiko-Positionen werden addiert.
 - Gerechnet wird **netto**; die Umsatzsteuer (Standard 19 %) wird am Ende ausgewiesen. Enthalten die
   Kennwerte die Umsatzsteuer, wird das angekreuzt – sie werden dann vor der Rechnung auf netto umgerechnet.
   Ein Satz außerhalb von 0 bis 100 % ist ungültig; dann wird mit 19 % gerechnet und darauf hingewiesen.
-- **Vorgabe des Büros:** Ein neues Projekt („Neu“ oder IFC-Import) bekommt den Satz aus den gemeinsamen Einstellungen
-  („Umsatzsteuer“) fest eingetragen. Vorhandene Kostenermittlungen ändert die Vorgabe nie: Ihr eingetragener Satz
+- **Vorgabe des Büros:** Eine neue Kostenermittlung bekommt den Satz aus den gemeinsamen Einstellungen („Umsatzsteuer“)
+  fest eingetragen: bei „Neu“ und IFC-Import sofort, bei einem Projekt ohne Kosten (z. B. aus QUADRIO) mit dem ersten
+  Eintrag. Sätze mit Nachkommastellen (z. B. 8,1 %) stehen in Feld, Übersicht und Ausdruck gleich. Vorhandene Kostenermittlungen ändert die Vorgabe nie: Ihr eingetragener Satz
   bleibt, und ohne eingetragenen Satz gelten weiter 19 %.
 
 ## Kennwertkatalog

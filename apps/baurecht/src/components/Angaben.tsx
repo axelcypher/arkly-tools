@@ -1,4 +1,5 @@
 import { APP_NAMEN, appMitWas } from '@core/appNamen';
+import { MarkenKnopf } from '@core/ui/Marke';
 import { Symbol } from '@core/ui/Symbol';
 import type { KeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -450,16 +451,15 @@ function AusloeserMarken({ name, wert, defs }: { name: string; wert: FaktWert | 
         const ausloeser = faktName(defs[a], a);
         const ziel = wie === 'nur Hinweis' ? `zu „${ausloeser}“ bestätigen` : `zu „${ausloeser}“`;
         return (
-          <button
+          <MarkenKnopf
             key={a}
-            type="button"
-            className={`marke br-marke-ziel ${wie === 'Widerspruch' ? 'fehler' : 'warnung'}`}
+            art={wie === 'Widerspruch' ? 'fehler' : 'warnung'}
             title={`Gefragt nur, weil „${ausloeser}“ ${wie === 'Widerspruch' ? 'widersprüchlich' : 'nur Hinweis'} ist – die Antwort zählt erst, wenn das geklärt ist`}
-            aria-label={`${name}: ${wie} über „${ausloeser}“ – ${ziel}`}
+            name={`${name}: ${wie} über „${ausloeser}“ – ${ziel}`}
             onClick={() => useBaurecht.getState().fokusSetzen(wie === 'nur Hinweis' ? `${a}:bestaetigen` : a)}
           >
             {wie}
-          </button>
+          </MarkenKnopf>
         );
       })}
     </>

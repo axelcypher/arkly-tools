@@ -21,7 +21,7 @@ import type { IfcWand } from './waende';
 /** Lesen des IFC-Modells und Öffnen einer Datei: Ergebnis von außen freigeben */
 const mock = vi.hoisted(() => ({
   ifc: null as null | { fertig: (x: IfcExtract) => void; fehler: (e: Error) => void },
-  oeffnen: null as null | ((r: { project: Project; datei: string; basis: Project | null; bericht: string[] } | null) => void),
+  oeffnen: null as null | ((r: { project: Project; datei: string; basis: Project | null; bericht: string[]; extract?: IfcExtract } | null) => void),
 }));
 vi.mock('@core/platform/ifc', () => ({ loadIfc: () => new Promise((fertig, fehler) => (mock.ifc = { fertig, fehler })) }));
 vi.mock('./datei', async (original) => ({
@@ -149,4 +149,30 @@ it('Öffnen: während des Lesens weitergearbeitet – erst nach Rückfrage erset
   await warten();
   expect(useKosten.getState().project.name).toBe('Weitergearbeitet');
   expect(useKosten.getState().datei).toBe('Haus.oap');
+});
+
+it('IFC öffnen und abbrechen: die Wände des offenen Projekts bleiben; erst mit dem neuen Projekt gelten seine', async () => {
+  const p = projektMitAnbau();
+  const wand = { id: 'w' } as unknown as IfcWand;
+  useKosten.getState().load(p, 'Haus.oap', p);
+  render(App);
+  await warten();
+  act(() => useBauteile.setState({ quelle: null, status: 'fertig', waende: [wand] }));
+  const oeffnen = async (antwort: string) => {
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, bubbles: true })));
+    act(() => useKosten.getState().update((x) => ({ ...x, name: `Weitergearbeitet ${antwort}` })));
+    const neu = addDatei({ ...projektMitAnbau(), name: 'Aus IFC' }, 'Neu.ifc', 'ifc', new Uint8Array([4, 5])).project;
+    await act(async () => mock.oeffnen!({ project: neu, datei: 'Neu.ifc', basis: null, bericht: [], extract: EXTRACT }));
+    await warten();
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('.modal.rf button')].find((b) => b.textContent === antwort)!.click());
+    await warten();
+  };
+  await oeffnen('Abbrechen');
+  expect(useKosten.getState().project.name).toBe('Weitergearbeitet Abbrechen');
+  expect(useBauteile.getState().waende).toEqual([wand]);
+  // Gegenprobe: ohne Speichern weiter → neues Projekt mit seinen (hier keinen) Wänden
+  act(() => useKosten.getState().load(p, 'Haus.oap', p));
+  await oeffnen('Nicht speichern');
+  expect(useKosten.getState().project.name).toBe('Aus IFC');
+  expect(useBauteile.getState().waende).toEqual([]);
 });

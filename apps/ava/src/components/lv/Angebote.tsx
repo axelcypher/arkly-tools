@@ -1,3 +1,5 @@
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
+import { anzahl } from '@core/format';
 import { Leerzustand } from '@core/ui/Leerzustand';
 import { useMemo, useState } from 'react';
 import { bestaetigen, frageText } from '@core/ui/Rueckfrage';
@@ -150,7 +152,7 @@ export function Angebote() {
             }),
         },
         { trenner: true as const },
-        { text: 'Niederschrift über die Öffnung drucken …', titel: 'Niederschrift über die Öffnung der Angebote drucken bzw. als PDF', aktion: () => setDruck('niederschrift'), deaktiviert: lv.bieter.every((x) => x.id === 0), hinweis: lv.bieter.every((x) => x.id === 0) ? 'keine Bieter' : undefined },
+        { text: 'Niederschrift über die Öffnung drucken …', titel: 'Niederschrift über die Öffnung der Angebote drucken bzw. als PDF', aktion: () => setDruck('niederschrift'), deaktiviert: lv.bieter.every((x) => x.id === 0), hinweis: lv.bieter.every((x) => x.id === 0) ? 'Erst Bieter hinzufügen' : undefined },
         ...(modus === 'vergabe' ? [{ text: 'Preisspiegel drucken …', aktion: () => setDruck('spiegel'), deaktiviert: !gewertet.length }] : [{ text: 'Vergabevorschlag drucken …', aktion: () => setDruck('vorschlag'), deaktiviert: !gewertet.length }]),
       ]}
     />
@@ -225,7 +227,7 @@ export function Angebote() {
                     <td className="num">{euro(sb?.netto)}</td>
                     <td className="num">{euro(sb?.brutto)}</td>
                     <td className="num">{r ? abstandText(r) : ''}</td>
-                    <td className={sb && sb.ohnePreis > 0 && x.id !== 0 ? 'ava-ueber' : ''} title={sb && sb.ohnePreis > 0 ? `${sb.ohnePreis} Position(en) ohne Preis` : undefined}>
+                    <td className={sb && sb.ohnePreis > 0 && x.id !== 0 ? 'ava-ueber' : ''} title={sb && sb.ohnePreis > 0 ? `${anzahl(sb.ohnePreis, 'Position', 'Positionen')} ohne Preis` : undefined}>
                       {sb ? `${sb.mitPreis}/${sb.mitPreis + sb.ohnePreis}` : ''}
                     </td>
                     <td>
@@ -242,9 +244,7 @@ export function Angebote() {
                     </td>
                     <td>
                       {x.id !== 0 && lv.auftrag?.bieterId !== x.id && (
-                        <button className="small icon danger" onClick={(e) => (e.stopPropagation(), void bieterEntfernen(x))} title="Bieter entfernen" aria-label={`Bieter ${x.name} entfernen`}>
-                          <Symbol name="schliessen" />
-                        </button>
+                        <EntfernenKnopf was={`Bieter ${x.name}`} aktion={() => void bieterEntfernen(x)} />
                       )}
                     </td>
                   </tr>

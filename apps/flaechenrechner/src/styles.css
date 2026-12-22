@@ -256,22 +256,6 @@
   font-weight: 600;
 }
 
-/* Tastenkürzel: gemeinsame Tabelle (.summary-table.text); die Taste in der Zeilenüberschrift hervorgehoben */
-.kuerzel-tabelle th[scope='row'] {
-  font-size: inherit;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  vertical-align: top;
-}
-
-/* Werkzeuge der Zeichenfläche: eine Gruppe in der Werkzeugleiste (bleiben immer sichtbar, siehe Toolbar.tsx) */
-.tb-werkzeuge {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-}
-
 /* leeres Geschoss: Plan laden bzw. Umriss übernehmen als abgeschlossener Block über den Geschossangaben */
 .plan-einstieg {
   margin-bottom: var(--s3);
@@ -303,45 +287,12 @@
   white-space: nowrap;
 }
 
-/* Eigenschaften: Checkbox mit mehrzeiligem Text bleibt in ihrer Zeile (F-06) */
-.abzug-toggle {
-  align-items: flex-start;
-  margin: var(--s2) 0 var(--s2);
-  line-height: 1.35;
-}
-
-.abzug-toggle input[type='checkbox'] {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  margin: 1px var(--s1) 0 0;
-}
-
 /* Werkzeugoptionen („Erkennen“) in eigener Zeile unter den Ansichtsoptionen; Meldungen darunter – nichts verdeckt
    Punktfang/Hilfslinien (F-05) */
 .canvas-wrap .canvas-message {
   position: static;
   transform: none;
   max-width: min(480px, 100%);
-}
-
-/* Maßstabsleiste in der Fußzeile der Zeichenkarte: in den Farben der Oberfläche (hell und dunkel) */
-.scalebar {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  font-size: var(--fs-xs);
-  line-height: 1;
-  color: var(--muted);
-}
-
-.scalebar-bar {
-  height: 5px;
-  border: 1px solid var(--text);
-  border-top: none;
-  background: linear-gradient(90deg, var(--text) 50%, var(--panel) 50%);
 }
 
 .kalibrier-dialog .field input {
@@ -382,10 +333,6 @@
   padding: 0 var(--s1);
   font-weight: 600;
   font-size: var(--fs-s);
-}
-
-.ifc-modus-text {
-  margin: var(--s1) 0 2px;
 }
 
 /* ---------- Ansichten ---------- */
@@ -458,7 +405,7 @@
 .roof-choice.active {
   background: var(--accent-soft);
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .roof-icon {
@@ -472,7 +419,7 @@
   align-items: center;
   font-weight: 700;
   font-size: var(--fs-l);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Druck/PDF: Beschriftungen ohne Kontur – Chrome schreibt Kontur und Füllung sonst als zwei Texte ins PDF
