@@ -603,7 +603,7 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
   });
 
   /** Umriss 5 m neben dem Haus (x 10 bis 15) bzw. Balkon (S) */
-  const mitTeil = (s: Storey, x0: number, x1: number, teil: { anlage?: 'nebenanlage'; umschliessung?: 'S' }): Storey => ({
+  const mitTeil = (s: Storey, x0: number, x1: number, teil: { anlage?: 'garage' | 'nebenanlage'; umschliessung?: 'S' }): Storey => ({
     ...s,
     shapes: [...s.shapes, { ...createOutline(rectPoints({ x: x0, y: 0 }, { x: x1, y: 10 })), ...teil }],
   });
@@ -621,11 +621,55 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
     ]);
     expect([ueber.gfz.status, ueber.bmz!.status, gfOffenWas(ueber), bmzOffenWas(ueber)]).toEqual(['pruefen', 'pruefen', 'Nebenanlagen', 'Nebenanlagen']);
     expect(ueber.hinweise.some((h) => h.text.startsWith('Nebenanlage über einem Geschoss der Hauptanlage'))).toBe(true);
-    // darunter: unterirdisch, die Nebenanlage bleibt frei; ebenso unter einem Balkon des OG
-    for (const n of [rechneMit([tg, eg, og], 0.5), rechneMit([eg, mitTeil(og, 10, 12, { umschliessung: 'S' })], -0.2)]) {
-      expect(n.gfz.flaeche).toBeCloseTo(200, 6);
-      expect(n.bmz!.flaeche).toBeCloseTo(600, 6);
+    // darunter: unterirdisch, die Nebenanlage bleibt frei; ebenso unter einem Balkon des OG und an einer Terrasse des EG
+    const balkon = mitTeil(og, 10, 12, { umschliessung: 'S' });
+    for (const n of [rechneMit([tg, eg, og], 0.5), rechneMit([eg, balkon], -0.2), rechneMit([mitTeil(eg, 10, 12, { umschliessung: 'S' }), og], -0.2)]) {
+      expect([spanne(n.gfz), spanne(n.bmz!)]).toEqual([
+        [200, 200],
+        [600, 600],
+      ]);
+      expect([n.gfz.status, n.bmz!.status]).toEqual(['ok', 'ok']);
+      expect(n.hinweise.some((h) => h.text.startsWith('Nebenanlage über'))).toBe(false);
     }
+  });
+
+  describe('Garage neben dem Haus', () => {
+    const eg = mitTeil(g('EG', 0, 3, [0, 10]), 10, 15, { anlage: 'garage' });
+    const mit = (storeys: Storey[], datum: string, m: Project['massNutzung'] = {}) =>
+      massNachweis(projekt(festgelegt(festgelegt(storeys, 'EG', true), 'OG', true), datum, -0.2, { gfz: 0.42, bmz: 1.26, ...m }));
+    const hinweis = (n: Nachweis) => n.hinweise.some((h) => h.text.startsWith('Garage neben dem Haus'));
+
+    it.each(['1995-05-01', '2020-05-01'])('%s: offen, ob in den Abstandsflächen zulässig (§ 20 Abs. 4): Spanne bis zur Festlegung', (datum) => {
+      const og = g('OG', 3, 3, [0, 10]);
+      const offen = mit([eg, og], datum);
+      expect([spanne(offen.gfz), spanne(offen.bmz!), offen.gfz.status, offen.bmz!.status, gfOffenWas(offen)]).toEqual([[200, 250], [600, 750], 'pruefen', 'pruefen', 'Garagen']);
+      expect(hinweis(offen)).toBe(true);
+      for (const [m, gf, status] of [
+        [{ garagenAbstand: 'frei' }, 200, 'ok'],
+        [{ garagenAbstand: 'zaehlt' }, 250, 'ueberschritten'],
+        [{ garagenAbstand: 'zaehlt', garagenGfFrei: true }, 200, 'ok'],
+      ] as const) {
+        const n = mit([eg, og], datum, m);
+        expect([spanne(n.gfz), spanne(n.bmz!), n.gfz.status, n.bmz!.status]).toEqual([[gf, gf], [gf * 3, gf * 3], status, status]);
+        expect(hinweis(n)).toBe(false);
+      }
+      // unter dem OG Teil des Hauses, auch wenn „frei“ festgelegt ist
+      const unter = mit([eg, g('OG', 3, 3, [0, 15])], datum, { garagenAbstand: 'frei' });
+      expect([spanne(unter.gfz), spanne(unter.bmz!)]).toEqual([
+        [300, 300],
+        [900, 900],
+      ]);
+    });
+
+    it('vor 1990: im Gewerbegebiet 1962 und auf einer Tiefgarage als Spanne, unter einem Balkon frei', () => {
+      const og = g('OG', 3, 3, [0, 10]);
+      const tg = { ...g('TG', -3, 3, [0, 30]), vollgeschoss: false };
+      for (const n of [mit([eg, og], '1965-05-01', { gebietsart: 'GE' }), mit([tg, eg, og], '1965-05-01'), mit([tg, eg, og], '1975-05-01')]) {
+        expect([spanne(n.gfz), n.gfz.status, hinweis(n)]).toEqual([[200, 250], 'pruefen', true]);
+      }
+      const balkon = mit([eg, mitTeil(og, 10, 12, { umschliessung: 'S' })], '1965-05-01');
+      expect([spanne(balkon.gfz), balkon.gfz.status, hinweis(balkon)]).toEqual([[200, 200], 'ok', false]);
+    });
   });
 
   it.each(PLAENE)('Balkone zählen nicht zur Baumasse (%s)', (datum) => {
@@ -662,7 +706,7 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
     };
     expect(mit('nebenanlage', {}).bmz).toMatchObject({ status: 'ok' });
     expect(mit('nebenanlage', {}).bmz!.flaeche).toBeCloseTo(560, 6);
-    expect(mit('garage', {}).bmz!.flaeche).toBeCloseTo(800, 6);
+    expect(mit('garage', { garagenAbstand: 'zaehlt' }).bmz!.flaeche).toBeCloseTo(800, 6);
     expect(mit('garage', { garagenGfFrei: true }).bmz!.flaeche).toBeCloseTo(560, 6);
   });
 

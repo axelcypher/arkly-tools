@@ -657,15 +657,17 @@ describe('Fachliche Pflichtbefunde Baurecht (P2–P10)', () => {
   it('P2/P8: Speichern liest auslegungDatum und garagenGfFrei, verwirft ungültige Werte', async () => {
     const { parseProject, serializeProject } = await import('@core/serialize');
     const p = haus('1990-06-01');
-    p.massNutzung = { ...p.massNutzung, auslegungDatum: '1989-10-02', garagenGfFrei: true };
-    expect(parseProject(serializeProject(p)).massNutzung).toMatchObject({ auslegungDatum: '1989-10-02', garagenGfFrei: true });
+    p.massNutzung = { ...p.massNutzung, auslegungDatum: '1989-10-02', garagenGfFrei: true, garagenAbstand: 'frei' };
+    expect(parseProject(serializeProject(p)).massNutzung).toMatchObject({ auslegungDatum: '1989-10-02', garagenGfFrei: true, garagenAbstand: 'frei' });
     // Gegenprobe: falsches Datumsformat und Nicht-Boolean werden verworfen
     const roh = JSON.parse(serializeProject(p));
     roh.massNutzung.auslegungDatum = '02.10.1989';
     roh.massNutzung.garagenGfFrei = 'ja';
+    roh.massNutzung.garagenAbstand = 'ja';
     const back = parseProject(JSON.stringify(roh)).massNutzung!;
     expect(back.auslegungDatum).toBeUndefined();
     expect(back.garagenGfFrei).toBeUndefined();
+    expect(back.garagenAbstand).toBeUndefined();
   });
 
   it('P3: Rechenweg zeigt den Garagenabzug auch nach BauNVO 1962', async () => {
@@ -754,8 +756,9 @@ describe('Fachliche Pflichtbefunde Baurecht (P2–P10)', () => {
     const neben = egGf(mitAnbau('2020-05-01', 'nebenanlage'));
     expect(neben.flaeche).toBeCloseTo(135, 6);
     expect(neben.abzug).toBeCloseTo(18, 6);
-    // 1990: Garage zählt zur GF, außer bei Festsetzung nach § 21a Abs. 4 Nr. 3
+    // 1990: Garage zählt zur GF, außer in den Abstandsflächen (§ 20 Abs. 4) oder bei Festsetzung nach § 21a Abs. 4 Nr. 3
     const g90 = mitAnbau('2020-05-01', 'garage');
+    g90.massNutzung = { ...g90.massNutzung, garagenAbstand: 'zaehlt' };
     expect(egGf(g90).flaeche).toBeCloseTo(153, 6);
     g90.massNutzung = { ...g90.massNutzung, garagenGfFrei: true };
     expect(egGf(g90).flaeche).toBeCloseTo(135, 6);

@@ -290,6 +290,8 @@ const UEBERDECKUNG_MIN = 0.5;
  */
 type LageplanSatz = {
   haupt: MultiPolygon;
+  /** Hauptanlage ohne Balkone, Loggien und Terrassen */
+  hauptR: MultiPolygon;
   anlagenMP: MultiPolygon;
   gebaeude: MultiPolygon;
   posten: LageplanPosten[];
@@ -670,11 +672,11 @@ export function variantenVergleich(project: Project): { variante: string; n: Nac
 
 /** Lesart für die Anlagen (Garage, Nebenanlage) in Vollgeschossen */
 interface AnlagenFall {
-  haupt: MultiPolygon;
+  hauptR: MultiPolygon;
   /** freier Anteil der Garagen */
   frei: number;
-  /** Nebenanlage nur über einem Geschoss der Hauptanlage (Tiefgarage, Keller): selbständig und frei oder Teil des Hauses */
-  nebenFrei: boolean;
+  /** Anlagen, deren Anrechnung offen ist: günstige Lesart (frei) oder ungünstige (zählen mit) */
+  offenFrei: boolean;
 }
 
 function kennzahl(flaeche: number, g: number | undefined, zul: number | undefined, mitOffenen?: number): Kennzahl {
@@ -1145,6 +1147,7 @@ export function massNachweis(project: Project): Nachweis {
   const flaechenFuer = (oberirdisch: ReadonlySet<string>): LageplanSatz => {
     const hauptTeile = geschosse.filter(({ st }) => oberirdisch.has(st.id)).map(({ st }) => geschossFlaeche(st, re.baunvo === '1968', true));
     const haupt = unionMP(...hauptTeile);
+    const hauptR = unionMP(...geschosse.filter(({ st }) => oberirdisch.has(st.id)).map(({ st }) => geschossFlaeche(st, true, true)));
     // Gebäudeteile als Garage/Carport bzw. Nebenanlage (aus der IFC): Anlagen statt Hauptanlage
     const anlagenUmrisse = geschosse.filter(({ st }) => oberirdisch.has(st.id)).flatMap(({ st }) => outlinesOf(st).filter((o) => o.anlage && !o.subtract && o.points.length >= 3));
     const anlagenMP = diffMP(unionAll(anlagenUmrisse.map((o) => o.points)), haupt);
@@ -1228,7 +1231,7 @@ export function massNachweis(project: Project): Nachweis {
       }
       belegt = unionMP(belegt, mp);
     }
-    return { haupt, anlagenMP, gebaeude, posten, keller, reihenfolge, ueberlagerungen };
+    return { haupt, hauptR, anlagenMP, gebaeude, posten, keller, reihenfolge, ueberlagerungen };
   };
   const stelleUeberlagerung = hinweise.length;
 
@@ -1374,12 +1377,19 @@ export function massNachweis(project: Project): Nachweis {
       : [];
   // Gebäudeteile in Vollgeschossen, die nicht zur Geschossfläche zählen: Nebenanlagen nach § 14 (§ 20 Abs. 4 BauNVO
   // 1990, § 20 Abs. 3 BauNVO 1962–1977) und Garagen, soweit nicht auf die Grundfläche angerechnet (§ 19 Abs. 5 BauNVO
-  // 1962, § 21a Abs. 4 Nr. 2 BauNVO 1968/77), bzw. ganz bei Festsetzung nach § 21a Abs. 4 Nr. 3 (1968/77/90)
+  // 1962, § 21a Abs. 4 Nr. 2 BauNVO 1968/77) bzw. in den Abstandsflächen zulässig (§ 20 Abs. 4 BauNVO 1990), ganz bei
+  // Festsetzung nach § 21a Abs. 4 Nr. 3 (1968/77/90)
   const garageAnr = anrechnung('garage', re.baunvo, m.einstufung, m.gebietsart);
-  const garageGfFrei = (anteil: number) => (m.garagenGfFrei && re.baunvo !== '1962' ? 1 : re.baunvo === '1990' ? 0 : garageAnr === 'nein' ? 1 : garageAnr === 'garage01' ? 1 - anteil : 0);
-  // Eine Garage oder ein Abstellraum unter dem OG ist Teil des Hauptgebäudes und keine Nebenanlage (BVerwG, 14.12.2017, 4 C 9.16).
-  // Eine Garage ist frei, soweit ihre Fläche nicht zur Hauptanlage zählt; nur die Festsetzung nach § 21a Abs. 4 Nr. 3 nimmt sie ganz heraus
   const garageGanz = !!m.garagenGfFrei && re.baunvo !== '1962';
+  /** freier Anteil der Garagen neben dem Haus (anteil: auf die Grundfläche angerechneter Teil) */
+  const garageGfFrei = (anteil: number, offenFrei: boolean): number => {
+    if (garageGanz) return 1;
+    if (re.baunvo === '1990') return (m.garagenAbstand ? m.garagenAbstand === 'frei' : offenFrei) ? 1 : 0;
+    if (garageAnr === 'garage01') return 1 - anteil;
+    return garageAnr === 'nein' || (garageAnr === 'pruefen' && offenFrei) ? 1 : 0;
+  };
+  // Eine Garage oder ein Abstellraum unter dem OG ist Teil des Hauptgebäudes und keine Nebenanlage (BVerwG, 14.12.2017, 4 C 9.16);
+  // nur die Festsetzung nach § 21a Abs. 4 Nr. 3 nimmt eine Garage auch dort heraus
   /** Geschosse geschosshoch darüber, ohne Balkone und ohne Anlagen */
   const hausUeber = new Map(geschosse.map(({ st, e }) => [st.id, unionMP(...geschosse.filter((x) => x.e - e >= GESCHOSSHOCH).map((x) => geschossFlaeche(x.st, true, true)))]));
   /** Grundriss der Geschossfläche und darin die nicht oder nur teilweise zählenden Anlagen */
@@ -1388,12 +1398,14 @@ export function massNachweis(project: Project): Nachweis {
     const nurAnlagen = diffMP(r, geschossFlaeche(st, true, true));
     const nebenUmrisse = outlinesOf(st).filter((o) => o.anlage === 'nebenanlage' && !o.subtract);
     const neben = intersectMP(nurAnlagen, unionAll(nebenUmrisse.map((o) => o.points)));
-    return { r, neben: diffMP(neben, hausUeber.get(st.id)!, fall.nebenFrei ? [] : fall.haupt), garage: diffMP(nurAnlagen, neben, garageGanz ? [] : fall.haupt) };
+    // sicher Teil des Hauses unter dem OG, vielleicht auch über einem anderen Geschoss der Hauptanlage (Tiefgarage, Keller)
+    const haus = unionMP(hausUeber.get(st.id)!, fall.offenFrei ? [] : fall.hauptR);
+    return { r, neben: diffMP(neben, haus), garage: diffMP(nurAnlagen, neben, garageGanz ? [] : haus) };
   };
-  // Der freie Teil kann schwanken (Lage der Hauptanlage offen, Nebenanlage auf einer Tiefgarage): der größte gilt, der kleinste steht in der Spanne
+  // Der freie Teil kann schwanken (Lage der Hauptanlage offen, Anlage auf einer Tiefgarage, Garage in den Abstandsflächen): der größte gilt, der kleinste steht in der Spanne
   const vollOderOffen = geschosse.filter(({ st }) => pruefungen.some((x) => x.storeyId === st.id && (x.vollgeschoss || einstufungOffen(x))));
   const freieAnlagen = faelle
-    .flatMap((x) => [true, false].map((nebenFrei): AnlagenFall => ({ haupt: x.satz.haupt, frei: garageGfFrei(x.k.garagenAnteil), nebenFrei })))
+    .flatMap((x) => [true, false].map((offenFrei): AnlagenFall => ({ hauptR: x.satz.hauptR, frei: garageGfFrei(x.k.garagenAnteil, offenFrei), offenFrei })))
     .map((fall) => {
       const je = vollOderOffen.map(({ st }) => anlagenVon(st, fall));
       const neben = je.reduce((a, x) => a + areaMP(x.neben), 0);
@@ -1411,6 +1423,15 @@ export function massNachweis(project: Project): Nachweis {
       text: `Nebenanlage über einem Geschoss der Hauptanlage (z. B. Tiefgarage, Keller), aber nicht unter dem Haus: Selbständig zählt sie nicht zur Geschossfläche${m.bmz !== undefined ? ' und Baumasse' : ''}, als Teil des Hauptgebäudes schon. Angegeben ist beides (${fmtA(freiViel.neben - freiWenig.neben)}).`,
       art: 'sachlich',
       tipp: 'Gehört der Gebäudeteil zum Haus, die Kennzeichnung „Nebenanlage“ entfernen.',
+    });
+  if (garageSchwankt)
+    hinweise.push({
+      text:
+        re.baunvo === '1990'
+          ? `Garage neben dem Haus: Soweit sie in den Abstandsflächen zulässig ist, zählt sie nicht zur Geschossfläche${m.bmz !== undefined ? ' und Baumasse' : ''} (§ 20 Abs. 4 BauNVO, heute § 6 Abs. 8 BauO NRW), sonst schon, wenn sie nicht nach § 21a Abs. 4 BauNVO außer Betracht bleibt. Angegeben ist beides (${fmtA(freiViel.garage - freiWenig.garage)}).`
+          : `Garage neben dem Haus: Ob ihre Fläche auf die Grundfläche angerechnet wird, ist offen (z. B. über einer Tiefgarage oder nur bei Zulassung anrechnungsfrei). Davon hängt ab, ob sie zur Geschossfläche${m.bmz !== undefined ? ' und Baumasse' : ''} zählt. Angegeben ist beides (${fmtA(freiViel.garage - freiWenig.garage)}).`,
+      art: 'sachlich',
+      tipp: re.baunvo === '1990' ? 'Unter „Maß der baulichen Nutzung“ bei „Garagen neben dem Haus“ festlegen.' : undefined,
     });
   let gfOhneNeben = 0;
   let gfOhneGarage = 0;
@@ -1516,7 +1537,7 @@ export function massNachweis(project: Project): Nachweis {
     const teile = [
       gfOhneNeben > 0.005 && `Nebenanlagen ${fmtA(gfOhneNeben)} (${re.baunvo === '1990' ? '§ 20 Abs. 4 BauNVO 1990' : `§ 20 Abs. 3 ${baunvoLabel(re.baunvo)}`})`,
       gfOhneGarage > 0.005 &&
-        `Garagen ${fmtA(gfOhneGarage)} (${m.garagenGfFrei && re.baunvo !== '1962' ? '§ 21a Abs. 4 Nr. 3 BauNVO, festgesetzt' : re.baunvo === '1962' ? 'nicht auf die Grundfläche angerechnet, § 20 Abs. 3 i. V. m. § 19 Abs. 5 BauNVO 1962' : 'nicht auf die Grundfläche angerechnet, § 21a Abs. 4 Nr. 2 BauNVO 1968/1977'})`,
+        `Garagen ${fmtA(gfOhneGarage)} (${m.garagenGfFrei && re.baunvo !== '1962' ? '§ 21a Abs. 4 Nr. 3 BauNVO, festgesetzt' : re.baunvo === '1990' ? `in den Abstandsflächen zulässig, § 20 Abs. 4 BauNVO${garageSchwankt ? ' – zu prüfen' : ''}` : re.baunvo === '1962' ? 'nicht auf die Grundfläche angerechnet, § 20 Abs. 3 i. V. m. § 19 Abs. 5 BauNVO 1962' : 'nicht auf die Grundfläche angerechnet, § 21a Abs. 4 Nr. 2 BauNVO 1968/1977'})`,
     ].filter(Boolean);
     hinweise.push({ text: `Nicht zur Geschossfläche${mitBmz ? ' und zur Baumasse (§ 21 Abs. 3 BauNVO)' : ''} gerechnet (Gebäudeteile in Vollgeschossen): ${teile.join('; ')}.`, art: 'sachlich' });
   }

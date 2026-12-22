@@ -270,6 +270,15 @@ export function GrzGfzView() {
               Garagen in Vollgeschossen zählen nicht zur Geschossfläche und Baumasse (festgesetzt bzw. als Ausnahme zugelassen, § 21a Abs. 4 Nr. 3)
             </label>
           )}
+          {n.recht.baunvo === '1990' && !m.garagenGfFrei && gebaeudeteile.some(({ o }) => o.anlage === 'garage') && (
+            <Field label="Garagen neben dem Haus" hint="Geschossfläche und Baumasse (§ 20 Abs. 4)">
+              <select value={m.garagenAbstand ?? ''} onChange={(e) => setM({ garagenAbstand: (e.target.value || undefined) as MassNutzung['garagenAbstand'] })}>
+                <option value="">offen – beides angeben</option>
+                <option value="frei">in den Abstandsflächen zulässig – zählen nicht</option>
+                <option value="zaehlt">zählen mit</option>
+              </select>
+            </Field>
+          )}
           <div className="field-row">
             <Field label="BMZ" hint="Baumassenzahl (§ 21)">
               <NumberField value={m.bmz} allowEmpty min={0} max={20} onChange={(v) => setM({ bmz: v })} />

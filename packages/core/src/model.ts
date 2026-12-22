@@ -784,6 +784,11 @@ export interface MassNutzung {
    */
   garagenGfFrei?: boolean;
   /**
+   * § 20 Abs. 4 BauNVO 1990: Garagen neben dem Haus zählen nicht zur Geschossfläche und Baumasse, soweit sie in den Abstandsflächen
+   * zulässig sind („frei“), sonst schon („zaehlt“). Ohne Angabe ist beides ausgewiesen
+   */
+  garagenAbstand?: 'frei' | 'zaehlt';
+  /**
    * § 21a Abs. 2 BauNVO 1968/1977/1990: Flächenanteile an außerhalb des Baugrundstücks festgesetzten
    * Gemeinschaftsanlagen (§ 9 Abs. 1 Nr. 22 BauGB) [m²], der Grundstücksfläche hinzuzurechnen (bei Festsetzung)
    */

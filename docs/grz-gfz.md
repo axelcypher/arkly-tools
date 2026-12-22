@@ -128,7 +128,7 @@ sich übersteuern, maßgebend ist die Planurkunde. Ohne Datum gilt das aktuelle 
 |---|---|---|---|
 | 1962 | bis 31.12.1968 | Nebenanlagen (§ 14) werden nicht angerechnet; eingeschossige Garagen und überdachte Stellplätze bis 0,1 der Grundstücksfläche anrechnungsfrei, in MK, GE, GI ohne Anrechnung nur bei Zulassung („prüfen“, § 19 Abs. 5) | Vollgeschosse nach Außenmaßen, dazu Aufenthaltsräume in anderen Geschossen samt zugehöriger Treppenräume; ohne Nebenanlagen |
 | 1968/1977 | 01.01.1969 – 26.01.1990 | zusätzlich unberücksichtigt: Balkone, Loggien, Terrassen, Anlagen in Bauwich/Abstandsflächen (§ 19 Abs. 4); überdachte Stellplätze und Garagen bis 0,1 der Grundstücksfläche anrechnungsfrei (§ 21a Abs. 3) | Vollgeschosse, dazu Aufenthaltsräume in anderen Geschossen einschließlich zugehöriger Treppenräume und Umfassungswände (§ 20 Abs. 2); ohne Nebenanlagen (§ 20 Abs. 3) und ohne nicht angerechnete Garagen (§ 21a Abs. 4) |
-| 1990 ff. | ab 27.01.1990 | GRZ I für die Hauptanlage; GRZ II mit Garagen, Stellplätzen und Zufahrten, Nebenanlagen und unterirdischen Anlagen, bis 1,5 × GRZ, höchstens 0,8 (§ 19 Abs. 4) | nur Vollgeschosse (Aufenthaltsräume in anderen Geschossen nur bei Festsetzung); ohne Nebenanlagen (§ 20 Abs. 4), Garagen in Vollgeschossen nur bei Festsetzung nach § 21a Abs. 4 Nr. 3 heraus |
+| 1990 ff. | ab 27.01.1990 | GRZ I für die Hauptanlage; GRZ II mit Garagen, Stellplätzen und Zufahrten, Nebenanlagen und unterirdischen Anlagen, bis 1,5 × GRZ, höchstens 0,8 (§ 19 Abs. 4) | nur Vollgeschosse (Aufenthaltsräume in anderen Geschossen nur bei Festsetzung); ohne Nebenanlagen (§ 20 Abs. 4), Garagen nur, soweit in den Abstandsflächen zulässig (§ 20 Abs. 4) oder nach § 21a Abs. 4 außer Betracht |
 
 **Vollgeschoss** – statische Verweisung auf die Bauordnung NRW zum Zeitpunkt des Plans (OVG NRW, 03.05.2018,
 10 A 2937/15):
@@ -389,11 +389,16 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   § 19 Abs. 5 1962) und erscheinen in der Tabelle „Grundfläche“; die Vollgeschossprüfung bleibt unverändert.
   **Geschossfläche und Baumasse:** Nebenanlagen zählen nicht (§ 20 Abs. 4 BauNVO 1990, § 20 Abs. 3 der früheren Fassungen; § 21 Abs. 3).
   Garagen zählen nach BauNVO 1962 und 1968/1977 nicht, soweit sie nicht auf die Grundfläche angerechnet werden
-  (§ 20 Abs. 3 i. V. m. § 19 Abs. 5 BauNVO 1962, § 21a Abs. 4 Nr. 2 BauNVO 1968/1977); unter der Hauptanlage (OG darüber) sind Garagen und Räume Teil des Hauptgebäudes und
-  zählen mit, auch wenn sie als „Nebenanlage“ gekennzeichnet sind (BVerwG, 14.12.2017, 4 C 9.16). Steht
-  eine Nebenanlage nur auf einer Tiefgarage oder einem Keller, der zur Hauptanlage zählt, stehen GF und Baumasse als Spanne ohne und mit ihr da. Nach BauNVO 1968/1977 und 1990 zählen Garagen gar nicht, wenn der Bebauungsplan das nach § 21a
-  Abs. 4 Nr. 3 festsetzt (Kästchen „Garagen in Vollgeschossen zählen nicht zur Geschossfläche und Baumasse (festgesetzt bzw. als Ausnahme zugelassen)“ unter „Maß der baulichen Nutzung“ in den
-  Festsetzungen, ab BauNVO 1968).
+  (§ 20 Abs. 3 i. V. m. § 19 Abs. 5 BauNVO 1962, § 21a Abs. 4 Nr. 2 BauNVO 1968/1977). Nach BauNVO 1990 zählen sie
+  nicht, soweit sie in den Abstandsflächen zulässig sind (§ 20 Abs. 4; heute § 6 Abs. 8 BauO NRW) oder unter § 21a
+  Abs. 4 Nr. 2 fallen: GF und Baumasse stehen als Spanne ohne und mit der Garage da, bis unter „Maß der baulichen
+  Nutzung“ bei „Garagen neben dem Haus“ festgelegt ist, ob sie zählt.
+  Unter dem OG sind Garagen und Räume Teil des Hauptgebäudes und zählen mit, auch wenn sie als „Nebenanlage“
+  gekennzeichnet sind (BVerwG, 14.12.2017, 4 C 9.16); ein Balkon darüber macht sie nicht dazu. Stehen sie neben dem
+  Haus auf einer Tiefgarage oder einem Keller, der zur Hauptanlage zählt, gilt ebenfalls die Spanne ohne und mit ihnen.
+  Nach BauNVO 1968/1977 und 1990 zählen Garagen gar nicht, wenn der Bebauungsplan das nach § 21a Abs. 4 Nr. 3
+  festsetzt (Kästchen „Garagen in Vollgeschossen zählen nicht zur Geschossfläche und Baumasse (festgesetzt bzw. als
+  Ausnahme zugelassen)“ unter „Maß der baulichen Nutzung“ in den Festsetzungen, ab BauNVO 1968).
 - **BauNVO 1962, § 19 Abs. 5:** Außerhalb von Kern-, Gewerbe- und Industriegebieten werden eingeschossige Garagen und
   überdachte Stellplätze bis 0,1 der Grundstücksfläche nicht angerechnet („bis 0,1 frei“, wie 1968/1977). Im Kern-,
   Gewerbe- und Industriegebiet (MK, GE, GI) können sie ohne Anrechnung zugelassen werden: Das Tool zeigt „prüfen“

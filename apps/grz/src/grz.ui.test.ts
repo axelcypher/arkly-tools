@@ -1048,6 +1048,21 @@ describe('Gesamt-Review: Bedienung der Oberfläche', () => {
     expect(useGrz.getState().project.lageplan!.flaechen).toHaveLength(1);
   });
 
+  it('Garage als Gebäudeteil ab BauNVO 1990: Auswahl „Garagen neben dem Haus“ legt die Anrechnung fest', () => {
+    const p = projekt();
+    p.massNutzung = { ...p.massNutzung, planDatum: '2020-05-01' };
+    const garage = { ...createOutline(rectPoints({ x: 50, y: 0 }, { x: 53, y: 6 }), 'Garage'), anlage: 'garage' as const };
+    useGrz.getState().load(p);
+    const host = render(Ansicht);
+    const auswahl = () => [...host.querySelectorAll('label.field')].find((l) => l.textContent?.includes('Garagen neben dem Haus'))?.querySelector('select');
+    expect(auswahl()).toBeUndefined();
+    act(() => useGrz.getState().load({ ...p, storeys: p.storeys.map((s, i) => (i === 0 ? { ...s, shapes: [...s.shapes, garage] } : s)) }));
+    change(auswahl()!, 'frei');
+    expect(useGrz.getState().project.massNutzung?.garagenAbstand).toBe('frei');
+    change(auswahl()!, '');
+    expect(useGrz.getState().project.massNutzung?.garagenAbstand).toBeUndefined();
+  });
+
   it('Baurecht: Auslegungsdatum wählt die BauNVO-Fassung, Inkrafttreten den Vollgeschossbegriff; Kästchen § 21a Abs. 4 Nr. 3 ab 1968', () => {
     const p = projekt();
     p.massNutzung = { ...p.massNutzung, planDatum: '1990-06-01' };
