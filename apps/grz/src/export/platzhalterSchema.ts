@@ -123,7 +123,7 @@ export const TERRIO_SCHEMA: PlatzhalterSchema = {
         { schluessel: 'gf.aufenthalt', text: 'davon Aufenthaltsräume in Nicht-Vollgeschossen samt Treppenräumen und Umfassungswänden', einheit: 'm²' },
         {
           schluessel: 'aufenthalt.titel',
-          text: '„Aufenthaltsräume in Nicht-Vollgeschossen“, wenn sie zur Geschossfläche zählen (vor 1990, bei BauNVO 1990 ff. nur bei Festsetzung nach § 20 Abs. 3 Satz 2), sonst leer',
+          text: '„Aufenthaltsräume in Nicht-Vollgeschossen“, wenn sie zur Geschossfläche (vor 1990, bei BauNVO 1990 ff. nur bei Festsetzung nach § 20 Abs. 3 Satz 2) oder zur Baumasse (bei festgesetzter BMZ) zählen, sonst leer',
         },
         ...kennzahl('gfz', 'GFZ', 'Geschossfläche', 'm²'),
         { schluessel: 'gfz.offen.bezeichnung', text: '„GFZ mit zu prüfenden Aufenthaltsräumen“ (bzw. „… Geschossen“), sonst leer' },
@@ -298,7 +298,7 @@ export const TERRIO_SCHEMA: PlatzhalterSchema = {
         { name: 'nummer', text: 'Raumnummer' },
         { name: 'name', text: 'Raumbezeichnung' },
         { name: 'flaeche', text: 'Fläche ohne Putzabzug', einheit: 'm²' },
-        { name: 'aufenthalt', text: '„Aufenthaltsraum“, „Treppenraum“ oder „kein Aufenthaltsraum“' },
+        { name: 'aufenthalt', text: '„Aufenthaltsraum“, „Treppenraum“, „kein Aufenthaltsraum“ oder „prüfen – …“ (Nutzung ja, lichte Höhe nicht erreicht)' },
         { name: 'festlegung', text: '„automatisch“ oder „festgelegt“' },
         { name: 'begruendung', text: 'Ergebnis der Prüfung nach Nutzung und lichter Höhe' },
         { name: 'hoehenlage', text: 'Höhenlage des Fußbodens gegenüber dem Geschoss (Split-Level; leer auf Geschossniveau)', einheit: 'm' },
@@ -307,7 +307,7 @@ export const TERRIO_SCHEMA: PlatzhalterSchema = {
         { name: 'aufenthalt', text: 'Aufenthalts- und Treppenräume' },
         {
           name: 'gf',
-          text: 'Räume in Nicht-Vollgeschossen, wenn deren Aufenthaltsräume zur Geschossfläche zählen (vor 1990, bei BauNVO 1990 ff. nur bei Festsetzung nach § 20 Abs. 3 Satz 2) – alle Räume dieser Geschosse, mit [gf,aufenthalt] nur die Aufenthaltsräume',
+          text: 'Räume in Nicht-Vollgeschossen, wenn deren Aufenthaltsräume zur Geschossfläche (vor 1990, bei BauNVO 1990 ff. nur bei Festsetzung nach § 20 Abs. 3 Satz 2) oder zur Baumasse (bei festgesetzter BMZ) zählen – alle Räume dieser Geschosse, mit [gf,aufenthalt] nur die Aufenthaltsräume',
         },
         { name: 'vollgeschoss', text: 'Räume in Vollgeschossen' },
       ],

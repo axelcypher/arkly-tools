@@ -1140,6 +1140,7 @@ function KpiZeile({ titel, k, einheit, kurz, art }: { titel: string; k: Kennzahl
           </>
         )}
       </small>
+      {k.grund && <small className="grz-metric-offen">{k.grund}</small>}
       {k.mitOffenen !== undefined && (
         <small className="grz-metric-offen">
           mit {art?.offen ?? 'ungeklärten Flächen'} bis {kennzahlWert(k, k.mitOffenen)}

@@ -184,20 +184,20 @@ describe('Decke: EG in Teilen, Garage, Podest, Galerie, Split-Level', () => {
 
   it('Baumasse: passt die Höhe nicht zum teilweise darüberliegenden OG, gilt der kleinere Wert, der größere steht in der Spanne', () => {
     const p = (bmz: number) => massNachweis(projekt([g('EG', 0, 4, [0, 10]), g('OG', 3, 3, [0, 7])], '1995-05-01', -0.2, { bmz })).bmz!;
-    expect(spanne(p(1.1))).toEqual([510, 610]);
-    expect(p(1.1).status).toBe('pruefen');
+    expect(spanne(p(1.1))).toEqual([510, 540]);
+    expect(p(1.05).status).toBe('pruefen');
     expect(p(1).status).toBe('ueberschritten');
     expect(p(1.3).status).toBe('ok');
   });
 
   it('T1: „ja (von Hand)“ rechnet auch die Baumasse nach der höchsten Lage, mit Begründung – nicht still nach der niedrigsten', () => {
-    const rechne = (storeys: Storey[]) => massNachweis(projekt(storeys, '1995-05-01', -0.2, { bmz: 1.1 }));
+    const rechne = (storeys: Storey[]) => massNachweis(projekt(storeys, '1995-05-01', -0.2, { bmz: 1.05 }));
     const haus = [g('EG', 0, 4, [0, 10]), g('OG', 3, 3, [0, 7])];
     const auto = rechne(haus);
     expect(pruefe(auto, 'EG')).toMatchObject({ vollgeschoss: true, automatisch: true, baumasseHoeheOffen: true });
     expect(auto.hinweise.some((x) => x.art === 'sachlich' && x.text.startsWith('Baumasse nicht eindeutig: EG'))).toBe(true);
     const ja = rechne(festgelegt(haus, 'EG', true));
-    expect(spanne(ja.bmz!)).toEqual([610, 610]);
+    expect(spanne(ja.bmz!)).toEqual([540, 540]);
     expect(ja.bmz!.status).toBe('ueberschritten');
     expect(pruefe(ja, 'EG').begruendung).toContain('nach der Festlegung von Hand: 4,20 m (nach der eingetragenen Höhe)');
     expect(ja.hinweise.some((x) => x.text.startsWith('Baumasse nicht eindeutig'))).toBe(false);
@@ -527,6 +527,28 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
     expect(rechne([halle, galerie], datum, 1300).bmz!.flaeche).toBeCloseTo(1200, 6);
   });
 
+  it.each([
+    ['1975-05-01', undefined],
+    ['2020-05-01', true],
+  ] as const)('Galerie als Vollgeschoss (%s, von Hand: %s): Volumen der Halle zählt einmal', (datum, vollgeschoss) => {
+    const galerie = { ...g('Galerie', 3, 3, [0, 6]), vollgeschoss };
+    const n = rechne([g('Halle', 0, 6, [0, 20]), galerie], datum, 1300);
+    expect(pruefe(n, 'Galerie').vollgeschoss).toBe(true);
+    expect(n.bmz!.flaeche).toBeCloseTo(1200, 6);
+    expect(n.bmz!.status).toBe('ok');
+  });
+
+  it('Raum auf „prüfen“ ganz in der Halle: ohne Einfluss auf die Baumasse, also kein Hinweis auf eine Spanne', () => {
+    const n = rechne([g('Halle', 0, 6, [0, 20]), mitRaum({ ...g('Galerie', 3.9, 2.1, [0, 6]), vollgeschoss: false }, 'Büro', 0, 6)], '2020-05-01', 1300);
+    expect(n.bmz!.flaecheMitOffenen).toBeUndefined();
+    expect(n.hinweise.some((h) => h.text.includes('ohne und mit ihnen'))).toBe(false);
+  });
+
+  it('Geschoss ohne Räume: auch der Aufbau über einer lichten Höhe zählt zum oberen Wert', () => {
+    expect(rechne([eg, staffel], '2020-05-01', 1110).bmz).toMatchObject({ status: 'pruefen', grund: 'Räume nicht erfasst, siehe Hinweise' });
+    expect(rechne([eg, staffel], '2020-05-01', 1140).bmz!.status).toBe('ok');
+  });
+
   it('Galerie unter einem OG: 1800 m³', () => {
     const n = rechne([g('Halle', 0, 6, [0, 20]), mitRaum(g('Galerie', 3, 3, [0, 6]), 'Büro', 0, 6), g('OG', 6, 3, [0, 20])], '2020-05-01', 1900);
     expect(n.bmz!.flaeche).toBeCloseTo(1800, 6);
@@ -558,7 +580,11 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
         .hinweise.map((h) => h.text)
         .join(' ');
     expect(texte('2020-05-01', {})).toContain('2,80 (§ 21 Abs. 4 BauNVO)');
-    expect(texte('1980-05-01', { firsthoeheMax: 12 })).toContain('2,80 (§ 17 Abs. 3 BauNVO 1977)');
+    expect(texte('1980-05-01', { firsthoeheMax: 12 })).toContain('2,80 (§ 17 Abs. 3 BauNVO 1968/1977)');
+    expect(texte('1965-05-01', {})).toContain('2,80 (§ 17 Abs. 3 BauNVO 1962)');
+    // GI hat vor 1990 eigene Baumassenzahlen (§ 17 Abs. 1)
+    expect(texte('1975-05-01', { gebietsart: 'GI' })).not.toContain('Dreieinhalbfache');
+    expect(texte('2020-05-01', { gfz: 0.75 })).toContain('2,625 (');
     for (const m of [{ bmz: 3 }, { firsthoeheMax: 12 }]) expect(texte('2020-05-01', m)).not.toContain('Dreieinhalbfache');
   });
 });

@@ -15,7 +15,6 @@ import { ANLAGE_FUELLUNG, FLAECHE_RAND, GEBAEUDE_RAND, NACHBAR_RAND } from '../p
 import { setMassNutzung, useGrz } from '../store';
 import {
   ANRECHNUNG,
-  AUFENTHALT,
   BILANZ_REST,
   BILANZ_UEBER,
   bmzArt,
@@ -25,6 +24,7 @@ import {
   gfOffenWas,
   gfzArt,
   raeumeZaehlenZur,
+  raumEinstufung,
   GELAENDE_QUELLE,
   GF_ART,
   HAFTUNG,
@@ -81,7 +81,7 @@ export function NachweisDruck({ onClose }: { onClose: () => void }) {
             <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} />
             Lageplan
           </label>
-          {mitRaeumen && (
+          {aufenthalt.length > 0 && (
             <label className="toggle">
               <input type="checkbox" checked={raeume} onChange={(e) => setRaeume(e.target.checked)} />
               Aufenthaltsräume
@@ -390,7 +390,7 @@ export function NachweisDruck({ onClose }: { onClose: () => void }) {
                   <td>{[r.nummer, r.name].filter(Boolean).join(' ')}</td>
                   <td className="num">{fmt2(polygonArea(r.points))}</td>
                   <td>
-                    {AUFENTHALT[pr.ergebnis]}
+                    {raumEinstufung(pr)}
                     {r.aufenthalt ? ' (von Hand festgelegt)' : ''}
                     <div className="report-note">{pr.anforderung.text}</div>
                   </td>
@@ -467,7 +467,10 @@ function KennzahlZeile({ titel, kurz, k, art }: { titel: string; kurz: string; k
       </td>
       <td className="num">{k.zulaessig !== undefined ? zahl(k.zulaessig) : '–'}</td>
       <td className="num">{k.reserve !== undefined ? `${fmt2(k.reserve)}${einheit}` : '–'}</td>
-      <StatusZelle s={k.status}>{vergleich && <div className="report-note">{vergleich}</div>}</StatusZelle>
+      <StatusZelle s={k.status}>
+        {vergleich && <div className="report-note">{vergleich}</div>}
+        {k.grund && <div className="report-note">{k.grund}</div>}
+      </StatusZelle>
     </tr>
   );
 }
@@ -565,8 +568,10 @@ function AngerechnetZelle({ a }: { a: { angerechnet: number; angerechnetBis?: nu
 
 /** Aufenthalts- und Treppenräume der Nicht-Vollgeschosse (vor 1990 maßgebend für die Geschossfläche) – wie im Nachweis geprüft */
 function aufenthaltsraeume(project: Project, n: Nachweis): { geschoss: string; r: RoomShape; pr: Nachweis['raeume'][number] }[] {
+  // Treppenräume zählen nur, wo auch ein Aufenthaltsraum zählt (oder zu prüfen ist)
+  const mitAufenthalt = new Set(n.raeume.filter((pr) => pr.ergebnis === 'ja' || pr.zuPruefen).map((pr) => pr.storeyId));
   return n.raeume
-    .filter((pr) => pr.ergebnis !== 'nein')
+    .filter((pr) => pr.zuPruefen || (pr.ergebnis !== 'nein' && mitAufenthalt.has(pr.storeyId)))
     .flatMap((pr) => {
       const s = project.storeys.find((x) => x.id === pr.storeyId);
       const r = s?.shapes.find((x): x is RoomShape => x.id === pr.roomId && x.kind === 'room');

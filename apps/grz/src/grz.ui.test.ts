@@ -2,7 +2,7 @@
 import { act, createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createLageplanFlaeche, createOutline, createProject, createStorey } from '@core/model';
+import { createLageplanFlaeche, createOutline, createProject, createRoom, createStorey } from '@core/model';
 import { fmt2 } from '@core/format';
 import { pointInPolygon, rectPoints } from '@core/geometry';
 import { App } from './App';
@@ -1560,6 +1560,36 @@ describe('Werkzeuge, Auswahl und offene Einstufung', () => {
     const zeile = [...document.querySelectorAll('.report-table tr')].find((r) => r.querySelector('td')?.textContent === 'BMZ')!;
     expect(zeile.textContent).toContain('m³');
     expect(zeile.textContent).not.toContain('m²');
+  });
+
+  it('BauNVO 1990 mit BMZ: gezählte und zu prüfende Räume stehen in Ansicht und Druck, ohne Räume der Grund an der Kennzahl', () => {
+    const st = (name: string, e: number, h: number, x1: number) => ({ ...createStorey(name, h), elevation: e, shapes: [createOutline(rectPoints({ x: 0, y: 0 }, { x: x1, y: 10 }))] });
+    const raum = (name: string, x0: number, x1: number) => createRoom(rectPoints({ x: x0, y: 0.3 }, { x: x1, y: 9.7 }), '', name);
+    const lade = (sgHoehe: number, raeume: string[]) => {
+      const p = createProject('Staffel');
+      const sg = st('SG', 4, sgHoehe, 10);
+      p.storeys = [st('EG', 0, 4, 20), { ...sg, shapes: [...sg.shapes, ...raeume.map((r, i) => raum(r, 0.3 + 5 * i, 4.7 + 5 * i))] }];
+      p.meta.grundstueck.flaeche = 500;
+      p.massNutzung = { planDatum: '2020-05-01', gelaende: -0.2, bmz: 1.8 };
+      useGrz.getState().load(p);
+    };
+    const druck = () => {
+      act(() => root?.unmount());
+      render(() => createElement(NachweisDruck, { onClose: () => undefined }));
+      return document.body.textContent!;
+    };
+    lade(2.3, ['Büro', 'Abstellraum']);
+    expect(render(Ansicht).textContent).toContain('zählen zur Baumasse, nicht zur Geschossfläche');
+    let text = druck();
+    expect(text).toContain('zählen zur Baumasse, nicht zur Geschossfläche');
+    expect(text).toContain('prüfen – nur im oberen Wert der Spanne');
+    expect(text).not.toContain('Abstellraum');
+    act(() => root?.unmount());
+    lade(3, []);
+    expect(render(Ansicht).querySelector('.grz-kennzahlen')!.textContent).toContain('Räume nicht erfasst, siehe Hinweise');
+    text = druck();
+    expect(text).toContain('Räume nicht erfasst, siehe Hinweise');
+    expect(text).toContain('BMZ: Baumasse bis zu');
   });
 
   it('Offene Höhe für die Baumasse: Marke „Höhe prüfen“ steht in der Spalte „Vollgeschoss“', () => {

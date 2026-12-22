@@ -1493,7 +1493,7 @@ Ergebnis:
 | --- | --- | --- |
 | `{{gf}}` | Geschossfläche (GF) | m² |
 | `{{gf.aufenthalt}}` | davon Aufenthaltsräume in Nicht-Vollgeschossen samt Treppenräumen und Umfassungswänden | m² |
-| `{{aufenthalt.titel}}` | „Aufenthaltsräume in Nicht-Vollgeschossen“, wenn sie zur Geschossfläche zählen (vor 1990, bei BauNVO 1990 ff. nur bei Festsetzung nach § 20 Abs. 3 Satz 2), sonst leer |  |
+| `{{aufenthalt.titel}}` | „Aufenthaltsräume in Nicht-Vollgeschossen“, wenn sie zur Geschossfläche (vor 1990, bei BauNVO 1990 ff. nur bei Festsetzung nach § 20 Abs. 3 Satz 2) oder zur Baumasse (bei festgesetzter BMZ) zählen, sonst leer |  |
 | `{{gfz}}` | GFZ, auf die Stellen der App gerundet (leer ohne Festsetzung bzw. Berechnung) |  |
 | `{{gfz.stellen}}` | Nachkommastellen der Kennzahl (mindestens 3, nahe am Grenzwert mehr) |  |
 | `{{gfz.zulaessig}}` | zulässige GFZ laut Festsetzung |  |
@@ -1724,7 +1724,7 @@ Ergebnis:
 | `{{raum.nummer}}` | Raumnummer |  |
 | `{{raum.name}}` | Raumbezeichnung |  |
 | `{{raum.flaeche}}` | Fläche ohne Putzabzug | m² |
-| `{{raum.aufenthalt}}` | „Aufenthaltsraum“, „Treppenraum“ oder „kein Aufenthaltsraum“ |  |
+| `{{raum.aufenthalt}}` | „Aufenthaltsraum“, „Treppenraum“, „kein Aufenthaltsraum“ oder „prüfen – …“ (Nutzung ja, lichte Höhe nicht erreicht) |  |
 | `{{raum.festlegung}}` | „automatisch“ oder „festgelegt“ |  |
 | `{{raum.begruendung}}` | Ergebnis der Prüfung nach Nutzung und lichter Höhe |  |
 | `{{raum.hoehenlage}}` | Höhenlage des Fußbodens gegenüber dem Geschoss (Split-Level; leer auf Geschossniveau) | m |
@@ -1732,7 +1732,7 @@ Ergebnis:
 | Benannter Filter | Bedeutung |
 | --- | --- |
 | `[aufenthalt]` | Aufenthalts- und Treppenräume |
-| `[gf]` | Räume in Nicht-Vollgeschossen, wenn deren Aufenthaltsräume zur Geschossfläche zählen (vor 1990, bei BauNVO 1990 ff. nur bei Festsetzung nach § 20 Abs. 3 Satz 2) – alle Räume dieser Geschosse, mit [gf,aufenthalt] nur die Aufenthaltsräume |
+| `[gf]` | Räume in Nicht-Vollgeschossen, wenn deren Aufenthaltsräume zur Geschossfläche (vor 1990, bei BauNVO 1990 ff. nur bei Festsetzung nach § 20 Abs. 3 Satz 2) oder zur Baumasse (bei festgesetzter BMZ) zählen – alle Räume dieser Geschosse, mit [gf,aufenthalt] nur die Aufenthaltsräume |
 | `[vollgeschoss]` | Räume in Vollgeschossen |
 
 **Beispiel: Aufenthaltsräume, die zur Geschossfläche zählen**
