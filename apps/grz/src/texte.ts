@@ -103,14 +103,14 @@ export interface KennzahlArt {
 }
 
 /** Baumassenzahl: Baumasse in m³ (§ 21 BauNVO); offen sind Aufenthaltsräume bzw. Geschosse, nicht Flächen */
-export const bmzArt = (n: Pick<Nachweis, 'raeume' | 'geschosse'>): KennzahlArt => ({ einheit: 'm³', offen: `zu prüfenden ${bmzOffenWas(n)}` });
+export const bmzArt = (n: SpannenTeile): KennzahlArt => ({ einheit: 'm³', offen: `zu prüfenden ${bmzOffenWas(n)}` });
 
 /** Wozu Aufenthaltsräume in Nicht-Vollgeschossen zählen: Geschossfläche, Baumasse oder beides (nach „zählen zur“) */
 export const raeumeZaehlenZur = (n: Pick<Nachweis, 'aufenthaltZaehlt' | 'bmz'>): string =>
   n.aufenthaltZaehlt ? (n.bmz ? 'Geschossfläche und zur Baumasse' : 'Geschossfläche') : 'Baumasse, nicht zur Geschossfläche';
 
 /** Geschossflächenzahl: offen sind Aufenthaltsräume bzw. Geschosse */
-export const gfzArt = (n: Pick<Nachweis, 'raeume' | 'geschosse' | 'aufenthaltZaehlt'>): KennzahlArt => ({ offen: `zu prüfenden ${gfOffenWas(n)}` });
+export const gfzArt = (n: SpannenTeile & Pick<Nachweis, 'aufenthaltZaehlt'>): KennzahlArt => ({ offen: `zu prüfenden ${gfOffenWas(n)}` });
 
 /**
  * Begründung der Ampel in m² (BMZ: m³), z. B. „GF 307,28 m² > 306,25 m² zulässig“ – die Flächen sind ehrlicher als gerundete
@@ -128,21 +128,25 @@ export function flaechenVergleich(kurz: string, k: Kennzahl, { einheit = 'm²', 
   return t;
 }
 
+/** „Aufenthaltsräumen, Geschossen und Garagen“ (für „mit zu prüfenden …“) */
+const aufzaehlung = (t: string[]): string => (t.length > 1 ? `${t.slice(0, -1).join(', ')} und ${t[t.length - 1]}` : (t[0] ?? 'Geschossen'));
+
+type SpannenTeile = Pick<Nachweis, 'raeume' | 'geschosse' | 'anlagenOffen'>;
+
 /**
- * Was in der GF-Spanne offen ist: Räume mit Aufenthaltsnutzung ohne geforderte lichte Höhe und/oder Geschosse mit
- * offener Einstufung (unklare Höhe bzw. Bezugsfläche) – „Aufenthaltsräumen“, „Geschossen“ bzw. beides (für „mit zu prüfenden …“).
- * Ohne beides bleibt nur der anrechnungsfreie Garagenanteil, der mit einer offenen Hauptanlage schwankt (vor 1990): „Garagen“
+ * Was in der GF-Spanne offen ist: Räume mit Aufenthaltsnutzung ohne geforderte lichte Höhe, Geschosse mit offener Einstufung
+ * (unklare Höhe bzw. Bezugsfläche) und Anlagen, deren Anrechnung offen ist
  */
-export function gfOffenWas(n: Pick<Nachweis, 'raeume' | 'geschosse' | 'aufenthaltZaehlt'>): string {
-  const t = [n.aufenthaltZaehlt && n.raeume.some((r) => r.zuPruefen) && 'Aufenthaltsräumen', n.geschosse.some(einstufungOffen) && 'Geschossen'].filter(Boolean);
-  return t.join(' und ') || 'Garagen';
+export function gfOffenWas(n: SpannenTeile & Pick<Nachweis, 'aufenthaltZaehlt'>): string {
+  const raeume = n.aufenthaltZaehlt && n.raeume.some((r) => r.zuPruefen);
+  return aufzaehlung([...(raeume ? ['Aufenthaltsräumen'] : []), ...(n.geschosse.some(einstufungOffen) ? ['Geschossen'] : []), ...n.anlagenOffen]);
 }
 
-/** Was in der Spanne der Baumasse offen ist: Räume wie bei der GF (in jeder Fassung) und/oder Einstufung bzw. Höhe von Geschossen */
-export function bmzOffenWas(n: Pick<Nachweis, 'raeume' | 'geschosse'>): string {
+/** Was in der Spanne der Baumasse offen ist: wie bei der GF (Räume in jeder Fassung), dazu die Höhe von Geschossen */
+export function bmzOffenWas(n: SpannenTeile): string {
   const raeume = n.raeume.some((r) => r.zuPruefen && !r.ohneEinfluss);
   const geschosse = n.geschosse.some((g) => einstufungOffen(g) || g.baumasseHoeheOffen);
-  return raeume ? (geschosse ? 'Aufenthaltsräumen und Geschossen' : 'Aufenthaltsräumen') : 'Geschossen';
+  return aufzaehlung([...(raeume ? ['Aufenthaltsräumen'] : []), ...(geschosse ? ['Geschossen'] : []), ...n.anlagenOffen]);
 }
 
 /** Was in der Spanne der GRZ I (BauNVO 1990) offen ist: Terrassen und Wege und/oder Geschosse, deren Decke nur vielleicht über Gelände liegt */

@@ -497,7 +497,7 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
     expect(n.bmz!.flaecheMitOffenen!).toBeGreaterThan(1020);
     expect(n.bmz!.status).toBe('pruefen');
     expect(n.gfz.flaecheMitOffenen).toBeUndefined();
-    expect([gfOffenWas(n), bmzOffenWas(n)]).toEqual(['Garagen', 'Aufenthaltsräumen']);
+    expect([gfOffenWas(n), bmzOffenWas(n)]).toEqual(['Geschossen', 'Aufenthaltsräumen']);
   });
 
   it.each(['1965-05-01', '1975-05-01'])('Souterrain mit Büro, %s: Geschossfläche und Baumasse', (datum) => {
@@ -600,6 +600,45 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
         expect([n.gfz.status, n.bmz!.status]).toEqual(soll > 340 ? ['ueberschritten', 'ueberschritten'] : ['ok', 'ok']);
       }
     });
+  });
+
+  /** Umriss 5 m neben dem Haus (x 10 bis 15) bzw. Balkon (S) */
+  const mitTeil = (s: Storey, x0: number, x1: number, teil: { anlage?: 'nebenanlage'; umschliessung?: 'S' }): Storey => ({
+    ...s,
+    shapes: [...s.shapes, { ...createOutline(rectPoints({ x: x0, y: 0 }, { x: x1, y: 10 })), ...teil }],
+  });
+
+  it.each(PLAENE)('Nebenanlage neben dem Haus, %s: auf der Tiefgarage als Spanne, unter einem Balkon frei', (datum) => {
+    const eg = mitTeil(g('EG', 0, 3, [0, 10]), 10, 15, { anlage: 'nebenanlage' });
+    const og = g('OG', 3, 3, [0, 10]);
+    const tg = { ...g('TG', -3, 3, [0, 30]), vollgeschoss: false };
+    const rechneMit = (storeys: Storey[], gelaende: number) => massNachweis(projekt(festgelegt(festgelegt(storeys, 'EG', true), 'OG', true), datum, gelaende, { gfz: 0.42, bmz: 1.26 }));
+    // Decke der Tiefgarage 0,20 m über Gelände: Sie gehört zur Hauptanlage
+    const ueber = rechneMit([tg, eg, og], -0.2);
+    expect([spanne(ueber.gfz), spanne(ueber.bmz!)]).toEqual([
+      [200, 250],
+      [600, 750],
+    ]);
+    expect([ueber.gfz.status, ueber.bmz!.status, gfOffenWas(ueber), bmzOffenWas(ueber)]).toEqual(['pruefen', 'pruefen', 'Nebenanlagen', 'Nebenanlagen']);
+    expect(ueber.hinweise.some((h) => h.text.startsWith('Nebenanlage über einem Geschoss der Hauptanlage'))).toBe(true);
+    // darunter: unterirdisch, die Nebenanlage bleibt frei; ebenso unter einem Balkon des OG
+    for (const n of [rechneMit([tg, eg, og], 0.5), rechneMit([eg, mitTeil(og, 10, 12, { umschliessung: 'S' })], -0.2)]) {
+      expect(n.gfz.flaeche).toBeCloseTo(200, 6);
+      expect(n.bmz!.flaeche).toBeCloseTo(600, 6);
+    }
+  });
+
+  it.each(PLAENE)('Balkone zählen nicht zur Baumasse (%s)', (datum) => {
+    const haus = ['EG', '1. OG', '2. OG'].map((name, i) => mitTeil(g(name, 3 * i, 3, [0, 10]), 10, i ? 12 : 10.001, { umschliessung: 'S' }));
+    expect(rechne(haus, datum, 950).bmz).toMatchObject({ flaeche: expect.closeTo(900, 6), flaecheMitOffenen: undefined });
+  });
+
+  it('Raum in der niedrigsten Lage ganz in der Halle: Die offene Höhe steht trotzdem im Hinweis', () => {
+    const halle = { ...g('Halle', 0, 7, [0, 20]), vollgeschoss: true };
+    const sg = mitRaum({ ...g('SG', 4, 6, [0, 10]), vollgeschoss: false }, 'Büro', 0, 10, 'ja');
+    const n = rechne([halle, sg, { ...g('Galerie', 7, 3, [0, 5]), vollgeschoss: false }], '2020-05-01', 1500);
+    expect(n.bmz!.status).toBe('pruefen');
+    expect(n.hinweise.some((h) => h.text.startsWith('Baumasse der Aufenthaltsräume nicht eindeutig: SG'))).toBe(true);
   });
 
   it('Ergebnis hängt nicht von der Reihenfolge der Eingaben ab (Zwischenspeicher der Raumflächen)', () => {

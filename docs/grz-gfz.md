@@ -98,7 +98,7 @@ eingetragene Höhe nur bis Unterkante Decke reichen: Wäre die Baumassenzahl ers
 Ergebnis „prüfen“; mit der Einstufung des Geschosses von Hand gilt die eingetragene Höhe (bei „nein“ bleibt eine offene Höhe der
 Aufenthaltsräume als Spanne stehen; ist es erst mit dem Aufbau ein Vollgeschoss, bei „ja“ die Höhe mit Aufbau). Was sich zwei
 Geschosse oder ein Raum und ein Geschoss in Grundriss und Höhe teilen (Galerie in der Halle), zählt einmal. „Nein (von Hand)“ legt
-nur die Einstufung fest. Nebenanlagen und freigestellte Garagen in Vollgeschossen bleiben wie bei der GF außer Betracht (§ 21 Abs.
+nur die Einstufung fest. Balkone, Loggien, Terrassen, Nebenanlagen und freigestellte Garagen bleiben wie bei der GF außer Betracht (§ 21 Abs.
 3, § 21a Abs. 4). Unter geneigtem Dach rechnet die Baumasse mit der Geschosshöhe, nicht mit der mittleren Höhe des Dachraums; das
 ist im Grenzfall von Hand nachzuweisen.
 
@@ -390,7 +390,8 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   **Geschossfläche und Baumasse:** Nebenanlagen zählen nicht (§ 20 Abs. 4 BauNVO 1990, § 20 Abs. 3 der früheren Fassungen; § 21 Abs. 3).
   Garagen zählen nach BauNVO 1962 und 1968/1977 nicht, soweit sie nicht auf die Grundfläche angerechnet werden
   (§ 20 Abs. 3 i. V. m. § 19 Abs. 5 BauNVO 1962, § 21a Abs. 4 Nr. 2 BauNVO 1968/1977); unter der Hauptanlage (OG darüber) sind Garagen und Räume Teil des Hauptgebäudes und
-  zählen mit, auch wenn sie als „Nebenanlage“ gekennzeichnet sind (BVerwG, 14.12.2017, 4 C 9.16). Nach BauNVO 1968/1977 und 1990 zählen Garagen gar nicht, wenn der Bebauungsplan das nach § 21a
+  zählen mit, auch wenn sie als „Nebenanlage“ gekennzeichnet sind (BVerwG, 14.12.2017, 4 C 9.16). Steht
+  eine Nebenanlage nur auf einer Tiefgarage oder einem Keller, der zur Hauptanlage zählt, stehen GF und Baumasse als Spanne ohne und mit ihr da. Nach BauNVO 1968/1977 und 1990 zählen Garagen gar nicht, wenn der Bebauungsplan das nach § 21a
   Abs. 4 Nr. 3 festsetzt (Kästchen „Garagen in Vollgeschossen zählen nicht zur Geschossfläche und Baumasse (festgesetzt bzw. als Ausnahme zugelassen)“ unter „Maß der baulichen Nutzung“ in den
   Festsetzungen, ab BauNVO 1968).
 - **BauNVO 1962, § 19 Abs. 5:** Außerhalb von Kern-, Gewerbe- und Industriegebieten werden eingeschossige Garagen und
