@@ -1562,6 +1562,18 @@ describe('Werkzeuge, Auswahl und offene Einstufung', () => {
     expect(zeile.textContent).not.toContain('m²');
   });
 
+  it('Offene Höhe für die Baumasse: Marke „Höhe prüfen“ steht in der Spalte „Vollgeschoss“', () => {
+    const p = createProject('Halle');
+    const st = (name: string, e: number, h: number, x1: number) => ({ ...createStorey(name, h), elevation: e, shapes: [createOutline(rectPoints({ x: 0, y: 0 }, { x: x1, y: 10 }))] });
+    // EG 4 m hoch, OG-Fußboden schon auf 3 m über dem größeren Teil
+    p.storeys = [st('EG', 0, 4, 10), st('OG', 3, 3, 7)];
+    p.meta.grundstueck.flaeche = 500;
+    p.massNutzung = { planDatum: '1995-05-01', gelaende: -0.2, bmz: 3 };
+    useGrz.getState().load(p);
+    const zelle = render(Ansicht).querySelector('select[aria-label="Vollgeschoss EG"]')!.closest('td')!;
+    expect(zelle.querySelector('.marke.warnung')?.textContent).toBe('Höhe prüfen');
+  });
+
   it('T2: nach Festlegung von Hand nennt die Automatik weiter „prüfen“', () => {
     const p = createProject('Anbau');
     const st = (name: string, e: number, h: number, x0: number, x1: number) => ({ ...createStorey(name, h), elevation: e, shapes: [createOutline(rectPoints({ x: x0, y: 0 }, { x: x1, y: 10 }))] });

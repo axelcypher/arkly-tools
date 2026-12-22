@@ -1523,7 +1523,8 @@ Ergebnis:
 | `{{bmz.reserve}}` | zulässige minus angerechnete Baumasse (BM) (negativ = überschritten) | m³ |
 | `{{bmz.status}}` | Ergebnis: „eingehalten“, „überschritten“ … |  |
 | `{{bmz.vergleich}}` | Begründung in m³, z. B. „GR I 135,00 m² < 240,00 m² zulässig“ |  |
-| `{{bmz.baumasse}}` | Baumasse, vereinfacht aus Grundfläche × Geschosshöhe der Vollgeschosse | m³ |
+| `{{bmz.baumasse}}` | Baumasse, vereinfacht aus Grundfläche × Geschosshöhe der Vollgeschosse und der Aufenthaltsräume in anderen Geschossen | m³ |
+| `{{bmz.offen.bezeichnung}}` | „BMZ mit zu prüfenden Geschossen“ (bzw. „… Aufenthaltsräumen“), sonst leer |  |
 | `{{vollgeschosse}}` | Zahl der Vollgeschosse |  |
 | `{{vollgeschosse.uebereinander}}` | höchstens übereinanderliegende Vollgeschosse (kleiner als die Zahl, wenn Geschosse nebeneinander liegen) |  |
 | `{{vollgeschosse.roemisch}}` | als römische Zahl (II) |  |

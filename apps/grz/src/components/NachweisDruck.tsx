@@ -18,7 +18,7 @@ import {
   AUFENTHALT,
   BILANZ_REST,
   BILANZ_UEBER,
-  BMZ_ART,
+  bmzArt,
   einstufungText,
   flaechenVergleich,
   garagenFreiText,
@@ -198,7 +198,7 @@ export function NachweisDruck({ onClose }: { onClose: () => void }) {
           {n.grAbsolut && <AbsolutZeile titel={vor1990 ? 'GR (absolut)' : 'GR I (absolut)'} a={n.grAbsolut} />}
           {n.gr2Absolut && <AbsolutZeile titel="GR II absolut (§ 19 Abs. 4 S. 2)" a={n.gr2Absolut} />}
           {n.gfAbsolut && <AbsolutZeile titel="GF (absolut)" a={n.gfAbsolut} />}
-          {n.bmz && <KennzahlZeile titel="BMZ" kurz="BM" k={n.bmz} art={BMZ_ART} />}
+          {n.bmz && <KennzahlZeile titel="BMZ" kurz="BM" k={n.bmz} art={bmzArt(n)} />}
           <tr>
             <td>Vollgeschosse</td>
             <td className="num" />

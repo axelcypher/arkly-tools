@@ -473,9 +473,11 @@ describe('Fachliche Lücken (G-26) und Grundstücksgrenze (G-22)', () => {
     expect(n.grAbsolut).toMatchObject({ zulaessig: 120, status: 'ueberschritten' });
     expect(n.grAbsolut!.flaeche).toBeCloseTo(135, 6);
     expect(n.gfAbsolut!.status).toBe('ok');
-    // Baumasse: EG 3,45 + OG 3,20 Geschosshöhe × 135 m²
-    expect(n.baumasse).toBeCloseTo(135 * (3.45 + 3.2), 6);
-    expect(n.bmz!.wert).toBeCloseTo((135 * 6.65) / 612.5, 6);
+    // Baumasse: EG 3,45 + OG 3,20 Geschosshöhe × 135 m², dazu Zimmer I im DG (6 × 5,25 m, ringsum 0,25 m Wand, Ecken
+    // rund) × 3,00 m Geschosshöhe (§ 21 Abs. 2 Satz 2 BauNVO)
+    const zimmer = (6.5 * 5.75 - (4 - Math.PI) * 0.25 ** 2) * 3;
+    expect(Math.abs(n.baumasse - (135 * (3.45 + 3.2) + zimmer))).toBeLessThan(0.5);
+    expect(n.bmz!.wert).toBeCloseTo(n.baumasse / 612.5, 6);
     p.massNutzung = { ...p.massNutzung, vollgeschosseMax: 3, vollgeschosseZwingend: true };
     expect(massNachweis(p).vollgeschosse.status).toBe('unterschritten');
     p.massNutzung = { ...p.massNutzung, vollgeschosseMax: 3, vollgeschosseZwingend: undefined, vollgeschosseMin: 2 };

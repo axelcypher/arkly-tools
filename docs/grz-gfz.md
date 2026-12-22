@@ -83,12 +83,19 @@ anderen Apps sichtbar), das **Baugebiet** (WS, WR, WA, WB, MD, MDW, MI, MU, MK, 
 Festsetzungen) und das Datum des Bebauungsplans. Druck und Excel geben sie im gemeinsamen Kopf bzw. unter
 „Grundlagen“ aus.
 
-**Festsetzungen:** GRZ, GFZ, GR und GF als absolute Festsetzung [m²], Baumassenzahl (§ 21; Baumasse vereinfacht aus
-Grundfläche × Geschosshöhe der Vollgeschosse, bei offener Lage der Decke als Spanne), Vollgeschosse höchstens bzw. mindestens oder zwingend, GRZ II
+**Festsetzungen:** GRZ, GFZ, GR und GF als absolute Festsetzung [m²], Baumassenzahl (§ 21, siehe „Baumasse“), Vollgeschosse höchstens bzw. mindestens oder zwingend, GRZ II
 höchstens (1990), Trauf- und Firsthöhe (nur als Prüfhinweis im Nachweis, nicht gerechnet) und – nur bei
 entsprechender Festsetzung nach BauNVO 1990 – „Aufenthaltsräume in Nicht-Vollgeschossen mitrechnen“ (§ 20 Abs. 3
 Satz 2). Absolute GR/GF erscheinen in der App als Tabelle unter den Kacheln, die BMZ als Kachel, beide als Zeilen in
 Druck und Excel; unterschrittene Mindest- bzw. zwingende Vollgeschosse stehen als „unterschritten“.
+
+**Baumasse** (§ 21 Abs. 2 BauNVO): vereinfacht aus Grundfläche × Geschosshöhe der Vollgeschosse. Dazu kommen in jeder Fassung
+der BauNVO die Aufenthaltsräume in anderen Geschossen (Staffelgeschoss, Dachraum, Souterrain) samt Treppenräumen, Umfassungswänden
+und Decken (Satz 2): ihre Fläche mit Wandzuschlag × Geschosshöhe. Welche Räume zählen, steht in der Tabelle „Räume in
+Nicht-Vollgeschossen“ und lässt sich dort je Raum festlegen; bei BauNVO 1990 ff. gilt das nur für die Baumasse, nicht für die
+Geschossfläche. Offene Lagen der Decke, Geschosse und Räume auf „prüfen“ stehen als Spanne da. Ohne Fußboden darüber kann die eingetragene
+Höhe nur bis Unterkante Decke reichen: Wäre die Baumassenzahl erst mit dem Decken-/Dachaufbau überschritten, ist das Ergebnis „prüfen“;
+mit der Einstufung des Geschosses von Hand gilt die eingetragene Höhe.
 
 ## Welches Recht gilt
 
@@ -153,8 +160,8 @@ kein „eingehalten“ erzeugen:
   0,30 m kleiner – mit ihr als lichter Höhe. Beispiel: EG 2,50 m hoch, Fußboden des OG auf +2,80 m, BauO NRW 2018 – als
   Geschosshöhe bleiben 2,20 m im Lichten (kein Vollgeschoss), als lichte Höhe 2,50 m (Vollgeschoss): „prüfen“. Entspricht die Höhe dem Abstand,
   ist das Ergebnis eindeutig. **Ohne Fußboden darüber** (oberstes Geschoss, eingeschossiger Bau mit Flachdach) gilt die Höhe als
-  Geschosshöhe und als lichte Höhe zugleich, denn IFC-Modelle liefern oft nur Wände bis Unterkante Decke: 2,30 bis unter 2,60 m (BauO NRW 2018)
-  bzw. 2,50 bis unter 2,80 m (BauO NW 1962/1970) ergeben „prüfen“. Das gilt auch für Aufenthaltsräume in Nicht-Vollgeschossen, nicht für Umrisse mit Dach oder eigener Höhe.
+  Geschosshöhe und als lichte Höhe zugleich, denn IFC-Modelle liefern oft nur Wände bis Unterkante Decke: 2,30 bis unter 2,60 m (BauO NRW 2018),
+  2,00 bis unter 2,30 m (BauO NW 1984/1995, BauO NRW 2000) bzw. 2,50 bis unter 2,80 m (BauO NW 1962/1970) ergeben bei 0,30 m Aufbau „prüfen“. Das gilt auch für Aufenthaltsräume in Nicht-Vollgeschossen, nicht für Umrisse mit Dach oder eigener Höhe.
 
   Vollgeschoss, GF und GFZ, Baumasse, Hauptanlage und Unterbauung (GRZ I und II) werden für jede Lesart ausgewertet.
   Stimmen sie überein, ist das Ergebnis eindeutig, sonst steht die Spanne da und das Ergebnis ist „prüfen“, wenn sie den zulässigen Wert einschließt; Begründung und Hinweis nennen die

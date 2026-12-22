@@ -190,8 +190,7 @@ function nachweisBlatt(wb: Workbook, { stellen = {}, zeilen }: BlattOptionen = {
     zeile(Z.bmz, ['{{bmz.bezeichnung}}', '{{bmz.text}}', '{{bmz.baumasse}}', '{{bmz}}', '{{bmz.zulaessig}}', null, '{{bmz.status}}'], {
       fmts: [undefined, undefined, M3, ratio(stellen.bmz), RATIO_FEST],
     });
-  if (Z.bmzOffen)
-    zeile(Z.bmzOffen, [fallsDa(Z.bmzOffen, '"BMZ mit zu prüfenden Geschossen"'), '', '{{bmz.flaeche_mit_offenen}}', '{{bmz.mit_offenen}}'], { fmts: [undefined, undefined, M3, ratio(stellen.bmz)] });
+  if (Z.bmzOffen) zeile(Z.bmzOffen, ['{{bmz.offen.bezeichnung}}', '', '{{bmz.flaeche_mit_offenen}}', '{{bmz.mit_offenen}}'], { fmts: [undefined, undefined, M3, ratio(stellen.bmz)] });
 
   // ab hier dynamisch (Wiederholungszeilen); o: letzte Zeile der Kennzahlen und eine Leerzeile
   let o = r + 1;

@@ -6,6 +6,7 @@ import type { Project, Storey } from '@core/model';
 import { createOutline, createProject, createRoom, createStorey } from '@core/model';
 import type { Nachweis } from './massNutzung';
 import { einstufungOffen, massNachweis } from './massNutzung';
+import { bmzOffenWas, gfOffenWas } from './texte';
 
 /**
  * Lage der Geschossdecke: Testmatrix. Die Erwartungen folgen aus Bauordnung und BauNVO, nicht aus dem Programm:
@@ -65,7 +66,7 @@ describe('Decke: Kriechkeller auf −1,20 m unter dem EG (100 m²)', () => {
     for (const datum of PLAENE)
       for (const gel of [-0.6, -0.2, 0]) {
         const wo = `${datum}, Gelände ${gel}`;
-        const rechne = (s: Storey[]) => massNachweis(projekt(s, datum, gel, { gfz: gfOben / 500, vollgeschosseMax: og ? 2 : 1, bmz: (gfOben * 3) / 500 }));
+        const rechne = (s: Storey[]) => massNachweis(projekt(s, datum, gel, { gfz: gfOben / 500, vollgeschosseMax: og ? 2 : 1, bmz: (gfOben * 3 + 31) / 500 }));
         const n = rechne(storeys);
         const vg = (z: number) => !ab1990(datum) && z - gel - (datum >= '1970-07-01' ? 0.3 : 0) > 1.4;
         const ueber = (z: number) => z - gel > 1e-9;
@@ -461,5 +462,61 @@ describe('Decke: gewöhnliche Gebäude bleiben eindeutig', () => {
       if (ab1990(datum)) expect(spanne(n.grz2!), datum).toEqual([200, 200]);
       if (ab1990(datum)) expect(n.grz.status).toBe('ok');
     }
+  });
+});
+
+describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2 BauNVO)', () => {
+  /** Raum 0,25 m innerhalb des Umrisses x0 bis x1: mit dem Wandzuschlag etwa der ganze Umriss */
+  const mitRaum = (s: Storey, name: string, x0: number, x1: number, aufenthalt?: 'ja' | 'nein'): Storey => ({
+    ...s,
+    shapes: [...s.shapes, { ...createRoom(rectPoints({ x: x0 + 0.25, y: 0.25 }, { x: x1 - 0.25, y: 9.75 }), '1', name), aufenthalt }],
+  });
+  const eg = g('EG', 0, 4, [0, 20]);
+  const staffel = g('SG', 4, 3, [0, 10]);
+  const rechne = (storeys: Storey[], datum: string, bmz: number, gelaende = -0.2) => massNachweis(projekt(storeys, datum, gelaende, { bmz: bmz / 500 }));
+
+  it.each(['1995-05-01', '2020-05-01'])('Staffelgeschoss mit Büro, %s: Baumasse zählt den Raum, Geschossfläche nicht', (datum) => {
+    const n = rechne([eg, mitRaum(staffel, 'Büro', 0, 10)], datum, 840);
+    expect(pruefe(n, 'SG').vollgeschoss, datum).toBe(false);
+    expect(n.bmz!.flaeche).toBeGreaterThan(1080);
+    expect(n.bmz!.flaeche).toBeLessThanOrEqual(1100);
+    expect(n.bmz!.status).toBe('ueberschritten');
+    expect(n.gf).toBeCloseTo(200, 6);
+    expect(n.gfz.flaecheMitOffenen).toBeUndefined();
+    expect(n.hinweise.some((h) => h.text.includes('§ 21 Abs. 2 Satz 2'))).toBe(true);
+    // ohne Aufenthaltsraum bzw. von Hand ausgenommen bleibt es bei den Vollgeschossen
+    for (const s of [staffel, mitRaum(staffel, 'Abstellraum', 0, 10), mitRaum(staffel, 'Büro', 0, 10, 'nein')]) {
+      const ohne = rechne([eg, s], datum, 840);
+      expect(ohne.bmz).toMatchObject({ flaeche: 800, flaecheMitOffenen: undefined, status: 'ok' });
+    }
+  });
+
+  it('Raum mit zu geringer lichter Höhe: Spanne und „prüfen“ nur bei der Baumasse', () => {
+    const n = rechne([eg, mitRaum(g('SG', 4, 2.3, [0, 10]), 'Büro', 0, 10)], '2020-05-01', 840);
+    expect(n.bmz!.flaeche).toBe(800);
+    expect(n.bmz!.flaecheMitOffenen!).toBeGreaterThan(1020);
+    expect(n.bmz!.status).toBe('pruefen');
+    expect(n.gfz.flaecheMitOffenen).toBeUndefined();
+    expect([gfOffenWas(n), bmzOffenWas(n)]).toEqual(['Garagen', 'Aufenthaltsräumen']);
+  });
+
+  it.each(['1965-05-01', '1975-05-01'])('Souterrain mit Büro, %s: Geschossfläche und Baumasse', (datum) => {
+    const keller = mitRaum(g('UG', -2.9, 2.9, [0, 10]), 'Büro', 0, 10, 'ja');
+    const n = rechne([keller, g('EG', 0, 3, [0, 10])], datum, 320);
+    expect(pruefe(n, 'UG').vollgeschoss).toBe(false);
+    expect(n.gf).toBeGreaterThan(190);
+    expect(n.bmz!.flaeche).toBeGreaterThan(570);
+    expect(n.bmz!.status).toBe('ueberschritten');
+  });
+
+  it('Höhe nur bis Unterkante Decke: Kippt der Aufbau das Ergebnis, ist zu prüfen', () => {
+    const halle = g('Halle', 0, 5.7, [0, 20]);
+    expect(rechne([halle], '2020-05-01', 1180).bmz).toMatchObject({ flaeche: 1140, flaecheMitOffenen: undefined, status: 'pruefen' });
+    expect(rechne([halle], '2020-05-01', 1210).bmz!.status).toBe('ok');
+    expect(rechne(festgelegt([halle], 'Halle', true), '2020-05-01', 1180).bmz!.status).toBe('ok');
+    // Vollgeschoss nur mit 2,50 m im Lichten: Dann gehört die Decke auf 2,80 m zur Baumasse
+    const flach = g('EG', 0, 2.5, [0, 10]);
+    expect(spanne(rechne([flach], '2020-05-01', 265).bmz!)).toEqual([0, 280]);
+    expect(spanne(rechne(festgelegt([flach], 'EG', true), '2020-05-01', 265).bmz!)).toEqual([280, 280]);
   });
 });

@@ -16,7 +16,7 @@ import {
   ANRECHNUNG,
   BILANZ_REST,
   BILANZ_UEBER,
-  BMZ_ART,
+  bmzArt,
   einstufungText,
   flaechenVergleich,
   garagenFreiText,
@@ -351,13 +351,13 @@ export function GrzGfzView() {
             <Field label="Decken-/Dachaufbau [m]" hint="leer = 0,30 m; für die lichte Höhe abgezogen">
               <NumberField value={m.dachaufbau} allowEmpty min={0} max={2} placeholder="0,30" onChange={(v) => setM({ dachaufbau: v })} />
             </Field>
-            {n.aufenthaltZaehlt && (
+            {(n.aufenthaltZaehlt || n.bmz) && (
               <Field label="Wandzuschlag [m]" hint="leer = 0,25 m">
                 <NumberField value={m.wandzuschlag} allowEmpty min={0} max={2} placeholder="0,25" onChange={(v) => setM({ wandzuschlag: v })} />
               </Field>
             )}
           </div>
-          {(n.recht.bauo === 'nw1962' || n.aufenthaltZaehlt) && (
+          {(n.recht.bauo === 'nw1962' || n.aufenthaltZaehlt || n.bmz) && (
             <label className="toggle block" title={n.recht.bauo === 'nw1962' ? 'BauO NW 1962/1970 § 59' : 'nur, wenn die Bauaufsicht es gestattet (z. B. § 46 Abs. 1 S. 3 BauO NRW 2018)'}>
               <input type="checkbox" checked={!!m.einfamilienhaus} onChange={(e) => setM({ einfamilienhaus: e.target.checked || undefined })} />
               {n.recht.bauo === 'nw1962' ? 'Einfamilienhaus (lichte Höhe für Aufenthaltsräume 2,30 statt 2,50 m)' : 'kleines Wohngebäude: lichte Höhe 2,30 statt 2,40 m gestattet'}
@@ -696,7 +696,7 @@ export function GrzGfzView() {
             <KpiZeile titel={n.recht.baunvo === '1990' ? 'GRZ I' : 'GRZ'} k={n.grz} einheit="Grundfläche" kurz={n.recht.baunvo === '1990' ? 'GR I' : 'GR'} />
             {n.grz2 && <KpiZeile titel="GRZ II" k={n.grz2} einheit="mit § 19 Abs. 4" kurz="GR II" />}
             <KpiZeile titel="GFZ" k={n.gfz} einheit="Geschossfläche" kurz="GF" art={gfzArt(n)} />
-            {n.bmz && <KpiZeile titel="BMZ" k={n.bmz} einheit="Baumasse" kurz="BM" art={BMZ_ART} />}
+            {n.bmz && <KpiZeile titel="BMZ" k={n.bmz} einheit="Baumasse" kurz="BM" art={bmzArt(n)} />}
             <div className={kachelKlasse(n.vollgeschosse.status)}>
               <div className="metric-kopf">
                 <span>Vollgeschosse</span>
@@ -770,9 +770,7 @@ export function GrzGfzView() {
               {n.geschosse.map((g) => (
                 <Fragment key={g.storeyId}>
                   <tr>
-                    <td>
-                      {g.name}
-                    </td>
+                    <td>{g.name}</td>
                     <td className="num" title={`Quelle: ${GELAENDE_QUELLE[g.gelaende.quelle]}`}>
                       {fmt2(g.gelaende.mittel)}
                       {g.gelaende.max - g.gelaende.min > 0.05 && (
@@ -847,7 +845,9 @@ export function GrzGfzView() {
                 <HilfeKnopf thema={['aufenthaltsraum', 'gfz']} titel="Aufenthaltsräume" />
               </h3>
               <p className="muted small-text">
-                {baunvoLabel(n.recht.baunvo)}: Aufenthaltsräume samt Treppenräumen zählen zur Geschossfläche. Vorschlag aus Nutzung und lichter Höhe nach {bauoLabel(n.recht.bauo)}.
+                {baunvoLabel(n.recht.baunvo)}: Aufenthaltsräume samt Treppenräumen zählen zur{' '}
+                {n.aufenthaltZaehlt ? (n.bmz ? 'Geschossfläche und zur Baumasse' : 'Geschossfläche') : 'Baumasse, nicht zur Geschossfläche'}. Vorschlag aus Nutzung und lichter Höhe nach{' '}
+                {bauoLabel(n.recht.bauo)}.
               </p>
               <table className="summary-table text felder grz-tabelle grz-raum-tabelle">
                 <thead>
