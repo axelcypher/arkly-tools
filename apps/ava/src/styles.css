@@ -280,6 +280,9 @@
 }
 
 /* Abschnitte in einer Karte (Auftrag, Dateien): h3, getrennt durch eine feine Linie */
+.summary-table + .ava-abschnitt {
+  margin-top: var(--s4);
+}
 .ava-abschnitt + .ava-abschnitt {
   margin-top: var(--s4);
   padding-top: var(--s3);

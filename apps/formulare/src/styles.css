@@ -118,7 +118,7 @@
   font-weight: 600;
   color: var(--muted);
 }
-.nav-kopf-titel:hover:not(:disabled) {
+.nav-kopf-titel:hover:not(:disabled):not([aria-disabled='true']) {
   background: none;
   color: var(--text);
 }
@@ -2293,8 +2293,11 @@ button.icon.fo-gl-auf {
   margin-left: var(--s1);
   padding: 0 var(--s1);
 }
+/* bricht um: kein Trennstrich der Leistengruppe */
 .fo-merkmal-werte {
   flex-wrap: wrap;
+  padding-right: 0;
+  border-right: none;
 }
 .fo-merkmal-werte button {
   white-space: nowrap;

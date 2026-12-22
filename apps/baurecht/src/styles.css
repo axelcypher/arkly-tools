@@ -254,7 +254,7 @@
   letter-spacing: inherit;
   cursor: pointer;
 }
-.br-gruppe-knopf:hover:not(:disabled) {
+.br-gruppe-knopf:hover:not(:disabled):not([aria-disabled='true']) {
   background: none;
   color: var(--text);
 }
@@ -631,7 +631,7 @@
   box-shadow: inset 0 3px 0 var(--ok-punkt);
 }
 /* Kartenkopf zweizeilig: § und Norm klein darüber, der Name in der Größe des Kartenkopfs */
-.br-detail .karte-kopf {
+.br-detail:not(.br-detail-leer) .karte-kopf {
   align-items: flex-start;
 }
 .br-detail-titel {

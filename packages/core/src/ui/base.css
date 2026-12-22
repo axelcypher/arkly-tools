@@ -3799,8 +3799,9 @@ button.ungespeichert::after {
   text-align: left;
   cursor: pointer;
 }
-/* die Zeile (li) tönt sich, nicht der Knopf darin */
-.list-btn:hover:not(:disabled) {
+/* die Zeile (li) tönt sich, nicht der Knopf darin – ebenso genau wie `button:hover`, sonst verdeckte dessen Tönung die
+   Farbe des gewählten Eintrags */
+.list-btn:hover:not(:disabled):not([aria-disabled='true']) {
   background: none;
 }
 .list-btn:focus-visible {
