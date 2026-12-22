@@ -140,7 +140,7 @@ export function gfOffenWas(n: Pick<Nachweis, 'raeume' | 'geschosse' | 'aufenthal
 
 /** Was in der Spanne der Baumasse offen ist: Räume wie bei der GF (in jeder Fassung) und/oder Einstufung bzw. Höhe von Geschossen */
 export function bmzOffenWas(n: Pick<Nachweis, 'raeume' | 'geschosse'>): string {
-  const raeume = n.raeume.some((r) => r.zuPruefen);
+  const raeume = n.raeume.some((r) => r.zuPruefen && !r.ohneEinfluss);
   const geschosse = n.geschosse.some((g) => einstufungOffen(g) || g.baumasseHoeheOffen);
   return raeume ? (geschosse ? 'Aufenthaltsräumen und Geschossen' : 'Aufenthaltsräumen') : 'Geschossen';
 }

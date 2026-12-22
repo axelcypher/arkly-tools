@@ -558,9 +558,39 @@ describe('Baumasse: Aufenthaltsräume in anderen Geschossen (§ 21 Abs. 2 Satz 2
       expect(daneben.bmz!.status, datum).toBe('ueberschritten');
       // Büro unter der Galerie: deren Volumen steckt schon darin (bis auf den Wandzuschlag)
       const darunter = rechne([eg, sg(['Büro', 0, 5]), galerie(5)], datum, 1200);
-      expect(darunter.bmz!.flaeche, datum).toBeGreaterThan(1095);
-      expect(darunter.bmz!.flaeche, datum).toBeLessThan(1115);
+      expect(Math.abs(darunter.bmz!.flaeche - 1100), datum).toBeLessThan(3);
+      expect(darunter.bmz!.flaecheMitOffenen ?? Infinity, datum).toBeGreaterThanOrEqual(darunter.bmz!.flaeche);
     });
+  });
+
+  it('„nein (von Hand)“ kürzt die Räume nicht auf den Fußboden der Galerie: Die Höhe bleibt als Spanne offen', () => {
+    const sg = mitRaum(mitRaum({ ...g('SG', 4, 5, [0, 10]), vollgeschoss: false }, 'Büro', 0, 5, 'ja'), 'Bad', 5, 10);
+    const galerie = mitRaum({ ...g('Galerie', 6.8, 2.2, [5, 10]), vollgeschoss: false }, 'Büro', 5, 10, 'ja');
+    for (const datum of PLAENE) {
+      const n = rechne([eg, sg, galerie], datum, 1100);
+      expect(Math.abs(n.bmz!.flaecheMitOffenen! - 1160), datum).toBeLessThan(8);
+      expect(n.bmz!.status, datum).toBe('pruefen');
+      expect(
+        n.hinweise.some((h) => h.text.startsWith('Baumasse der Aufenthaltsräume nicht eindeutig: SG')),
+        datum,
+      ).toBe(true);
+    }
+  });
+
+  it.each(['1965-05-01', '1975-05-01'])('Garage im EG, %s: unter dem OG angerechnet und in GF und Baumasse, daneben bis 0,1 frei', (datum) => {
+    // EG 200 m², davon 100 m² Garage; OG über dem ganzen EG, über der halben Garage oder nur über dem Haus
+    for (const [ogBis, gfSoll] of [
+      [20, 400],
+      [15, 150 + 150 + 0],
+      [10, 100 + 100 + 50],
+    ]) {
+      const erd = g('EG', 0, 3, [0, 10], [10, 20]);
+      erd.shapes = erd.shapes.map((o, i) => (o.kind === 'outline' && i === 1 ? { ...o, anlage: 'garage' as const } : o));
+      const n = massNachweis(projekt([erd, g('OG', 3, 3, [0, ogBis])], datum, -0.2, { gfz: 0.68, bmz: 1040 / 500 }));
+      expect([ogBis, n.gf]).toEqual([ogBis, expect.closeTo(gfSoll, 6)]);
+      expect(n.bmz!.flaeche).toBeCloseTo(gfSoll * 3, 6);
+      expect(n.gfz.status).toBe(gfSoll > 340 ? 'ueberschritten' : 'ok');
+    }
   });
 
   it('Nebenanlage und freigestellte Garage in einem Vollgeschoss bleiben außer Betracht (§ 21 Abs. 3, § 21a Abs. 4)', () => {

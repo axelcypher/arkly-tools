@@ -96,7 +96,7 @@ Nicht-Vollgeschossen“ und lässt sich dort je Raum festlegen; bei BauNVO 1990 
 Geschossfläche. Offene Lagen der Decke, Geschosse und Räume auf „prüfen“ stehen als Spanne da. Ohne Fußboden darüber kann die eingetragene
 Höhe nur bis Unterkante Decke reichen: Wäre die Baumassenzahl erst mit dem Decken-/Dachaufbau überschritten, ist das Ergebnis „prüfen“;
 mit der Einstufung des Geschosses von Hand gilt die eingetragene Höhe (ist es erst mit dem Aufbau ein Vollgeschoss, bei „ja“ die Höhe mit Aufbau).
-Was sich zwei Geschosse oder ein Raum und ein Geschoss in Grundriss und Höhe teilen (Galerie in der Halle), zählt einmal. Nebenanlagen und freigestellte Garagen in Vollgeschossen bleiben wie bei der GF außer Betracht (§ 21 Abs. 3, § 21a Abs. 4). Unter geneigtem Dach rechnet die
+Was sich zwei Geschosse oder ein Raum und ein Geschoss in Grundriss und Höhe teilen (Galerie in der Halle), zählt einmal. „Nein (von Hand)“ legt nur die Einstufung fest: Ist die Höhe eines solchen Geschosses offen, stehen seine Aufenthaltsräume weiter als Spanne da. Nebenanlagen und freigestellte Garagen in Vollgeschossen bleiben wie bei der GF außer Betracht (§ 21 Abs. 3, § 21a Abs. 4). Unter geneigtem Dach rechnet die
 Baumasse mit der Geschosshöhe, nicht mit der mittleren Höhe des Dachraums; das ist im Grenzfall von Hand nachzuweisen.
 
 **Geschosse ohne erfasste Räume:** Zählen Aufenthaltsräume in Nicht-Vollgeschossen zur GF oder Baumasse und hat ein solches Geschoss (hoch genug,
@@ -384,10 +384,10 @@ unter dem Plan beginnt mit der Nummer wie im Plan und im Druck.
   unter „Gebäudeteile“ als „Garage / Carport“ oder „Nebenanlage“ kennzeichnen. Sie zählen dann nicht zur
   Hauptanlage, sondern wie eine Lageplan-Fläche dieser Nutzung (§ 19 Abs. 4 BauNVO 1990, § 21a 1968/1977 bzw.
   § 19 Abs. 5 1962) und erscheinen in der Tabelle „Grundfläche“; die Vollgeschossprüfung bleibt unverändert.
-  **Geschossfläche:** Nebenanlagen zählen nicht (§ 20 Abs. 4 BauNVO 1990, § 20 Abs. 3 der früheren Fassungen).
+  **Geschossfläche und Baumasse:** Nebenanlagen zählen nicht (§ 20 Abs. 4 BauNVO 1990, § 20 Abs. 3 der früheren Fassungen; § 21 Abs. 3).
   Garagen zählen nach BauNVO 1962 und 1968/1977 nicht, soweit sie nicht auf die Grundfläche angerechnet werden
-  (§ 20 Abs. 3 i. V. m. § 19 Abs. 5 BauNVO 1962, § 21a Abs. 4 Nr. 2 BauNVO 1968/1977); nach 1968/1977 und 1990 ganz nicht, wenn der Bebauungsplan das nach § 21a
-  Abs. 4 Nr. 3 festsetzt (Kästchen „Garagen in Vollgeschossen zählen nicht zur Geschossfläche (festgesetzt bzw. als Ausnahme zugelassen)“ unter „Maß der baulichen Nutzung“ in den
+  (§ 20 Abs. 3 i. V. m. § 19 Abs. 5 BauNVO 1962, § 21a Abs. 4 Nr. 2 BauNVO 1968/1977); eine Garage unter der Hauptanlage (OG darüber) ist angerechnet und zählt mit. Nach 1968/1977 und 1990 ganz nicht, wenn der Bebauungsplan das nach § 21a
+  Abs. 4 Nr. 3 festsetzt (Kästchen „Garagen in Vollgeschossen zählen nicht zur Geschossfläche und Baumasse (festgesetzt bzw. als Ausnahme zugelassen)“ unter „Maß der baulichen Nutzung“ in den
   Festsetzungen, ab BauNVO 1968).
 - **BauNVO 1962, § 19 Abs. 5:** Außerhalb von Kern-, Gewerbe- und Industriegebieten werden eingeschossige Garagen und
   überdachte Stellplätze bis 0,1 der Grundstücksfläche nicht angerechnet („bis 0,1 frei“, wie 1968/1977). Im Kern-,

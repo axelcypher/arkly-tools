@@ -267,7 +267,7 @@ export function GrzGfzView() {
           {n.recht.baunvo !== '1962' && (
             <label className="toggle block" title="nur, wenn der Bebauungsplan es festsetzt oder als Ausnahme vorsieht und sie zugelassen ist">
               <input type="checkbox" checked={!!m.garagenGfFrei} onChange={(e) => setM({ garagenGfFrei: e.target.checked || undefined })} />
-              Garagen in Vollgeschossen zählen nicht zur Geschossfläche (festgesetzt bzw. als Ausnahme zugelassen, § 21a Abs. 4 Nr. 3)
+              Garagen in Vollgeschossen zählen nicht zur Geschossfläche und Baumasse (festgesetzt bzw. als Ausnahme zugelassen, § 21a Abs. 4 Nr. 3)
             </label>
           )}
           <div className="field-row">
