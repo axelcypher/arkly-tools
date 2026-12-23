@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PkEintrag, PkGruppe, PkWert } from '../forma/projektkarte';
@@ -9,17 +10,18 @@ import type { Angabe } from '../projektdaten';
 import { IN_PROJEKTKARTE } from '../projektdaten';
 import { OAP_ANGABEN, angabenAus } from '../oap';
 import { projektdateiPfad } from '@core/projektdatei';
-import type { Stammadresse } from '../stammdaten';
-import { stammdatenLaden } from '../stammdaten';
 import { Symbol } from '@core/ui/Symbol';
 import type { FeldDef } from '@core/ui/ansicht';
 import { felderDerAnsicht, useAnsicht } from '@core/ui/ansicht';
 import { AnsichtAnzeige, AnsichtEditor } from '@core/ui/AnsichtEditor';
 import { Karte } from '@core/ui/Karte';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { ListenEintrag } from '@core/ui/ListenEintrag';
 import { BreitenLeiste } from '@core/ui/Leiste';
 import type { KartenWert, OffeneKarte } from '../store';
 import { KARTEN_ANSICHT, kartenVerknuepfbar, karteMitAenderungen, karteText, karteWert, useFormulare } from '../store';
 import { adressbuchOeffnen } from './AdressbuchDialog';
+import { Ungespeichert } from './Ungespeichert';
 
 /** zuletzt gewählte Gruppe je Projekt (bleibt beim Wechsel zwischen Formular und Projektkarte) */
 const gewaehlt = new Map<string, number>();
@@ -84,7 +86,6 @@ function Projektkarte({ karte }: { karte: OffeneKarte }) {
   const alle = reihen.flatMap((r) => r.gruppen);
   const [gruppeId, setGruppeId] = useState<number>(() => gewaehlt.get(projektKey) ?? alle[0]?.id ?? 0);
   const [suche, setSuche] = useState('');
-  const [stamm] = useState<Stammadresse[]>(stammdatenLaden);
   /** -1 = Abgleich mit der Projektdatei (.oap), -3 = eigene Ansicht */
   const gruppe = gruppeId === PROJEKTDATEN || gruppeId === EIGENE ? null : (alle.find((g) => g.id === gruppeId) ?? alle[0]);
 
@@ -119,7 +120,7 @@ function Projektkarte({ karte }: { karte: OffeneKarte }) {
         <Navigation karte={karte} reihen={reihen} aktiv={gruppe?.id ?? gruppeId} suche={suche} setSuche={setSuche} onWahl={waehle} />
       </BreitenLeiste>
       {gruppe ? (
-        <GruppenEditor key={gruppe.id} karte={karte} gruppe={gruppe} alleGruppen={alle} stamm={stamm} />
+        <GruppenEditor key={gruppe.id} karte={karte} gruppe={gruppe} alleGruppen={alle} />
       ) : gruppeId === EIGENE ? (
         <EigeneAnsicht karte={karte} />
       ) : (
@@ -199,18 +200,22 @@ function EigeneAnsicht({ karte }: { karte: OffeneKarte }) {
         </div>
       }
     >
-      <p className="pk-unterzeile muted">Die Einträge, die ihr nutzt – aus allen Gruppen auf einer Seite. Gilt für alle Projekte.</p>
+      <p className="pk-unterzeile muted kuerzen">Die Einträge, die ihr nutzt – aus allen Gruppen auf einer Seite. Gilt für alle Projekte.</p>
       <div className="pk-koerper">
         <div className="pk-abschnitte pk-eigen">
           {ansicht && felderDerAnsicht(ansicht).length ? (
             <AnsichtAnzeige ansicht={ansicht} katalog={katalog} feld={feld} />
           ) : (
-            <div className="pk-eigen-leer">
-              <p>Noch keine eigene Ansicht. Stellt euch die Einträge zusammen, die ihr in jedem Projekt braucht – etwa Vorhaben, Bauherr, Grundstück und Bauaufsicht.</p>
-              <button className="primary" onClick={() => setEditor(true)}>
-                Ansicht zusammenstellen …
-              </button>
-            </div>
+            <Leerzustand
+              titel="Noch keine eigene Ansicht"
+              knoepfe={
+                <button className="primary" onClick={() => setEditor(true)}>
+                  Ansicht zusammenstellen …
+                </button>
+              }
+            >
+              Stellt euch die Einträge zusammen, die ihr in jedem Projekt braucht – etwa Vorhaben, Bauherr, Grundstück und Bauaufsicht.
+            </Leerzustand>
           )}
         </div>
       </div>
@@ -270,6 +275,7 @@ function Navigation({
   const adressbuch = useFormulare((s) => s.adressbuch);
   const vorgaben = useFormulare((s) => s.rollenVorgaben);
   const oap = useFormulare((s) => s.oap);
+  const oapFehler = useFormulare((s) => s.oapFehler);
   const { karteMehrere, setMeldung } = useFormulare.getState();
   const vorschlag = adressbuch ? vorgabenFuer(karte, adressbuch.adressen, vorgaben) : [];
   const vorgabeGruppen = new Set(vorschlag.map((v) => v.gruppe)).size;
@@ -310,45 +316,45 @@ function Navigation({
             title="Leere Gruppen mit den Vorgaben je Rolle (Datei › Einstellungen › PERMIO) füllen"
             onClick={() => {
               karteMehrere(vorschlag, 'Vorgaben eingetragen');
-              setMeldung({ art: 'info', text: `Vorgaben in ${vorgabeGruppen} ${vorgabeGruppen === 1 ? 'Gruppe' : 'Gruppen'} eingetragen – Strg+Z nimmt es zurück.` });
+              setMeldung({ art: 'ok', text: `Vorgaben in ${anzahl(vorgabeGruppen, 'Gruppe', 'Gruppen')} eingetragen – Strg+Z nimmt es zurück.` });
             }}
           >
             <Symbol name="buero" /> Vorgaben eintragen ({vorgabeGruppen})
           </button>
         )}
         {q ? (
-          <div className="pk-treffer">
-            {treffer.map(({ e, g, text }) => (
-              <button key={pkSchluessel(e.gruppe, e.id)} className="pk-treffer-zeile" onClick={() => onWahl(g.id, pkSchluessel(e.gruppe, e.id))}>
-                <span className="pk-treffer-ort">
-                  {g.text} › {feldTitel(e.titel)}
-                </span>
-                <span className="pk-treffer-wert">{text || <span className="muted">leer</span>}</span>
-              </button>
-            ))}
-            {!treffer.length && <p className="muted small-text">Nichts gefunden.</p>}
-          </div>
+          treffer.length ? (
+            <ul className="list" aria-label="Treffer">
+              {treffer.map(({ e, g, text }) => (
+                <ListenEintrag key={pkSchluessel(e.gruppe, e.id)} onWahl={() => onWahl(g.id, pkSchluessel(e.gruppe, e.id))} zusatz={`${g.text} › ${feldTitel(e.titel)}`}>
+                  {text || <span className="muted">leer</span>}
+                </ListenEintrag>
+              ))}
+            </ul>
+          ) : (
+            <Leerzustand klein>Nichts gefunden.</Leerzustand>
+          )
         ) : (
           <>
             <EigeneNavEintrag aktiv={aktiv === EIGENE} onClick={() => onWahl(EIGENE)} />
             {favoriten.length > 0 && (
               <div className="pk-nav-reihe pk-nav-favoriten">
                 <div className="pk-nav-titel">Favoriten</div>
-                {favoriten.map((g) => eintrag(g))}
+                <ul className="list">{favoriten.map((g) => eintrag(g))}</ul>
               </div>
             )}
             {sichtbareReihen.map((r) => (
               <div key={r.titel} className="pk-nav-reihe">
                 <div className="pk-nav-titel">{r.titel}</div>
-                {r.gruppen.map((g) => eintrag(g))}
+                <ul className="list">{r.gruppen.map((g) => eintrag(g))}</ul>
               </div>
             ))}
             {versteckt.length > 0 && (
               <div className="pk-nav-reihe pk-nav-ausgeblendet">
-                <button className="pk-nav-mehr" aria-expanded={zeigeVersteckte} onClick={() => setZeigeVersteckte(!zeigeVersteckte)}>
+                <button className="link small-text pk-nav-mehr" aria-expanded={zeigeVersteckte} onClick={() => setZeigeVersteckte(!zeigeVersteckte)}>
                   {versteckt.length} ausgeblendet – {zeigeVersteckte ? 'verbergen' : 'zeigen'}
                 </button>
-                {zeigeVersteckte && versteckt.map((g) => eintrag(g))}
+                {zeigeVersteckte && <ul className="list">{versteckt.map((g) => eintrag(g))}</ul>}
               </div>
             )}
           </>
@@ -356,12 +362,16 @@ function Navigation({
         {!q && oap !== null && (
           <div className="pk-nav-reihe">
             <div className="pk-nav-titel">Projektordner</div>
-            <button className={`pk-nav-eintrag${aktiv === PROJEKTDATEN ? ' aktiv' : ''}${oap === 'fehlt' ? ' leer' : ''}`} onClick={() => onWahl(PROJEKTDATEN)}>
-              <span className="pk-nav-name">
-                <Symbol name="tabelle" /> Projektdatei (.oap)
-              </span>
-              <span className="pk-nav-kurz">{oap === 'fehlt' ? 'nicht gefunden' : oap.pfad.split('/').pop()}</span>
-            </button>
+            <ul className="list">
+              <ListenEintrag
+                aktiv={aktiv === PROJEKTDATEN}
+                onWahl={() => onWahl(PROJEKTDATEN)}
+                symbol="tabelle"
+                zusatz={oap === 'fehlt' ? (oapFehler ? 'nicht lesbar' : 'nicht gefunden') : oap.pfad.split('/').pop()}
+              >
+                Projektdatei (.oap)
+              </ListenEintrag>
+            </ul>
           </div>
         )}
       </nav>
@@ -374,14 +384,11 @@ function EigeneNavEintrag({ aktiv, onClick }: { aktiv: boolean; onClick: () => v
   const [ansicht] = useAnsicht(KARTEN_ANSICHT);
   const n = felderDerAnsicht(ansicht).length;
   return (
-    <div className="pk-nav-reihe pk-nav-eigen">
-      <button className={`pk-nav-eintrag${aktiv ? ' aktiv' : ''}`} aria-current={aktiv ? 'true' : undefined} onClick={onClick}>
-        <span className="pk-nav-name">
-          <Symbol name="liste" /> Eigene Ansicht
-        </span>
-        <span className="pk-nav-kurz">{n ? `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} auf einer Seite` : 'noch leer – zusammenstellen'}</span>
-      </button>
-    </div>
+    <ul className="list pk-nav-reihe">
+      <ListenEintrag aktiv={aktiv} onWahl={onClick} symbol="liste" zusatz={n ? `${anzahl(n, 'Eintrag', 'Einträge')} auf einer Seite` : 'noch leer – zusammenstellen'}>
+        Eigene Ansicht
+      </ListenEintrag>
+    </ul>
   );
 }
 
@@ -409,48 +416,36 @@ function NavEintrag({
   const geaendert = eintraege.some((e) => pkSchluessel(e.gruppe, e.id) in karte.aenderungen);
   const kurz = zusammenfassung(gruppe, (id) => karteText(karte, gruppe.id, id));
   return (
-    <div className={`pk-nav-zeile${favorit ? ' favorit' : ''}${ausgeblendet ? ' ausgeblendet' : ''}`}>
-      <NavKnopf aktiv={aktiv} gefuellt={!!gefuellt} onClick={onClick}>
-        <span className="pk-nav-name">
-          {gruppe.text}
-          {geaendert && (
-            <span className="fo-ungespeichert" title="Ungespeicherte Änderungen">
-              {' '}
-              ●
-            </span>
-          )}
+    <ListenEintrag
+      aktiv={aktiv}
+      onWahl={onClick}
+      zusatz={kurz || (gefuellt ? `${gefuellt} von ${eintraege.length} ausgefüllt` : 'nicht ausgefüllt')}
+      rechts={geaendert && <Ungespeichert titel="Ungespeicherte Änderungen" />}
+      aktionen={
+        <span className="pk-nav-aktionen">
+          <button
+            className="icon"
+            aria-pressed={favorit}
+            aria-label={favorit ? `${gruppe.text}: Favorit entfernen` : `${gruppe.text} als Favorit oben anzeigen`}
+            title={favorit ? 'Favorit entfernen' : 'Als Favorit oben anzeigen (gilt für alle Projekte)'}
+            onClick={onFavorit}
+          >
+            <Symbol name="stern" />
+          </button>
+          <button
+            className="icon"
+            aria-pressed={ausgeblendet}
+            aria-label={ausgeblendet ? `${gruppe.text} wieder einblenden` : `${gruppe.text} ausblenden`}
+            title={ausgeblendet ? 'Wieder einblenden' : 'In der Gliederung ausblenden (gilt für alle Projekte; die Suche findet die Gruppe weiter)'}
+            onClick={onAusblenden}
+          >
+            <Symbol name="auge" />
+          </button>
         </span>
-        <span className="pk-nav-kurz">{kurz || (gefuellt ? `${gefuellt} von ${eintraege.length} ausgefüllt` : 'nicht ausgefüllt')}</span>
-      </NavKnopf>
-      <span className="pk-nav-aktionen">
-        <button
-          className="pk-nav-stern"
-          aria-pressed={favorit}
-          aria-label={favorit ? `${gruppe.text}: Favorit entfernen` : `${gruppe.text} als Favorit oben anzeigen`}
-          title={favorit ? 'Favorit entfernen' : 'Als Favorit oben anzeigen (gilt für alle Projekte)'}
-          onClick={onFavorit}
-        >
-          <Symbol name="stern" />
-        </button>
-        <button
-          className="pk-nav-auge"
-          aria-pressed={ausgeblendet}
-          aria-label={ausgeblendet ? `${gruppe.text} wieder einblenden` : `${gruppe.text} ausblenden`}
-          title={ausgeblendet ? 'Wieder einblenden' : 'In der Gliederung ausblenden (gilt für alle Projekte; die Suche findet die Gruppe weiter)'}
-          onClick={onAusblenden}
-        >
-          <Symbol name="auge" />
-        </button>
-      </span>
-    </div>
-  );
-}
-
-function NavKnopf({ aktiv, gefuellt, onClick, children }: { aktiv: boolean; gefuellt: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button className={`pk-nav-eintrag${aktiv ? ' aktiv' : ''}${gefuellt ? '' : ' leer'}`} aria-current={aktiv ? 'true' : undefined} onClick={onClick}>
-      {children}
-    </button>
+      }
+    >
+      <span className={gefuellt ? 'pk-nav-name' : 'pk-nav-name leer'}>{gruppe.text}</span>
+    </ListenEintrag>
   );
 }
 
@@ -466,18 +461,18 @@ function GruppenEditor({
   karte,
   gruppe,
   alleGruppen,
-  stamm,
 }: {
   karte: OffeneKarte;
   gruppe: PkGruppe;
   alleGruppen: PkGruppe[];
-  stamm: Stammadresse[];
 }) {
   const { karteMehrere, setMeldung, setRollenVorgabe, adressbuchErgaenzen } = useFormulare.getState();
   const adressbuch = useFormulare((s) => s.adressbuch);
   const vorgabeSchluessel = useFormulare((s) => s.rollenVorgaben[String(gruppe.id)]);
   const vorgabe = adressbuch?.adressen.find((a) => a.schluessel === vorgabeSchluessel);
   const inDieserRolle = adressbuch ? inRolle(adressbuch.adressen, gruppe.id).filter((a) => a !== vorgabe).slice(0, 15) : [];
+  // im Adressbuch angelegt (auch die früher in der App gemerkten) – sie haben noch keine Rolle
+  const eigene = adressbuch?.adressen.filter((a) => a.herkunft === 'eigen' && a !== vorgabe) ?? [];
   const eintraege = useMemo(() => karte.karte.eintraege.filter((e) => e.gruppe === gruppe.id), [karte.karte, gruppe.id]);
   const alleAbschnitte = useMemo(() => aufbau(gruppe, eintraege), [gruppe, eintraege]);
   const text = (id: number) => karteText(karte, gruppe.id, id);
@@ -509,19 +504,14 @@ function GruppenEditor({
       const quelle = Number(name);
       von = alleGruppen.find((g) => g.id === quelle)?.text ?? '';
       werte = eintraege.filter((e) => pkEintrag(karte.karte, quelle, e.id)).map((e) => ({ gruppe: gruppe.id, id: e.id, wert: karteWert(karte, quelle, e.id) }));
-    } else if (art === 'a:') {
+    } else {
       const a = adressbuch?.adressen.find((x) => x.schluessel === name);
       if (!a) return;
       von = adressName(a);
       werte = eintraege.filter((e) => String(e.id) in a.werte).map((e) => ({ gruppe: gruppe.id, id: e.id, wert: a.werte[String(e.id)] }));
-    } else {
-      const s = stamm.find((x) => x.name === name);
-      if (!s) return;
-      von = s.name;
-      werte = eintraege.filter((e) => String(e.id) in s.werte).map((e) => ({ gruppe: gruppe.id, id: e.id, wert: s.werte[String(e.id)] }));
     }
     karteMehrere(werte, `${gruppe.text}: übernommen von ${von}`);
-    setMeldung({ art: 'info', text: `${gruppe.text}: Angaben von „${von}“ übernommen – Strg+Z nimmt es zurück.` });
+    setMeldung({ art: 'ok', text: `${gruppe.text}: Angaben von „${von}“ übernommen – Strg+Z nimmt es zurück.` });
   };
 
   /** diese Adresse als Vorgabe für die Rolle festlegen (und ins Adressbuch aufnehmen, falls neu) */
@@ -530,7 +520,7 @@ function GruppenEditor({
     if (!a) return;
     adressbuchErgaenzen([a]);
     setRollenVorgabe(gruppe.id, a.schluessel);
-    setMeldung({ art: 'info', text: `„${adressName(a)}“ ist jetzt die Vorgabe für ${gruppe.text} (Datei › Einstellungen › PERMIO › Vorgaben je Rolle).` });
+    setMeldung({ art: 'ok', text: `„${adressName(a)}“ ist jetzt die Vorgabe für ${gruppe.text} (Datei › Einstellungen › PERMIO › Vorgaben je Rolle).` });
   };
   const istVorgabe = !!vorgabeSchluessel && vorgabeSchluessel === adressSchluessel(Object.fromEntries(eintraege.map((e) => [String(e.id), text(e.id)])));
 
@@ -541,7 +531,7 @@ function GruppenEditor({
       // nur diese Gruppe – verknüpfte Felder anderer Gruppen bleiben
       { ohneVerknuepfungen: true },
     );
-    setMeldung({ art: 'info', text: `${gruppe.text} geleert – Strg+Z nimmt es zurück.` });
+    setMeldung({ art: 'ok', text: `${gruppe.text} geleert – Strg+Z nimmt es zurück.` });
   };
 
   // Enter in einzeiligen Feldern: zum nächsten Feld
@@ -592,11 +582,11 @@ function GruppenEditor({
                 </optgroup>
               )}
               <option value="mehr">Adressbuch öffnen …</option>
-              {stamm.length > 0 && (
-                <optgroup label="Früher in der App gemerkt">
-                  {stamm.map((s) => (
-                    <option key={s.name} value={`s:${s.name}`}>
-                      {s.name}
+              {eigene.length > 0 && (
+                <optgroup label="Eigene Adressen">
+                  {eigene.map((a) => (
+                    <option key={a.schluessel} value={`a:${a.schluessel}`}>
+                      {adressName(a)} · {adressOrt(a)}
                     </option>
                   ))}
                 </optgroup>
@@ -621,7 +611,7 @@ function GruppenEditor({
         </div>
       }
     >
-      <p className="pk-unterzeile muted">{zusammenfassung(gruppe, text) || (gefuellt ? '' : 'Noch keine Angaben')}</p>
+      <p className="pk-unterzeile muted kuerzen">{zusammenfassung(gruppe, text) || (gefuellt ? '' : 'Noch keine Angaben')}</p>
 
       <div className={`pk-koerper${adresse ? ' mit-vorschau' : ''}`}>
         <div className="pk-abschnitte" ref={inhalt} onKeyDown={tasten}>
@@ -634,7 +624,7 @@ function GruppenEditor({
           </AusblendenKontext.Provider>
           {ausgeblendetZahl > 0 && (
             <button className="pk-nav-mehr pk-eintraege-mehr" aria-expanded={zeigeAus} onClick={() => setZeigeAus(!zeigeAus)}>
-              {ausgeblendetZahl} {ausgeblendetZahl === 1 ? 'Eintrag' : 'Einträge'} ausgeblendet – {zeigeAus ? 'verbergen' : 'zeigen'}
+              {anzahl(ausgeblendetZahl, 'Eintrag', 'Einträge')} ausgeblendet – {zeigeAus ? 'verbergen' : 'zeigen'}
             </button>
           )}
         </div>
@@ -727,9 +717,9 @@ function Zelle({
     // „halb“: kurze Felder (bis 6 von 12 Spalten) – im schmalen Raster (6 Spalten, Containerabfrage) halb so breit, alle anderen ganz
     <div className={`pk-feld${breite <= 6 ? ' halb' : ''}${geaendert ? ' geaendert' : ''}${warnung ? ' warnung' : ''}${ausgeblendet ? ' ausgeblendet' : ''}`} style={{ gridColumn: `span ${breite}` }}>
       <div className="pk-feld-kopf">
-        <label className="pk-feld-titel" htmlFor={htmlFor} title={titel}>
+        <label className="pk-feld-titel kuerzen" htmlFor={htmlFor} title={titel}>
           {titel}
-          {hinweis && <span className="pk-einheit"> [{hinweis}]</span>}
+          {hinweis && <span className="muted"> [{hinweis}]</span>}
         </label>
         {geaendert && onZurueck && (
           <button className="pk-zurueck" title="Auf den gespeicherten Wert zurücksetzen" aria-label={`${titel} zurücksetzen`} onClick={onZurueck}>
@@ -806,9 +796,9 @@ function Eintrag({
     }
     return (
       <Zelle ids={[eintrag.id]} unter={unter} breite={breite} titel={titel} geaendert={geaendert} onZurueck={zurueck}>
-        <div className="pk-optionen" role="radiogroup" aria-label={titel}>
+        <div className="segment pk-optionen" role="group" aria-label={titel}>
           {moeglich.map((m, i) => (
-            <button key={i} role="radio" aria-checked={wert === i} data-pk={i === 0 ? s : undefined} className={wert === i ? 'active' : ''} onClick={() => setzen(wert === i ? null : i)}>
+            <button key={i} type="button" aria-pressed={wert === i} data-pk={i === 0 ? s : undefined} onClick={() => setzen(wert === i ? null : i)}>
               {m}
             </button>
           ))}
@@ -943,9 +933,9 @@ function Kreuze({ karte, eintraege, titelText, unter }: { karte: OffeneKarte; ei
     <Zelle breite={12} titel={titelText || feldTitel(eintraege[0].titel)} geaendert={geaendert} ids={eintraege.map((e) => e.id)} unter={unter}>
       <div className="pk-kreuze">
         {eintraege.map((e) => (
-          <label key={e.id} className="pk-kreuz">
+          <label key={e.id} className="toggle">
             <input type="checkbox" data-pk={pkSchluessel(e.gruppe, e.id)} checked={karteWert(karte, e.gruppe, e.id) === 1} onChange={(ev) => karteSetzen(e.gruppe, e.id, ev.target.checked ? 1 : 0)} />
-            {e.text}
+            <span>{e.text}</span>
           </label>
         ))}
       </div>
@@ -961,6 +951,7 @@ function Kreuze({ karte, eintraege, titelText, unter }: { karte: OffeneKarte; ei
  */
 function ProjektdatenAbgleich({ karte }: { karte: OffeneKarte }) {
   const oap = useFormulare((s) => s.oap);
+  const oapFehler = useFormulare((s) => s.oapFehler);
   const xlsx = useFormulare((s) => s.projektdaten);
   const vorlage = useFormulare((s) => s.oapVorlage);
   const { oapUebernehmen, oapEintragen, oapLaden, oapWaehlen, projektdatenUebernehmen, dateiAnsehen, stammdatenErfassen } = useFormulare.getState();
@@ -1004,12 +995,15 @@ function ProjektdatenAbgleich({ karte }: { karte: OffeneKarte }) {
         </div>
       }
     >
-      <p className="pk-unterzeile muted">{oap && oap !== 'fehlt' ? oap.pfad : oap === 'fehlt' ? 'im Projektordner nicht gefunden' : 'wird gesucht …'}</p>
+      <p className="pk-unterzeile muted kuerzen">{oap && oap !== 'fehlt' ? oap.pfad : oap === 'fehlt' ? (oapFehler ? `nicht lesbar: ${oapFehler}` : 'im Projektordner nicht gefunden') : 'wird gesucht …'}</p>
       <p className="muted pk-text">
         Die Projektdatei ist das gemeinsame Projektarchiv von QUADRIO (Flächenrechner), TERRIO (GRZ-Nachweis), NUMIO (Kostenermittlung) und ATLAS (Projektordner); darin stehen auch die
         Projektstammdaten. Beim Speichern der Projektdaten werden geänderte Angaben dort mitgeführt – nur diese, alles andere in der Datei bleibt.
       </p>
-      {oap === 'fehlt' && (
+      {oap === 'fehlt' && oapFehler && (
+        <p className="warning pk-text">Die Projektdatei ist gerade nicht lesbar (Netzlaufwerk getrennt, von einem anderen Programm gesperrt oder beschädigt). Bitte später „Neu einlesen“ – eine zweite wird nicht angelegt.</p>
+      )}
+      {oap === 'fehlt' && !oapFehler && (
         <p className="pk-text">
           Im Projektordner gibt es noch keine Projektdatei. Der Stammdaten-Dialog legt sie an – vorbelegt mit den Projektdaten, unter{' '}
           <code>{projektdateiPfad(vorlage, { nummer: projekt.ordner, kurzname: projekt.titel, vorhaben: karteText(karte, IN_PROJEKTKARTE.vorhaben!.gruppe, IN_PROJEKTKARTE.vorhaben!.id).trim() })}</code>.{' '}
@@ -1019,7 +1013,7 @@ function ProjektdatenAbgleich({ karte }: { karte: OffeneKarte }) {
         </p>
       )}
       {oap && oap !== 'fehlt' && oap.kandidaten.length > 1 && (
-        <label className="pk-text pk-oap-wahl">
+        <label className="field pk-oap-wahl">
           <span className="field-label">Mehrere Projektdateien im Projektordner – verwendet wird:</span>
           <select value={oap.pfad} onChange={(e) => void oapWaehlen(e.target.value)} aria-label="Projektdatei">
             {oap.kandidaten.map((k) => (
@@ -1078,7 +1072,7 @@ function ProjektdatenAbgleich({ karte }: { karte: OffeneKarte }) {
           <strong>Projektdaten.xlsx (bisher)</strong>
           <span className="muted small-text">
             {xlsx.pfad} – wird nicht mehr beschrieben.{' '}
-            {alt.length ? `${alt.length === 1 ? '1 Angabe weicht' : `${alt.length} Angaben weichen`} von den Projektdaten ab.` : 'Alle erkannten Angaben stimmen mit den Projektdaten überein.'}
+            {alt.length ? `${anzahl(alt.length, 'Angabe weicht', 'Angaben weichen')} von den Projektdaten ab.` : 'Alle erkannten Angaben stimmen mit den Projektdaten überein.'}
           </span>
           <span className="pk-alt-knoepfe">
             {alt.length > 0 && (

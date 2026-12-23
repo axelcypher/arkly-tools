@@ -1,5 +1,6 @@
 import { direktExportieren, type DirektExportAuftrag, type DirektExportUmgebung } from '../excel/direktExport';
 import type { VorlagenHinweis } from '../excel/pruefung';
+import { VorlageNichtLesbar } from '../excel/vorlage';
 import { isTauri } from '../platform/files';
 import { logger } from '../platform/log';
 import { excelAlsPdf } from '../platform/pdf';
@@ -78,6 +79,10 @@ export async function direktExportMitMeldung(
     });
   } catch (e) {
     log.error('Direktexport fehlgeschlagen', e);
-    hinweis({ id: 'export', art: 'fehler', text: `Export fehlgeschlagen – die Datei ließ sich nicht speichern: ${fehlerText(e)}` });
+    hinweis({
+      id: 'export',
+      art: 'fehler',
+      text: e instanceof VorlageNichtLesbar ? `Nicht exportiert – ${e.message}` : `Export fehlgeschlagen – die Datei ließ sich nicht speichern: ${fehlerText(e)}`,
+    });
   }
 }

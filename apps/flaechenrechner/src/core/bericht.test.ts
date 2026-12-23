@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { computeProject } from '@core/calc';
 import { rectPoints } from '@core/geometry';
 import { createOutline, createProject, createRoom } from '@core/model';
-import { berichtEinstellung, berichtPlan, planungsunterlagen, statistik } from './bericht';
+import { istKueche, berichtEinstellung, berichtPlan, planungsunterlagen, statistik } from './bericht';
 
 const rect = (x: number, y: number, w: number, h: number) => rectPoints({ x, y }, { x: x + w, y: y + h });
 
@@ -109,5 +109,15 @@ describe('Hochbaustatistik (FR-20)', () => {
     balkon.wofl = { kategorie: 'freisitz', wohnung: 'WE 01' };
     p.storeys[0].shapes.push(kueche, balkon);
     expect(statistik(computeProject(p)).wohnungen[0].raeume).toBe(2); // Wohnen + Küche
+  });
+
+  it('Wasch- und Teeküchen sind keine Küchen, Wohn- und Kochküchen schon', () => {
+    expect(['Waschküche', 'Wasch-Küche', 'Teeküche', 'TEEKUECHE', 'Kochnische Küche'].filter(istKueche)).toEqual([]);
+    expect(['Küche', 'Wohnküche', 'Kueche 2', 'Küche mit Waschküche'].filter(istKueche)).toEqual(['Küche', 'Wohnküche', 'Kueche 2', 'Küche mit Waschküche']);
+    const p = haus();
+    const wasch = createRoom(rect(9, 0.3, 2, 2), '0.05', 'Waschküche');
+    wasch.wofl = { kategorie: 'voll', wohnung: 'WE 01' };
+    p.storeys[0].shapes.push(wasch);
+    expect(statistik(computeProject(p)).wohnungen[0].raeume).toBe(1);
   });
 });

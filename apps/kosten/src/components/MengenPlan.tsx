@@ -1,8 +1,9 @@
-import { fmt2 } from '@core/format';
+import { anzahl, fmt2 } from '@core/format';
 import type { Point } from '@core/geometry';
 import { bounds, labelPoint } from '@core/geometry';
 import { versiegelungInfo } from '@core/lageplan';
 import { planFuellungDunkel } from '@core/planFarbe';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { useZeichenflaecheGefiltert } from '@core/platform/theme';
 import type { Project, Storey } from '@core/model';
 import type { CSSProperties, KeyboardEvent } from 'react';
@@ -43,7 +44,7 @@ export function MengenPlan({
   const lageplan = menge.lageplan ? (project.lageplan?.flaechen ?? []).filter((f) => !f.nachbar && f.points.length >= 3) : [];
   const geschosse = project.storeys.filter((s) => s.shapes.some((x) => x.points.length >= 3));
   const alle = [...geschosse.flatMap((s) => s.shapes.flatMap((x) => x.points)), ...lageplan.flatMap((f) => f.points)];
-  if (!alle.length) return <p className="muted small-text">Das Projekt enthält keine Geschosse mit Flächen – es gibt nichts darzustellen.</p>;
+  if (!alle.length) return <Leerzustand titel="Nichts darzustellen">Das Projekt enthält keine Geschosse mit Flächen.</Leerzustand>;
 
   const b = bounds(alle);
   const w = Math.max(b.maxX - b.minX, 1);
@@ -69,9 +70,18 @@ export function MengenPlan({
             <figure key={s.id} className={`mp-geschoss${teile.length ? '' : ' leer'}`}>
               <figcaption>
                 <strong>{s.name}</strong>
-                <span className="num">{teile.length ? (eigen ? (summe < 0 ? `Abzug ${format(-summe)} ${einheit}` : `${format(summe)} ${einheit}`) : `${teile.length} ${teile.length === 1 ? 'Teil' : 'Teile'}`) : 'zählt nicht'}</span>
+                <span className="num">
+                  {teile.length ? (eigen ? (summe < 0 ? `Abzug ${format(-summe)} ${einheit}` : `${format(summe)} ${einheit}`) : anzahl(teile.length, 'Teil', 'Teile')) : 'zählt nicht'}
+                </span>
               </figcaption>
-              <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" className="mp-svg canvas" role="group" aria-label={`Grundriss ${s.name}`} onMouseLeave={() => onAktiv(null)}>
+              <svg
+                viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
+                preserveAspectRatio="xMidYMid meet"
+                className="mp-svg canvas"
+                role="group"
+                aria-label={`Grundriss ${s.name}`}
+                onMouseLeave={() => onAktiv(null)}
+              >
                 <defs>
                   <pattern id={`mp-abzug-${s.id}`} className="mp-schraffur" width={fs * 0.5} height={fs * 0.5} patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
                     <rect width={fs * 0.5} height={fs * 0.5} />
@@ -79,7 +89,14 @@ export function MengenPlan({
                   </pattern>
                 </defs>
                 {lageplan.map((f) => (
-                  <path key={f.id} d={pfad(f.points)} className="mp-lageplan" fill={fuellung(versiegelungInfo(f.versiegelung).color, 0.3).farbe} fillOpacity={fuellung(versiegelungInfo(f.versiegelung).color, 0.3).deckung} vectorEffect="non-scaling-stroke" />
+                  <path
+                    key={f.id}
+                    d={pfad(f.points)}
+                    className="mp-lageplan"
+                    fill={fuellung(versiegelungInfo(f.versiegelung).color, 0.3).farbe}
+                    fillOpacity={fuellung(versiegelungInfo(f.versiegelung).color, 0.3).deckung}
+                    vectorEffect="non-scaling-stroke"
+                  />
                 ))}
                 {/* Bezug: alles, was im Geschoss gezeichnet ist */}
                 {s.shapes
@@ -94,21 +111,21 @@ export function MengenPlan({
                   teile
                     .filter((t) => t.zaehlt !== false)
                     .map((t) =>
-                    t.plan!
-                      .filter((f) => f.storeyId === s.id)
-                      .map((f, i) => {
-                        const bb = bounds(f.points);
-                        if (bb.maxX - bb.minX < fs * 3.2 || bb.maxY - bb.minY < fs * 1.2) return null;
-                        const lp = labelPoint(f.points, f.loecher ?? []);
-                        // mehrere Flächen eines Teils (Wohnung): Name statt Wert
-                        const text = t.plan!.length > 1 ? t.bezeichnung : format(t.wert);
-                        return (
-                          <text key={`${t.id}-${i}`} x={lp.x} y={lp.y + fs * 0.35} fontSize={fs} textAnchor="middle" className="mp-wert">
-                            {text}
-                          </text>
-                        );
-                      }),
-                  )}
+                      t
+                        .plan!.filter((f) => f.storeyId === s.id)
+                        .map((f, i) => {
+                          const bb = bounds(f.points);
+                          if (bb.maxX - bb.minX < fs * 3.2 || bb.maxY - bb.minY < fs * 1.2) return null;
+                          const lp = labelPoint(f.points, f.loecher ?? []);
+                          // mehrere Flächen eines Teils (Wohnung): Name statt Wert
+                          const text = t.plan!.length > 1 ? t.bezeichnung : format(t.wert);
+                          return (
+                            <text key={`${t.id}-${i}`} x={lp.x} y={lp.y + fs * 0.35} fontSize={fs} textAnchor="middle" className="mp-wert">
+                              {text}
+                            </text>
+                          );
+                        }),
+                    )}
                 <g className="mp-leiste">
                   <rect x={vb.x + rand} y={vb.y + vb.h - fs * 0.9} width={leiste} height={fs * 0.25} />
                   <text x={vb.x + rand + leiste + fs * 0.4} y={vb.y + vb.h - fs * 0.55} fontSize={fs * 0.8}>
@@ -171,8 +188,8 @@ function TeilFlaeche({
       })}
     >
       <title>{`${t.bezeichnung}: ${betrag}${t.ansatz ? ` (${t.ansatz})` : ''}${aus ? ' – zählt nicht' : ''}${onUmschalten ? `\nKlick: ${aus ? 'anwählen' : 'abwählen'}` : ''}`}</title>
-      {t.plan!
-        .filter((f) => f.storeyId === storeyId)
+      {t
+        .plan!.filter((f) => f.storeyId === storeyId)
         .map((f, i) => (
           <path key={i} d={flaechenPfad(f)} fillRule="evenodd" vectorEffect="non-scaling-stroke" />
         ))}

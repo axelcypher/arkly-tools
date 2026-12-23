@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Bedingung } from './bedingung';
-import { gruppe } from './bedingung';
+import type { Bedingung } from '@core/bedingung';
+import { gruppe } from '@core/bedingung';
 import type { FormularProfil } from './profil';
 import { leeresProfil } from './profil';
 import { abweichung, abweichungAus, herkunft, istLeer, ohneEigenes, wirksam } from './vorgabe';

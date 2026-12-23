@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { fmt2 } from '@core/format';
 import { saveBinaryFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
+import { Auswahlkarten } from '@core/ui/Auswahlkarte';
 import { Field, NumberField } from '@core/ui/fields';
+import { zeigeHinweis } from '@core/ui/Hinweis';
 import type { Entzerrung } from '../geo/ebene';
 import { ausgabe } from '../geo/messen';
 import type { Bereich, Ebene, Foto } from '../model';
@@ -32,6 +34,7 @@ export function ExportDialog({
   /** vorgewähltes Format (aus „Datei → Exportieren“) */
   anfang?: Format;
 }) {
+  const projekt = useEntz((s) => s.projekt);
   const [format, setFormat] = useState<Format>(anfang);
   const [mitMessungen, setMitMessungen] = useState(ebene.messungen.length > 0);
   const [papier, setPapier] = useState<Papier>('A3');
@@ -51,10 +54,11 @@ export function ExportDialog({
     setFehler(null);
     try {
       const daten = useEntz.getState().bilder[foto.id];
-      const d = await exportieren(foto, daten, ebene, e, { format, aufloesung, bereich, mitMessungen, massstab, papier, projekt: useEntz.getState().projekt });
+      const d = await exportieren(foto, daten, ebene, e, { format, aufloesung, bereich, mitMessungen, massstab, papier, projekt });
       const ok = await saveBinaryFile({ defaultName: d.name, data: d.daten, filterName: d.filter, extension: d.endung, mime: d.mime });
       if (ok) {
         log.info(`Exportiert: ${d.name}`, { bytes: d.daten.length, breite: a.breite, hoehe: a.hoehe });
+        zeigeHinweis({ id: 'export', text: `Entzerrtes Bild als ${format === 'pdf' ? 'PDF' : format === 'png' ? 'PNG' : 'JPEG'} exportiert.` });
         onClose();
       }
     } catch (err) {
@@ -75,36 +79,30 @@ export function ExportDialog({
         }}
       >
         <p className="small-text muted">
-          {foto.name} – {ebene.name}: {fmt2(a.bereich.x1 - a.bereich.x0)} × {fmt2(a.bereich.y1 - a.bereich.y0)} m, {a.breite.toLocaleString('de-DE')} × {a.hoehe.toLocaleString('de-DE')} px ({fmt2(a.aufloesung * 1000)} mm je Pixel)
+          {foto.name} – {ebene.name}: {fmt2(a.bereich.x1 - a.bereich.x0)} × {fmt2(a.bereich.y1 - a.bereich.y0)} m, {a.breite.toLocaleString('de-DE')} × {a.hoehe.toLocaleString('de-DE')} px ({fmt2(a.aufloesung * 1000)} mm/px)
         </p>
-        {(
-          [
-            [
-              'png',
-              'PNG',
-              pngMitDichte ? 'verlustfrei; Maßstab 1:1 in den Bilddaten (Pixel je Meter), Auflösung im Dateinamen' : 'verlustfrei; bei dieser groben Auflösung Maßstab nur im Dateinamen',
-            ],
-            [
-              'jpeg',
-              'JPEG',
-              jpegMitDichte
-                ? 'kleinere Datei; Maßstab in den Bilddaten und im Dateinamen'
-                : 'kleinere Datei; Maßstab nur im Dateinamen – diese Auflösung lässt sich im JPEG nicht genau eintragen (dafür PNG oder z. B. 1, 2, 2,5 oder 5 mm je Pixel)',
-            ],
-            ['pdf', 'PDF im Maßstab', 'zum Drucken: Bild im gewählten Maßstab mit Maßstabsleiste'],
-          ] as [Format, string, string][]
-        ).map(([f, name, text]) => (
-          <label key={f} className="radio-row">
-            <input type="radio" name="ef-format" value={f} checked={format === f} autoFocus={format === f} onChange={() => setFormat(f)} />
-            <span>
-              <strong>{name}</strong>
-              <br />
-              <span className="muted small-text">{text}</span>
-            </span>
-          </label>
-        ))}
+        <Auswahlkarten
+          name="Format"
+          wert={format}
+          aendern={setFormat}
+          optionen={[
+            {
+              wert: 'png',
+              titel: 'PNG',
+              text: pngMitDichte ? 'Verlustfrei; Maßstab 1:1 in den Bilddaten (Pixel je Meter), Auflösung im Dateinamen' : 'Verlustfrei; bei dieser groben Auflösung Maßstab nur im Dateinamen',
+            },
+            {
+              wert: 'jpeg',
+              titel: 'JPEG',
+              text: jpegMitDichte
+                ? 'Kleinere Datei; Maßstab in den Bilddaten und im Dateinamen'
+                : 'Kleinere Datei; Maßstab nur im Dateinamen – diese Auflösung lässt sich im JPEG nicht genau eintragen (dafür PNG oder z. B. 1, 2, 2,5 oder 5 mm/px)',
+            },
+            { wert: 'pdf', titel: 'PDF im Maßstab', text: 'Zum Drucken: Bild im gewählten Maßstab mit Maßstabsleiste' },
+          ]}
+        />
         {format === 'pdf' && (
-          <div className="indent">
+          <div className="indent ef-export-pdf">
             <div className="field-row">
               <Field label="Papier">
                 <select
@@ -129,12 +127,13 @@ export function ExportDialog({
               Seite {Math.round(plan.seite[0])} × {Math.round(plan.seite[1])} mm, Bild {Math.round(plan.bild[0])} × {Math.round(plan.bild[1])} mm, etwa {Math.round(dpi)} dpi. Beim Drucken
               „Tatsächliche Größe“ (100 %) wählen, sonst stimmt der Maßstab nicht.
             </p>
+            {projekt && <p className="small-text muted">Projekt im Plankopf: {projekt}</p>}
             {!plan.passt && <div className="warning">Passt bei 1:{massstab} nicht auf {papier}.</div>}
           </div>
         )}
         <label className="toggle">
           <input type="checkbox" checked={mitMessungen} disabled={!ebene.messungen.length} onChange={(x) => setMitMessungen(x.target.checked)} />
-          Messungen einzeichnen{!ebene.messungen.length && <span className="muted"> (noch keine Messungen)</span>}
+          <span>Messungen einzeichnen{!ebene.messungen.length && <span className="muted"> (noch keine Messungen)</span>}</span>
         </label>
         {fehler && (
           <div className="meldung fehler" role="alert">

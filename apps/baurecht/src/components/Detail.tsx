@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { MarkenKnopf } from '@core/ui/Marke';
 import type { ReactNode } from 'react';
 import { Karte } from '@core/ui/Karte';
 import { Symbol } from '@core/ui/Symbol';
@@ -68,17 +69,19 @@ export function wortDiff(alt: string, neu: string): { art: 'gleich' | 'weg' | 'n
 }
 
 /** alt/neu untereinander, Wortunterschiede gestrichen bzw. unterstrichen */
-function Gegenueberstellung({ alt, neu, absatz }: { alt: Paragraf | undefined; neu: Paragraf | undefined; absatz: string }) {
+export function Gegenueberstellung({ alt, neu, absatz, paragraf }: { alt: Paragraf | undefined; neu: Paragraf | undefined; absatz: string; /** nur bei Fundstellen eines anderen Paragrafen */ paragraf?: string }) {
   const zeilen = (p: Paragraf | undefined) => {
     if (!p) return '';
     if (!absatz) return p.text.join('\n');
-    return (absaetzeVon(p).get(absatz) ?? p.text).join('\n');
+    // fehlt der Absatz in einer der Fassungen, ist er ganz neu bzw. ganz entfallen – nicht mit dem ganzen Paragrafen vergleichen
+    return (absaetzeVon(p).get(absatz) ?? []).join('\n');
   };
   const teile = wortDiff(zeilen(alt), zeilen(neu));
   return (
     <div className="br-vergleich">
       <h4>
-        {absatz ? `Abs. ${absatz}: ` : ''}Änderung gegenüber der Fassung, an der die Regel geprüft ist <span className="br-leise">(gestrichen = entfallen, unterstrichen = neu)</span>
+        {paragraf ? `${paragrafName(paragraf)} ` : ''}
+        {absatz ? `Abs. ${absatz}: ` : paragraf ? ': ' : ''}Änderung gegenüber der Fassung, an der die Regel geprüft ist <span className="br-leise">(gestrichen = entfallen, unterstrichen = neu)</span>
       </h4>
       <p className="br-vergleich-text">
         {teile.map((t, i) => (t.art === 'gleich' ? <span key={i}>{t.text}</span> : t.art === 'weg' ? <del key={i}>{t.text}</del> : <ins key={i}>{t.text}</ins>))}
@@ -209,13 +212,15 @@ export function Detail({ stand }: { stand: Pruefstand }) {
   const laedt = laedtListe.includes(norm.id);
   const t = texte[`${p.modul}/${p.norm}`];
   const text = t?.fassung?.paragrafen[p.paragraf];
-  const absaetze = new Set(p.fundstellen.map((f) => f.split('/')[1] ?? ''));
-  const geaendert = new Set(p.geaendert.map((g) => g.split('/')[1] ?? ''));
+  // Fundstellen können auch in anderen Paragrafen der Norm stehen – hervorgehoben werden hier nur die eigenen
+  const hier = (f: string) => f.split('/')[0] === p.paragraf;
+  const absaetze = new Set(p.fundstellen.filter(hier).map((f) => f.split('/')[1] ?? ''));
+  const geaendert = new Set(p.geaendert.filter(hier).map((g) => g.split('/')[1] ?? ''));
   const ctx = stand.auswertung.text;
   const einheit = einheitName(p.paragraf, p.titel);
   const titel = `${einheit.nr || paragrafName(p.paragraf)} ${norm.def.kurz}`;
   // „Festlegung überholt“ steht als Meldung oben – nicht noch einmal als Grund
-  const gruende = p.gruende.filter((g) => !(p.ueberholt && g.startsWith('Festlegung „entfällt“ überholt')) && !(p.unwirksam && g.startsWith('Festlegung „entfällt“ noch nicht wirksam')));
+  const gruende = p.gruende.filter((g) => !(p.ueberholt && /^Festlegung „(entfällt|prüfen)“ überholt/.test(g)) && !(p.unwirksam && g.startsWith('Festlegung „entfällt“ noch nicht wirksam')));
   const zeigeVergleich = vergleich && p.geaendert.length > 0 && !!t?.vorige;
   const aufheben = () => {
     if (!p.festlegung) return;
@@ -315,7 +320,7 @@ export function Detail({ stand }: { stand: Pruefstand }) {
               {/^Nicht gesichert: Planungsrecht/.test(g) && (
                 <>
                   {' '}
-                  <button type="button" className="small br-link" onClick={() => useBaurecht.getState().fokusSetzen('merkmal:Planungsrecht:bestaetigen')}>
+                  <button type="button" className="link" onClick={() => useBaurecht.getState().fokusSetzen('merkmal:Planungsrecht:bestaetigen')}>
                     Zum Bestätigen
                   </button>
                 </>
@@ -338,15 +343,13 @@ export function Detail({ stand }: { stand: Pruefstand }) {
           <h3>Fehlende Angaben</h3>
           <div className="br-chips">
             {p.offen.filter((o) => !o.startsWith('paragraf:')).map((o) => (
-              <button
-                key={o}
-                type="button"
-                className="br-chip-knopf"
+              <MarkenKnopf
+                key={o} art="info"
                 onClick={() => (o.startsWith('paragraf:') ? zuParagraf(o.slice(9)) : useBaurecht.getState().fokusSetzen(o))}
                 title={o.startsWith('paragraf:') ? 'zum Paragrafen' : 'zur Angabe'}
               >
                 {nb(offenText(o, ctx))}
-              </button>
+              </MarkenKnopf>
             ))}
           </div>
         </section>
@@ -359,9 +362,9 @@ export function Detail({ stand }: { stand: Pruefstand }) {
             {p.offen
               .filter((o) => o.startsWith('paragraf:'))
               .map((o) => (
-                <button key={o} type="button" className="br-chip-knopf" onClick={() => zuParagraf(o.slice(9))} title="zum Paragrafen">
+                <MarkenKnopf key={o} art="info" onClick={() => zuParagraf(o.slice(9))} title="zum Paragrafen">
                   {nb(offenText(o, ctx))}
-                </button>
+                </MarkenKnopf>
               ))}
           </div>
         </section>
@@ -371,9 +374,10 @@ export function Detail({ stand }: { stand: Pruefstand }) {
           <h3>Nur Hinweis, nicht gesichert</h3>
           <div className="br-chips">
             {p.unsicher.map((o) => (
-              <button key={o} type="button" className="br-chip-knopf" onClick={() => useBaurecht.getState().fokusSetzen(o)}>
+              // auch ein anderer Paragraf kann der unsichere Teil sein (Verweis auf eine Festlegung von Hand)
+              <MarkenKnopf key={o} art="info" onClick={() => (o.startsWith('paragraf:') ? zuParagraf(o.slice(9)) : useBaurecht.getState().fokusSetzen(o))}>
                 {nb(offenText(o, ctx))}
-              </button>
+              </MarkenKnopf>
             ))}
           </div>
         </section>
@@ -384,9 +388,9 @@ export function Detail({ stand }: { stand: Pruefstand }) {
           <p className="br-leise">Zusammen mit anderen Normen beantwortet dieser Paragraf diese Fragen:</p>
           <div className="br-chips">
             {zusammenhaenge.map((e) => (
-              <button key={e.id} type="button" className="br-chip-knopf" onClick={() => useBaurecht.getState().zusammenhangZeigen(e.id)} aria-haspopup="dialog">
+              <MarkenKnopf key={e.id} art="info" onClick={() => useBaurecht.getState().zusammenhangZeigen(e.id)} dialog>
                 {nb(e.z.frage)}
-              </button>
+              </MarkenKnopf>
             ))}
           </div>
         </section>
@@ -401,7 +405,7 @@ export function Detail({ stand }: { stand: Pruefstand }) {
             <ul className="br-verweise">
               {p.verweise.map((v) => (
                 <li key={v}>
-                  <button type="button" className="br-link" onClick={() => zuParagraf(v)}>
+                  <button type="button" className="link" onClick={() => zuParagraf(v)}>
                     {nb(ctx.paragraf?.(v) ?? v)}
                   </button>
                 </li>
@@ -450,7 +454,7 @@ export function Detail({ stand }: { stand: Pruefstand }) {
           </p>
         )}
         {zeigeVergleich && t?.vorige
-          ? p.geaendert.map((g) => <Gegenueberstellung key={g} alt={t.vorige!.paragrafen[p.paragraf]} neu={text} absatz={g.split('/')[1] ?? ''} />)
+          ? p.geaendert.map((g) => <Gegenueberstellung key={g} alt={t.vorige!.paragrafen[g.split('/')[0]]} neu={t.fassung?.paragrafen[g.split('/')[0]]} absatz={g.split('/')[1] ?? ''} paragraf={hier(g) ? undefined : g.split('/')[0]} />)
           : text ? <ParagrafText p={text} absaetze={absaetze} geaendert={geaendert} /> : !laedt && norm.def.quelle.art !== 'verweis' && t?.fehler ? <div className="br-leise"><Fehlertext text={t.fehler} vorne="Text nicht verfügbar." /></div> : <p className="br-leise">{laedt ? 'Text wird geholt …' : norm.def.quelle.art === 'verweis' ? 'Nur Fundstelle – der Text ist nicht frei verfügbar.' : 'Text nicht verfügbar (Web-Version oder noch nicht geholt).'}</p>}
       </section>
     </Karte>

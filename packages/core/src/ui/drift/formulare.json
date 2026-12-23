@@ -1,0 +1,77 @@
+{
+  "grenzen": {
+    "schriftgrade": 0,
+    "abstaende": 0,
+    "farben": 0,
+    "farbenCode": 0,
+    "toteKlassen": 0,
+    "baseUeberschreibungen": 0,
+    "speicher": 0,
+    "dateiMenues": 0,
+    "dateiKuerzel": 0,
+    "dialogSelektoren": 0,
+    "druckHuellen": 0,
+    "titel": 0,
+    "schliessen": 0
+  },
+  "ausnahmen": [
+    {
+      "regel": "toteKlassen",
+      "muster": "^\\.(textWidgetAnnotation|choiceWidgetAnnotation)$",
+      "grund": "Klassen von pdf.js, die erst im Viewer entstehen"
+    },
+    {
+      "regel": "toteKlassen",
+      "muster": "^\\.e1$",
+      "grund": "Überschriftenebene der Word-Ansicht, zusammengesetzt aus e und der Ebene"
+    },
+    {
+      "regel": "schriftgrade",
+      "datei": "styles.css",
+      "muster": "^\\.(fo-papier|fo-ein-bed) ",
+      "grund": "Formularpapier: feste Maße wie im amtlichen Vordruck, gezoomt wird das ganze Blatt"
+    },
+    {
+      "regel": "abstaende",
+      "datei": "styles.css",
+      "muster": "^\\.fo-check ",
+      "grund": "Kästchen auf dem Formularpapier: Abstand zum Text wie im Vordruck"
+    },
+    {
+      "regel": "schriftgrade",
+      "datei": "styles.css",
+      "muster": "^\\.xl-tabelle( th)? ",
+      "grund": "Excel-Vorschau: Schrift und Zeilenhöhe wie auf dem Tabellenblatt"
+    },
+    {
+      "regel": "abstaende",
+      "datei": "styles.css",
+      "muster": "^\\.xl-tabelle td ",
+      "grund": "Excel-Vorschau: Innenabstand der Zelle wie im Programm"
+    },
+    {
+      "regel": "schriftgrade",
+      "datei": "styles.css",
+      "muster": "^\\.wd-(blatt|ueberschrift\\.e[123]) ",
+      "grund": "Word-Vorschau: Schriftgrade in Punkt wie im gedruckten Dokument"
+    },
+    {
+      "regel": "abstaende",
+      "datei": "styles.css",
+      "muster": "^\\.wd-(blatt|tabelle td) ",
+      "grund": "Word-Vorschau: Seitenränder und Zellabstände wie auf dem Blatt"
+    },
+    {
+      "regel": "baseUeberschreibungen",
+      "datei": "styles.css",
+      "muster": "^(body \\.app( > \\.(titlebar|toolbar))?|\\.modal-backdrop)$",
+      "grund": "Druck der Formularblätter: hebt die Druckregel des Kerns (nur Berichte) für das Formular auf"
+    },
+    {
+      "regel": "felder",
+      "datei": "components/SeitenAnsicht.tsx",
+      "muster": "^<label$",
+      "grund": "Kästchen auf dem Formularblatt: Lage, Schrift und Größe gibt der amtliche Vordruck vor."
+    }
+  ]
+}

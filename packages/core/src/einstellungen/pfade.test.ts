@@ -42,6 +42,28 @@ describe('pfade', () => {
     expect(roh('allgemein')!.pfade).toEqual({});
   });
 
+  it('scheitert der Spiegel, gilt der gespeicherte Wert trotzdem – und der Fehler kommt an', async () => {
+    setze('projektordner', { struktur: { ordnername: '{PROJEKT_KUERZEL}', ordner: [] } });
+    const p = await import('./pfade');
+    await p.pfadWertLesen('projekt.ordnername');
+    const echt = localStorage;
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => echt.getItem(k),
+      removeItem: (k: string) => echt.removeItem(k),
+      setItem: (k: string, w: string) => {
+        if (k.endsWith(':allgemein')) throw new Error('voll');
+        echt.setItem(k, w);
+      },
+    });
+    try {
+      await expect(p.pfadSpeichern('projekt.ordnername', '{PROJEKT_KUERZEL}_neu')).rejects.toThrow('nicht speichern');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(roh('projektordner')).toMatchObject({ struktur: { ordnername: '{PROJEKT_KUERZEL}_neu' } });
+    expect(p.pfadWert('projekt.ordnername')).toBe('{PROJEKT_KUERZEL}_neu');
+  });
+
   it('Export: Einstellungen je App, Berechnungsordner und Dateiname aus den Vorlagen', async () => {
     setze('allgemein', { pfade: { 'export.berechnungsordner.grz': '03 Berechnungen/{PROJEKT_KUERZEL} GRZ', 'export.pdfMitspeichern': false } });
     const p = await import('./pfade');
@@ -129,6 +151,29 @@ describe('pfade', () => {
       // für ältere Versionen gespiegelt
       const pfade = roh('allgemein')!.pfade as Record<string, string>;
       expect([pfade['export.excel.flaechenrechner'], pfade['export.excel.grz'], pfade['export.excel.kosten']]).toEqual(['A {Inhalt}', 'G {Inhalt}', 'C {Inhalt}']);
+    }
+  });
+
+  it('ein unlesbarer Bereich ist nicht „nichts eingestellt“: Export und Übernahme brechen ab, letzte Werte gelten weiter', async () => {
+    const { attrappe, BASIS, installieren, legeAn } = await import('../__fixtures__/konfigAttrappe');
+    installieren();
+    try {
+      legeAn(`${BASIS}/allgemein.json`, { fotoordner: 'Bilder', pfade: { 'export.excel': 'E {Inhalt}' } });
+      const p = await import('./pfade');
+      const { pfadeUebernehmen } = await import('./uebernahme');
+      await p.pfadWerteLaden();
+      const kaputt = btoa('{ kaputt');
+      attrappe.dateien.set(`${BASIS}/allgemein.json`, kaputt);
+      localStorage.setItem('formulare:export', JSON.stringify({ antragsordner: 'Anträge' }));
+      await expect(p.exportPfadeLaden('grz')).rejects.toThrow('Einstellungen nicht lesbar (Gemeinsame Einstellungen aller Apps)');
+      await expect(p.pfadWertLesen('ablage.fotoordner')).rejects.toThrow('nicht lesbar');
+      await expect(pfadeUebernehmen()).rejects.toThrow('nicht lesbar');
+      expect(p.pfadWert('ablage.fotoordner')).toBe('Bilder');
+      expect(attrappe.dateien.get(`${BASIS}/allgemein.json`)).toBe(kaputt);
+      // ein anderer Bereich ist nicht betroffen
+      expect(await p.pfadWertLesen('ablage.kataster.zielpfad')).toBe('Kataster');
+    } finally {
+      delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
     }
   });
 });

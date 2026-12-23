@@ -6,6 +6,11 @@
  * Alles Plattformspezifische bleibt in dieser Datei – der Rest der App ist reine Web-Technik.
  */
 
+import { base64ToBytes, bytesToBase64 } from '../base64';
+import { dateiname, istPfad } from './pfade';
+export { base64ToBytes, bytesToBase64 };
+export { dateiname, istPfad, ohneEndung, ordnerVon } from './pfade';
+
 export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
@@ -80,6 +85,11 @@ export interface SaveMergedOptions extends Omit<SaveBinaryOptions, 'data'> {
    * scheitert dann). Den neuen Stand nach dem Schreiben liefert `liesMitStand` bzw. der Befehl `datei_stand`.
    */
   stand?: { groesse: number; geaendert: number } | null;
+  /**
+   * Nach `build` gefragt: vor dem Ersetzen eine Kopie der bisherigen Datei in den App-Ordner legen (nur Desktop) – z. B.
+   * wenn der bisherige Inhalt nicht übernommen werden konnte
+   */
+  sicherung?: () => boolean;
 }
 
 /** Speichern abgelehnt: Die Zieldatei wurde seit dem Lesen von außen geändert (bzw. angelegt) */
@@ -90,10 +100,20 @@ export class DateiVonAussenGeaendert extends Error {
   }
 }
 
+/** Fehler der Dateibefehle (Rust), weil die Datei seit dem Lesen geändert wurde */
+export const istGeaendert = (e: unknown): boolean => e instanceof DateiVonAussenGeaendert || /inzwischen geändert/.test(e instanceof Error ? e.message : String(e));
+
+/** so oft wird neu gelesen und zusammengeführt, wenn jemand zwischen Lesen und Schreiben speichert */
+const VERSUCHE = 3;
+
 /**
  * Speichern mit Blick auf die vorhandene Datei: Ziel wählen (oder den bekannten Pfad nehmen), deren Inhalt
  * lesen, daraus die neuen Daten erzeugen und schreiben. Liefert den vollständigen Pfad (Desktop) bzw. den
  * Dateinamen (Browser) oder null bei Abbruch.
+ *
+ * Geschrieben wird nur, wenn die Datei noch den Stand vom Lesen hat. Hat eine andere App oder ein anderer Rechner
+ * dazwischen gespeichert, wird neu gelesen und `build` noch einmal aufgerufen (darf also mehrfach laufen); mit
+ * vorgegebenem `stand` gibt es stattdessen `DateiVonAussenGeaendert`.
  */
 export async function saveMergedFile(o: SaveMergedOptions): Promise<string | null> {
   if (isTauri()) {
@@ -108,14 +128,24 @@ export async function saveMergedFile(o: SaveMergedOptions): Promise<string | nul
             extensions: [o.extension, ...(o.moreExtensions ?? [])],
           });
     if (path == null) return null;
-    if (o.stand !== undefined) {
-      const jetzt = await invoke<{ groesse: number; geaendert: number } | null>('datei_stand', { path });
-      const gleich = o.stand == null ? jetzt == null : !!jetzt && jetzt.groesse === o.stand.groesse && jetzt.geaendert === o.stand.geaendert;
-      if (!gleich) throw new DateiVonAussenGeaendert(path);
+    type Stand = { groesse: number; geaendert: number } | null;
+    for (let versuch = 1; ; versuch++) {
+      // Stand vor dem Lesen merken: Eine Änderung während des Lesens fällt dann beim Schreiben auf
+      const jetzt = o.stand !== undefined || o.vorhandenLesen !== false ? await invoke<Stand>('datei_stand', { path }) : null;
+      if (o.stand !== undefined) {
+        const gleich = o.stand == null ? jetzt == null : !!jetzt && jetzt.groesse === o.stand.groesse && jetzt.geaendert === o.stand.geaendert;
+        if (!gleich) throw new DateiVonAussenGeaendert(path);
+      }
+      const vorhanden = o.vorhandenLesen === false ? null : await invoke<string | null>('read_binary_file', { path });
+      const data = o.build(vorhanden == null ? null : base64ToBytes(vorhanden));
+      try {
+        await invoke('write_binary_file', { path, contentsBase64: bytesToBase64(data), ...(jetzt ? { stand: jetzt } : {}), ...(o.sicherung?.() ? { sicherung: true } : {}) });
+        break;
+      } catch (e) {
+        if (!istGeaendert(e)) throw e;
+        if (o.stand !== undefined || versuch >= VERSUCHE) throw new DateiVonAussenGeaendert(path);
+      }
     }
-    const vorhanden = o.vorhandenLesen === false ? null : await invoke<string | null>('read_binary_file', { path });
-    const data = o.build(vorhanden == null ? null : base64ToBytes(vorhanden));
-    await invoke('write_binary_file', { path, contentsBase64: bytesToBase64(data) });
     return path;
   }
   downloadBlob(new Blob([o.build(null) as BlobPart], { type: o.mime }), o.defaultName);
@@ -148,28 +178,6 @@ export async function openFileWithPath(o: { filterName: string; extensions: stri
   return { name: f.name, pfad: null, bytes: new Uint8Array(await f.arrayBuffer()) };
 }
 
-/** Ist das ein vollständiger Pfad (Windows oder Unix) und nicht nur ein Dateiname? */
-export function istPfad(s: string): boolean {
-  return /^([a-zA-Z]:[\\/]|\\\\|\/)/.test(s);
-}
-
-/** Dateiname ohne Ordner */
-export function dateiname(pfad: string): string {
-  return pfad.split(/[\\/]/).pop() || pfad;
-}
-
-/** Ordner eines vollständigen Pfads (null bei bloßem Dateinamen) */
-export function ordnerVon(pfad: string | null | undefined): string | null {
-  if (!pfad || !istPfad(pfad)) return null;
-  const i = Math.max(pfad.lastIndexOf('/'), pfad.lastIndexOf('\\'));
-  return i > 0 ? pfad.slice(0, i) : null;
-}
-
-/** Dateiname ohne Endung */
-export function ohneEndung(name: string): string {
-  return name.replace(/\.[^.\\/]+$/, '');
-}
-
 function downloadBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -179,20 +187,6 @@ function downloadBlob(blob: Blob, name: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export function bytesToBase64(bytes: Uint8Array): string {
-  let s = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  return btoa(s);
-}
-
-export function base64ToBytes(b64: string): Uint8Array {
-  const s = atob(b64);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-  return out;
 }
 
 /** Datei im Browser-Dialog wählen; mit `{ mehrere: true }` mehrere auf einmal (leere Liste bei Abbruch) */

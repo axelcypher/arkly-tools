@@ -2,9 +2,9 @@ import type { FormEvent } from 'react';
 import { useId, useState } from 'react';
 import type { Ausnahme } from '../ausnahmen';
 import { GRUND_MAX, tagText } from '../ausnahmen';
-import { tagVon } from '../antrag';
 import { Modal } from '@core/ui/Dialog';
 import { bestaetigen } from '@core/ui/Rueckfrage';
+import { heuteIso } from '@core/datum';
 
 /** Tooltip bzw. Zeile zur Ausnahme: „Bewusst ausgenommen am 02.12.2026: Abstimmung …“ */
 export const ausnahmeText = (a: Ausnahme) => `Bewusst ausgenommen am ${tagText(a.am)}: ${a.grund}`;
@@ -29,7 +29,7 @@ export function AusnahmeDialog({ titel, antrag, onAbbrechen, onAusnehmen }: { ti
     e?.preventDefault();
     if (!sauber || laeuft) return;
     setLaeuft(true);
-    const ok = await onAusnehmen({ grund: sauber.slice(0, GRUND_MAX), am: tagVon(new Date()), titel });
+    const ok = await onAusnehmen({ grund: sauber.slice(0, GRUND_MAX), am: heuteIso(), titel });
     if (!ok) setLaeuft(false);
   };
   return (

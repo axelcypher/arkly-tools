@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import { useRef } from 'react';
 import { fmt2 } from '@core/format';
-import type { Nutzungsgruppe, Raumumschliessung, RoomShape, Shape, WoflKategorie } from '@core/model';
+import type { Nutzungsgruppe, RoomShape, Shape, WoflKategorie } from '@core/model';
 import { shapeArea } from '@core/model';
 import { NUTZUNGSGRUPPEN, WOFL_KATEGORIEN } from '@core/norms';
 import { Modal } from '@core/ui/Dialog';
@@ -10,6 +10,7 @@ import { nachNummer, wohnungenImProjekt } from '../core/geschosse';
 import { wohnungNormalisieren } from '../core/katalog';
 import { abzugSetzen } from '../core/abzug';
 import { mapShape, useEditor } from '../store/store';
+import { RaumUmschliessungWahl } from './RaumUmschliessungWahl';
 
 /** Spalten, in denen Enter bzw. ↓ in dieselbe Spalte der nächsten Zeile springt (zügiges Durchnummerieren) */
 const SPRUNG_SPALTEN = new Set(['nummer', 'name', 'wohnung']);
@@ -51,12 +52,12 @@ export function RaumTabelle({ onClose }: { onClose: () => void }) {
     .map((st) => ({ st, raeume: nachNummer(st.shapes.filter((s): s is RoomShape => s.kind === 'room')).sort((a, b) => rang(a.id) - rang(b.id)) }))
     .filter((g) => g.raeume.length > 0);
   const gesamt = geschosse.reduce((a, g) => a + g.raeume.reduce((b, r) => b + flaeche(r), 0), 0);
-  const upd = (storeyId: string, id: string, fn: (r: RoomShape) => Shape) => useEditor.getState().update((p) => mapShape(p, storeyId, id, (s) => (s.kind === 'room' ? fn(s) : s)));
+  const upd = (storeyId: string, id: string, fn: (r: RoomShape) => Shape) => useEditor.getState().update((p) => mapShape(p, storeyId, id, (s) => (s.kind === 'room' ? fn(s) : s)), 'Raum ändern');
   return (
     <Modal titel="Raumtabelle" kopf tabelle onClose={onClose} className="raumtabelle-dialog">
       <p className="muted small-text">Enter bzw. ↓ in Nr., Bezeichnung und Wohnung: weiter zur nächsten Zeile; Umschalt+Enter bzw. ↑: zurück.</p>
       <div className="raumtabelle-rahmen">
-        <table className="raumtabelle">
+        <table className="summary-table text felder fest raumtabelle">
           <thead>
             <tr>
               <th>Nr.</th>
@@ -64,16 +65,16 @@ export function RaumTabelle({ onClose }: { onClose: () => void }) {
               <th>R/S</th>
               <th>Nutzung</th>
               <th>WoFlV-Anrechnung</th>
-              <th>Faktor</th>
+              <th className="num">Faktor</th>
               <th>Wohnung</th>
               <th>Abzug</th>
-              <th>Putzabzug [%]</th>
+              <th className="num">Putzabzug [%]</th>
               <th className="num">Fläche [m²]</th>
             </tr>
           </thead>
           {geschosse.map(({ st, raeume }) => (
             <tbody key={st.id} onKeyDown={zeilenSprung}>
-              <tr className="raumtabelle-geschoss">
+              <tr className="gruppe raumtabelle-geschoss">
                 <th colSpan={9} scope="rowgroup">
                   {st.name}
                 </th>
@@ -88,25 +89,7 @@ export function RaumTabelle({ onClose }: { onClose: () => void }) {
                     <TextField label="Bezeichnung" value={r.name} onChange={(v) => upd(st.id, r.id, (x) => ({ ...x, name: v }))} />
                   </td>
                   <td>
-                    <select
-                      aria-label="Raumumschließung"
-                      value={r.ausserhalbBgf && !r.subtract ? 'aussen' : r.umschliessung}
-                      onChange={(e) =>
-                        upd(st.id, r.id, (x) => {
-                          const { ausserhalbBgf: _a, ...rest } = x;
-                          void _a;
-                          return e.target.value === 'aussen' ? { ...x, ausserhalbBgf: true } : { ...rest, umschliessung: e.target.value as Raumumschliessung, rsVonHand: true };
-                        })
-                      }
-                    >
-                      <option value="R">R</option>
-                      <option value="S">S</option>
-                      {!r.subtract && (
-                        <option value="aussen" title="außerhalb der BGF (z. B. ebenerdige Terrasse) – nur Wohnfläche">
-                          außerhalb BGF
-                        </option>
-                      )}
-                    </select>
+                    <RaumUmschliessungWahl kurz label="Raumumschließung" raum={r} storey={st} onChange={(fn) => upd(st.id, r.id, fn)} />
                   </td>
                   <td className="raumtabelle-nutzung">
                     <select
@@ -169,7 +152,7 @@ export function RaumTabelle({ onClose }: { onClose: () => void }) {
             </tbody>
           ))}
           <tfoot>
-            <tr>
+            <tr className="summe">
               <th colSpan={9} scope="row">
                 Summe aller Räume
               </th>

@@ -13,10 +13,12 @@
  * Prüfung gegen das Schema; Lesen ist großzügig (auch gekürzte Zeilen anderer Programme).
  */
 
+import { anzahl } from '@core/format';
 import { APP_NAMEN } from '@core/appNamen';
 import type { XmlElement } from '@core/dokumente/xml';
 import { xmlLesen } from '@core/dokumente/xml';
 import { gaebDekodieren } from './gaeb';
+import { xmlSauber } from './xmlText';
 import type { Aufmass, AufmassZeile } from '../abrechnung/aufmass';
 import { mengenJeOz, ozSchluessel, zeilenMenge } from '../abrechnung/aufmass';
 import type { Abschnitt, Lv, Position } from '../lv/modell';
@@ -92,7 +94,7 @@ export function rebLesen(row: string): RebZeile {
 
 /* ---------- X31 schreiben ---------- */
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const esc = (s: string) => xmlSauber(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const kurzXml = (s: string) => `<p><span>${esc(s)}</span></p>`;
 
 export interface X31Export {
@@ -309,8 +311,8 @@ export function gaebAufmassLesen(bytes: Uint8Array): GaebAufmassGelesen {
     }
   };
   rek(boq, []);
-  if (unbekannteFormel) hinweise.push(`${unbekannteFormel} Zeile(n) mit einer REB-Formel außer der freien Formel 91 – als Text übernommen, ohne Menge. Bitte den Ansatz nachtragen.`);
-  if (hilfswerte) hinweise.push(`${hilfswerte} Hilfswert-Zeile(n) (Kennzeichen H) übergangen; Zeilen, die darauf verweisen, rechnen dann nicht.`);
+  if (unbekannteFormel) hinweise.push(`${anzahl(unbekannteFormel, 'Zeile', 'Zeilen')} mit einer REB-Formel außer der freien Formel 91 – als Text übernommen, ohne Menge. Bitte den Ansatz nachtragen.`);
+  if (hilfswerte) hinweise.push(`${anzahl(hilfswerte, 'Hilfswert-Zeile', 'Hilfswert-Zeilen')} (Kennzeichen H) übergangen; Zeilen, die darauf verweisen, rechnen dann nicht.`);
   let rechnung: GaebAufmassGelesen['rechnung'];
   if (dp === 89) {
     const t = (namen: string[]) => text(suche(gaeb, namen)).trim() || undefined;
@@ -357,7 +359,8 @@ export function aufmassAusGaeb(lv: Lv, a: Aufmass, g: GaebAufmassGelesen, stand:
     }
     const vorher = neu.length;
     if (p.zeilen.length) for (const z of p.zeilen) neu.push({ id: neueId('m'), oz, stand, ansatz: z.ansatz, ...(z.text ? { text: z.text } : {}) });
-    else if (p.menge) {
+    else if (p.menge !== null) {
+      // auch Menge 0: kumuliert nimmt sie bisher Abgerechnetes zurück
       const menge = o.kumuliert && stand > 0 ? Math.round((p.menge - (bisher.get(key) ?? 0)) * 1000) / 1000 : p.menge;
       if (menge) neu.push({ id: neueId('m'), oz, stand, ansatz: zahlDe(menge), text: o.quelle ?? (o.kumuliert ? 'laut Rechnung (abzüglich bisher)' : 'laut Rechnung') });
     }

@@ -1,3 +1,4 @@
+import { datumText, jjmmtt } from '@core/datum';
 import type { MsgKopf } from '@core/mail/msg';
 import { sichererName } from '../struktur';
 import type { Ursprung, UrsprungOptionen } from './ursprung';
@@ -35,8 +36,6 @@ const ENDUNG = /\.(?:docx?|xlsx?|xlsm|pptx?|pdf|dwg|dxf|jpe?g|png|tiff?|gif|zip|
 const SAMMELPOSTFACH =
   /^(info|kontakt|post|mail|email|office|buero|büro|service|noreply|no-reply|zentrale|poststelle|verwaltung|bauamt|bauaufsicht|team|hallo|hello|anfrage|anfragen|rechnung|rechnungen|buchhaltung|empfang|sekretariat)$/i;
 const TITEL = /^(dr\.?|prof\.?|dipl\.?-?\w*\.?|ing\.?|herr|frau|hr\.?|fr\.?|mag\.?|b\.?\s?a\.?|m\.?\s?a\.?)$/i;
-
-const tag = (d: Date) => `${String(d.getFullYear() % 100).padStart(2, '0')}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
 
 /** JJMMTT gültig? */
 export function datumGueltig(jjmmtt: string): boolean {
@@ -95,13 +94,12 @@ export interface MailVorschlag {
   ursprung: Ursprung;
 }
 
-const tagText = (d?: Date) => (d ? d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 const kurz = (name: string, mail: string) => name.split('|')[0].trim() || mail;
 
 /** „weitergeleitet von Erika Beispiel am 10.11.2026“ – leer ohne Weiterleitung */
 export function weiterleitungText(u: Ursprung): string {
   const w = u.weiterleiter;
-  return w ? `weitergeleitet von ${kurz(w.name, w.mail)}${w.datum ? ` am ${tagText(w.datum)}` : ''}` : '';
+  return w ? `weitergeleitet von ${kurz(w.name, w.mail)}${w.datum ? ` am ${datumText(w.datum)}` : ''}` : '';
 }
 
 /**
@@ -159,7 +157,7 @@ export function mailVorschlag(k: MsgKopf, o: { code: string; bisher?: MailTeile 
   if (ursprung.art === 'intern' || (ursprung.art === 'korrigiert' && ursprung.intern)) herkunft = `${herkunft} · ${weiterText}, ursprünglich ebenfalls aus dem Büro`;
   const datum = richtung === 'von' ? datumVon : datumAn;
   return {
-    teile: { code: o.code, richtung, name: ursprung.art === 'unklar' ? '' : name || o.bisher?.name || '', datum: datum ? tag(datum) : (o.bisher?.datum ?? ''), thema },
+    teile: { code: o.code, richtung, name: ursprung.art === 'unklar' ? '' : name || o.bisher?.name || '', datum: datum ? jjmmtt(datum) : (o.bisher?.datum ?? ''), thema },
     herkunft,
     ursprung,
   };

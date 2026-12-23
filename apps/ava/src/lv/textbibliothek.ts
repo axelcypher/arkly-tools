@@ -4,6 +4,7 @@
  * (Bereich „ava-texte“) und lässt sich aus jedem LV füllen.
  */
 
+import { lokalText, lokalTextSchreiben } from '@core/platform/lokal';
 import { konfigAendern, konfigLesen } from '@core/platform/konfig';
 import type { Formattext } from '../format/rtf';
 import { alsText } from '../format/rtf';
@@ -37,27 +38,47 @@ export interface Vorlagetext {
 
 const BEREICH = 'ava-texte';
 
-export async function vorlagenLaden(): Promise<Vorlagetext[]> {
-  const roh = await konfigLesen(BEREICH);
-  if (!Array.isArray(roh)) return [];
-  // fehlerhafte Einträge im gemeinsamen Ordner nicht durchreichen: Pflichtfelder absichern
-  return (roh as Partial<Vorlagetext>[])
-    .filter((v): v is Partial<Vorlagetext> & { kurztext: string } => !!v && typeof v === 'object' && typeof v.kurztext === 'string')
-    .map(
-      (v) =>
-        ({
-          ...v,
-          id: typeof v.id === 'string' && v.id ? v.id : neueId('t'),
-          art: v.art === 'vorbemerkung' || v.art === 'hinweis' ? v.art : undefined,
-          gruppe: typeof v.gruppe === 'string' ? v.gruppe : '',
-          langtext: Array.isArray(v.langtext) ? v.langtext : [],
-          geaendert: typeof v.geaendert === 'string' ? v.geaendert : '',
-        }) as Vorlagetext,
-    );
+/**
+ * Einträge der gemeinsamen Datei: fehlerhafte Pflichtfelder absichern, Unlesbares getrennt halten. Eine fehlende Kennung
+ * folgt aus der Lage in der Datei, damit Lesen und Ändern denselben Eintrag meinen.
+ */
+function aufteilen(roh: unknown): { vorlagen: Vorlagetext[]; unlesbar: unknown[] } {
+  const vorlagen: Vorlagetext[] = [];
+  const unlesbar: unknown[] = [];
+  (Array.isArray(roh) ? (roh as unknown[]) : []).forEach((x, i) => {
+    const v = x as Partial<Vorlagetext> | null;
+    if (!v || typeof v !== 'object' || typeof v.kurztext !== 'string') {
+      unlesbar.push(x);
+      return;
+    }
+    vorlagen.push({
+      ...v,
+      id: typeof v.id === 'string' && v.id ? v.id : `t-ohne-${i}`,
+      art: v.art === 'vorbemerkung' || v.art === 'hinweis' ? v.art : undefined,
+      gruppe: typeof v.gruppe === 'string' ? v.gruppe : '',
+      langtext: Array.isArray(v.langtext) ? v.langtext : [],
+      geaendert: typeof v.geaendert === 'string' ? v.geaendert : '',
+    } as Vorlagetext);
+  });
+  return { vorlagen, unlesbar };
 }
 
-export function vorlagenAendern(f: (v: Vorlagetext[]) => Vorlagetext[]): Promise<Vorlagetext[]> {
-  return schreibend(konfigAendern(BEREICH, (roh) => f(Array.isArray(roh) ? (roh as Vorlagetext[]) : [])));
+export async function vorlagenLaden(): Promise<Vorlagetext[]> {
+  return aufteilen(await konfigLesen(BEREICH)).vorlagen;
+}
+
+export async function vorlagenAendern(f: (v: Vorlagetext[]) => Vorlagetext[]): Promise<Vorlagetext[]> {
+  let neu: Vorlagetext[] = [];
+  await schreibend(
+    konfigAendern(BEREICH, (roh) => {
+      // unbekannter Aufbau (z. B. einer neueren Version): nicht mit einer leeren Liste überschreiben
+      if (roh !== null && roh !== undefined && !Array.isArray(roh)) throw new Error('Die Vorlagetexte haben einen unbekannten Aufbau (neuere Version?) und bleiben unverändert.');
+      const { vorlagen, unlesbar } = aufteilen(roh);
+      neu = f(vorlagen);
+      return [...neu, ...unlesbar];
+    }),
+  );
+  return neu;
 }
 
 export function vorlageAusPosition(p: Position, gruppe: string): Vorlagetext {
@@ -186,20 +207,8 @@ export function gruppeVorwahl(gruppen: readonly string[], vorschlag: string, zul
 }
 
 const ZULETZT = 'ava:vorlagen:gruppe';
-export function zuletztGruppe(): string | null {
-  try {
-    return localStorage.getItem(ZULETZT);
-  } catch {
-    return null;
-  }
-}
-export function zuletztGruppeMerken(g: string) {
-  try {
-    localStorage.setItem(ZULETZT, g);
-  } catch {
-    /* ohne Speicher: kein Vorschlag beim nächsten Mal */
-  }
-}
+export const zuletztGruppe = (): string | null => lokalText(ZULETZT);
+export const zuletztGruppeMerken = (g: string): void => void lokalTextSchreiben(ZULETZT, g);
 
 /** Suche in Kurztext, Langtext, Gruppe und Kostengruppe (alle Wörter müssen vorkommen); `gruppe` auch „“ (ohne Gruppe) */
 export function vorlagenSuchen(liste: Vorlagetext[], suche: string, gruppe?: string, arten?: readonly VorlagenArt[]): Vorlagetext[] {

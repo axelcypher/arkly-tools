@@ -90,7 +90,6 @@ export const BEIM_UMZUG: Record<string, Umzug> = {
     verliert: false,
   },
   ava: { verliert: true },
-  baurecht: { verliert: true },
 };
 const ZWISCHENSTAND: Umzug = { text: 'Ungespeicherte Änderungen bleiben als Zwischenstand erhalten.', verliert: false };
 /** Umzug einer App (Kennung): ob Änderungen verloren gehen, sonst was aus ihnen wird */

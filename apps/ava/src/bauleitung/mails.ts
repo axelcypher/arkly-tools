@@ -7,6 +7,7 @@
  *   Eigenschaftsströmen („__substg1.0_…“) und „__properties_version1.0“ (Container: @core/mail/msg).
  */
 
+import { base64ToBytes } from '@core/base64';
 import { cfbLesen } from '@core/mail/msg';
 
 export interface Mail {
@@ -40,10 +41,7 @@ function dekodiere(bytes: Uint8Array, charset?: string): string {
 function base64Bytes(s: string): Uint8Array {
   const sauber = s.replace(/[^A-Za-z0-9+/=]/g, '');
   try {
-    const bin = atob(sauber);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
+    return base64ToBytes(sauber);
   } catch {
     return new Uint8Array(0);
   }

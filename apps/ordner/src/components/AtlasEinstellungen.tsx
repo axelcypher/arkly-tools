@@ -1,31 +1,24 @@
 import { useEffect, useId, type ReactNode } from 'react';
 import { create } from 'zustand';
-import { VORGABE_NAMENSSCHEMA, namensschemaAus, type Namensschema } from '@core/namensschema';
 import { PfadeVerweis, einstellungenEntwurfMelden, einstellungenStartseite, einstellungsSeiteAnmelden, useEinstellungenGesperrt, type SeitenEntwurf } from '@core/ui/Einstellungen';
-import { allgemeinAendern, konfigGeaendertMelden } from '@core/platform/konfig';
 import { useMails } from '../mail/mailStore';
-import { NICHT_GESPEICHERT, useOrdner } from '../store';
-import { NamensschemaEinstellungen } from './NamensschemaEinstellungen';
 
 /**
- * Seite „ATLAS“ im zentralen Einstellungsdialog (docs/design.md, „Einstellungen“): Namensschema des Büros (Kürzel,
- * Stellen, Indizes – gemeinsam für alle Apps, `allgemein.namensschema`) und die eigenen Domains der Mailprüfung
- * (Bereich der Mails). Pfade und Namensmuster (Stammordner, Vorlagenordner, Projektnummer, Ordner- und Dateinamen)
- * stehen auf „Pfade und Benennung“; die Pflege der Vorlagen-Presets und der Katasterpläne bleibt in ihren Ansichten.
- * Änderungen gelten mit „Übernehmen“ und werden mit den bisherigen Settern geschrieben; im Notbetrieb gesperrt.
+ * Seite „ATLAS“ im zentralen Einstellungsdialog (docs/design.md, „Einstellungen“): die eigenen Domains der Mailprüfung
+ * (Bereich der Mails). Pfade und Benennung (Stammordner, Vorlagenordner, Projektnummer, Ordner- und Dateinamen, Kürzel
+ * und Plannummern) stehen für alle Apps auf „Pfade und Benennung“; die Pflege der Vorlagen-Presets und der
+ * Katasterpläne bleibt in ihren Ansichten. Änderungen gelten mit „Übernehmen“; im Notbetrieb gesperrt.
  */
 
 export const ATLAS_SEITE = 'ordner';
 
 interface Entwurf {
-  namensschema?: Namensschema;
   /** eigene Domains als Text (Komma oder Leerzeichen getrennt) */
   domains?: string;
 }
 
 export const useAtlasEntwurf = create<{ entwurf: Entwurf }>(() => ({ entwurf: {} }));
 
-const gespeichertesSchema = () => namensschemaAus(useOrdner.getState().allgemein.namensschema) ?? VORGABE_NAMENSSCHEMA;
 /** eingegebene Domains als Liste – klein, ohne „@“, ohne Doppelte */
 export const domainsAus = (text: string) => [
   ...new Set(
@@ -36,30 +29,20 @@ export const domainsAus = (text: string) => [
   ),
 ];
 
-function aenderungen(): { namensschema?: Namensschema; domains?: string[] } {
-  const { namensschema, domains } = useAtlasEntwurf.getState().entwurf;
-  const out: { namensschema?: Namensschema; domains?: string[] } = {};
-  if (namensschema && JSON.stringify(namensschema) !== JSON.stringify(gespeichertesSchema())) out.namensschema = namensschema;
-  if (domains !== undefined && domainsAus(domains).join(',') !== useMails.getState().eigene.join(',')) out.domains = domainsAus(domains);
-  return out;
+/** geänderte Domains; null = nichts geändert */
+function domainsNeu(): string[] | null {
+  const { domains } = useAtlasEntwurf.getState().entwurf;
+  if (domains === undefined || domainsAus(domains).join(',') === useMails.getState().eigene.join(',')) return null;
+  return domainsAus(domains);
 }
 
 export const ATLAS_ENTWURF: SeitenEntwurf = {
-  geaendert: () => Object.keys(aenderungen()).length > 0,
+  geaendert: () => domainsNeu() !== null,
   uebernehmen: async () => {
-    const a = aenderungen();
-    // gewartet wird auf das Schreiben: scheitert es, bleibt der Entwurf stehen und der Dialog zeigt den Fehler
-    if (a.namensschema) {
-      const allgemein = await allgemeinAendern({ namensschema: a.namensschema });
-      // eine ältere Meldung „Einstellungen nicht gespeichert …“ gilt nicht mehr; andere Fenster lesen neu
-      useOrdner.setState((s) => ({
-        allgemein: { ...s.allgemein, namensschema: allgemein.namensschema ?? a.namensschema },
-        ...(s.konfigFehler?.startsWith(NICHT_GESPEICHERT) ? { konfigFehler: null } : {}),
-      }));
-      konfigGeaendertMelden(['allgemein']);
-    }
-    if (a.domains) {
-      await useMails.getState().setEigene(a.domains);
+    const domains = domainsNeu();
+    if (domains) {
+      // gewartet wird auf das Schreiben: scheitert es, bleibt der Entwurf stehen und der Dialog zeigt den Fehler
+      await useMails.getState().setEigene(domains);
       const fehler = useMails.getState().fehler;
       if (fehler) throw new Error(fehler);
     }
@@ -74,7 +57,7 @@ export function atlasSeiteAnmelden(): () => void {
     id: ATLAS_SEITE,
     app: 'ordner',
     titel: 'ATLAS',
-    text: 'Namensschema, eigene Domains',
+    text: 'Eigene Domains der Mailprüfung',
     symbol: 'stapel',
     inhalt: () => <AtlasSeite />,
     entwurf: ATLAS_ENTWURF,
@@ -102,7 +85,6 @@ function Abschnitt({ titel, text, children }: { titel: string; text?: ReactNode;
 export function AtlasSeite() {
   const gesperrt = useEinstellungenGesperrt();
   const entwurf = useAtlasEntwurf((s) => s.entwurf);
-  const allgemein = useOrdner((s) => s.allgemein);
   const eigene = useMails((s) => s.eigene);
   const geladen = useMails((s) => s.geladen);
   const mailFehler = useMails((s) => s.fehler);
@@ -111,24 +93,21 @@ export function AtlasSeite() {
   useEffect(() => {
     if (!useMails.getState().geladen) void useMails.getState().laden();
   }, []);
-  const schema = entwurf.namensschema ?? namensschemaAus(allgemein.namensschema) ?? VORGABE_NAMENSSCHEMA;
   const domains = entwurf.domains ?? eigene.join(', ');
 
   return (
     <>
       <h3>ATLAS</h3>
-      <p className="einst-einleitung">
-        Namensschema des Büros und eigene Domains der Mailprüfung. Stammordner, Vorlagenordner, Projektnummer sowie Ordner- und Dateinamen stehen auf „Pfade und Benennung“.
-      </p>
+      <p className="einst-einleitung">Eigene Domains der Mailprüfung. Ordner, Dateinamen und Plannummern stehen für alle Apps auf „Pfade und Benennung“.</p>
       {/* im Notbetrieb sperrt das fieldset alle Felder und Knöpfe der Seite auf einmal */}
       <fieldset className="po-einst-seite" disabled={!!gesperrt} title={gesperrt ?? undefined}>
         <legend className="unsichtbar">Einstellungen von ATLAS</legend>
         <Abschnitt titel="Pfade und Benennung" text="Stammordner der Projekte, Vorlagenordner, Projektnummer, Name des Projektordners, Dateinamen der Pläne und der Vorlagen.">
-          <PfadeVerweis fokus="projekt.stammordner" erklaerung="Eingestellt auf der Seite „Pfade und Benennung“." />
+          <PfadeVerweis fokus="projekt.stammordner" />
         </Abschnitt>
 
-        <Abschnitt titel="Namensschema: Kürzel und Plannummern">
-          <NamensschemaEinstellungen wert={schema} onChange={(namensschema) => setzeEntwurf({ namensschema })} />
+        <Abschnitt titel="Kürzel und Plannummern" text="Planphasen, Antragsarten und Stellen im Dateinamen – daran erkennen alle Apps die Pläne.">
+          <PfadeVerweis fokus="plaene.namensschema" text="Kürzel und Plannummern …" />
         </Abschnitt>
 
         <Abschnitt titel="Eigene Domains" text="Daran erkennt die Mailprüfung, ob eine Mail von außen kam („von“) oder ins Büro hinaus ging („an“). Gilt fürs ganze Büro.">
@@ -146,7 +125,7 @@ export function AtlasSeite() {
         </Abschnitt>
 
         <Abschnitt titel="Vorlagen und Katasterpläne">
-          <p className="muted small-text">Zielordner und Dateinamen je Vorlage: Einrichtung › Vorlagen. Katasterpläne: Einrichtung › Katasterpläne.</p>
+          <p className="muted small-text">Zielordner und Dateinamen je Vorlage: „Einrichtung → Vorlagen“. Katasterpläne: „Einrichtung → Katasterpläne“.</p>
         </Abschnitt>
       </fieldset>
     </>

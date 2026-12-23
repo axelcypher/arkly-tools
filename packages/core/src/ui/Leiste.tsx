@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { lokalText, lokalTextSchreiben } from '../platform/lokal';
 import { zeigerZiehen } from './ziehen';
 
 /**
@@ -9,12 +10,8 @@ import { zeigerZiehen } from './ziehen';
  */
 
 const lesen = (schluessel: string, vorgabe: number, min: number, max: number) => {
-  try {
-    const n = Number(localStorage.getItem(schluessel));
-    return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, n)) : vorgabe;
-  } catch {
-    return vorgabe;
-  }
+  const n = Number(lokalText(schluessel));
+  return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, n)) : vorgabe;
 };
 
 /** Gemerkte Breite einer Leiste */
@@ -24,12 +21,7 @@ export function useLeistenBreite(schluessel: string, vorgabe: number, min = 180,
   const setBreite = (b: number, merken = true) => {
     const n = Math.round(Math.min(max, Math.max(min, b)));
     setBreiteRoh(n);
-    if (!merken) return;
-    try {
-      localStorage.setItem(schluessel, String(n));
-    } catch {
-      // nur für diese Sitzung
-    }
+    if (merken) lokalTextSchreiben(schluessel, String(n));
   };
   return [breite, setBreite];
 }

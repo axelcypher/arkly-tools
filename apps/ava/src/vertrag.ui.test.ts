@@ -111,10 +111,10 @@ describe('Auftrags-LV festschreiben', () => {
     expect(host.querySelector('.ava-nachtrag-pruefung tfoot')!.textContent).toContain('-60,00');
 
     await klick(knopf(host, 'Prüfung drucken')!);
-    await warte(() => document.querySelector('.ava-druck'));
-    expect(document.querySelector('.ava-druck h1')!.textContent).toContain('Prüfung Nachtrag 1');
-    expect(document.querySelector('.ava-druck')!.textContent).toContain('Anerkannt (Auftraggeber)');
-    await klick(knopf(document.querySelector('.ava-druck')!, 'Schließen')!);
+    await warte(() => document.querySelector('.druckansicht'));
+    expect(document.querySelector('.druckansicht h1')!.textContent).toContain('Prüfung Nachtrag 1');
+    expect(document.querySelector('.druckansicht')!.textContent).toContain('Anerkannt (Auftraggeber)');
+    await klick(knopf(document.querySelector('.druckansicht')!, 'Schließen')!);
 
     // beauftragt: gehört zum Vertrag, das Angebot ist festgeschrieben
     await act(() => void useAva.getState().lvAendern((l) => ({ ...l, nachtraege: l.nachtraege.map((n) => ({ ...n, status: 'beauftragt' as const })) })));

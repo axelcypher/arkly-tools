@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "paths": { "@core/*": ["../../packages/core/src/*"], "@regeln/*": ["../../packages/baurecht-regeln/*"] }
   },
   "include": ["src", "vite.config.ts", "../../packages/core/src/globals.d.ts"]

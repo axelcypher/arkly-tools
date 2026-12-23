@@ -15,6 +15,8 @@ import { isTauri } from '@core/platform/files';
 import { aktiverAntrag, baurechtAusRoh, leerePruefung, merkmaleAusRoh } from '@core/baurecht/projekt';
 import type { Ampel, FaktWert, Festlegung, ParagrafErgebnis } from '@core/baurecht/typen';
 import type { Project } from '@core/model';
+import { gleich } from '@core/zusammenfuehren';
+import { heuteIso } from '@core/datum';
 import type { TextStand } from '@core/baurecht/auswertung';
 import { mitgeliefert } from './regelpaket';
 import { VORGABE_MERKMALE } from '@core/bedingung';
@@ -26,13 +28,18 @@ export const PLANUNGSRECHT = 'merkmal:Planungsrecht';
 export type Projektquelle =
   /** Projektdatei im Projektordner (Desktop): wird gezielt ersetzt */
   | { art: 'ordner'; root: string; pfad: string; datei: string }
-  /** Datei aus dem Dateidialog (Web): Speichern lädt die geänderte Datei herunter */
+  /** noch ohne Ort: Datei aus dem Dateidialog (Web, Speichern lädt sie herunter) bzw. neues Projekt */
   | { art: 'datei'; name: string; bytes: Uint8Array };
 
-export const heute = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+export const heute = () => heuteIso();
+
+/** ungespeicherte Arbeit samt dem Stand der Datei, von dem sie ausgeht (für das Zusammenführen beim Speichern) */
+export interface Zwischenstand extends Pick<Zustand, 'antrag' | 'merkmale' | 'merkmaleDatei' | 'pruefung' | 'pruefungDatei'> {
+  quelle: Projektquelle;
+  project: Project;
+  roh: Record<string, unknown>;
+  zeit: number;
+}
 
 export interface Zustand {
   quelle: Projektquelle | null;
@@ -67,17 +74,24 @@ export interface Zustand {
   vorfragenStill: string[];
   /** Werte, die sich aus anderen ergeben und die überstimmt werden sollen (die Frage steht dann da, Antwort über den Bestätigungsdialog) */
   ueberstimmen: Record<string, boolean>;
-  /** Rückmeldung nach dem Speichern (Kopf, Live-Region): Zeitpunkt und Text */
+  /** Rückmeldung nach dem Speichern (Hinweis bzw. Live-Region im offenen Prüfprotokoll): Zeitpunkt und Text */
   gespeichertMeldung: { am: number; text: string } | null;
+  /** Zeitpunkt des Zwischenstands, der beim Start wiederhergestellt wurde – bis zum Speichern, Verwerfen oder Öffnen */
+  wiederhergestellt: number | null;
+  /** geholte Gesetzestexte, die sich nicht ablegen ließen (gelten nur in dieser Sitzung), mit dem ersten Grund */
+  ablageFehler: { anzahl: number; grund: string } | null;
 
   projektSetzen: (q: Projektquelle, project: Project, roh: Record<string, unknown>) => void;
   /**
    * nach dem Speichern: Stand der Datei übernehmen. `seit` ist der Stand bei Beginn des Speicherns – was sich seitdem in
-   * der App geändert hat (z. B. Ergebnisse von „Lage abfragen“), wird auf den neuen Stand gesetzt, nicht verworfen.
+   * der App geändert hat (z. B. Ergebnisse von „Lage abfragen“), wird auf den neuen Stand gesetzt, nicht verworfen. Gehört
+   * `seit` zu einem anderen Antrag (inzwischen gewechselt), zählt, was am jetzigen gegenüber der Datei geändert ist.
+   * `project`: das Projekt, frisch aus der gespeicherten Datei gelesen (Projektordner)
    */
-  /** `project`: das Projekt, frisch aus der gespeicherten Datei gelesen (Projektordner) */
-  gespeichert: (roh: Record<string, unknown>, quelle?: Projektquelle, seit?: { pruefung: BaurechtPruefung; merkmale: Record<string, string> }, project?: Project) => void;
+  gespeichert: (roh: Record<string, unknown>, quelle?: Projektquelle, seit?: { antrag?: string; pruefung: BaurechtPruefung; merkmale: Record<string, string> }, project?: Project) => void;
   schliessen: () => void;
+  /** ungespeicherte Arbeit aus dem Zwischenstand übernehmen */
+  wiederherstellen: (z: Zwischenstand) => void;
   antragWaehlen: (antrag: string) => void;
   merkmalSetzen: (name: string, wert: string) => void;
   /** Planungsrecht gilt unverändert auch am jetzigen Ort (nach einem Adresswechsel) */
@@ -126,10 +140,15 @@ export interface Zustand {
 
 const kopie = <T>(x: T): T => structuredClone(x);
 
+/** Auswahl, Sprungziele und Aufgeklapptes gehören zu einem Projekt und Antrag – beim Wechsel neu */
+const ANSICHT_LEER = { auswahl: null, zusammenhang: null, fokus: null, merkmaleAuf: null, vorfragenAuf: {}, vorfragenUnklar: {}, vorfragenStill: [], ueberstimmen: {}, wiederhergestellt: null } satisfies Partial<Zustand>;
+
 function antraegeAus(roh: Record<string, unknown>): string[] {
   const f = (roh.formulare ?? (roh.erweiterungen as Record<string, unknown> | undefined)?.formulare) as { antraege?: Record<string, unknown> } | undefined;
   return Object.keys(f?.antraege ?? {}).sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
 }
+
+const mitAntrag = (antraege: string[], antrag: string) => (antraege.includes(antrag) ? antraege : [...antraege, antrag]);
 
 export const useBaurecht = create<Zustand>((set, get) => ({
   quelle: null,
@@ -155,6 +174,8 @@ export const useBaurecht = create<Zustand>((set, get) => ({
   vorfragenStill: [],
   ueberstimmen: {},
   gespeichertMeldung: null,
+  wiederhergestellt: null,
+  ablageFehler: null,
   ansage: '',
   // derselbe Text noch einmal: unsichtbar verändert, damit der Screenreader ihn erneut vorliest
   ansagen: (text) => set((s) => ({ ansage: s.ansage === text ? `${text}\u200b` : text })),
@@ -164,16 +185,16 @@ export const useBaurecht = create<Zustand>((set, get) => ({
     const antraege = antraegeAus(roh);
     const merkmale = merkmaleAusRoh(roh, antrag);
     const pruefung = baurechtAusRoh(roh).pruefungen[antrag] ?? leerePruefung();
-    set({ quelle, project, roh, antrag, antraege: antraege.includes(antrag) ? antraege : [...antraege, antrag], merkmale, merkmaleDatei: { ...merkmale }, pruefung: kopie(pruefung), pruefungDatei: kopie(pruefung), auswahl: null, zusammenhang: null, fokus: null, merkmaleAuf: null, vorfragenAuf: {}, vorfragenUnklar: {}, ueberstimmen: {} });
+    set({ quelle, project, roh, antrag, antraege: mitAntrag(antraege, antrag), merkmale, merkmaleDatei: { ...merkmale }, pruefung: kopie(pruefung), pruefungDatei: kopie(pruefung), ...ANSICHT_LEER });
   },
-  gespeichert: (roh, quelle, seit, project) => {
+  gespeichert: (roh, quelle, beginn, project) => {
     const s = get();
+    const seit = beginn?.antrag !== undefined && beginn.antrag !== s.antrag ? { pruefung: s.pruefungDatei, merkmale: s.merkmaleDatei } : beginn;
     const merkmaleDatei = merkmaleAusRoh(roh, s.antrag);
     const pruefungDatei = baurechtAusRoh(roh).pruefungen[s.antrag] ?? leerePruefung();
     const merkmale = { ...merkmaleDatei };
     const pruefung = kopie(pruefungDatei);
     if (seit) {
-      const gleich = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
       for (const k of new Set([...Object.keys(s.merkmale), ...Object.keys(seit.merkmale)]))
         if (!gleich(s.merkmale[k], seit.merkmale[k])) {
           if (s.merkmale[k]) merkmale[k] = s.merkmale[k];
@@ -202,15 +223,16 @@ export const useBaurecht = create<Zustand>((set, get) => ({
     }
     // das Projekt neu aus der Datei, wenn sie frisch gelesen wurde – sonst blieben Änderungen anderer Apps (Adresse,
     // Koordinaten) für die Ortsbindung unsichtbar
-    set({ roh, quelle: quelle ?? s.quelle, merkmale, merkmaleDatei, pruefung, pruefungDatei: kopie(pruefungDatei), ...(project ? { project } : {}) });
+    set({ roh, quelle: quelle ?? s.quelle, merkmale, merkmaleDatei, pruefung, pruefungDatei: kopie(pruefungDatei), wiederhergestellt: null, ...(project ? { project } : {}) });
   },
-  schliessen: () => set({ quelle: null, project: null, roh: null, antrag: 'Projekt', antraege: [], merkmale: {}, merkmaleDatei: {}, pruefung: leerePruefung(), pruefungDatei: leerePruefung(), auswahl: null, zusammenhang: null, merkmaleAuf: null, vorfragenAuf: {}, vorfragenUnklar: {}, ueberstimmen: {} }),
+  schliessen: () => set({ quelle: null, project: null, roh: null, antrag: 'Projekt', antraege: [], merkmale: {}, merkmaleDatei: {}, pruefung: leerePruefung(), pruefungDatei: leerePruefung(), ...ANSICHT_LEER }),
+  wiederherstellen: ({ zeit, ...z }) => set({ ...z, antraege: mitAntrag(antraegeAus(z.roh), z.antrag), ...ANSICHT_LEER, wiederhergestellt: zeit }),
   antragWaehlen: (antrag) => {
     const roh = get().roh;
     if (!roh) return;
     const merkmale = merkmaleAusRoh(roh, antrag);
     const pruefung = baurechtAusRoh(roh).pruefungen[antrag] ?? leerePruefung();
-    set({ antrag, merkmale, merkmaleDatei: { ...merkmale }, pruefung: kopie(pruefung), pruefungDatei: kopie(pruefung), auswahl: null, zusammenhang: null, vorfragenAuf: {}, vorfragenUnklar: {}, ueberstimmen: {} });
+    set({ antrag, merkmale, merkmaleDatei: { ...merkmale }, pruefung: kopie(pruefung), pruefungDatei: kopie(pruefung), ...ANSICHT_LEER });
   },
   merkmalSetzen: (name, wert) => {
     const m = { ...get().merkmale };
@@ -332,7 +354,8 @@ export const useBaurecht = create<Zustand>((set, get) => ({
 
 /** ungespeicherte Änderungen */
 export function istGeaendert(s: Pick<Zustand, 'pruefung' | 'pruefungDatei' | 'merkmale' | 'merkmaleDatei'>): boolean {
-  return JSON.stringify(s.pruefung) !== JSON.stringify(s.pruefungDatei) || JSON.stringify(s.merkmale) !== JSON.stringify(s.merkmaleDatei);
+  // inhaltlich, nicht nach der Reihenfolge der Schlüssel (sonst bliebe nach Hin und Zurück „ungespeichert“ stehen)
+  return !gleich(s.pruefung, s.pruefungDatei) || !gleich(s.merkmale, s.merkmaleDatei);
 }
 
 /**
@@ -345,7 +368,7 @@ export function offeneFestlegungen(s: Pick<Zustand, 'pruefung' | 'pruefungDatei'
   // sondern überholt – das sagt der Kern)
   const datei = s.pruefungDatei.festlegungen;
   const neu = Object.entries(jetzt)
-    .filter(([id, f]) => JSON.stringify(f) !== JSON.stringify(datei[id]))
+    .filter(([id, f]) => !gleich(f, datei[id]))
     .map(([id]) => id);
   const aufgehoben = Object.keys(s.pruefungDatei.festlegungen).filter((id) => !jetzt[id]);
   return [...neu, ...aufgehoben];
@@ -356,11 +379,11 @@ export function offeneFestlegungen(s: Pick<Zustand, 'pruefung' | 'pruefungDatei'
  * geändert sind (ungespeichert) – verglichen werden Wert und Bestätigung, nicht nur die Bestätigung
  */
 export function offeneBestaetigungen(s: Pick<Zustand, 'pruefung' | 'pruefungDatei'>): string[] {
-  const kern = (f: FaktWert | undefined) => JSON.stringify(f ? { wert: f.wert, bestaetigt: f.bestaetigt ?? null } : null);
+  const kern = (f: FaktWert | undefined) => (f ? { wert: f.wert, bestaetigt: f.bestaetigt } : null);
   const ids = Object.entries(s.pruefung.fakten)
-    .filter(([id, f]) => f.bestaetigt && kern(f) !== kern(s.pruefungDatei.fakten[id]))
+    .filter(([id, f]) => f.bestaetigt && !gleich(kern(f), kern(s.pruefungDatei.fakten[id])))
     .map(([id]) => id);
   // das Planungsrecht für diesen Ort bestätigt: wie eine gesicherte Angabe
-  if (s.pruefung.planungsrechtOrt && JSON.stringify(s.pruefung.planungsrechtOrt) !== JSON.stringify(s.pruefungDatei.planungsrechtOrt ?? null)) ids.push(PLANUNGSRECHT);
+  if (s.pruefung.planungsrechtOrt && !gleich(s.pruefung.planungsrechtOrt, s.pruefungDatei.planungsrechtOrt)) ids.push(PLANUNGSRECHT);
   return ids;
 }

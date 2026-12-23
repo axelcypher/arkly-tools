@@ -1,3 +1,6 @@
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
+import { anzahl } from '@core/format';
 import { useMemo, useRef, useState } from 'react';
 import { bestaetigen, fragen, frageText, meldung } from '@core/ui/Rueckfrage';
 import { openFileWithPath, saveBinaryFile } from '@core/platform/files';
@@ -8,15 +11,17 @@ import type { MenuePunkt } from '@core/ui/Menue';
 import { Karte } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
 import type { Abschnitt } from '../../lv/modell';
-import { heuteIso, neueId, ozFestGrund, ozVoll } from '../../lv/modell';
-import { euro } from '../../abrechnung/pruefung';
+import { heuteIso } from '@core/datum';
+import { prozentText } from '@core/format';
+import { ohneEndung, sichererName } from '@core/platform/pfade';
+import { neueId, ozFestGrund, ozVoll } from '../../lv/modell';
+import { euro, zahlDE } from '../../anzeige';
 import type { AbrechnungsZeile, Aufmass, AufmassZeile } from '../../abrechnung/aufmass';
 import {
   abrechnung,
   abrechnungsSumme,
   aufmassSetzen,
   aufmassVon,
-  aufmassZuordnen,
   MENGENERMITTLUNG,
   mengenJeOz,
   mengenUebernehmen,
@@ -29,8 +34,9 @@ import { gewerkOrdner, useAva } from '../../store';
 import { vollerPfad } from '../../dateien';
 import { aufmassAusGaeb, gaebAufmassLesen, x31Schreiben } from '../../format/gaebAufmass';
 import { ozBreite } from '../lv/LvEditor';
+import { useVorhandeneLvs, VerwaistHinweis } from '../lv/Verwaist';
 import { AnsichtKarte } from '../AnsichtKarte';
-import { DatumEingabe, TextEingabe, zahlDE } from '../eingaben';
+import { DatumField, TextField } from '@core/ui/fields';
 
 const log = logger('aufmass');
 /** Grund für gesperrte Befehle zu einem Abrechnungsstand */
@@ -40,7 +46,6 @@ const STAND_HINWEIS = 'Erst einen Abrechnungsstand wählen';
 const abweichungText = (d: number) => (Math.abs(d) < 0.005 ? 'Keine Abweichung' : `Abweichung: Rechnung liegt ${euro(Math.abs(d))} ${d > 0 ? 'über' : 'unter'} dem Aufmaß`);
 
 /** „1 Zeile“, „3 Zeilen“ */
-const anzahl = (n: number, eins: string, mehr: string) => `${n} ${n === 1 ? eins : mehr}`;
 const positionenText = (n: number) => anzahl(n, 'Position', 'Positionen');
 
 /** Datum aus „TT.MM.JJJJ“ (auch „T.M.JJ“) bzw. „JJJJ-MM-TT“; null = ungültig */
@@ -52,7 +57,6 @@ function datumAus(t: string): string | null {
   return j && x.getFullYear() === j && x.getMonth() === m - 1 && x.getDate() === d ? heuteIso(x) : null;
 }
 
-const prozent = (x: number | null) => (x === null ? '' : `${x > 0 ? '+' : ''}${(x * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`);
 
 /** § 2 Abs. 3 VOB/B, so knapp wie nötig (gilt nur, wenn die VOB/B vereinbart ist) */
 const SCHWELLE_TEXT =
@@ -61,7 +65,7 @@ const PAUSCHAL_TEXT =
   'Pauschale über der LV-Menge aufgemessen (abgerechnet wird höchstens die Pauschale, § 2 Abs. 7 VOB/B – mehr nur mit Nachtrag) bzw. in der Schlussrechnung nicht voll abgerechnet (Teilleistung entfallen? § 8 Abs. 1, § 2 Abs. 4 VOB/B prüfen)';
 
 /**
- * Aufmaß & Abrechnung eines LV: Mengenermittlung fürs LV (Stand 0) und Abrechnungsstände mit Aufmaßzeilen je Position
+ * Aufmaß und Abrechnung eines LV: Mengenermittlung fürs LV (Stand 0) und Abrechnungsstände mit Aufmaßzeilen je Position
  * (Rechenansatz wie „2 × 3,50 × 2,75“, Abzüge mit Minus). Links die Positionen mit LV-Menge, bisher, diesem Stand,
  * gesamt und Abweichung, rechts die Zeilen der gewählten Position. Gespeichert wird in der Projektdatei.
  */
@@ -89,9 +93,8 @@ export function AufmassAnsicht() {
   const auswahl = zeilen.find((z) => z.pos.id === gewaehlt) ?? null;
   // dieselben Gründe, aus denen die OZ fest sind: verschickt, Angebote, Auftrag, Nachträge
   const mengenFest = ozFestGrund(lv)?.replace('die OZ bleiben fest', 'die LV-Mengen bleiben fest') ?? null;
-  // das offene LV zählt immer als vorhanden (auch wenn die Projektstruktur gerade nicht aktuell ist)
-  const vorhandeneLvs = [...(gewerkOrdner(projekt, gewerk)?.lvs.map((l) => l.pfad) ?? []), pfad];
-  const verwaist = useMemo(() => verwaisteAufmasse(projekt.ava.aufmasse, gewerk, vorhandeneLvs), [projekt.ava.aufmasse, gewerk, vorhandeneLvs.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vorhandeneLvs = useVorhandeneLvs();
+  const verwaist = useMemo(() => (vorhandeneLvs ? verwaisteAufmasse(projekt.ava.aufmasse, gewerk, vorhandeneLvs) : []), [projekt.ava.aufmasse, gewerk, vorhandeneLvs?.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Aufmaß auf dem frischen Stand der Projektdatei ändern */
   const schreiben = (f: (x: Aufmass) => Aufmass) =>
@@ -181,7 +184,7 @@ export function AufmassAnsicht() {
     )
       return;
     // auf dem aktuellen LV rechnen (es kann sich während der Rückfrage nicht geändert haben, aber sicher ist sicher)
-    useAva.getState().lvAendern((l) => mengenUebernehmen(l, a).lv);
+    useAva.getState().lvAendern((l) => mengenUebernehmen(l, a).lv, 'Mengen aus der Mengenermittlung übernommen');
   };
 
   /** ↑/↓ wählen die vorige bzw. nächste sichtbare Position */
@@ -207,7 +210,7 @@ export function AufmassAnsicht() {
   const x31Export = async () => {
     try {
       const daten = x31Schreiben(lv, a, { stand, bezeichnung: standName, datum: standInfo?.datum, projektNummer: projekt.meta.projektcode, projektName: projekt.meta.vorhaben || projekt.name });
-      const name = `${offen.datei.name.replace(/\.(aslv|oalv)$/i, '')} ${standName.replace(/[\\/:*?"<>|]/g, ' ')}.X31`;
+      const name = `${ohneEndung(offen.datei.name)} ${sichererName(standName)}.X31`;
       await saveBinaryFile({ defaultName: name, defaultDir: ordner(), data: daten, filterName: 'GAEB DA XML (X31)', extension: 'X31', moreExtensions: ['x31'], mime: 'application/xml' });
     } catch (e) {
       log.error('X31-Export fehlgeschlagen', e);
@@ -222,7 +225,8 @@ export function AufmassAnsicht() {
       if (!d) return;
       const g = gaebAufmassLesen(d.bytes);
       const mitZeilen = g.positionen.filter((p) => p.zeilen.length).length;
-      const nurMenge = g.positionen.filter((p) => !p.zeilen.length && p.menge).length;
+      // Menge 0 in einer Rechnung zählt mit: kumuliert nimmt sie bisher Abgerechnetes zurück
+      const nurMenge = g.positionen.filter((p) => !p.zeilen.length && (g.dp === 89 ? p.menge !== null : p.menge)).length;
       if (!mitZeilen && !nurMenge) {
         await meldung('Nichts zu übernehmen', `${d.name} enthält weder Aufmaßzeilen noch Mengen.`);
         return;
@@ -260,7 +264,7 @@ export function AufmassAnsicht() {
       }
       let nr = 0;
       let ergebnis: ReturnType<typeof aufmassAusGaeb> | null = null;
-      const bezeichnung = rechnung?.nr ? `Rechnung ${rechnung.nr}` : g.dp === 89 ? 'Rechnung (GAEB)' : `Aufmaß ${d.name.replace(/\.[^.]+$/, '')}`;
+      const bezeichnung = rechnung?.nr ? `Rechnung ${rechnung.nr}` : g.dp === 89 ? 'Rechnung (GAEB)' : `Aufmaß ${ohneEndung(d.name)}`;
       const ok = await schreiben((x) => {
         nr = ziel === 'ermittlung' ? 0 : Math.max(0, ...x.staende.map((s) => s.nr)) + 1;
         const mitStand = nr ? { ...x, staende: [...x.staende, { nr, bezeichnung, datum: rechnung?.datum ?? g.datum ?? heuteIso() }] } : x;
@@ -354,7 +358,7 @@ export function AufmassAnsicht() {
               {
                 id: 'datum',
                 rang: 3,
-                inhalt: <DatumEingabe wert={standInfo?.datum} onChange={(d) => standAendern({ datum: d })} label="Datum des Aufmaßes" title="Datum des Aufmaßes" />,
+                inhalt: <DatumField value={standInfo?.datum} onChange={(d) => standAendern({ datum: d })} label="Datum des Aufmaßes" title="Datum des Aufmaßes" />,
                 menue: { text: 'Datum des Aufmaßes …', aktion: () => void datumAendern() },
               },
             ]
@@ -363,11 +367,11 @@ export function AufmassAnsicht() {
           id: 'neu',
           rang: 2,
           inhalt: (
-            <button onClick={() => void standNeu()} title="Nächste Abschlags- bzw. die Schlussrechnung anlegen">
+            <button onClick={() => void standNeu()} title="Abrechnungsstand hinzufügen – die nächste Abschlagsrechnung">
               <Symbol name="plus" /> Abrechnungsstand
             </button>
           ),
-          menue: { text: 'Neuer Abrechnungsstand', symbol: 'plus', aktion: () => void standNeu() },
+          menue: { text: 'Abrechnungsstand hinzufügen', symbol: 'plus', aktion: () => void standNeu() },
         },
         {
           id: 'filter',
@@ -412,7 +416,7 @@ export function AufmassAnsicht() {
                 </strong>
               </>
             ) : (
-              <span>{zeilen.filter((z) => z.ermittelt !== null).length} Positionen ermittelt</span>
+              <span>{anzahl(zeilen.filter((z) => z.ermittelt !== null).length, 'Position', 'Positionen')} ermittelt</span>
             )}
             {abrechnen && summe.ueberSchwelle > 0 && (
               <span className="marke warnung ava-fuss-neben" title={SCHWELLE_TEXT}>
@@ -431,7 +435,7 @@ export function AufmassAnsicht() {
             )}
             {abrechnen && summe.pauschalen > 0 && (
               <span className="marke warnung ava-fuss-neben" title={PAUSCHAL_TEXT}>
-                {summe.pauschalen} {summe.pauschalen === 1 ? 'Pauschale' : 'Pauschalen'} prüfen
+                {anzahl(summe.pauschalen, 'Pauschale', 'Pauschalen')} prüfen
               </span>
             )}
             {ohnePosition.length > 0 && (
@@ -444,27 +448,13 @@ export function AufmassAnsicht() {
       >
         {abrechnen && !lv.auftrag && <div className="meldung warnung ava-aufmass-meldung">Noch kein Auftrag vermerkt – gerechnet wird mit den Preisen des Kostenansatzes.</div>}
         {verwaist.map((v) => (
-          <div key={v.lv} className="meldung warnung ava-aufmass-meldung ava-aufmass-vorschlag">
-            <span>
-              Aufmaß zur LV-Datei „{v.lv}“, die es nicht mehr gibt (umbenannt oder verschoben?): {anzahl(v.zeilen.length, 'Zeile', 'Zeilen')},{' '}
-              {anzahl(v.staende.length, 'Abrechnungsstand', 'Abrechnungsstände')}
-              {a.zeilen.length || a.staende.length ? ' – dieses LV hat schon ein Aufmaß; erst dessen Stände löschen.' : '.'}
-            </span>
-            <button
-              type="button"
-              className="small"
-              disabled={a.zeilen.length > 0 || a.staende.length > 0}
-              title={a.zeilen.length || a.staende.length ? 'Dieses LV hat schon ein Aufmaß – erst dessen Stände löschen' : `Dem LV „${pfad}“ zuordnen`}
-              onClick={() =>
-                void useAva
-                  .getState()
-                  .avaAendern((ava) => ({ ...ava, aufmasse: aufmassZuordnen(ava.aufmasse, gewerk, v.lv, pfad) }))
-                  .catch((e) => meldung('Nicht gespeichert', 'Die Projektdatei ließ sich nicht schreiben.', e))
-              }
-            >
-              Diesem LV zuordnen
-            </button>
-          </div>
+          <VerwaistHinweis
+            key={v.lv}
+            was="Aufmaß"
+            lv={v.lv}
+            umfang={`${anzahl(v.zeilen.length, 'Zeile', 'Zeilen')}, ${anzahl(v.staende.length, 'Abrechnungsstand', 'Abrechnungsstände')}`}
+            belegt={a.zeilen.length || a.staende.length ? 'dieses LV hat schon ein Aufmaß; erst dessen Stände löschen.' : null}
+          />
         ))}
         <div className="ava-lv-tabelle" ref={tabelle} tabIndex={0} onKeyDown={tasten} aria-label="Positionen mit Mengen – ↑/↓ wählen, rechts die Aufmaßzeilen">
           <table className="summary-table text fest waehlbar ava-lv-zeilen ava-aufmass-zeilen" style={{ '--ava-oz-breite': `${ozBreite(lv)}ch` } as React.CSSProperties}>
@@ -548,7 +538,7 @@ export function AufmassAnsicht() {
                       <td className="num">{r.z.ermittelt === null ? '' : zahlDE(r.z.ermittelt, 3)}</td>
                     )}
                     <td className={`num${r.z.ueberSchwelle ? ' ava-ueber' : ''}`} title={r.z.ueberSchwelle ? SCHWELLE_TEXT : undefined}>
-                      {(abrechnen ? r.z.gesamt : r.z.ermittelt !== null) ? prozent(r.z.abweichung) : ''}
+                      {(abrechnen ? r.z.gesamt : r.z.ermittelt !== null) ? prozentText(r.z.abweichung, { anteil: true, vorzeichen: true }) : ''}
                       {r.z.ueberSchwelle && <span className="unsichtbar"> (über 10 %)</span>}
                     </td>
                     {abrechnen && (
@@ -644,16 +634,14 @@ function ZeilenPanel({
             return (
               <tr key={x.id}>
                 <td>
-                  <TextEingabe wert={x.text} onChange={(t) => onAendern(x.id, { text: t || undefined })} label={`Ort oder Bauteil, Zeile ${i + 1}`} />
+                  <TextField value={x.text ?? ''} onChange={(t) => onAendern(x.id, { text: t || undefined })} label={`Ort oder Bauteil, Zeile ${i + 1}`} />
                 </td>
                 <td>
                   <AnsatzFeld zeile={x} fehler={fehler} autoFocus={x.id === neueZeile} nr={i + 1} onAendern={onAendern} />
                 </td>
                 <td className="num">{n === null ? '' : zahlDE(n, 3)}</td>
                 <td>
-                  <button type="button" className="icon small" onClick={() => onLoeschen(x)} title="Zeile löschen" aria-label={`Zeile ${i + 1} löschen`}>
-                    <Symbol name="muell" />
-                  </button>
+                  <EntfernenKnopf was={`Zeile ${i + 1}`} aktion={() => onLoeschen(x)} />
                 </td>
               </tr>
             );
@@ -677,8 +665,8 @@ function ZeilenPanel({
         )}
       </table>
       <div className="button-row">
-        <button type="button" onClick={onNeu} title="Aufmaßzeile hinzufügen">
-          <Symbol name="plus" /> Zeile
+        <button type="button" onClick={onNeu}>
+          <Symbol name="plus" /> Zeile hinzufügen
         </button>
       </div>
       <p className="muted small-text">Ansatz als Rechnung, z. B. „2 × 3,50 × 2,75“ oder „(4,20 + 3,10) * 2“; Abzüge mit Minus („-1,01 * 2,135“); erlaubt sind + − × * / : und Klammern.</p>
@@ -702,10 +690,9 @@ function AnsatzFeld({
 }) {
   return (
     <span title={fehler ? 'Keine gültige Rechnung – erlaubt sind Zahlen, + − × * / : und Klammern' : undefined}>
-      <TextEingabe
-        wert={zeile.ansatz}
+      <TextField
+        value={zeile.ansatz}
         onChange={(t) => onAendern(zeile.id, { ansatz: t })}
-        className={fehler ? 'feld-fehler' : ''}
         ungueltig={fehler}
         autoFocus={autoFocus}
         label={`Ansatz, Zeile ${nr}`}
@@ -718,7 +705,7 @@ function AnsatzFeld({
 function OhnePositionPanel({ zeilen, onAendern, onLoeschen }: { zeilen: AufmassZeile[]; onAendern: (id: string, patch: Partial<AufmassZeile>) => void; onLoeschen: (z: AufmassZeile) => void }) {
   return (
     <div className="ava-panel ava-aufmass-panel">
-      <p className="muted">Links eine Position wählen – hier stehen dann ihre Aufmaßzeilen.</p>
+      <Leerzustand klein>Links eine Position wählen – hier stehen dann ihre Aufmaßzeilen.</Leerzustand>
       {zeilen.length > 0 && (
         <>
           <div className="meldung warnung">
@@ -738,13 +725,11 @@ function OhnePositionPanel({ zeilen, onAendern, onLoeschen }: { zeilen: AufmassZ
               {zeilen.map((x, i) => (
                 <tr key={x.id}>
                   <td>
-                    <TextEingabe wert={x.oz} onChange={(t) => t.trim() && onAendern(x.id, { oz: t.trim() })} label={`OZ der Zeile ${i + 1}`} />
+                    <TextField value={x.oz} onChange={(t) => t.trim() && onAendern(x.id, { oz: t.trim() })} label={`OZ der Zeile ${i + 1}`} />
                   </td>
                   <td title={x.text}>{x.ansatz}</td>
                   <td>
-                    <button type="button" className="icon small" onClick={() => onLoeschen(x)} title="Zeile löschen" aria-label={`Zeile ${i + 1} löschen`}>
-                      <Symbol name="muell" />
-                    </button>
+                    <EntfernenKnopf was={`Zeile ${i + 1}`} aktion={() => onLoeschen(x)} />
                   </td>
                 </tr>
               ))}

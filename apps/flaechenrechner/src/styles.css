@@ -1,5 +1,31 @@
 /* QUADRIO: Zeichenfläche, Flächenaufstellung, Ansichten, Dach (Grund-Styles: @core/ui/base.css) */
 
+/* Farben der Zeichnung, gleich in Grundriss, 3D-Legende und Ausdruck: das Papier bleibt auch im dunklen Schema hell, die
+   Zeichenfläche dunkelt als Ganzes ab (--canvas-filter in base.css). Deshalb feste Werte statt der Farben der Oberfläche. */
+:root {
+  --qu-bgf: #2a5bd7;
+  --qu-bgf-flaeche: rgba(42, 91, 215, 0.08);
+  --qu-sonderfall: #2fa39a;
+  --qu-abzug: #c0392b;
+  --qu-raum: #444;
+  --qu-mass: #b35900;
+  --qu-messen: #7a2ed6;
+  --qu-messflaeche: rgba(179, 89, 0, 0.12);
+  --qu-fang: #d6005c;
+  --qu-entwurf: rgba(255, 122, 0, 0.1);
+  --qu-dach: #8a6d3b;
+  --qu-hoehe-12: rgba(230, 160, 40, 0.12);
+  --qu-hoehe-01: rgba(150, 80, 20, 0.22);
+  --qu-pruefen: #8a5300;
+  --qu-tinte: #1f2328;
+  --qu-linie: #333;
+  --qu-saum: #fff;
+  --qu-saum-hell: rgba(255, 255, 255, 0.85);
+  --qu-raster: #eceae4;
+  --qu-raster-haupt: #d9d6cc;
+  --qu-darunter: #9aa0a6;
+}
+
 /* ---------- Zeichenfläche ---------- */
 
 .canvas-wrap {
@@ -8,7 +34,7 @@
   overflow: hidden;
 }
 
-.canvas {
+.canvas-wrap > .canvas {
   width: 100%;
   height: 100%;
   display: block;
@@ -21,30 +47,30 @@
 }
 
 .grid-minor {
-  stroke: #eceae4;
+  stroke: var(--qu-raster);
   stroke-width: 1;
   fill: none;
 }
 
 .grid-major {
-  stroke: #d9d6cc;
+  stroke: var(--qu-raster-haupt);
   stroke-width: 1;
   fill: none;
 }
 
 .ghost {
   fill: none;
-  stroke: #9aa0a6;
+  stroke: var(--qu-darunter);
   stroke-width: 1;
   stroke-dasharray: 4 3;
   pointer-events: none;
 }
 
 .shape-label {
-  font-size: 12px;
-  fill: #1f2328;
+  font-size: var(--fs-s);
+  fill: var(--qu-tinte);
   paint-order: stroke;
-  stroke: rgba(255, 255, 255, 0.85);
+  stroke: var(--qu-saum-hell);
   stroke-width: 3px;
   stroke-linejoin: round;
   font-variant-numeric: tabular-nums;
@@ -55,23 +81,23 @@
 }
 
 .dim-label {
-  font-size: 11px;
-  fill: #b35900;
+  font-size: var(--fs-xs);
+  fill: var(--qu-mass);
   paint-order: stroke;
-  stroke: #fff;
+  stroke: var(--qu-saum);
   stroke-width: 3px;
   stroke-linejoin: round;
   font-variant-numeric: tabular-nums;
 }
 
 .measure-label {
-  font-size: 13px;
+  font-size: var(--fs-m);
   font-weight: 600;
-  fill: #7a2ed6;
+  fill: var(--qu-messen);
 }
 
 .measure-line {
-  stroke: #7a2ed6;
+  stroke: var(--qu-messen);
   stroke-width: 1.5;
   stroke-dasharray: 6 3;
 }
@@ -83,7 +109,7 @@
 }
 
 .draft-fill {
-  fill: rgba(255, 122, 0, 0.1);
+  fill: var(--qu-entwurf);
   stroke: none;
 }
 
@@ -96,19 +122,19 @@
 }
 
 .draft-start {
-  fill: #fff;
+  fill: var(--qu-saum);
   stroke: var(--sel);
   stroke-width: 2;
 }
 
 .snap-marker {
   fill: none;
-  stroke: #d6005c;
+  stroke: var(--qu-fang);
   stroke-width: 1.5;
 }
 
 .snap-cross {
-  stroke: #444;
+  stroke: var(--qu-raum);
   stroke-width: 1;
 }
 
@@ -164,6 +190,7 @@
 .hud-zeile {
   flex: 1;
   display: flex;
+  gap: var(--s1);
   /* der Hinweis geht vor: erst kürzen die Koordinaten. 140 px = Text (4em) + zwei Knöpfe (2 × 24 px) + Abstände und Rand */
   min-width: min(140px, 100%);
   container-type: inline-size;
@@ -204,41 +231,6 @@
   }
 }
 
-/* leere Zeichenfläche: Einstieg mittig */
-.canvas-leer {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  width: min(340px, calc(100% - 32px));
-  padding: 16px 20px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  box-shadow: var(--schatten-schwebend);
-  text-align: center;
-}
-
-.canvas-leer p {
-  margin: 0;
-}
-
-.canvas-leer-titel {
-  font-weight: 600;
-}
-
-.canvas-leer kbd {
-  font: inherit;
-  font-weight: 600;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-}
-
 /* Griffe: größere unsichtbare Trefferfläche um die sichtbaren Punkte */
 .griff-treffer {
   fill: transparent;
@@ -261,42 +253,15 @@
 
 /* erkannter, noch nicht bearbeiteter BGF-Umriss */
 .pruefen-label {
-  fill: #8a5300;
+  fill: var(--qu-pruefen);
   font-weight: 600;
-}
-
-/* Tastenkürzel: gemeinsame Tabelle (.summary-table.text); die Taste in der Zeilenüberschrift hervorgehoben */
-.kuerzel-tabelle th[scope='row'] {
-  font-size: inherit;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  vertical-align: top;
-}
-
-/* Werkzeuge der Zeichenfläche: eine Gruppe in der Werkzeugleiste (bleiben immer sichtbar, siehe Toolbar.tsx) */
-.tb-werkzeuge {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
 }
 
 /* leeres Geschoss: Plan laden bzw. Umriss übernehmen als abgeschlossener Block über den Geschossangaben */
 .plan-einstieg {
-  margin-bottom: 12px;
-  padding-bottom: 10px;
+  margin-bottom: var(--s3);
+  padding-bottom: var(--s2);
   border-bottom: 1px solid var(--border);
-}
-
-/* schmale Fenster: Optionen der Zeichenfläche umbrechen statt abschneiden */
-@media (max-width: 1100px) {
-  .canvas-wrap .canvas-message {
-    max-width: min(360px, 100%);
-  }
-
-  .nur-breit {
-    display: none;
-  }
 }
 
 /* rechts oben: Ansichtsoptionen, darunter Werkzeugoptionen und Meldung – links bleibt Platz für „Grundriss | 3D“ */
@@ -304,6 +269,7 @@
   position: absolute;
   top: var(--s2);
   right: var(--s2);
+  /* Breite von „Grundriss | 3D“ links oben */
   left: 150px;
   display: flex;
   flex-direction: column;
@@ -316,49 +282,10 @@
   pointer-events: auto;
 }
 
-.canvas-controls {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--s1);
-  width: max-content;
-  max-width: 100%;
-  background: var(--overlay-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  padding: var(--s1) var(--s1) var(--s1) var(--s2);
-  font-size: var(--fs-s);
-}
-
 /* ganze Optionen umbrechen, nicht Wörter in einer Option */
-.canvas-controls > * {
+.canvas-oben > .canvas-controls > *,
+.qu-3d > .canvas-controls > * {
   white-space: nowrap;
-}
-
-/* Eigenschaften: Checkbox mit mehrzeiligem Text bleibt in ihrer Zeile (F-06) */
-.abzug-toggle {
-  align-items: flex-start;
-  margin: 8px 0 10px;
-  line-height: 1.35;
-}
-
-.abzug-toggle input[type='checkbox'] {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  margin: 1px 4px 0 0;
-}
-
-/* Nachschlagewerk: lange Einträge umbrechen statt abschneiden (F-06) */
-.nw-liste {
-  overflow-x: hidden;
-}
-
-.nw-eintrag {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  height: auto;
 }
 
 /* Werkzeugoptionen („Erkennen“) in eigener Zeile unter den Ansichtsoptionen; Meldungen darunter – nichts verdeckt
@@ -369,70 +296,27 @@
   max-width: min(480px, 100%);
 }
 
-/* Maßstabsleiste in der Fußzeile der Zeichenkarte: in den Farben der Oberfläche (hell und dunkel) */
-.scalebar {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  font-size: var(--fs-xs);
-  line-height: 1;
-  color: var(--muted);
-}
-
-.scalebar-bar {
-  height: 5px;
-  border: 1px solid var(--text);
-  border-top: none;
-  background: linear-gradient(90deg, var(--text) 50%, var(--panel) 50%);
-}
-
 .kalibrier-dialog .field input {
   width: 100%;
 }
 
-.toggle.block {
-  display: flex;
-  align-items: flex-start;
-  margin: 5px 0;
-  justify-content: flex-start;
-  text-align: left;
-}
-
-/* Kästchen behält seine Größe, auch wenn die Beschriftung umbricht */
-.toggle.block input[type='checkbox'],
-.toggle.block input[type='radio'] {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  margin-top: 1px;
-}
-
-/* Optionsfelder wie die Checkboxen: Knopf links, Text daneben (F-04) */
-.toggle input[type='radio'] {
-  width: auto;
-  margin: 0 2px 0 0;
-  flex: none;
-}
-
 .ifc-wohnung-name {
   width: 90px;
-  margin-left: 6px;
-  padding: 1px 4px;
+  margin-left: var(--s1);
+  padding: 1px var(--s1);
 }
 
 .inline-num {
   display: inline-block;
   width: 64px;
-  margin: 0 4px;
+  margin: 0 var(--s1);
 }
 
 .ifc-storeys,
 .ifc-report {
-  margin: 4px 0 10px;
-  padding-left: 18px;
-  font-size: 12px;
+  margin: var(--s1) 0 var(--s2);
+  padding-left: var(--s4);
+  font-size: var(--fs-s);
 }
 
 .ifc-report li {
@@ -440,26 +324,16 @@
 }
 
 .ifc-block {
-  margin: 0 0 10px;
-  padding: 6px 10px 4px;
+  margin: 0 0 var(--s2);
+  padding: var(--s1) var(--s2) var(--s1);
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
 }
 
 .ifc-block legend {
-  padding: 0 4px;
+  padding: 0 var(--s1);
   font-weight: 600;
-  font-size: 12px;
-}
-
-.ifc-modus-text {
-  margin: 4px 0 2px;
-}
-
-.modal hr {
-  border: none;
-  border-top: 1px solid var(--border);
-  margin: 10px 0;
+  font-size: var(--fs-s);
 }
 
 /* ---------- Ansichten ---------- */
@@ -476,101 +350,30 @@
 
 .view-switch {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: var(--s2);
+  left: var(--s2);
   z-index: 5;
 }
 
 .view-loading {
-  padding: 60px 20px;
+  padding: var(--s6);
 }
 
-.view3d {
-  position: absolute;
-  inset: 0;
+/* 3D-Ansicht: links oben bleibt Platz für „Grundriss | 3D“ */
+.qu-3d > .canvas-controls {
+  max-width: calc(100% - 150px - var(--s2));
 }
 
-.view3d-canvas {
-  position: absolute;
-  inset: 0;
-}
-
-.view3d-canvas canvas {
-  display: block;
-}
-
-.view3d-legend {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  background: var(--overlay-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  padding: 8px 10px;
-  font-size: 12px;
-  max-width: 300px;
-}
-
-.view3d-legend .summary-table {
-  margin: var(--s1) 0;
-}
-
-.view3d-legend tr.active td {
+.qu-3d tr.active td {
   font-weight: 600;
-  color: var(--accent);
-}
-
-.legend-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 10px;
-}
-
-.view3d-legend-kopf {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.view3d-legend.zu {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-/* 3D ohne Umrisse: Hinweis mittig statt leerer Fläche */
-.view3d-leer {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  max-width: 360px;
-  padding: 16px 20px;
-  text-align: center;
-  background: var(--overlay-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-}
-
-.view3d-leer p {
-  margin: 0 0 8px;
-}
-
-.legend-items i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 4px;
-  opacity: 0.6;
-  vertical-align: -1px;
+  color: var(--accent-text);
 }
 
 /* ---------- Dach ---------- */
 
 .roof-editor {
   border-top: 1px solid var(--border);
-  margin-top: 10px;
+  margin-top: var(--s2);
   padding-top: 2px;
 }
 
@@ -578,8 +381,8 @@
   display: grid;
   /* minmax(0, …): lange Namen („Krüppelwalm“) dürfen die Leiste nicht verbreitern */
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-  margin-bottom: 8px;
+  gap: var(--s1);
+  margin-bottom: var(--s2);
 }
 
 .roof-choice {
@@ -587,7 +390,7 @@
   flex-direction: column;
   align-items: center;
   padding: 3px 2px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.15;
   white-space: normal;
   text-align: center;
@@ -603,7 +406,7 @@
 .roof-choice.active {
   background: var(--accent-soft);
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .roof-icon {
@@ -616,24 +419,23 @@
   display: flex;
   align-items: center;
   font-weight: 700;
-  font-size: 14px;
-  color: var(--accent);
+  font-size: var(--fs-l);
+  color: var(--accent-text);
 }
 
 /* Druck/PDF: Beschriftungen ohne Kontur – Chrome schreibt Kontur und Füllung sonst als zwei Texte ins PDF
    („00..0011 WWoohhnneenn“, die Suche findet nichts); Seiten mit weißem Hintergrund (F-09) */
 @media print {
-  .plan-label {
+  .report-storey .plan-label {
     stroke: none;
   }
 
+  /* #root > * ist die App-Hülle; das Blatt selbst ist im Kern schon weiß */
   html,
   body,
   #root,
-  .app,
-  .report-backdrop,
-  .report {
-    background: #fff !important;
+  #root > * {
+    background: var(--qu-saum) !important;
   }
 }
 
@@ -644,36 +446,20 @@
 
 /* Prüfliste (F-10) */
 .pruefliste {
-  margin: 6px 0;
+  margin: var(--s1) 0;
 }
 
 .pruef-knopf {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s1);
   width: 100%;
   text-align: left;
 }
 
-.pruef-knopf .ampel {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--ok-text);
-}
-
-.pruef-hinweis .ampel {
-  background: var(--warn-border);
-}
-
-.pruef-warnung .ampel {
-  background: var(--fehler-text);
-}
-
 .pruef-liste {
   list-style: none;
-  margin: 4px 0 0;
+  margin: var(--s1) 0 0;
   padding: 0;
   max-height: 200px;
   overflow: auto;
@@ -715,19 +501,23 @@
 
 /* Bericht für die Bauvorlage (F-17) */
 /* Zahlenspalten: Kopf rechtsbündig über den Werten */
-.report-table th.num {
+.bericht-abschnitt th.num {
   text-align: right;
+}
+
+.bericht-optionen {
+  display: contents;
 }
 
 /* Abschnitte als Ausklapper – die Bedienleiste bleibt einzeilig */
 .bericht-ausklapper {
   position: relative;
-  font-size: 12px;
+  font-size: var(--fs-s);
 }
 
 .bericht-ausklapper > summary {
   cursor: pointer;
-  padding: 3px 8px;
+  padding: 3px var(--s2);
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
   background: var(--panel);
@@ -735,52 +525,25 @@
 
 .bericht-ausklapper-inhalt {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + var(--s1));
   left: 0;
   z-index: 2;
   min-width: 300px;
-  padding: 8px 10px;
+  padding: var(--s2) var(--s2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
   box-shadow: var(--schatten-schwebend);
 }
 
-.bericht-knoepfe {
-  display: flex;
-  gap: 6px;
-  margin-left: auto;
-}
-
 .druck-kopf-normen {
-  margin: 4px 0 0;
-  font-size: 11px;
+  margin: var(--s1) 0 0;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
 .bericht-abschnitt h2 {
   break-after: avoid;
-}
-
-.bericht-unterschrift {
-  display: flex;
-  gap: 24px;
-  margin-top: 40px;
-  font-size: 11px;
-  break-inside: avoid;
-}
-
-.bericht-unterschrift > div {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.unterschrift-linie {
-  display: block;
-  border-bottom: 1px solid #333;
-  height: 36px;
 }
 
 @media print {
@@ -792,13 +555,9 @@
   }
 
   /* Unterschriften nicht allein auf der letzten Seite */
-  .bericht-unterschrift {
+  .bericht-abschnitt ~ .unterschriften {
     break-before: avoid;
-    margin-top: 16px;
-  }
-
-  .unterschrift-linie {
-    height: 24px;
+    margin-top: var(--s4);
   }
 
   /* keine fast leeren Seiten: kein erzwungener Umbruch je Geschoss, Tabellenzeilen und Grundrisse bleiben zusammen */
@@ -807,15 +566,13 @@
   }
 
   .report-storey h2,
-  .report-keyfigures,
-  .plan-figure,
-  .plan-legende {
+  .report-storey .report-keyfigures,
+  .report-storey .plan-figure {
     break-after: avoid;
   }
 
   /* Raumzeile und ihr Rechenweg auf derselben Seite */
-  .report-table tbody.raum-zeilen,
-  .report-table tr {
+  .report-table tbody.raum-zeilen {
     break-inside: avoid;
   }
 
@@ -837,23 +594,23 @@
 /* Dachflächen und Zonen der lichten Höhe (F-12) */
 .dach-kante {
   fill: none;
-  stroke: #8a6d3b;
+  stroke: var(--qu-dach);
   stroke-width: 0.8;
   stroke-dasharray: 8 3 2 3;
 }
 
 .hoehen-zone {
-  stroke: #b35900;
+  stroke: var(--qu-mass);
   stroke-width: 1;
   stroke-dasharray: 4 3;
 }
 
 .hoehen-h12 {
-  fill: rgba(230, 160, 40, 0.12);
+  fill: var(--qu-hoehe-12);
 }
 
 .hoehen-h01 {
-  fill: rgba(150, 80, 20, 0.22);
+  fill: var(--qu-hoehe-01);
 }
 
 /* Raumtabelle (F-21) */
@@ -861,20 +618,17 @@
   min-width: 76px;
 }
 
-/* Zwischenzeile je Geschoss und Gesamtsumme */
-.raumtabelle .raumtabelle-geschoss th,
-.raumtabelle .raumtabelle-geschoss td,
-.raumtabelle tfoot th,
-.raumtabelle tfoot td {
-  position: static;
-  padding-top: 6px;
+/* Zwischenzeile je Geschoss und Gesamtsumme: Zeilenkopf wie die Zellen der gemeinsamen Tabelle */
+.raumtabelle :is(tr.gruppe, tr.summe) th {
+  border-top: 1px solid var(--line-soft);
+  color: var(--text);
+  font-size: inherit;
   font-weight: 600;
-  background: var(--hover);
+  text-align: left;
 }
 
-.raumtabelle th.num,
-.raumtabelle td.num {
-  text-align: right;
+.raumtabelle tr.gruppe th {
+  background: var(--tabelle-gruppe);
 }
 
 .raumtabelle-rahmen {
@@ -882,24 +636,8 @@
   overflow: auto;
 }
 
-.raumtabelle {
-  border-collapse: collapse;
-  font-size: 12px;
-  width: 100%;
-}
-
-.raumtabelle th,
 .raumtabelle td {
-  border-bottom: 1px solid var(--border);
-  padding: 2px 4px;
-  text-align: left;
   white-space: nowrap;
-}
-
-.raumtabelle th {
-  position: sticky;
-  top: 0;
-  background: var(--panel);
 }
 
 .raumtabelle td input:not([type='checkbox']),
@@ -914,7 +652,7 @@
 
 /* Messen (F-19), Raumstempel und BGF-Beschriftung (F-20) */
 .mess-flaeche {
-  fill: rgba(179, 89, 0, 0.12);
+  fill: var(--qu-messflaeche);
   stroke: none;
 }
 
@@ -926,7 +664,7 @@
 
 .stempel-handle {
   fill: var(--sel);
-  stroke: #fff;
+  stroke: var(--qu-saum);
   stroke-width: 1;
   cursor: move;
   opacity: 0.35;
@@ -941,8 +679,8 @@
 }
 
 .umriss-label {
-  fill: #2a5bd7;
-  font-size: 11px;
+  fill: var(--qu-bgf);
+  font-size: var(--fs-xs);
 }
 
 /* Bedienhinweise ein-/ausklappen, dezenter Fokusrahmen der Zeichenfläche (F-24) */
@@ -960,36 +698,12 @@
   cursor: pointer;
 }
 
-/* Ein-/Ausklappen der 3D-Legende: Zielgröße 24px (docs/design.md, Zielgrößen) */
-.view3d-legend-kopf .hud-hint-knopf {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: var(--ctl-h-s);
-  min-height: var(--ctl-h-s);
-}
-
 .hud-hint .hud-hint-knopf {
   flex: none;
   border: none;
   background: none;
   padding: 0;
   min-width: var(--ctl-h-s);
-}
-
-/* Fokusrahmen in der Fußzeile nach innen: der Kartenrand schneidet ab (overflow: hidden) */
-.karte-fuss button:focus-visible {
-  outline-offset: -2px;
-}
-
-.canvas:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -2px;
-}
-
-/* Flächenaufstellung: Bedienelemente in hellen Farben wie das Papier (die Bedienzeile selbst kommt aus base.css) */
-.report {
-  color-scheme: light;
 }
 
 /* ---------- Karten (docs/design.md „Fläche und Karten“; Layout aus base.css) ---------- */
@@ -1006,43 +720,13 @@
 
 /* Weitere Angaben (Höhenlage, Putzabzug, Bemerkung) eingeklappt unter den Kernangaben */
 .weitere-angaben {
-  margin-top: 8px;
+  margin-top: var(--s2);
 }
 
 /* wie „Eckpunkte“ darunter */
 .weitere-angaben > summary {
   cursor: pointer;
   color: var(--muted);
-}
-
-/* Listeneinträge als Knöpfe: per Tab erreichbar, Enter bzw. Leertaste wählt (Geschosse, Flächen, Prüfliste) */
-.list li:has(> .list-btn) {
-  padding: 0;
-}
-
-.list-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  height: auto;
-  padding: 4px 6px;
-  border: none;
-  border-radius: var(--radius-xs);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.list-btn:hover:not(:disabled) {
-  background: none;
-}
-
-.list-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
 }
 
 .pruef-liste .list-btn {
@@ -1059,9 +743,9 @@
 .summary-kurz {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 2px 8px;
-  margin: 0 0 6px;
-  font-size: 12px;
+  gap: 2px var(--s2);
+  margin: 0 0 var(--s1);
+  font-size: var(--fs-s);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1088,17 +772,13 @@
   width: 100%;
 }
 
-.leer-hinweis .button-row {
-  margin-top: 4px;
-}
-
 /* Kurzfassung der Auswertung: Kennzahl und Wert nie getrennt */
 .summary-kurz .kz {
   white-space: nowrap;
 }
 
 .nummern-titel {
-  margin: 8px 0 2px;
+  margin: var(--s2) 0 2px;
 }
 
 /* Zeile mit Zahlenfeld (z. B. Schnitthöhe): Text und Einheit mittig zum Feld */
@@ -1106,9 +786,3 @@
   align-items: center;
 }
 
-/* lange Knopftexte im Leerhinweis umbrechen statt über den Rand zu laufen */
-.leer-hinweis button {
-  height: auto;
-  white-space: normal;
-  text-align: left;
-}

@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { externOeffnen } from '@core/platform/links';
 import { logger } from '@core/platform/log';
-import type { Quelle } from '../bedingung';
-import type { Gesetz } from '../recht';
-import { absatzZeilen, gesetzBekannt, gesetzLaden, quelleText } from '../recht';
+import type { Quelle } from '@core/bedingung';
+import type { Gesetz } from '@core/recht';
+import { absatzZeilen, gesetzBekannt, gesetzLaden, quelleText } from '@core/recht';
 import { Modal } from '@core/ui/Dialog';
 import { useFormulare } from '../store';
 import { MerkmalWahl } from './MerkmalWahl';
@@ -89,7 +89,7 @@ export function GesetzModal() {
       {q && quellen.length > 1 && (
         <div className="tb-group fo-gesetz-reiter">
           {quellen.map((x, i) => (
-            <button key={i} className={i === aktiv ? 'active' : ''} onClick={() => setAktiv(i)}>
+            <button key={i} className={i === aktiv ? 'active' : ''} aria-pressed={i === aktiv} onClick={() => setAktiv(i)}>
               {quelleText(x)}
             </button>
           ))}

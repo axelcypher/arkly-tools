@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import type { AntragKurz, ProjektStatus } from '../model';
 import { PROJEKT_STATUS } from '../model';
+import { lokalText, lokalTextSchreiben } from '../platform/lokal';
 import { PROJEKT_ANGELEGT, projektAnlegenMoeglich, projektAnlegenStarten, vomRahmen } from '../platform/rahmen';
 import { appMitWas } from '../appNamen';
 import { zeigeMenue } from './Menue';
@@ -109,22 +110,14 @@ export function nachStatus(projekte: UebersichtProjekt[], f: StatusFilter): Uebe
 /** Sortierung und Statusfilter je Benutzer (lokaler Speicher) */
 function gemerkt<T extends string>(schluessel: string, vorgabe: T, erlaubt: readonly string[]): [T, (v: T) => void] {
   const [wert, setWert] = useState<T>(() => {
-    try {
-      const v = localStorage.getItem(schluessel);
-      return v && erlaubt.includes(v) ? (v as T) : vorgabe;
-    } catch {
-      return vorgabe;
-    }
+    const v = lokalText(schluessel);
+    return v && erlaubt.includes(v) ? (v as T) : vorgabe;
   });
   return [
     wert,
     (v: T) => {
       setWert(v);
-      try {
-        localStorage.setItem(schluessel, v);
-      } catch {
-        // ohne Speicher gilt die Wahl bis zum Schließen
-      }
+      lokalTextSchreiben(schluessel, v);
     },
   ];
 }

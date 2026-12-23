@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
@@ -26,9 +27,9 @@ import { mitOzNachfuehren, useOzAutomatik } from '../../lv/ozAutomatik';
 import { ebenen, verschiebe, wurzeln, type Ablage } from '../../lv/mehrfach';
 import { useLvAblage } from '../../lv/ablage';
 import { summen } from '../../lv/rechnen';
-import { euro } from '../../abrechnung/pruefung';
+import { euro, zahlDE } from '../../anzeige';
 import { useAva } from '../../store';
-import { TextEingabe, zahlDE, ZahlEingabe } from '../eingaben';
+import { NumberField, TextField } from '@core/ui/fields';
 import { useVertragGesperrt, VertragHinweis, ZwischenstandHinweis } from './Vertrag';
 import { vertragsPositionen } from '../../lv/vertrag';
 import { MenueKnopf, zeigeMenue, zeigeMenueAn, type MenuePunkt } from '@core/ui/Menue';
@@ -66,6 +67,12 @@ export function zeilenVon(lv: Lv): Zeile[] {
   return out;
 }
 
+/** Namen für die Schritte im Verlauf */
+const ART_NAME = { abschnitt: 'Abschnitt', unterabschnitt: 'Unterabschnitt', position: 'Position', hinweis: 'Hinweis', vorbemerkung: 'Vorbemerkung' } as const;
+
+/** Ablageort als `data-ziehen` (base.css) */
+const ZIEL_ART: Record<Ablage, string> = { vor: 'davor', nach: 'danach', in: 'hinein' };
+
 export const ART_KURZ: Record<string, string> = { normal: '', bedarf: 'Bedarf', wahl: 'Wahl', grund: 'Grund', zulage: 'Zulage' };
 
 /** Element für das Einfügen aus der Ablage: neue Kennungen, von den Preisen nur der Kostenansatz (Bieterpreise gehören
@@ -98,7 +105,7 @@ export async function lvNeuNummerieren(abschnitt?: { id: string; oz: string }) {
     } Rückgängig mit Strg+Z.`;
     if (!(await bestaetigen('Neu nummerieren?', text, 'Neu nummerieren'))) return;
   }
-  useAva.getState().lvAendern((l) => (abschnitt ? abschnittNeuNummerieren(l, abschnitt.id) : { ...l, elemente: neuNummerieren(l.elemente, l.ozMaske) }));
+  useAva.getState().lvAendern((l) => (abschnitt ? abschnittNeuNummerieren(l, abschnitt.id) : { ...l, elemente: neuNummerieren(l.elemente, l.ozMaske) }), abschnitt ? `Abschnitt ${abschnitt.oz} neu nummeriert` : 'LV neu nummeriert');
 }
 
 /** Längste OZ nach der Maske (in Zeichen) – die OZ-Spalte hält diese Breite, damit sie beim Ein- und Ausrücken nicht springt */
@@ -129,7 +136,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
   /** festgeschriebene Positionen des Auftrags: Felder nur zur Anzeige */
   const gesperrt = useVertragGesperrt();
   /** Änderung der Gliederung (hinzufügen, einfügen, verschieben, entfernen): führt die OZ nach, wenn eingeschaltet */
-  const gliederung = (f: (l: Lv) => Lv) => aendern((l) => mitOzNachfuehren(l, f(l)));
+  const gliederung = (aktion: string, f: (l: Lv) => Lv) => aendern((l) => mitOzNachfuehren(l, f(l)), aktion);
   const ozAutomatisch = useOzAutomatik((z) => z.an);
   const probleme = useMemo(() => ozProbleme(lv), [lv]);
   const problemIds = useMemo(() => new Set([...probleme.dubletten, ...probleme.ungeordnet]), [probleme]);
@@ -281,7 +288,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
         langtext: vorlage?.langtext ?? [],
         ...(art === 'vorbemerkung' ? { vorbemerkung: true } : {}),
       } satisfies Hinweis;
-    gliederung((l) => ({ ...l, elemente: fuegeEin(l.elemente, el, o.in, o.index) }));
+    gliederung(`${ART_NAME[art]} hinzugefügt`, (l) => ({ ...l, elemente: fuegeEin(l.elemente, el, o.in, o.index) }));
     useAva.getState().setAuswahl(el.id);
   };
 
@@ -290,10 +297,10 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
     if (mehrere) return mehrereLoeschen(fragen);
     if (!gewaehlt) return;
     const el = gewaehlt.el;
-    const anzahl = el.art === 'abschnitt' ? zeilen.filter((z) => z.oz.startsWith(`${zeilen.find((x) => x.el.id === el.id)!.oz}.`)).length : 0;
-    if (fragen && el.art === 'abschnitt' && anzahl && !(await bestaetigen('Abschnitt entfernen?', `„${el.kurztext}“ mit ${anzahl} Element(en) darin entfernen? (Rückgängig mit Strg+Z)`, 'Entfernen', true))) return;
+    const enthalten = el.art === 'abschnitt' ? zeilen.filter((z) => z.oz.startsWith(`${zeilen.find((x) => x.el.id === el.id)!.oz}.`)).length : 0;
+    if (fragen && el.art === 'abschnitt' && enthalten && !(await bestaetigen('Abschnitt entfernen?', `„${el.kurztext}“ mit ${anzahl(enthalten, 'Element', 'Elementen')} darin entfernen? (Rückgängig mit Strg+Z)`, 'Entfernen', true))) return;
     const i = zeilen.findIndex((z) => z.el.id === el.id);
-    gliederung((l) => ({ ...l, elemente: entferneElement(l.elemente, el.id) }));
+    gliederung(`${gegenstand} entfernt`, (l) => ({ ...l, elemente: entferneElement(l.elemente, el.id) }));
     const naechste = zeilen.slice(i + 1).find((z) => !z.oz.startsWith(`${zeilen[i].oz}.`) || !zeilen[i].oz) ?? zeilen[i - 1];
     useAva.getState().setAuswahl(naechste?.el.id ?? null);
   };
@@ -306,7 +313,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
     if (fragen && !(await bestaetigen(`${w.length} Elemente entfernen?`, `Die ${w.length} gewählten Elemente${mitInhalt ? ' (Abschnitte samt Inhalt)' : ''} entfernen? (Rückgängig mit Strg+Z)`, 'Entfernen', true))) return;
     const weg = new Set([...durchlaufen(w)].map((x) => x.el.id));
     const erste = zeilen.findIndex((z) => weg.has(z.el.id));
-    gliederung((l) => ({ ...l, elemente: w.reduce((liste, e) => entferneElement(liste, e.id), l.elemente) }));
+    gliederung(`${w.length} Elemente entfernt`, (l) => ({ ...l, elemente: w.reduce((liste, e) => entferneElement(liste, e.id), l.elemente) }));
     const naechste = zeilen.slice(erste + 1).find((z) => !weg.has(z.el.id)) ?? [...zeilen.slice(0, erste)].reverse().find((z) => !weg.has(z.el.id));
     waehle(naechste?.el.id ?? null);
   };
@@ -319,7 +326,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
     const liste = [...eltern];
     [liste[index], liste[ziel]] = [liste[ziel], liste[index]];
     const elternAbschnitt = pfad[pfad.length - 1];
-    gliederung((l) => ({ ...l, elemente: elternAbschnitt ? aendereElement(l.elemente, elternAbschnitt.id, (a) => ({ ...(a as Abschnitt), kinder: liste })) : liste }));
+    gliederung(`${gegenstand} verschoben`, (l) => ({ ...l, elemente: elternAbschnitt ? aendereElement(l.elemente, elternAbschnitt.id, (a) => ({ ...(a as Abschnitt), kinder: liste })) : liste }));
   };
 
   /** in den Abschnitt davor (eine Ebene tiefer) bzw. aus dem Abschnitt heraus */
@@ -329,7 +336,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
     if (rein) {
       const vorher = [...gewaehlt.eltern.slice(0, gewaehlt.index)].reverse().find((e) => e.art === 'abschnitt') as Abschnitt | undefined;
       if (!vorher) return;
-      gliederung((l) => ({ ...l, elemente: fuegeEin(entferneElement(l.elemente, el.id), el, vorher.id) }));
+      gliederung(`${gegenstand} eingerückt`, (l) => ({ ...l, elemente: fuegeEin(entferneElement(l.elemente, el.id), el, vorher.id) }));
     } else {
       const eltern = gewaehlt.pfad[gewaehlt.pfad.length - 1];
       if (!eltern) return;
@@ -337,7 +344,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
       const ohne = entferneElement(lv.elemente, el.id);
       const liste = grosseltern ? (finde(ohne, grosseltern.id)!.el as Abschnitt).kinder : ohne;
       const pos = liste.findIndex((e) => e.id === eltern.id) + 1;
-      gliederung((l) => ({ ...l, elemente: fuegeEin(entferneElement(l.elemente, el.id), el, grosseltern?.id ?? null, pos) }));
+      gliederung(`${gegenstand} ausgerückt`, (l) => ({ ...l, elemente: fuegeEin(entferneElement(l.elemente, el.id), el, grosseltern?.id ?? null, pos) }));
     }
   };
 
@@ -346,7 +353,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
     const originale = auswahlWurzeln;
     if (!originale.length) return;
     const kopien: string[] = [];
-    gliederung((l) => {
+    gliederung(`${gegenstand} dupliziert`, (l) => {
       let elemente = l.elemente;
       for (const original of originale) {
         const f = finde(elemente, original.id);
@@ -384,7 +391,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
     if (!quellen.length) return;
     const kopien = quellen.map(fuerEinfuegen);
     let zuTief = false;
-    gliederung((l) => {
+    gliederung(kopien.length > 1 ? `${kopien.length} Elemente eingefügt` : 'Element eingefügt', (l) => {
       let elemente = l.elemente;
       let vorige: string | null = null;
       for (const kopie of kopien) {
@@ -427,18 +434,20 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
     else document.querySelector<HTMLElement>('.ava-panel [data-feld="kurztext"]')?.focus();
   };
 
+  /** Enter bzw. Esc in einem Feld der Liste übernimmt bzw. verwirft (das Feld selbst) und führt zurück in die Tabelle –
+   *  auf dem Weg nach innen, denn Esc mit geändertem Text behält das Feld für sich */
+  const feldEnde = (e: React.KeyboardEvent) => {
+    const feld = e.target as HTMLElement;
+    const t = tabelle.current;
+    if ((e.key !== 'Enter' && e.key !== 'Escape') || !feld.matches('input.zelle') || !t) return;
+    requestAnimationFrame(() => {
+      // eine ungültige Eingabe bleibt im Feld stehen (rot, Meldung darunter)
+      if (document.activeElement === feld || !t.contains(document.activeElement)) t.focus();
+    });
+  };
+
   const tasten = (e: React.KeyboardEvent) => {
     const ziel = e.target as HTMLElement;
-    // Enter bzw. Esc in einem Feld der Liste übernimmt bzw. verwirft (das Feld selbst) und führt zurück in die Tabelle
-    if ((e.key === 'Enter' || e.key === 'Escape') && ziel.matches('input.zelle') && tabelle.current) {
-      // erst nach dem Neuzeichnen: das Feld kennt dann den übernommenen Wert, sein Verlassen übernimmt nicht noch einmal
-      // (sonst zwei Schritte im Verlauf)
-      const t = tabelle.current;
-      requestAnimationFrame(() => {
-        if (document.activeElement === ziel || !t.contains(document.activeElement)) t.focus();
-      });
-      return;
-    }
     if (ziel.closest('input, textarea, [contenteditable="true"], select')) return;
     const strg = e.ctrlKey || e.metaKey;
     if (strg && !e.shiftKey && !e.altKey && ['c', 'x', 'v'].includes(e.key.toLowerCase())) {
@@ -526,7 +535,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
       text: 'Unterabschnitt',
       titel: 'Abschnitt eine Ebene tiefer im gewählten Abschnitt',
       deaktiviert: !kannUnter,
-      hinweis: kannUnter ? undefined : gewaehlt?.el.art === 'abschnitt' ? 'OZ-Maske ohne weitere Ebene' : 'Erst Abschnitt wählen',
+      hinweis: kannUnter ? undefined : gewaehlt?.el.art === 'abschnitt' ? 'Erst Ebene in den LV-Eigenschaften einschalten' : 'Erst Abschnitt wählen',
       aktion: () => neu('unterabschnitt'),
     },
     { text: 'Hinweis', titel: 'Hinweistext im Abschnitt', aktion: () => neu('hinweis') },
@@ -565,7 +574,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
         : !fortlaufend
           ? 'Das LV ist nicht fortlaufend nach der OZ-Maske nummeriert – seine OZ bleiben, wie sie sind. Erst „Neu nummerieren“, dann wird nachgeführt.'
           : 'Nach Hinzufügen, Einfügen, Duplizieren, Verschieben, Ein-/Ausrücken und Entfernen fortlaufend nach der OZ-Maske nummerieren (persönliche Einstellung)',
-      hinweis: !ozAutomatisch ? undefined : fest ? fest.split(' – ')[0] : !fortlaufend ? 'LV nicht fortlaufend' : undefined,
+      hinweis: !ozAutomatisch ? undefined : fest ? fest.split(' – ')[0] : !fortlaufend ? 'Erst neu nummerieren' : undefined,
       aktion: () => useOzAutomatik.getState().setzen(!ozAutomatisch),
     },
     { trenner: true },
@@ -580,13 +589,13 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
     ...(problemIds.size ? ([{ trenner: true }, { text: 'Nächste auffällige OZ zeigen', symbol: 'ziel', titel: problemText, aktion: naechstesProblem }] satisfies MenuePunkt[]) : []),
   ];
 
-  const ablageHinweis = ablage ? undefined : 'Ablage leer';
+  const ablageHinweis = ablage ? undefined : 'Erst etwas kopieren';
   const erstWaehlen = gewaehlt ? undefined : 'Erst wählen';
   /** gewählte Positionen (für „Art der Position“ bei Mehrfachauswahl) */
   const gewaehltePositionen = useMemo(() => gewaehlteIds.map((id) => finde(lv.elemente, id)?.el).filter((e): e is Position => e?.art === 'position'), [gewaehlteIds, lv]);
   /** Art für alle gewählten Positionen setzen (ein Schritt im Verlauf) */
   const artSetzen = (art: Position['positionsart']) =>
-    aendern((l) => ({ ...l, elemente: gewaehltePositionen.reduce((liste, p) => aendereElement(liste, p.id, (x) => ({ ...(x as Position), positionsart: art })), l.elemente) }));
+    aendern((l) => ({ ...l, elemente: gewaehltePositionen.reduce((liste, p) => aendereElement(liste, p.id, (x) => ({ ...(x as Position), positionsart: art })), l.elemente) }), 'Art der Position geändert');
   const artMenue = (): MenuePunkt => {
     const nurAslv = offen.format === 'aslv';
     const arten = new Set(gewaehltePositionen.map((p) => p.positionsart));
@@ -594,7 +603,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
       text: mehrere ? `Art der Position (${gewaehltePositionen.length})` : 'Art der Position',
       unter: POSITIONSARTEN.map((a) => {
         const gesperrt = nurAslv && !!a.nurEigen && !(arten.size === 1 && arten.has(a.id));
-        return { text: a.name, titel: a.text, gewaehlt: arten.size === 1 && arten.has(a.id), deaktiviert: gesperrt, hinweis: gesperrt ? 'Nicht in .aslv' : undefined, aktion: () => artSetzen(a.id) };
+        return { text: a.name, titel: a.text, gewaehlt: arten.size === 1 && arten.has(a.id), deaktiviert: gesperrt, hinweis: gesperrt ? 'Nur im eigenen Format (.oalv)' : undefined, aktion: () => artSetzen(a.id) };
       }),
     };
   };
@@ -627,7 +636,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
         { text: 'Nach oben', symbol: 'nachOben', deaktiviert: !kannHoch, hinweis: kannHoch ? undefined : (mehrfachHinweis ?? 'Schon oben'), aktion: () => verschieben(-1) },
         { text: 'Nach unten', symbol: 'nachUnten', deaktiviert: !kannRunter, hinweis: kannRunter ? undefined : (mehrfachHinweis ?? 'Schon unten'), aktion: () => verschieben(1) },
         { text: 'Ausrücken', titel: 'Aus dem Abschnitt heraus (eine Ebene höher)', symbol: 'ausruecken', deaktiviert: !kannAus, hinweis: kannAus ? undefined : (mehrfachHinweis ?? 'Oberste Ebene'), aktion: () => einruecken(false) },
-        { text: 'Einrücken', titel: 'In den Abschnitt davor (eine Ebene tiefer)', symbol: 'einruecken', deaktiviert: !kannEin, hinweis: kannEin ? undefined : (mehrfachHinweis ?? 'Kein Abschnitt davor'), aktion: () => einruecken(true) },
+        { text: 'Einrücken', titel: 'In den Abschnitt davor (eine Ebene tiefer)', symbol: 'einruecken', deaktiviert: !kannEin, hinweis: kannEin ? undefined : (mehrfachHinweis ?? 'Erst einen Abschnitt davor anlegen'), aktion: () => einruecken(true) },
       );
     }
     punkte.push({ trenner: true }, { text: 'OZ', unter: ozPunkte() });
@@ -664,7 +673,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
     if (!inAuswahl) flushSync(() => waehle(z.el.id));
     zeigeMenue(e, kontext.current(), inAuswahl ? `${auswahlWurzeln.length} Elemente` : z.oz ? `${z.oz} ${z.el.kurztext}` : z.el.kurztext);
   };
-  /** Ziehen & Ablegen: Ziel unter dem Mauszeiger (vor bzw. hinter einer Zeile, in einen Abschnitt) */
+  /** Ziehen und Ablegen: Ziel unter dem Mauszeiger (vor bzw. hinter einer Zeile, in einen Abschnitt) */
   const [ziel, setZiel] = useState<{ id: string; wo: Ablage } | null>(null);
   const gezogen = useRef<string[] | null>(null);
   /** gezogene Zeilen (zum Kennzeichnen, solange gezogen wird) */
@@ -683,6 +692,8 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
    * die die Gliederung verletzen (Position hinter einem Abschnitt, zu tief für die OZ-Maske), nehmen nichts an.
    */
   const ziehen = (id: string, istAbschnitt: boolean) => ({
+    // Einfügestelle bzw. gezogene Zeile (Linien und Blässe aus base.css)
+    'data-ziehen': ziel?.id === id ? ZIEL_ART[ziel.wo] : gezogeneIds.has(id) ? 'quelle' : undefined,
     draggable: bearbeitet !== id,
     // aus einem Feld heraus wird Text markiert, nicht die Zeile gezogen
     // (bewusst am DOM-Knoten: draggable muss schon beim folgenden dragstart stimmen, ein Neuzeichnen käme zu spät)
@@ -721,22 +732,21 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
       ziehenEnde();
       if (!ids || !z) return;
       // ohne gültiges Ziel kein Schritt im Verlauf
-      gliederung((l) => {
+      gliederung(ids.length > 1 ? `${ids.length} Elemente verschoben` : 'Element verschoben', (l) => {
         const neu = verschiebe(l.elemente, ids, z.id, z.wo, aktiveEbenen.length);
         return neu ? { ...l, elemente: neu } : l;
       });
     },
     onDragEnd: ziehenEnde,
   });
-  const zielKlasse = (id: string) => (ziel?.id === id ? ` ava-ziel-${ziel.wo}` : '') + (gezogeneIds.has(id) ? ' ava-gezogen' : '');
 
   /** Titel (Kurztext bzw. Bezeichnung) direkt in der Zeile ändern */
-  const titelSetzen = (id: string, kurztext: string) => aendern((l) => ({ ...l, elemente: aendereElement(l.elemente, id, (x) => ({ ...x, kurztext })) }));
+  const titelSetzen = (id: string, kurztext: string) => aendern((l) => ({ ...l, elemente: aendereElement(l.elemente, id, (x) => ({ ...x, kurztext })) }), 'Kurztext geändert');
   /** Titelzelle: Text (Doppelklick bearbeitet) bzw. während der Bearbeitung das Feld; Verlassen übernimmt und beendet */
   const titelInhalt = (el: Position | Abschnitt, label: string, marke?: React.ReactNode) =>
     bearbeitet === el.id ? (
       <div className="ava-titel-zelle" onBlur={() => setBearbeitet(null)}>
-        <TextEingabe className="zelle ava-titel-feld" label={label} nurLesen={gesperrt.has(el.id)} wert={el.kurztext} onChange={(t) => titelSetzen(el.id, t)} />
+        <TextField zelle className="ava-titel-feld" label={label} nurLesen={gesperrt.has(el.id)} value={el.kurztext} onChange={(t) => titelSetzen(el.id, t)} />
         {marke}
       </div>
     ) : (
@@ -865,25 +875,6 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
           ),
           menue: { text: 'OZ', unter: ozPunkte() },
         },
-        {
-          id: 'verlauf',
-          gruppe: true,
-          rang: 1,
-          menue: [
-            { text: 'Rückgängig', symbol: 'rueckgaengig', tasten: 'Strg+Z', deaktiviert: !offen.verlauf.length, aktion: () => useAva.getState().lvRueckgaengig() },
-            { text: 'Wiederholen', symbol: 'wiederholen', tasten: 'Strg+Y', deaktiviert: !offen.zukunft.length, aktion: () => useAva.getState().lvWiederholen() },
-          ],
-          inhalt: (
-            <>
-              <button className="icon" onClick={() => useAva.getState().lvRueckgaengig()} disabled={!offen.verlauf.length} title="Rückgängig (Strg+Z)" aria-label="Rückgängig">
-                <Symbol name="rueckgaengig" />
-              </button>
-              <button className="icon" onClick={() => useAva.getState().lvWiederholen()} disabled={!offen.zukunft.length} title="Wiederholen (Strg+Y)" aria-label="Wiederholen">
-                <Symbol name="wiederholen" />
-              </button>
-            </>
-          ),
-        },
         { abstand: true },
         {
           id: 'suche',
@@ -908,7 +899,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
         },
       ]}
       mehr={() => [
-        { text: 'Suchen & Ersetzen …', titel: 'In Kurz- und Langtexten des ganzen LV suchen und ersetzen', tasten: 'Strg+H', aktion: () => setDialog('suchen') },
+        { text: 'Suchen und Ersetzen …', titel: 'In Kurz- und Langtexten des ganzen LV suchen und ersetzen', tasten: 'Strg+H', aktion: () => setDialog('suchen') },
         { text: 'LV prüfen …', titel: 'Positionen ohne Menge, Einheit, Langtext, Kostengruppe oder Preis und leere Abschnitte auflisten', aktion: () => setDialog('pruefen') },
         { trenner: true },
         { text: 'Ausschneiden', titel: `${gegenstand} ausschneiden`, tasten: 'Strg+X', deaktiviert: !gewaehlt, hinweis: erstWaehlen, aktion: ausschneiden },
@@ -932,8 +923,8 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
         }
         fuss={
           <div className="ava-lv-fuss">
-            <span className="ava-fuss-neben" title={`${positionsZahl} Positionen`}>
-              {positionsZahl} Positionen
+            <span className="ava-fuss-neben" title={anzahl(positionsZahl, 'Position', 'Positionen')}>
+              {anzahl(positionsZahl, 'Position', 'Positionen')}
             </span>
             <span title="Kostenansatz netto">netto {euro(ka?.netto ?? 0)}</span>
             <span title={`Umsatzsteuer ${lv.kopf.mwst} %`}>
@@ -956,11 +947,11 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
                   )
                 }
               >
-                <Symbol name="warnung" /> <span className="ava-oz-warnung-text">{problemText}</span>
+                <Symbol name="warnung" /> <span className="kuerzen">{problemText}</span>
               </button>
             )}
             {(ka?.ohnePreis ?? 0) > 0 && (
-              <span className="muted ava-fuss-neben" title={`${ka!.ohnePreis} Position(en) ohne Preis im Kostenansatz`}>
+              <span className="muted ava-fuss-neben" title={`${anzahl(ka!.ohnePreis, 'Position', 'Positionen')} ohne Preis im Kostenansatz`}>
                 {ka!.ohnePreis} ohne Preis
               </span>
             )}
@@ -971,6 +962,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
           className="ava-lv-tabelle"
           ref={tabelle}
           tabIndex={0}
+          onKeyDownCapture={feldEnde}
           onKeyDown={tasten}
           onContextMenu={tabellenMenue}
           aria-label="Leistungsverzeichnis – ↑/↓ wählen, Umschalt+↑/↓ oder Strg+Klick mehrere, Strg+A alle, F2 Kurztext ändern, Enter bearbeiten, Einfg neue Position, Entf entfernen, Strg+H suchen und ersetzen, Kontextmenütaste für weitere Befehle"
@@ -1002,7 +994,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
               {sichtbar.map((z) => {
                 const el = z.el;
                 const aktiv = gewaehltSet.has(el.id);
-                const kl = `${aktiv ? 'selected ' : ''}${zielKlasse(el.id)} ${el.art === 'abschnitt' ? 'gruppe ' : ''}ava-z-${el.art}${el.art === 'hinweis' && el.vorbemerkung ? ' ava-z-vorbemerkung' : ''}`;
+                const kl = `${aktiv ? 'selected ' : ''}${el.art === 'abschnitt' ? 'gruppe ' : ''}ava-z-${el.art}${el.art === 'hinweis' && el.vorbemerkung ? ' ava-z-vorbemerkung' : ''}`;
                 const einzug = { paddingLeft: 4 + z.tiefe * 16 };
                 // Zellen mit Feld: das Feld bringt die 4px Abstand selbst mit (Rand und Innenabstand)
                 const einzugFeld = { paddingLeft: z.tiefe * 16 };
@@ -1023,25 +1015,35 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
                         {titelInhalt(el, `Kurztext ${z.oz}`, el.nachtrag ? <span className="marke">NT {el.nachtrag}</span> : null)}
                       </td>
                       <td className="num">
-                        <ZahlEingabe className="zelle" label={`Menge ${z.oz}`} nurLesen={gesperrt.has(el.id)} wert={el.menge} onChange={(n) => aendern((l) => ({ ...l, elemente: aendereElement(l.elemente, el.id, (p) => ({ ...(p as Position), menge: n })) }))} />
+                        <NumberField
+                          allowEmpty
+                          digits="frei"
+                          zelle
+                          label={`Menge ${z.oz}`}
+                          nurLesen={gesperrt.has(el.id)}
+                          value={el.menge ?? undefined}
+                          onChange={(n) => aendern((l) => ({ ...l, elemente: aendereElement(l.elemente, el.id, (p) => ({ ...(p as Position), menge: n ?? null })) }), 'Menge geändert')}
+                        />
                       </td>
                       <td>
-                        <TextEingabe
-                          className="zelle ava-einheit-feld"
+                        <TextField
+                          zelle
+                          className="ava-einheit-feld"
                           label={`Einheit ${z.oz}`}
                           nurLesen={gesperrt.has(el.id)}
-                          wert={el.einheit}
-                          liste="ava-lv-einheiten"
-                          onChange={(t) => aendern((l) => ({ ...l, elemente: aendereElement(l.elemente, el.id, (p) => ({ ...(p as Position), ...einheitPatch(t) })) }))}
+                          value={el.einheit}
+                          list="ava-lv-einheiten"
+                          onChange={(t) => aendern((l) => ({ ...l, elemente: aendereElement(l.elemente, el.id, (p) => ({ ...(p as Position), ...einheitPatch(t) })) }), 'Einheit geändert')}
                         />
                       </td>
                       <td className="num">
-                        <ZahlEingabe
-                          className="zelle"
+                        <NumberField
+                          allowEmpty
+                          zelle
                           label={`EP Kostenansatz ${z.oz}`}
-                          wert={el.preise['0']?.ep ?? null}
-                          stellen={2}
-                          onChange={(n) => aendern((l) => ({ ...l, elemente: aendereElement(l.elemente, el.id, (p) => ({ ...(p as Position), preise: { ...(p as Position).preise, '0': { ...(p as Position).preise['0'], ep: n } } })) }))}
+                          value={el.preise['0']?.ep ?? undefined}
+                          digits={2}
+                          onChange={(n) => aendern((l) => ({ ...l, elemente: aendereElement(l.elemente, el.id, (p) => ({ ...(p as Position), preise: { ...(p as Position).preise, '0': { ...(p as Position).preise['0'], ep: n ?? null } } })) }), 'Einheitspreis geändert')}
                         />
                       </td>
                       <td className="num">{gb !== undefined ? zahlDE(gb, 2) : ''}</td>
@@ -1074,7 +1076,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
               })}
               {zeilen.length > 0 && !sichtbar.length && (
                 <tr className="leer">
-                  <td colSpan={8} className="muted ava-leer-zelle">
+                  <td colSpan={8} className="muted">
                     Keine Treffer für „{suche.trim()}“.{' '}
                     <button className="small" onClick={sucheLeeren}>
                       Suche leeren
@@ -1084,7 +1086,7 @@ export function LvEditor({ lvBefehle }: { lvBefehle?: () => MenuePunkt[] } = {})
               )}
               {!zeilen.length && (
                 <tr className="leer">
-                  <td colSpan={8} className="muted ava-leer-zelle">
+                  <td colSpan={8} className="muted">
                     Das LV ist leer – mit „Abschnitt“ und „Position“ beginnen oder über „Hinzufügen“ › „Aus Vorlage …“ Positionen übernehmen.
                   </td>
                 </tr>

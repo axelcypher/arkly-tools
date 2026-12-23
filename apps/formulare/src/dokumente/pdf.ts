@@ -1,36 +1,10 @@
 /**
- * PDFs anzeigen und Formularfelder ausfüllen – mit pdf.js (Legacy-Build wie in QUADRIO, weil der
- * Standard-Build sehr neue JS-Funktionen voraussetzt). Ausgefüllte Werte speichert pdf.js als Nachtrag ans Ende
+ * PDFs anzeigen und Formularfelder ausfüllen – mit pdf.js (`platform/pdfjs` im Kern). Ausgefüllte Werte speichert pdf.js als Nachtrag ans Ende
  * der Datei (inkrementelles Speichern): der ursprüngliche Inhalt bleibt Byte für Byte erhalten.
  */
 
-import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
-
-type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
-
-let geladen: Promise<PdfJs> | null = null;
-
-/** pdf.js erst bei Bedarf laden (im Browser mit Worker; in Tests ohne) */
-export function pdfjs(): Promise<PdfJs> {
-  geladen ??= (async () => {
-    const lib = await import('pdfjs-dist/legacy/build/pdf.mjs');
-    if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
-      const workerUrl = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
-      lib.GlobalWorkerOptions.workerSrc = workerUrl;
-    }
-    return lib;
-  })();
-  return geladen;
-}
-
-export async function pdfOeffnen(bytes: Uint8Array): Promise<PDFDocumentProxy> {
-  const lib = await pdfjs();
-  // pdf.js übernimmt den Puffer – Kopie, damit die Bytes des Aufrufers erhalten bleiben
-  return lib.getDocument({ data: bytes.slice(), enableXfa: false }).promise;
-}
-
-/** Dokument schließen und den Worker freigeben */
-export const pdfSchliessen = (doc: PDFDocumentProxy) => doc.loadingTask.destroy();
+import type { PDFDocumentProxy } from '@core/platform/pdfjs';
+import { pdfOeffnen, pdfSchliessen } from '@core/platform/pdfjs';
 
 export interface PdfFeld {
   /** Kennung des Widgets (für annotationStorage) */

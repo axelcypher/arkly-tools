@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { datumZeit } from '@core/datum';
 import { bestaetigen } from '@core/ui/Rueckfrage';
 import { useAva } from '../../store';
 import { vertragsPositionen } from '../../lv/vertrag';
@@ -38,7 +39,7 @@ export function VertragHinweis() {
     </div>
   ) : (
     <div className="meldung ava-vertrag-hinweis">
-      <span>Auftrags-LV festgeschrieben (Vergabe an {name}). Änderungen über einen Nachtrag unter „Auftrag & Nachträge“.</span>
+      <span>Auftrags-LV festgeschrieben (Vergabe an {name}). Änderungen über einen Nachtrag unter „Auftrag und Nachträge“.</span>
       <button className="small" onClick={() => void freigeben()}>
         Für Korrektur freigeben …
       </button>
@@ -52,7 +53,7 @@ export function ZwischenstandHinweis() {
   const stand = useAva((s) => s.lv?.stand);
   if (!z) return null;
   const d = new Date(z.zeit);
-  const zeit = Number.isNaN(d.getTime()) ? '' : ` vom ${d.toLocaleDateString('de-DE')}, ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`;
+  const zeit = Number.isNaN(d.getTime()) ? '' : ` vom ${datumZeit(d)} Uhr`;
   const neuer = !!stand && (stand.geaendert !== z.dateiStand.geaendert || stand.groesse !== z.dateiStand.groesse);
   return (
     <div className={`meldung ${neuer ? 'warnung ' : ''}ava-vertrag-hinweis`} role="status">

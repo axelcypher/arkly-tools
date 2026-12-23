@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../platform/files', async (orig) => ({ ...(await orig<typeof import('../platform/files')>()), isTauri: vi.fn(() => true) }));
 vi.mock('../platform/pdf', async (orig) => ({ ...(await orig<typeof import('../platform/pdf')>()), pdfMoeglich: () => true }));
 vi.mock('../platform/projektordner', async (orig) => ({ ...(await orig<typeof import('../platform/projektordner')>()), ordnerZeigen: vi.fn(async () => {}) }));
 
+import { attrappe, BASIS, installieren } from '../__fixtures__/konfigAttrappe';
 import type { DirektExportAuftrag, DirektExportUmgebung } from '../excel/direktExport';
 import type { VorlagenHinweis } from '../excel/pruefung';
 import { ordnerZeigen } from '../platform/projektordner';
@@ -42,6 +43,8 @@ function umgebung(antwort: string | null, o: Partial<DirektExportUmgebung> = {})
 }
 
 let weg: (() => void) | null = null;
+// Einstellungen lesbar (leer): ohne lesbare Einstellungen exportiert nichts, siehe „Einstellungen nicht lesbar“
+beforeEach(() => installieren());
 afterEach(() => {
   weg?.();
   weg = null;
@@ -91,6 +94,15 @@ describe('Rückmeldung nach dem Direktexport (Hinweis, hält nichts auf)', () =>
     const d = await lauf(auftrag({ datei: null }), umgebung(null, { schreiben }));
     expect(d).toMatchObject({ id: 'export', art: 'fehler' });
     expect(d.text).toMatch(/^Nicht exportiert – Erst das Projekt speichern/);
+    expect(schreiben).not.toHaveBeenCalled();
+  });
+
+  it('Einstellungen nicht lesbar: Fehler-Hinweis, nichts am Vorgabeort abgelegt', async () => {
+    attrappe.dateien.set(`${BASIS}/allgemein.json`, btoa('{ kaputt'));
+    const schreiben = vi.fn(async () => {});
+    const d = await lauf(auftrag(), umgebung(null, { schreiben }));
+    expect(d.art).toBe('fehler');
+    expect(d.text).toContain('Einstellungen nicht lesbar (Gemeinsame Einstellungen aller Apps)');
     expect(schreiben).not.toHaveBeenCalled();
   });
 

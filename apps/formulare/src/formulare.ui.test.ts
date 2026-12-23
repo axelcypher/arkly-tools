@@ -5,6 +5,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { leistenMessung } from '@core/ui/Werkzeugleiste';
+import { formulareKonfigNeuLaden, useFormulareKonfig } from './formulareKonfig';
 import { App } from './App';
 import { imLeistenMenue, leistenMenue, leistenMenueTexte, leistenPunkt } from './testLeiste';
 import { useExportDialog } from './components/ExportDialog';
@@ -80,8 +81,9 @@ const ANFANG = {
   ansicht: 'felder' as const,
 };
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  await formulareKonfigNeuLaden();
   ds = new SpeicherDateisystem({ benutzer: 't.test', computer: 'HELEN', prozess: 4242 });
   ds.dateien.set(FORMULAR, MUSTER);
   ds.dateien.set('C:/FORMA/BS9/sj_office.ini', cp1252Schreiben('[Allgemeines]\r\nText=Musterstraße 9\r\n\r\n'));
@@ -127,7 +129,8 @@ async function neustart(): Promise<HTMLElement> {
 }
 
 const knoepfe = (host: Element) => [...host.querySelectorAll('button')];
-const knopf = (host: Element, text: string) => knoepfe(host).find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
+/** Knopf oder Zeile eines Baums (Kern-Baum: role="treeitem") */
+const knopf = (host: Element, text: string) => [...host.querySelectorAll('button, [role="treeitem"]')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
 const knopfGenau = (host: Element, text: string) => knoepfe(host).find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
 const knopfMit = (host: Element, label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"], button[title="${label}"]`)!;
 const klick = async (el: HTMLElement) => {
@@ -152,8 +155,12 @@ const kreuz = (host: Element, beschriftung: string) =>
 /** Eingabe eines Eintrags der gerade gezeigten Gruppe der Projektkarte (nach dem Titel über dem Feld) */
 const kartenFeld = <T extends HTMLElement = HTMLInputElement>(host: Element, titel: string) =>
   [...host.querySelectorAll('.pk-feld')].find((f) => f.querySelector('.pk-feld-titel')?.textContent === titel)!.querySelector('input, select, textarea') as unknown as T;
+/** Zeilen der Projektdaten links: Gruppen, eigene Ansicht, Treffer der Suche */
+const kartenListe = (host: Element) => [...host.querySelectorAll<HTMLButtonElement>('.pk-nav-liste .list-btn')];
+/** Titel und zweite Zeile eines Listeneintrags */
+const zeilenText = (b: Element) => [...b.querySelectorAll('.list-btn-text > .kuerzen')].map((k) => k.textContent);
 const gruppeWaehlen = async (host: Element, name: string) =>
-  klick([...host.querySelectorAll<HTMLButtonElement>('.pk-nav-eintrag')].find((b) => b.querySelector('.pk-nav-name')?.textContent?.startsWith(name))!);
+  klick(kartenListe(host).find((b) => b.querySelector('.pk-nav-name')?.textContent?.startsWith(name))!);
 const waehle = (el: HTMLSelectElement, value: string) =>
   act(() => {
     el.value = value;
@@ -228,8 +235,8 @@ describe('Formulare', () => {
     act(() => kreuz(host, 'Sonderbau').click());
     act(() => kreuz(host, 'Wohngebäude').click());
     expect(host.textContent).toContain('3 Felder geändert');
-    // „lokal gesichert“ steht im Tooltip des Status (die Leiste bleibt knapp)
-    expect(host.querySelector('.toolbar .fo-status')!.getAttribute('title')).toContain('lokal gesichert');
+    // „lokal gesichert“ steht am Ende des Status – kürzt sich zuerst, der Tooltip nennt alles
+    expect(host.querySelector('.toolbar [data-eintrag="status"] [role="status"]')!.getAttribute('title')).toContain('lokal gesichert');
     expect(ds.dateien.get(FORMULAR)).toBe(MUSTER);
 
     await klick(knopfGenau(host, 'Speichern'));
@@ -238,8 +245,10 @@ describe('Formulare', () => {
     const text = new TextDecoder().decode(gespeichert);
     expect(text).toContain("          Lines.Strings = (\r\n            'Musterweg 7')\r\n          ParentFont = False");
     expect(gespeichert.length - MUSTER.length).toBe("          Lines.Strings = (\r\n            'Musterweg 7')\r\n".length);
-    expect(host.textContent).toContain('gespeichert');
-    expect(knopfGenau(host, 'Speichern').disabled).toBe(true);
+    expect(host.querySelector('.hinweise')!.textContent).toContain('Gespeichert');
+    // nichts mehr zu speichern: nicht gesperrt, nur nicht mehr hervorgehoben
+    expect(knopfGenau(host, 'Speichern').disabled).toBe(false);
+    expect(knopfGenau(host, 'Speichern').classList.contains('ungespeichert')).toBe(false);
 
     await klick(knopfMit(host, 'Projekt schließen'));
     expect(ds.dateien.has(SPERRE)).toBe(false);
@@ -368,7 +377,7 @@ describe('Formulare', () => {
     act(() => kreuz(host, 'Sonderbau').click());
     await klick(knopfMit(host, 'Projekt schließen'));
     await projektOeffnen(host, 'BS9');
-    expect(knopf(host, '001-Muster').textContent).toContain('●');
+    expect(knopf(host, '001-Muster').querySelector('.fo-ungespeichert')).not.toBeNull();
 
     host = await oeffneMuster(await neustart());
     expect(feld(host, 'Bauherrschaft', 1).value).toBe('Musterweg 7');
@@ -380,7 +389,7 @@ describe('Formulare', () => {
     expect(kreuz(host, 'Sonderbau').checked).toBe(false);
     await klick(knopfMit(host, 'Rückgängig'));
     expect(feld(host, 'Bauherrschaft', 1).value).toBe('');
-    expect(knopfGenau(host, 'Speichern').disabled).toBe(true);
+    expect(knopfGenau(host, 'Speichern').classList.contains('ungespeichert')).toBe(false);
     expect(knopfMit(host, 'Rückgängig').disabled).toBe(true);
     await klick(knopfMit(host, 'Wiederholen'));
     expect(feld(host, 'Bauherrschaft', 1).value).toBe('Musterweg 7');
@@ -523,7 +532,7 @@ describe('Formulare', () => {
     const host = await render();
     await projektOeffnen(host, 'BS9');
     await klick(host.querySelector<HTMLButtonElement>('.fo-eintrag-karte')!);
-    const nav = [...host.querySelectorAll('.pk-nav-eintrag')].map((b) => [b.querySelector('.pk-nav-name')!.textContent!.trim(), b.querySelector('.pk-nav-kurz')!.textContent]);
+    const nav = kartenListe(host).map(zeilenText);
     expect(nav).toEqual([
       // oben die eigene Ansicht (noch nicht zusammengestellt); der Antragsumfang steht in den Antragsdaten
       ['Eigene Ansicht', 'noch leer – zusammenstellen'],
@@ -541,7 +550,7 @@ describe('Formulare', () => {
     expect(host.querySelector('.pk-feld.geaendert')).not.toBeNull();
     // in der Zwischenzeit ändert jemand in FORMA einen anderen Eintrag – das stört nicht
     pkText(201, 110).text = 'Neustadt';
-    await klick(knopfGenau(host, 'Projektdaten speichern'));
+    await klick(knopfGenau(host, 'Speichern'));
     expect(pkText(201, 40).text).toBe('Musterfrau');
     expect(ds.schreibvorgaenge).toEqual(['projektkarte BS9/sj_prokarte.sdb (1)']);
     expect(kartenFeld(host, 'Ort').value).toBe('Neustadt');
@@ -550,7 +559,7 @@ describe('Formulare', () => {
     // derselbe Eintrag inzwischen anders: nichts wird geschrieben
     eingabe(kartenFeld(host, 'Name/Firma'), 'Beispiel');
     pkText(201, 40).text = 'von FORMA';
-    await klick(knopfGenau(host, 'Projektdaten speichern'));
+    await klick(knopfGenau(host, 'Speichern'));
     expect(host.textContent).toContain('inzwischen geändert');
     expect(pkText(201, 40).text).toBe('von FORMA');
   });
@@ -560,8 +569,8 @@ describe('Formulare', () => {
     await projektOeffnen(host, 'BS9');
     await klick(host.querySelector<HTMLButtonElement>('.fo-eintrag-karte')!);
     const leiste = host.querySelector<HTMLElement>('.toolbar.werkzeugleiste')!;
-    expect([...leiste.querySelectorAll<HTMLElement>(':scope > [data-eintrag]')].filter((e) => !e.hidden).map((e) => e.dataset.eintrag)).toEqual(['datei', 'karte-speichern', 'status', 'suchen']);
-    expect(knopfGenau(leiste, 'Projektdaten speichern').classList.contains('ungespeichert')).toBe(false);
+    expect([...leiste.querySelectorAll<HTMLElement>(':scope > [data-eintrag]')].filter((e) => !e.hidden).map((e) => e.dataset.eintrag)).toEqual(['datei', 'speichern', 'verlauf', 'status', 'suchen']);
+    expect(knopfGenau(leiste, 'Speichern').classList.contains('ungespeichert')).toBe(false);
     // ohne Änderung: gesperrt, mit Grund; der Gefahr-Punkt steht hinter einem Trenner am Ende
     await klick(leistenMenue(host, 'Mehr'));
     const menue = document.querySelector('.menue')!;
@@ -569,14 +578,14 @@ describe('Formulare', () => {
     expect(menue.lastElementChild!.classList.contains('gefahr')).toBe(true);
     expect(menue.lastElementChild!.previousElementSibling!.classList.contains('menue-trenner')).toBe(true);
     expect(menue.lastElementChild!.getAttribute('aria-disabled')).toBe('true');
-    expect(menue.lastElementChild!.textContent).toContain('nichts geändert');
+    expect(menue.lastElementChild!.textContent).toContain('Erst etwas ändern');
     taste(document.activeElement!, 'Escape');
     await warte();
     // mit Änderung: Speichern trägt den Punkt, Verwerfen nimmt sie zurück
     await gruppeWaehlen(host, 'Bauherr');
     eingabe(kartenFeld(host, 'Name/Firma'), 'Musterfrau');
     await warte();
-    expect(knopfGenau(leiste, 'Projektdaten speichern').classList.contains('ungespeichert')).toBe(true);
+    expect(knopfGenau(leiste, 'Speichern').classList.contains('ungespeichert')).toBe(true);
     await imLeistenMenue(host, 'Mehr', 'Änderungen verwerfen');
     expect(kartenFeld(host, 'Name/Firma').value).toBe('Mustermann');
     expect(host.textContent).toContain('Alles gespeichert');
@@ -596,7 +605,7 @@ describe('Formulare', () => {
 
     await klick(knopfMit(host, 'Rückgängig'));
     expect(kartenFeld(host, 'PLZ Straße').value).toBe('12345');
-    await klick(knopfGenau(host, 'Projektdaten speichern'));
+    await klick(knopfGenau(host, 'Speichern'));
     // „Sehr geehrter Herr“ ist die zweite Möglichkeit: Ganzzahl 1 – die leere Zeile zählt in der Datei nicht mit (wie SJ Office)
     expect(pkText(201, 210).zahl).toBe(1);
     // die Möglichkeiten selbst bleiben, wie FORMA sie angelegt hat
@@ -699,7 +708,7 @@ describe('Formulare', () => {
     expect(ziffer.defaultPrevented).toBe(false);
     eingabe(anzahl(), '3');
 
-    await klick(knopfGenau(host, 'Projektdaten speichern'));
+    await klick(knopfGenau(host, 'Speichern'));
     expect(pkText(101, 100).text).toBe('Wohnen');
     expect(pkText(101, 110).text).toBe('3');
   });
@@ -741,8 +750,8 @@ describe('Formulare', () => {
     await projektOeffnen(host, 'BS9');
     await klick(host.querySelector<HTMLButtonElement>('.fo-eintrag-karte')!);
     eingabe(host.querySelector<HTMLInputElement>('.pk-suche')!, 'musterweg');
-    const treffer = [...host.querySelectorAll<HTMLButtonElement>('.pk-treffer-zeile')];
-    expect(treffer.map((t) => t.querySelector('.pk-treffer-ort')!.textContent)).toEqual(['Bauherr › Straße/Nr.']);
+    const treffer = kartenListe(host);
+    expect(treffer.map(zeilenText)).toEqual([['Musterweg 1', 'Bauherr › Straße/Nr.']]);
     await klick(treffer[0]);
     expect(host.querySelector('.pk-editor > .karte-kopf h2')!.textContent).toBe('Bauherr');
   });
@@ -752,21 +761,24 @@ describe('Formulare', () => {
     await projektOeffnen(host, 'BS9');
     await klick(host.querySelector<HTMLButtonElement>('.fo-eintrag-karte')!);
     const reihen = () =>
-      [...host.querySelectorAll('.pk-nav-reihe:not(.pk-nav-eigen)')].map((r) => [
+      [...host.querySelectorAll('div.pk-nav-reihe')].map((r) => [
         r.querySelector('.pk-nav-titel')?.textContent ?? r.querySelector('.pk-nav-mehr')?.textContent,
-        ...[...r.querySelectorAll('.pk-nav-eintrag .pk-nav-name')].map((n) => n.textContent!.trim()),
+        ...[...r.querySelectorAll('.pk-nav-name')].map((n) => n.textContent!.trim()),
       ]);
-    const zeile = (name: string) => [...host.querySelectorAll('.pk-nav-zeile')].find((z) => z.querySelector('.pk-nav-name')!.textContent!.trim() === name)!;
+    const zeile = (name: string) => [...host.querySelectorAll('.pk-nav-reihe li')].find((z) => z.querySelector('.pk-nav-name')?.textContent === name)!;
+    // Aktionen neben der Zeile: Favorit, Ausblenden
+    const stern = (name: string) => zeile(name).querySelectorAll<HTMLButtonElement>('.pk-nav-aktionen button')[0];
+    const auge = (name: string) => zeile(name).querySelectorAll<HTMLButtonElement>('.pk-nav-aktionen button')[1];
     expect(reihen()).toEqual([['Projekt', 'Projektdaten'], ['Beteiligte', 'Bauherr', 'Eigentümer des Baugrundstücks', 'Gemeinde']]);
 
     // Favorit: oben unter „Favoriten“, nicht mehr doppelt in der eigenen Reihe
-    await klick(zeile('Gemeinde').querySelector<HTMLButtonElement>('.pk-nav-stern')!);
+    await klick(stern('Gemeinde'));
     expect(reihen()[0]).toEqual(['Favoriten', 'Gemeinde']);
     expect(reihen()[2]).toEqual(['Beteiligte', 'Bauherr', 'Eigentümer des Baugrundstücks']);
-    expect(zeile('Gemeinde').querySelector('.pk-nav-stern')!.getAttribute('aria-pressed')).toBe('true');
+    expect(stern('Gemeinde').getAttribute('aria-pressed')).toBe('true');
 
     // ausblenden: verschwindet aus der Gliederung, über „… ausgeblendet – zeigen“ erreichbar; die Suche findet sie weiter
-    await klick(zeile('Eigentümer des Baugrundstücks').querySelector<HTMLButtonElement>('.pk-nav-auge')!);
+    await klick(auge('Eigentümer des Baugrundstücks'));
     expect(reihen()).toEqual([['Favoriten', 'Gemeinde'], ['Projekt', 'Projektdaten'], ['Beteiligte', 'Bauherr'], ['1 ausgeblendet – zeigen']]);
     await klick(host.querySelector<HTMLButtonElement>('.pk-nav-mehr')!);
     expect(reihen()[3]).toEqual(['1 ausgeblendet – verbergen', 'Eigentümer des Baugrundstücks']);
@@ -774,8 +786,8 @@ describe('Formulare', () => {
     expect(JSON.parse(localStorage.getItem('formulare:einstellungen')!)).toMatchObject({ kartenFavoriten: [232], kartenAusgeblendet: [205] });
 
     // wieder einblenden; ein Favorit lässt sich nicht zugleich ausblenden
-    await klick(zeile('Eigentümer des Baugrundstücks').querySelector<HTMLButtonElement>('.pk-nav-auge')!);
-    await klick(zeile('Gemeinde').querySelector<HTMLButtonElement>('.pk-nav-auge')!);
+    await klick(auge('Eigentümer des Baugrundstücks'));
+    await klick(auge('Gemeinde'));
     expect(useFormulare.getState()).toMatchObject({ kartenFavoriten: [], kartenAusgeblendet: [232] });
   });
 
@@ -783,7 +795,7 @@ describe('Formulare', () => {
     const host = await render();
     await projektOeffnen(host, 'BS9');
     await klick(host.querySelector<HTMLButtonElement>('.fo-eintrag-karte')!);
-    await klick([...host.querySelectorAll<HTMLButtonElement>('.pk-nav-eintrag')].find((b) => b.textContent!.includes('Eigene Ansicht'))!);
+    await klick(knopf(host, 'Eigene Ansicht'));
     expect(host.querySelector('.pk-editor > .karte-kopf h2')!.textContent).toBe('Eigene Ansicht');
     await klick([...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Ansicht zusammenstellen …')!);
     const editor = document.querySelector<HTMLElement>('.av-editor')!;
@@ -856,7 +868,7 @@ describe('Formulare', () => {
     expect(useFormulare.getState().karte!.aenderungen).toEqual({});
     eingabe(name, 'Musterfrau, Erika');
     // Navigation: Zahl der Einträge
-    expect([...host.querySelectorAll('.pk-nav-eigen .pk-nav-kurz')].map((k) => k.textContent)).toEqual(['2 Einträge auf einer Seite']);
+    expect(zeilenText(knopf(host, 'Eigene Ansicht'))).toEqual(['Eigene Ansicht', '2 Einträge auf einer Seite']);
   });
 
   it('Projektkarte: verknüpft mit einem Feld außerhalb der eigenen Ansicht – beide Richtungen füllen gemeinsam', async () => {
@@ -865,7 +877,7 @@ describe('Formulare', () => {
     const host = await render();
     await projektOeffnen(host, 'BS9');
     await klick(host.querySelector<HTMLButtonElement>('.fo-eintrag-karte')!);
-    await klick([...host.querySelectorAll<HTMLButtonElement>('.pk-nav-eintrag')].find((b) => b.textContent!.includes('Eigene Ansicht'))!);
+    await klick(knopf(host, 'Eigene Ansicht'));
     expect(host.querySelector('.pk-eigen [data-pk="201:110"]')).toBeNull();
     // in der eigenen Ansicht eingegeben: auch der Ort des Bauherrn
     eingabe(host.querySelector<HTMLInputElement>('.pk-eigen [data-pk="232:110"]')!, 'Welver');
@@ -1004,7 +1016,7 @@ describe('Formulare', () => {
     const host = await render();
     await projektOeffnen(host, 'BS9');
     await warte();
-    const block = host.querySelector('.fo-baum')!.closest('.nav-abschnitt')!;
+    const block = host.querySelector('.fo-ablage-baum')!.closest('.nav-abschnitt')!;
     expect(block.textContent).toContain('BS9 Musterstraße 9');
     // zwischen FORMA und Projektordner eine Trennlinie
     expect(block.previousElementSibling?.classList.contains('nav-trenner')).toBe(true);
@@ -1098,7 +1110,7 @@ describe('Formulare', () => {
     await warte();
     const leiste = host.querySelector<HTMLElement>('.toolbar.werkzeugleiste')!;
     const eintraege = () => [...leiste.querySelectorAll<HTMLElement>(':scope > [data-eintrag]')].filter((e) => !e.hidden).map((e) => e.dataset.eintrag);
-    expect(eintraege()).toEqual(['datei', 'speichern', 'umschalter', 'zoom', 'ansicht', 'status', 'suchen', 'pdf']);
+    expect(eintraege()).toEqual(['datei', 'speichern', 'verlauf', 'umschalter', 'zoom', 'ansicht', 'status', 'suchen', 'pdf']);
     // Hauptknopf rechts: Als PDF exportieren; Speichern ohne Änderungen ohne Punkt
     expect(leiste.querySelector('button.primary')!.textContent).toContain('Als PDF exportieren');
     const speichern = knopfGenau(leiste, 'Speichern');
@@ -1106,7 +1118,7 @@ describe('Formulare', () => {
     // Umschalter Formular | Felder als .segment mit aria-pressed
     expect([...leiste.querySelectorAll('.segment button')].map((b) => `${b.textContent}:${b.getAttribute('aria-pressed')}`)).toEqual(['Formular:true', 'Felder:false']);
     // Menüs: Datei, Ansicht, Mehr – Inhalt und Reihenfolge
-    expect(await leistenMenueTexte(host, 'Datei')).toEqual(['Daten aktualisieren …', 'Speichern unter …', 'Exportieren', 'Drucken …', 'Einstellungen …']);
+    expect(await leistenMenueTexte(host, 'Datei')).toEqual(['Öffnen …', 'Daten aktualisieren …', 'Exportieren', 'Drucken …', 'Einstellungen …']);
     // Ausgaben mit Dialog im Untermenü „Exportieren“ (auch neben dem Hauptknopf): „PDF …“ öffnet denselben Dialog für
     // das offene Formular (ohne Projekt fehlt der Punkt – siehe Web-Version, web.ui.test.ts)
     act(() => leistenMenue(host, 'Datei').click());
@@ -1131,6 +1143,31 @@ describe('Formulare', () => {
     expect(speichern.getAttribute('aria-label')).toBe('Speichern – ungespeicherte Änderungen');
   });
 
+  it('„Speichern“ ohne Änderung ist nicht gesperrt: Hinweis „keine Änderungen“ (kein Banner), geschrieben wird nichts', async () => {
+    const host = await oeffneMuster();
+    const vorher = [...ds.schreibvorgaenge];
+    const speichern = knopfGenau(host.querySelector('.toolbar.werkzeugleiste')!, 'Speichern');
+    expect(speichern.disabled).toBe(false);
+    await klick(speichern);
+    expect(host.querySelector('.hinweise')!.textContent).toContain('Gespeichert – keine Änderungen');
+    expect(host.querySelector('.fo-meldung')).toBeNull();
+    expect(ds.schreibvorgaenge).toEqual(vorher);
+  });
+
+  it('Strg+Umschalt+S speichert das Formular unter anderem Namen (kein PDF-Dialog); „Exportieren“ enthält die PDF', async () => {
+    await oeffneMuster();
+    const echt = useFormulare.getState().speichernUnter;
+    const unter = vi.fn(async () => undefined);
+    act(() => useFormulare.setState({ speichernUnter: unter }));
+    act(() => useFormulare.getState().setAnsicht('seite'));
+    await warte();
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'S', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })));
+    await warte();
+    useFormulare.setState({ speichernUnter: echt });
+    expect(unter).toHaveBeenCalledTimes(1);
+    expect(useExportDialog.getState().pfad).toBeNull();
+  });
+
   it('Werkzeugleiste im schmalen Fenster: erst Suchen, dann Zoom, dann Ansicht wandern ins Menü „Mehr“; Speichern und PDF bleiben', async () => {
     const host = await oeffneMuster();
     // Formularansicht (die Wahl Formular | Felder wird gemerkt – ein voriger Test kann „Felder“ hinterlassen)
@@ -1148,12 +1185,12 @@ describe('Formulare', () => {
       };
       await schmal(2000);
       expect(sichtbar()).toContain('suchen');
-      // 8 Einträge à 100 + Mehr: bei 800 muss einer weichen – Suchen (höchster Rang)
-      await schmal(800);
+      // 9 Einträge à 100 + Mehr: bei 900 muss einer weichen – Suchen (höchster Rang)
+      await schmal(900);
       expect(sichtbar()).not.toContain('suchen');
       expect(sichtbar()).toContain('zoom');
-      await schmal(620);
-      expect(sichtbar()).toEqual(['datei', 'speichern', 'umschalter', 'status', 'pdf']);
+      await schmal(720);
+      expect(sichtbar()).toEqual(['datei', 'speichern', 'verlauf', 'umschalter', 'status', 'pdf']);
       // die übergelaufenen stehen oben im Menü „Mehr“, in ihrer Reihenfolge, vor den festen Punkten
       expect(await leistenMenueTexte(host, 'Mehr')).toEqual(['Zoom', 'Ansicht', 'Suchen …', 'Formular einrichten', 'Manuelle Überschreibungen ignorieren', 'Adressbuch …']);
     } finally {
@@ -1181,5 +1218,52 @@ describe('Formulare', () => {
     await warte();
     expect(document.querySelector('.menue')).toBeNull();
     expect(document.activeElement).toBe(pdf);
+  });
+
+  it('Strg+Z im Eingabefeld: der eigene Verlauf gilt, das Feld wird dabei nicht verlassen (sonst trüge es Vorbelegtes wieder ein)', async () => {
+    const host = await oeffneMuster();
+    act(() => useFormulare.getState().setAnsicht('felder'));
+    await warte();
+    const f = feld(host, 'Bauherrschaft', 1);
+    const vorher = f.value;
+    f.focus();
+    eingabe(f, 'Musterweg 7');
+    const verlassen = vi.fn();
+    f.addEventListener('blur', verlassen);
+    taste(f, 'z', { ctrlKey: true });
+    expect(verlassen).not.toHaveBeenCalled();
+    await warte();
+    expect(feld(host, 'Bauherrschaft', 1).value).toBe(vorher);
+  });
+
+  it('Strg+O führt zur Projektübersicht; Fenstertitel mit Punkt nur bei ungespeicherten Änderungen', async () => {
+    const host = await oeffneMuster();
+    act(() => useFormulare.getState().setAnsicht('seite'));
+    await warte();
+    expect(document.title).toBe('001-Muster – PERMIO');
+    eingabe(feld(host, 'Bauherrschaft', 1), 'Musterweg 7');
+    await warte();
+    expect(document.title).toBe('• 001-Muster – PERMIO');
+    taste(window, 'o', { ctrlKey: true });
+    await warte();
+    expect(useFormulare.getState().haupt).toBe('projekte');
+  });
+
+  it('Formular einrichten im Notbetrieb: gesperrt mit Grund, „Fertig“ geht weiter', async () => {
+    const host = await oeffneMuster();
+    act(() => useFormulareKonfig.setState({ notbetrieb: true }));
+    await imLeistenMenue(host, 'Mehr', 'Formular einrichten');
+    try {
+      const panel = host.querySelector('.fo-ein-panel')!;
+      expect(panel.querySelector('.meldung.warnung')!.textContent).toContain('nur lesbar');
+      expect(panel.querySelector('fieldset')!.disabled).toBe(true);
+      expect(knopfGenau(panel, 'Fertig').matches(':disabled')).toBe(false);
+      act(() => useFormulareKonfig.setState({ notbetrieb: false }));
+      expect(panel.querySelector('fieldset')!.disabled).toBe(false);
+      expect(panel.querySelector('.meldung')).toBeNull();
+    } finally {
+      act(() => useFormulareKonfig.setState({ notbetrieb: false }));
+      await klick(knopfGenau(host, 'Fertig'));
+    }
   });
 });

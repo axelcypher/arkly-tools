@@ -223,4 +223,18 @@ describe('Mengennachweis', () => {
     expect(mengenNachweis({ ...p, name: 'umbenannt', kosten: { positionen: [] } })).toBe(a);
     expect(mengenNachweis({ ...p, storeys: [...p.storeys] })).not.toBe(a);
   });
+
+  it('Baugrube: alle Keller nebeneinander, jeder mit seiner Tiefe', () => {
+    const keller = (name: string, x0: number, x1: number, e: number): Storey => ({ ...createStorey(name, 2.8), elevation: e, shapes: [createOutline(rectPoints({ x: x0, y: 0 }, { x: x1, y: 10 }))] });
+    const p = createProject('Zwei Keller');
+    p.storeys = [keller('UG Haus 1', 0, 10, -2.8), keller('UG Haus 2', 12, 32, -2.8)];
+    expect(mengenNachweis(p).mengen.bgi.summe).toBeCloseTo(840, 6);
+    p.storeys = [keller('UG Haus 1', 0, 10, -2.8), keller('UG Haus 2', 12, 32, -2.5)];
+    const n = mengenNachweis({ ...p }).mengen;
+    expect(n.bgi.summe).toBeCloseTo(280 + 500, 6);
+    expect(n.bgi.hinweis).toContain('UG Haus 1, UG Haus 2');
+    // Gegenprobe: übereinander zählt nur das untere, dessen Tiefe das obere einschließt
+    p.storeys = [keller('2. UG', 0, 10, -5.6), keller('1. UG', 0, 10, -2.8)];
+    expect(mengenNachweis({ ...p }).mengen.bgi.summe).toBeCloseTo(560, 6);
+  });
 });

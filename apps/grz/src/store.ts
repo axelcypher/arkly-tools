@@ -4,9 +4,11 @@ import type { LageplanFlaeche, LageplanNutzung, MassNutzung, Project, Versiegelu
 import { createLageplanFlaeche, createProject, leereMeta, newId } from '@core/model';
 import { gleich } from '@core/zusammenfuehren';
 import { parseProjectData } from '@core/serialize';
+import type { Schritt, VerlaufStand } from '@core/verlauf';
+import { leererVerlauf, verlauf, weichtAb } from '@core/verlauf';
 import { logger } from '@core/platform/log';
-import { zwischenstandErsetzt, zwischenstandLadenErlaubt, zwischenstandWirdGeladen } from '@core/platform/startschutz';
-import { vorDemSchliessen } from '@core/platform/rahmen';
+import { zwischenspeicher, zwischenstandAutomatik, zwischenstandLaden } from '@core/platform/zwischenstand';
+import { zwischenstandAnbieten } from '@core/ui/zwischenstandAnbieten';
 
 /**
  * Zustand von TERRIO: das Projekt im gemeinsamen Format (.oap) – Gebäude und Geschosse
@@ -14,12 +16,12 @@ import { vorDemSchliessen } from '@core/platform/rahmen';
  */
 
 const log = logger('projekt');
-const HISTORY = 100;
+const schritte = verlauf<Project>({ grenze: 100 });
 
 /** grenze: Grundstücksgrenze zeichnen; kalibrieren/ausrichten: Unterlage an zwei Punkten einrichten */
 export type Werkzeug = 'auswahl' | 'polygon' | 'rechteck' | 'grenze' | 'kalibrieren' | 'ausrichten';
 
-interface GrzState {
+interface GrzState extends VerlaufStand<Project> {
   project: Project;
   /** Dateiname beim letzten Öffnen/Speichern */
   datei: string | null;
@@ -28,23 +30,23 @@ interface GrzState {
   dirty: boolean;
   /** zählt bei jedem Laden/Neu weiter – ein Speichern, das erst danach fertig wird, gehört zum alten Dokument */
   dokument: number;
-  past: Project[];
-  future: Project[];
-  /** Namen der Schritte zu past/future (gleich lang) – für „Rückgängig: Nutzung ändern“ */
-  pastAktionen: string[];
-  futureAktionen: string[];
   /** zuletzt gewählte Lageplan-Fläche (Eigenschaften, Eckpunkte) */
   selected: string | null;
   /** alle gewählten Lageplan-Flächen (Mehrfachauswahl mit Umschalt) – enthält selected */
   selectedIds: string[];
   werkzeug: Werkzeug;
-  /** Nutzung, mit der neue Flächen gezeichnet werden (Vorlage in der Plan-Leiste) */
+  /** Mitte der App: Lageplan oder 3D-Ansicht; ein Werkzeug zu wählen führt in den Lageplan */
+  ansicht: 'plan' | '3d';
+  /** Nutzung, mit der neue Flächen gezeichnet werden (Vorlage in der Werkzeugleiste) */
   nutzungVorlage: LageplanNutzung;
   /** Zeitpunkt des ungespeicherten Zwischenstands, der beim Start wiederhergestellt wurde (Leiste „Speichern / Verwerfen“) */
   wiederhergestellt: number | null;
 
-  /** basis: Stand der Datei, aus der das Projekt stammt (null bei IFC-Import bzw. neuem Projekt) */
-  load: (p: Project, datei?: string | null, basis?: Project | null) => void;
+  /**
+   * basis: Stand der Datei, aus der das Projekt stammt (null bei IFC-Import bzw. neuem Projekt); ungespeichert: Projekt aus
+   * einem IFC-Modell – es gibt noch keine Projektdatei, vor „Neu“ und „Öffnen“ wird gefragt
+   */
+  load: (p: Project, datei?: string | null, basis?: Project | null, ungespeichert?: boolean) => void;
   /**
    * Zwischenstand nach dem Neuladen wiederherstellen: ungespeichert, wenn er von der Datei abweicht (Vergleich der
    * Inhalte) bzw. – ohne Datei – nicht leer ist; zeit: wann er entstand
@@ -63,39 +65,33 @@ interface GrzState {
   toggleSelect: (id: string) => void;
   selectMany: (ids: string[]) => void;
   setWerkzeug: (w: Werkzeug) => void;
+  setAnsicht: (a: 'plan' | '3d') => void;
   setNutzungVorlage: (n: LageplanNutzung) => void;
 }
-
-let letzteAenderung: { schluessel?: string; zeit: number; ergebnis?: Project } = { zeit: 0 };
 
 export const useGrz = create<GrzState>()((set, get) => ({
   project: createProject('Neues Projekt'),
   datei: null,
   basis: null,
   dirty: false,
-  past: [],
   dokument: 0,
-  future: [],
-  pastAktionen: [],
-  futureAktionen: [],
+  ...leererVerlauf<Project>(),
   selected: null,
   selectedIds: [],
   werkzeug: 'auswahl',
+  ansicht: 'plan',
   wiederhergestellt: null,
   nutzungVorlage: 'zufahrt',
 
-  load: (p, datei = null, basis = null) => {
+  load: (p, datei = null, basis = null, ungespeichert = false) => {
     log.info(`Projekt geladen: ${p.name}`, { geschosse: p.storeys.length, lageplan: p.lageplan?.flaechen.length ?? 0 });
     set({
       project: p,
       datei,
       basis,
-      dirty: false,
+      dirty: ungespeichert,
       dokument: get().dokument + 1,
-      past: [],
-      future: [],
-      pastAktionen: [],
-      futureAktionen: [],
+      ...leererVerlauf<Project>(),
       selected: null,
       selectedIds: [],
       werkzeug: 'auswahl',
@@ -104,7 +100,7 @@ export const useGrz = create<GrzState>()((set, get) => ({
   },
   wiederherstellen: (p, datei, basis, zeit) => {
     get().load(p, datei, basis);
-    const dirty = basis ? !gleich(p, basis) : !istLeer(p);
+    const dirty = ungespeichert(p, basis);
     if (dirty) log.info('Ungespeicherter Zwischenstand wiederhergestellt', { datei, zeit });
     set({ dirty, wiederhergestellt: dirty ? (zeit ?? Date.now()) : null });
   },
@@ -113,52 +109,15 @@ export const useGrz = create<GrzState>()((set, get) => ({
     if (basis) get().load(basis, datei, basis);
     else get().load(createProject());
   },
-  update: (fn, zusammenfassen, aktion = 'Änderung') => {
-    const { project, past, pastAktionen } = get();
-    const next = fn(project);
-    if (next === project) return;
-    const jetzt = Date.now();
-    // zusammenhängend nur, wenn seitdem nichts anderes geschah (auch kein Rückgängig)
-    const anschluss = zusammenfassen !== undefined && letzteAenderung.schluessel === zusammenfassen && jetzt - letzteAenderung.zeit < 800 && letzteAenderung.ergebnis === project && past.length > 0;
-    letzteAenderung = { schluessel: zusammenfassen, zeit: jetzt, ergebnis: next };
-    set({
-      project: next,
-      past: anschluss ? past : [...past, project].slice(-HISTORY),
-      pastAktionen: anschluss ? pastAktionen : [...pastAktionen, aktion].slice(-HISTORY),
-      future: [],
-      futureAktionen: [],
-      dirty: true,
-    });
+  update: (fn, zusammenfassen, aktion) => {
+    const { project } = get();
+    const r = schritte.aendern(get(), project, fn(project), { aktion, zusammenfassen });
+    if (!r) return;
+    set({ project: r.wert, ...r.verlauf, dirty: true });
     auswahlBereinigen(set, get);
   },
-  undo: () => {
-    const { past, project, future, pastAktionen, futureAktionen } = get();
-    if (!past.length) return;
-    const a = pastAktionen[pastAktionen.length - 1] ?? 'Änderung';
-    const zurueck = past[past.length - 1];
-    set({
-      project: zurueck,
-      past: past.slice(0, -1),
-      future: [project, ...future],
-      pastAktionen: pastAktionen.slice(0, -1),
-      futureAktionen: [a, ...futureAktionen],
-      dirty: weichtAb(zurueck, get().basis),
-    });
-    auswahlBereinigen(set, get);
-  },
-  redo: () => {
-    const { past, project, future, pastAktionen, futureAktionen } = get();
-    if (!future.length) return;
-    set({
-      project: future[0],
-      past: [...past, project],
-      future: future.slice(1),
-      pastAktionen: [...pastAktionen, futureAktionen[0] ?? 'Änderung'],
-      futureAktionen: futureAktionen.slice(1),
-      dirty: weichtAb(future[0], get().basis),
-    });
-    auswahlBereinigen(set, get);
-  },
+  undo: () => schrittEinsetzen(schritte.rueckgaengig(get(), get().project), set, get),
+  redo: () => schrittEinsetzen(schritte.wiederholen(get(), get().project), set, get),
   markSaved: (datei, gespeichert, vorher, dokument) => {
     // inzwischen ein anderes Projekt geladen: Ergebnis nicht auf das neue Dokument übertragen
     if (dokument !== get().dokument) {
@@ -167,7 +126,7 @@ export const useGrz = create<GrzState>()((set, get) => ({
     }
     // Änderungen anderer Apps aus der Datei übernommen: neuer Ausgangspunkt, alte Schritte passen nicht mehr
     const n = standNachSpeichern(get().project, vorher, gespeichert);
-    if (n.verlaufVerwerfen) set({ past: [], future: [], pastAktionen: [], futureAktionen: [] });
+    if (n.verlaufVerwerfen) set(leererVerlauf<Project>());
     set({ project: n.project, dirty: n.dirty, datei, basis: gespeichert, wiederhergestellt: null });
   },
   select: (id) => set({ selected: id, selectedIds: id ? [id] : [] }),
@@ -177,7 +136,8 @@ export const useGrz = create<GrzState>()((set, get) => ({
     set({ selectedIds: next, selected: next.length ? next[next.length - 1] : null });
   },
   selectMany: (ids) => set({ selectedIds: ids, selected: ids.length ? ids[ids.length - 1] : null }),
-  setWerkzeug: (w) => set({ werkzeug: w }),
+  setWerkzeug: (w) => set({ werkzeug: w, ansicht: 'plan' }),
+  setAnsicht: (ansicht) => set({ ansicht }),
   setNutzungVorlage: (n) => set({ nutzungVorlage: n }),
 }));
 
@@ -215,6 +175,13 @@ export function neueFlaeche(p: Project, points: LageplanFlaeche['points'], nutzu
   return { ...createLageplanFlaeche(points, `${name} ${nr}`), nutzung, versiegelung: VERSIEGELUNG_VORGABE[nutzung] };
 }
 
+/** Rückgängig bzw. Wiederholen: „ungespeichert“ nur, wenn der Stand von der Datei abweicht */
+function schrittEinsetzen(r: Schritt<Project> | null, set: (s: Partial<GrzState>) => void, get: () => GrzState) {
+  if (!r) return;
+  set({ project: r.wert, ...r.verlauf, dirty: weichtAb(r.wert, get().basis) });
+  auswahlBereinigen(set, get);
+}
+
 /** gewählte Flächen, die es nicht mehr gibt (gelöscht, Rückgängig), aus der Auswahl nehmen */
 function auswahlBereinigen(set: (s: Partial<GrzState>) => void, get: () => GrzState) {
   const { project, selected, selectedIds } = get();
@@ -223,18 +190,17 @@ function auswahlBereinigen(set: (s: Partial<GrzState>) => void, get: () => GrzSt
   if (ids.length !== selectedIds.length || (selected && !da.has(selected))) set({ selectedIds: ids, selected: selected && da.has(selected) ? selected : (ids[ids.length - 1] ?? null) });
 }
 
-/** leeres Projekt (wie „Neues Projekt“): ohne Gebäude, Lageplan, Festsetzungen, Stammdaten und Dateien */
+/** im Lageplan gezeichnet oder hinterlegt: Flächen, Grundstücksgrenze oder Unterlage */
+export const hatLageplan = (p: Project): boolean => !!(p.lageplan?.flaechen.length || p.lageplan?.grenze?.length || p.lageplan?.unterlage);
+
+/** leeres Projekt (wie „Neues Projekt“): ohne Gebäude, Lageplan (Flächen, Grenze, Unterlage), Festsetzungen, Stammdaten und Dateien */
 export function istLeer(p: Project): boolean {
   const m = p.massNutzung;
-  return (
-    !p.storeys.some((s) => s.shapes.length) &&
-    !p.lageplan?.flaechen.length &&
-    (!m || Object.keys(m).length === 0) &&
-    !p.dateien?.length &&
-    gleich(p.meta, leereMeta()) &&
-    p.name === createProject().name
-  );
+  return !p.storeys.some((s) => s.shapes.length) && !hatLageplan(p) && (!m || Object.keys(m).length === 0) && !p.dateien?.length && gleich(p.meta, leereMeta()) && p.name === createProject().name;
 }
+
+/** weicht der Stand von der Datei ab bzw. ist er ohne Datei nicht leer? */
+const ungespeichert = (p: Project, basis: Project | null) => (basis ? !gleich(p, basis) : !istLeer(p));
 
 /* ---------- Änderungen am Projekt ---------- */
 
@@ -258,111 +224,56 @@ export function removeFlaeche(p: Project, id: string | string[]): Project {
   return { ...p, lageplan: { ...p.lageplan, flaechen: (p.lageplan?.flaechen ?? []).filter((f) => !weg.has(f.id)) } };
 }
 
-/** ungespeichert, wenn der Stand vom gespeicherten (Datei) abweicht; ohne Datei immer (Rückgängig zum leeren Projekt bleibt eine Änderung) */
-export function weichtAb(p: Project, basis: Project | null): boolean {
-  return !basis || (p !== basis && !gleich(p, basis));
-}
+/* ---------- Zwischenstand (IndexedDB) ---------- */
 
-/* ---------- Zwischenspeicher (IndexedDB) ---------- */
-
+/** Datenbank und Schlüssel wie seit der ersten Fassung – sonst gingen beim Update Zwischenstände verloren */
 const DB = 'grz-nachweis';
-const STORE = 'autosave';
 const KEY = 'projekt';
+const speicher = zwischenspeicher({ db: DB, stores: ['autosave'] });
 
-function db(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
+/** von der App angemeldet: Rückfrage nach ungespeicherten Änderungen (true = weiter) */
+let verwerfenFrage: () => Promise<boolean> = async () => !useGrz.getState().dirty;
 
-if (typeof indexedDB !== 'undefined') {
-  // nach einem Absturz beim letzten Laden nicht erneut laden (Startschutz)
-  if (zwischenstandLadenErlaubt(DB))
-    void db()
-      .then(
-        (d) =>
-          new Promise<unknown>((resolve, reject) => {
-            const req = d.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-          }),
-      )
-      .then((raw) => {
-        const st = useGrz.getState();
-        // inzwischen ein Projekt geöffnet (Projektwahl, Neu)? Dann bleibt es – der Zwischenstand ersetzt es nicht
-        if (!raw || st.dirty || st.past.length || st.dokument !== 0) return;
-        const r = raw as { project: unknown; datei: string | null; basis?: unknown; zeit?: number };
-        const project = parseProjectData(r.project);
-        const basis = r.basis ? parseProjectData(r.basis) : null;
-        zwischenstandWirdGeladen(DB);
-        st.wiederherstellen(project, r.datei, basis, typeof r.zeit === 'number' ? r.zeit : undefined);
-      })
-      .catch(() => {
-        // kein Zwischenstand
-      });
-
-  const zwischenstand = verzoegertesSchreiben(async () => {
-    const { project, datei, basis } = useGrz.getState();
-    const d = await db();
-    await new Promise<void>((resolve, reject) => {
-      const tx = d.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put({ project, datei, basis, zeit: Date.now() }, KEY);
-      tx.oncomplete = () => (d.close(), resolve());
-      tx.onerror = () => (d.close(), reject(tx.error));
-      tx.onabort = () => (d.close(), reject(tx.error));
-    });
-    zwischenstandErsetzt(DB);
-  });
-  useGrz.subscribe((s, prev) => {
-    if (s.project === prev.project && s.basis === prev.basis) return;
-    zwischenstand.planen();
-  });
-  // Arkly bzw. Fenster schließen, andocken, herauslösen, Update: ausstehenden Zwischenstand sofort schreiben und abwarten
-  vorDemSchliessen(zwischenstand.jetzt);
+export function verwerfenFrageAnmelden(fn: () => Promise<boolean>) {
+  verwerfenFrage = fn;
 }
 
 /**
- * Verzögertes Schreiben (Zwischenstand): `planen` schreibt `ms` nach der letzten Änderung; `jetzt` schreibt Ausstehendes
- * sofort und wartet auf das laufende Schreiben. Mehrfaches `jetzt` schreibt nicht doppelt (nichts ausstehend → nur
- * abwarten). `jetzt` liefert `true`, wenn der Stand geschrieben ist, sonst `false` (Fehler protokolliert): Arkly fragt
- * dann vor dem Schließen nach (vorDemSchliessen). Nach einem Fehler bleibt der Stand ausstehend, der nächste Aufruf
- * („Erneut versuchen“) schreibt neu; die Kette läuft weiter.
+ * Zwischenstand beim Start übernehmen – nie über ein inzwischen geöffnetes oder bearbeitetes Projekt; ein ungespeicherter
+ * Stand, der deshalb nicht geladen wird, wird angeboten. Liefert, ob übernommen wurde
  */
-export function verzoegertesSchreiben(schreiben: () => Promise<void>, ms = 600): { planen: () => void; jetzt: () => Promise<boolean> } {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let ausstehend = false;
-  let laufend: Promise<boolean> = Promise.resolve(true);
-  const jetzt = (): Promise<boolean> => {
-    clearTimeout(timer);
-    if (ausstehend) {
-      ausstehend = false;
-      // nach einem noch laufenden Schreiben, damit der neuere Stand zuletzt geschrieben wird
-      const dieses: Promise<boolean> = laufend.then(schreiben).then(
-        () => true,
-        (e) => {
-          // protokollieren und „nicht gespeichert“ melden; als ausstehend merken (der nächste Aufruf schreibt neu) –
-          // außer es hängt schon ein neueres Schreiben dahinter, das den aktuellen Stand ohnehin schreibt
-          log.warn('Zwischenstand ließ sich nicht schreiben', e);
-          if (laufend === dieses) ausstehend = true;
-          return false;
-        },
-      );
-      laufend = dieses;
-    }
-    return laufend;
-  };
-  return {
-    planen: () => {
-      ausstehend = true;
-      clearTimeout(timer);
-      timer = setTimeout(() => void jetzt(), ms);
+export const zwischenstandHolen = (): Promise<boolean> =>
+  zwischenstandLaden({
+    app: DB,
+    lesen: () => speicher.lesen(KEY),
+    pruefen: (roh) => {
+      const r = roh as { project: unknown; datei: string | null; basis?: unknown; zeit?: number };
+      return {
+        project: parseProjectData(r.project),
+        datei: r.datei,
+        basis: r.basis ? parseProjectData(r.basis) : null,
+        zeit: typeof r.zeit === 'number' ? r.zeit : undefined,
+      };
     },
-    jetzt,
-  };
-}
+    darf: () => {
+      const st = useGrz.getState();
+      return !st.dirty && !st.past.length && st.dokument === 0;
+    },
+    uebernehmen: (r) => useGrz.getState().wiederherstellen(r.project, r.datei, r.basis, r.zeit),
+    abgelehnt: (r, laden) => (ungespeichert(r.project, r.basis) ? zwischenstandAnbieten({ name: r.project.name, verwerfenOk: () => verwerfenFrage(), laden }) : undefined),
+  });
+void zwischenstandHolen();
+
+const zwischenstand = zwischenstandAutomatik({
+  app: DB,
+  schreiben: () => {
+    const { project, datei, basis } = useGrz.getState();
+    return speicher.schreiben(KEY, { project, datei, basis, zeit: Date.now() });
+  },
+});
+useGrz.subscribe((s, prev) => {
+  if (s.project !== prev.project || s.basis !== prev.basis) zwischenstand.planen();
+});
 
 /* ---------- Kopieren, Einfügen, Duplizieren, Pfeiltasten ---------- */
 

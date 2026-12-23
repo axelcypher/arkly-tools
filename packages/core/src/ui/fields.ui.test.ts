@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { act, createElement, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
-import { Field, NumberField, TextField, zahlLesen } from './fields';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Angabe, DatumField, Field, NumberField, TextField, zahlLesen } from './fields';
+import { useEntwurf } from './entwurf';
 import { Modal } from './Dialog';
 import { email, ordnername, plz } from './pruefen';
 
@@ -337,5 +338,132 @@ describe('Prüfregeln', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(gesendet).toEqual([3.5]);
+  });
+});
+
+describe('Felder: Tabelle, nur lesen, Rechnen, Entwurf', () => {
+  const verlassen = (el: HTMLElement) => act(() => el.blur());
+
+  it('rechnet einen Ausdruck aus und rundet auf die Stellen des Felds', () => {
+    const onChange = vi.fn();
+    const input = render(createElement(NumberField, { value: 1, digits: 2, onChange })).querySelector('input')!;
+    tippen(input, '10/3');
+    verlassen(input);
+    expect(onChange).toHaveBeenLastCalledWith(3.33);
+    expect(input.value).toBe('3,33');
+    tippen(input, '10/0');
+    verlassen(input);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('ohne `rechnen` bleibt ein Ausdruck ungültig', () => {
+    const onChange = vi.fn();
+    const input = render(createElement(NumberField, { value: 1, rechnen: false, onChange })).querySelector('input')!;
+    tippen(input, '2*3');
+    verlassen(input);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('digits „frei“ zeigt so viele Stellen, wie der Wert hat', () => {
+    const wert = (value: number) => {
+      const i = render(createElement(NumberField, { value, digits: 'frei', onChange: () => {} })).querySelector('input')!.value;
+      act(() => root?.unmount());
+      return i;
+    };
+    expect(wert(1234)).toBe('1234');
+    expect(wert(1234.5)).toBe('1.234,5');
+    expect(wert(0.12345)).toBe('0,1235');
+  });
+
+  it('abgewiesene Werte (`false`) springen auf den gespeicherten zurück', () => {
+    const host = render(createElement('div', null, createElement(NumberField, { value: 5, digits: 0, onChange: () => false }), createElement(TextField, { value: 'alt', onChange: () => false })));
+    const [zahl, text] = host.querySelectorAll('input');
+    tippen(zahl, '7');
+    verlassen(zahl);
+    expect(zahl.value).toBe('5');
+    tippen(text, 'neu');
+    verlassen(text);
+    expect(text.value).toBe('alt');
+  });
+
+  it('nurLesen: im Formular berechnet, in der Tabelle festes Zellenfeld ohne Tab-Stopp', () => {
+    const host = render(
+      createElement(
+        'div',
+        null,
+        createElement(NumberField, { value: 5, nurLesen: true, onChange: () => {} }),
+        createElement(TextField, { value: 'x', zelle: true, nurLesen: true, onChange: () => {} }),
+      ),
+    );
+    const [a, b] = host.querySelectorAll('input');
+    expect(a.className).toBe('num berechnet');
+    expect(a.readOnly).toBe(true);
+    expect(a.hasAttribute('tabindex')).toBe(false);
+    expect(b.className).toBe('zelle zelle-fest');
+    expect(b.tabIndex).toBe(-1);
+  });
+
+  it('onEnter läuft nach dem Übernehmen – auch wenn es das Feld verlässt, wird nur einmal übernommen', () => {
+    const onChange = vi.fn();
+    const onEnter = vi.fn(() => (document.activeElement as HTMLElement).blur());
+    const input = render(createElement(TextField, { value: 'a', onChange, onEnter })).querySelector('input')!;
+    tippen(input, 'b');
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(onEnter).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('onEnter ruht bei ungültiger Zahl', () => {
+    const onEnter = vi.fn();
+    const input = render(createElement(NumberField, { value: 1, onChange: () => {}, onEnter })).querySelector('input')!;
+    tippen(input, 'abc');
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(onEnter).not.toHaveBeenCalled();
+  });
+
+  it('mehrzeilig: textarea, Enter übernimmt nicht, Verlassen schon, Esc verwirft', () => {
+    const onChange = vi.fn();
+    const feld = render(createElement(TextField, { value: 'a', mehrzeilig: true, zeilen: 5, onChange })).querySelector('textarea')!;
+    expect(Number(feld.rows)).toBe(5);
+    const schreiben = (v: string) =>
+      act(() => {
+        feld.focus();
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(feld, v);
+        feld.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    schreiben('b');
+    act(() => feld.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => feld.blur());
+    expect(onChange).toHaveBeenCalledWith('b');
+    schreiben('c');
+    act(() => feld.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('begonnene Eingaben melden einen Entwurf, bis sie übernommen sind oder das Feld verschwindet', () => {
+    const host = render(createElement(NumberField, { value: 1, digits: 0, onChange: () => {} }));
+    const input = host.querySelector('input')!;
+    tippen(input, '2');
+    expect(useEntwurf.getState().offen).toBe(true);
+    verlassen(input);
+    expect(useEntwurf.getState().offen).toBe(false);
+    tippen(input, '3');
+    act(() => root?.unmount());
+    root = null;
+    expect(useEntwurf.getState().offen).toBe(false);
+  });
+
+  it('DatumField und Angabe', () => {
+    const onChange = vi.fn();
+    const host = render(
+      createElement('div', null, createElement(DatumField, { value: '2026-03-01T10:00', label: 'Stand', onChange }), createElement(Angabe, { label: 'Summe', zahl: true, children: '12,00 €' })),
+    );
+    const input = host.querySelector('input')!;
+    expect(input.value).toBe('2026-03-01');
+    tippen(input, '');
+    expect(onChange).toHaveBeenCalledWith(undefined);
+    expect(host.querySelector('.feld-wert.num')!.textContent).toBe('12,00 €');
   });
 });

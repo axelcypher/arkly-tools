@@ -64,6 +64,8 @@ function zeigen(o: { hinweise?: VorlagenHinweis[]; onClose?: () => void } = {}) 
 }
 
 const absenden = async (host: HTMLElement) => {
+  // die Einstellungen sind hier nicht lesbar: das Standardlayout ausdrücklich wählen
+  act(() => host.querySelector<HTMLInputElement>('input[type="radio"]')!.click());
   await act(async () => host.querySelector('form')!.requestSubmit());
   for (let i = 0; i < 20 && !vi.mocked(saveMergedFile).mock.calls.length; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
 };

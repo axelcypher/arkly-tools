@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { zeigeHinweis } from '@core/ui/Hinweis';
+import { useMemo, useState } from 'react';
 import { AnsichtKarte } from '../AnsichtKarte';
 import { Modal } from '@core/ui/Dialog';
 import { MenueKnopf } from '@core/ui/Menue';
@@ -7,9 +8,11 @@ import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import { meldung } from '@core/ui/Rueckfrage';
 import type { Rechnung } from '../../abrechnung/aggregat';
 import { alleGewerke, gewerkAbrechnung } from '../../abrechnung/aggregat';
-import { deckblattErzeugen, mailEntwurf, rechnungsDateiname } from '../../abrechnung/ablauf';
+import { deckblattErzeugen, mailEntwurf, rechnungsDateiname, VersandNichtVermerkt } from '../../abrechnung/ablauf';
 import { gewerkZweistellig } from '../../abrechnung/gewerk';
-import { datumDE, euro, prozent, pruefen } from '../../abrechnung/pruefung';
+import { prozentText } from '@core/format';
+import { pruefen } from '../../abrechnung/pruefung';
+import { datumDE, euro } from '../../anzeige';
 import type { RechnungsDatensatz } from '../../avaDaten';
 import { vollerPfad } from '../../dateien';
 import { gewerkOrdner, schreibend, useAva } from '../../store';
@@ -26,17 +29,12 @@ export function RechnungenAnsicht({ gewerk }: { gewerk?: string }) {
   const [nurHinweise, setNurHinweise] = useState(false);
   const [suche, setSuche] = useState('');
   const [ansehen, setAnsehen] = useState<RechnungsDatensatz | null>(null);
-  const [hinweis, setHinweis] = useState<string | null>(null);
-  useEffect(() => {
-    if (!hinweis) return;
-    const t = setTimeout(() => setHinweis(null), 8000);
-    return () => clearTimeout(t);
-  }, [hinweis]);
   const kk = projekt.kk?.kk ?? null;
+  const arten = useAva((s) => s.einstellungen.rechnungen.arten);
   const abrechnungen = useMemo(() => {
     const liste = gewerk ? [gewerk] : alleGewerke(kk, projekt.struktur?.gewerke ?? [], projekt.ava.rechnungen);
-    return liste.map((g) => gewerkAbrechnung(g, kk, gewerkOrdner(projekt, g), projekt.ava.rechnungen));
-  }, [gewerk, kk, projekt]);
+    return liste.map((g) => gewerkAbrechnung(g, kk, gewerkOrdner(projekt, g), projekt.ava.rechnungen, arten));
+  }, [gewerk, kk, projekt, arten]);
   const zeilen = abrechnungen
     .flatMap((a) => a.rechnungen)
     .filter((r) => (!nurHinweise || r.hinweise.length) && (!suche || `${r.nr} ${r.text} ${r.gewerk}`.toLowerCase().includes(suche.toLowerCase())))
@@ -64,9 +62,9 @@ export function RechnungenAnsicht({ gewerk }: { gewerk?: string }) {
     try {
       const ava = await schreibend(mailEntwurf(k, d, projekt.ava, v));
       useAva.setState((s) => (s.projekt?.ordner === projekt.ordner ? { projekt: { ...s.projekt, ava } } : {}));
-      setHinweis(`Mailentwurf für Nr. ${String(nr ?? '')} geöffnet – bitte im Mailprogramm prüfen und senden.`);
+      zeigeHinweis({ id: 'mail', text: `Mailentwurf für Nr. ${String(nr ?? '')} geöffnet – bitte im Mailprogramm prüfen und senden.` });
     } catch (x) {
-      await meldung('Mailentwurf nicht erstellt', String(x instanceof Error ? x.message : x), x);
+      await meldung(x instanceof VersandNichtVermerkt ? 'Versand nicht vermerkt' : 'Mailentwurf nicht erstellt', String(x instanceof Error ? x.message : x), x);
     }
   };
   const a1 = gewerk ? abrechnungen[0] : null;
@@ -109,14 +107,7 @@ export function RechnungenAnsicht({ gewerk }: { gewerk?: string }) {
   return (
     <AnsichtKarte
       titel="Rechnungen"
-      leiste={
-        <>
-          {werkzeuge}
-          <div className="ava-ok small-text ava-leiste-status" role="status" title={hinweis ?? undefined}>
-            {hinweis ?? ''}
-          </div>
-        </>
-      }
+      leiste={werkzeuge}
     >
       {a1 && (
         <div className="metric-row">
@@ -152,7 +143,7 @@ export function RechnungenAnsicht({ gewerk }: { gewerk?: string }) {
             <th title="Rechnungsdatum">Rechn.-Datum</th>
             <th>Freigabe</th>
             <th className="num" title="Zahlungsfreigabe laut Rechnungsliste bzw. Prüfung">
-              Betrag €
+              Betrag [€]
             </th>
             <th>Stand</th>
             <th title="Wo die Rechnung vorkommt: Rechnungsliste, Gewerkblatt der Kostenkontrolle, PDF im Auftragsordner, Prüfung in der App">Quellen</th>
@@ -287,12 +278,12 @@ function PruefungAnsehen({ d, onClose }: { d: RechnungsDatensatz; onClose: () =>
           <tbody>
             {p.forderungNetto !== null && zeile('Netto-Forderung laut Rechnung', euro(p.forderungNetto))}
             {zeile('Netto-Freigabesumme', euro(r.freigabeNetto))}
-            {zeile(`− Nachlass ${prozent(p.nachlassProzent)}`, euro(r.nachlass))}
-            {zeile(`+ USt ${prozent(p.mwstProzent)}`, euro(r.mwst))}
+            {zeile(`− Nachlass ${prozentText(p.nachlassProzent, { stellen: 2 })}`, euro(r.nachlass))}
+            {zeile(`+ USt ${prozentText(p.mwstProzent, { stellen: 2 })}`, euro(r.mwst))}
             {zeile('Brutto-Freigabesumme', euro(r.brutto), 'summe')}
-            {zeile(`− Umlage ${prozent(p.umlageProzent)}`, euro(r.umlage))}
-            {zeile(`− ${p.einbehaltText ? `Einbehalt (${p.einbehaltText})` : 'Einbehalt'} ${prozent(p.einbehaltProzent)}`, euro(r.einbehalt))}
-            {zeile(`− Skonto ${prozent(p.skontoProzent)}`, euro(r.skonto))}
+            {zeile(`− Umlage ${prozentText(p.umlageProzent, { stellen: 2 })}`, euro(r.umlage))}
+            {zeile(`− ${p.einbehaltText ? `Einbehalt (${p.einbehaltText})` : 'Einbehalt'} ${prozentText(p.einbehaltProzent, { stellen: 2 })}`, euro(r.einbehalt))}
+            {zeile(`− Skonto ${prozentText(p.skontoProzent, { stellen: 2 })}`, euro(r.skonto))}
             {zeile('Endsumme', euro(r.endsumme), 'summe')}
             {zeile('− bisher freigegeben', euro(r.bereits))}
             {zeile('Zahlungsfreigabe', euro(r.zahlung), 'ava-zahlung')}

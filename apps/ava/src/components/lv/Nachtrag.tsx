@@ -1,13 +1,14 @@
+import { anzahl } from '@core/format';
 import { useMemo } from 'react';
 import type { Nachtrag, Position } from '../../lv/modell';
 import { aendereElement } from '../../lv/modell';
 import { brutto } from '../../lv/rechnen';
 import { nachtragPositionNeu, nachtragPruefung } from '../../lv/vertrag';
-import { datumDE, euro } from '../../abrechnung/pruefung';
+import { datumDE, euro, zahlDE } from '../../anzeige';
 import { useAva } from '../../store';
-import { ZahlEingabe, zahlDE } from '../eingaben';
-import { Druck } from '../Druck';
-import { DruckKopf } from './Vergabe';
+import { NumberField } from '@core/ui/fields';
+import { Unterschriften } from '@core/ui/Druckansicht';
+import { Druck, LvDruckKopf } from '../Druck';
 
 const differenz = (a: number | null, b: number | null) => (a === null || b === null ? null : Math.round((b - a) * 100) / 100);
 /** Differenz in den Zeilen ohne „€“ (wie die Beträge daneben), in den Summenzeilen mit */
@@ -24,7 +25,7 @@ export function nachtragPositionAnlegen(gewerk: string, n: Pick<Nachtrag, 'nr' |
     const r = nachtragPositionNeu(l, n);
     id = r.id;
     return r.lv;
-  });
+  }, `Position in Nachtrag ${n.nr} angelegt`);
   if (!ok) return;
   st.setAuswahl(id);
   st.setAnsicht({ art: 'gewerk', gewerk, tab: 'lv' });
@@ -45,7 +46,7 @@ export function NachtragPruefungTabelle({ n, druck = false }: { n: Nachtrag; dru
     useAva.getState().lvAendern((l) => ({
       ...l,
       elemente: aendereElement(l.elemente, pos.id, (e) => ({ ...(e as Position), preise: { ...(e as Position).preise, [String(bieter)]: { ...(e as Position).preise[String(bieter)], ep } } })),
-    }));
+    }), 'Einheitspreis geändert');
   const ust = lv.kopf.mwst;
   if (!p.zeilen.length) return <p className="muted small-text">Noch keine Positionen in diesem Nachtrag.</p>;
   return (
@@ -77,12 +78,14 @@ export function NachtragPruefungTabelle({ n, druck = false }: { n: Nachtrag; dru
                     ''
                   )
                 ) : (
-                  <ZahlEingabe
-                    className="zelle"
+                  <NumberField
+                    allowEmpty
+                    digits="frei"
+                    zelle
                     label={`Menge ${z.oz}`}
-                    wert={z.pos.menge}
+                    value={z.pos.menge ?? undefined}
                     nurLesen={angebotFest}
-                    onChange={(menge) => useAva.getState().lvAendern((l) => ({ ...l, elemente: aendereElement(l.elemente, z.pos.id, (e) => ({ ...(e as Position), menge })) }))}
+                    onChange={(menge) => useAva.getState().lvAendern((l) => ({ ...l, elemente: aendereElement(l.elemente, z.pos.id, (e) => ({ ...(e as Position), menge: menge ?? null })) }), 'Menge geändert')}
                   />
                 )}
               </td>
@@ -95,7 +98,7 @@ export function NachtragPruefungTabelle({ n, druck = false }: { n: Nachtrag; dru
                     ''
                   )
                 ) : (
-                  <ZahlEingabe className="zelle" label={`EP Angebot ${z.oz}`} wert={z.epAngebot} stellen={2} nurLesen={angebotFest} onChange={(ep) => preisSetzen(z.pos, auftrag, ep)} />
+                  <NumberField allowEmpty zelle label={`EP Angebot ${z.oz}`} value={z.epAngebot ?? undefined} digits={2} nurLesen={angebotFest} onChange={(ep) => preisSetzen(z.pos, auftrag, ep ?? null)} />
                 )}
               </td>
               <td className="num">{auftrag === undefined ? '' : gbText(z.gbAngebot, z.pos, String(auftrag))}</td>
@@ -107,7 +110,7 @@ export function NachtragPruefungTabelle({ n, druck = false }: { n: Nachtrag; dru
                     ''
                   )
                 ) : (
-                  <ZahlEingabe className="zelle" label={`EP geprüft ${z.oz}`} wert={z.epGeprueft} stellen={2} onChange={(ep) => preisSetzen(z.pos, 0, ep)} />
+                  <NumberField allowEmpty zelle label={`EP geprüft ${z.oz}`} value={z.epGeprueft ?? undefined} digits={2} onChange={(ep) => preisSetzen(z.pos, 0, ep ?? null)} />
                 )}
               </td>
               <td className="num">{gbText(z.gbGeprueft, z.pos, '0')}</td>
@@ -136,7 +139,7 @@ export function NachtragPruefungTabelle({ n, druck = false }: { n: Nachtrag; dru
       </table>
       {p.ohnePruefung > 0 && (
         <p className="warning-text small-text">
-          {p.ohnePruefung} Position{p.ohnePruefung === 1 ? '' : 'en'} noch ohne geprüften Preis.
+          {anzahl(p.ohnePruefung, 'Position', 'Positionen')} noch ohne geprüften Preis.
         </p>
       )}
     </>
@@ -157,8 +160,8 @@ export function NachtragPruefungDruck({ nr, onClose }: { nr: number; onClose: ()
   ];
   return (
     <Druck titel={`Prüfung Nachtrag ${n.nr}`} zusatz={`Nachtragsprüfung ${n.nr} ${lv.kopf.bezeichnung}`} onClose={onClose} hoch>
-      <DruckKopf titel={`Prüfung Nachtrag ${n.nr}`} lv={lv} />
-      <table className="ava-lvd-daten ava-vergabe-fakten">
+      <LvDruckKopf titel={`Prüfung Nachtrag ${n.nr}`} lv={lv} />
+      <table className="summary-table text ava-vergabe-fakten">
         <tbody>
           {fakten
             .filter(([, w]) => w)
@@ -176,11 +179,7 @@ export function NachtragPruefungDruck({ nr, onClose }: { nr: number; onClose: ()
         bzw. Grundlagen der Preisermittlung, § 2 Abs. 5 und 6 VOB/B; beim Bauvertrag ohne VOB/B § 650c BGB). Geprüft ist die Höhe; die Prüfung dem Grunde nach (Anordnung, Anspruchsgrundlage) ist nicht
         Gegenstand dieses Blatts. Maßgebend für die Vergütung ist die Vereinbarung der Vertragsparteien.
       </p>
-      <div className="ava-lvd-unterschrift">
-        <div>Ort, Datum</div>
-        <div>Der Höhe nach geprüft (Planung)</div>
-        <div>Anerkannt (Auftraggeber)</div>
-      </div>
+      <Unterschriften felder={['Ort, Datum', 'Der Höhe nach geprüft (Planung)', 'Anerkannt (Auftraggeber)']} />
     </Druck>
   );
 }

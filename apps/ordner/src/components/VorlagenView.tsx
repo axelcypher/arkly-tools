@@ -1,11 +1,15 @@
 import { strToU8 } from 'fflate';
 import { useMemo, useState } from 'react';
+import { anzahl } from '@core/format';
 import { saveBinaryFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Field, TextField } from '@core/ui/fields';
 import { bestaetigen } from '@core/ui/Rueckfrage';
 import { Flaeche, Karte } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { ListenEintrag } from '@core/ui/ListenEintrag';
 import { Symbol } from '@core/ui/Symbol';
 import { hatDateisystem, SpeicherDateisystem, tauriDateisystem, waehleOrdner } from '../dateisystem';
 import { nummerAus, PLATZHALTER_VORLAGE } from '../nummer';
@@ -40,7 +44,8 @@ function freierName(basis: string, presets: VorlagenPreset[]): string {
 export function VorlagenView() {
   const desktop = hatDateisystem();
   const { struktur, setStruktur, vorlagen, stamm, setVorlagenordner } = useOrdner();
-  const [gewaehlt, setGewaehlt] = useState(0);
+  /** gewähltes Preset: seine Stelle und sein Name – kommt die Liste neu herein (anderer Rechner), folgt die Wahl dem Namen */
+  const [gewaehlt, setGewaehlt] = useState(() => ({ index: 0, name: struktur.presets[0]?.name ?? '' }));
   const [filter, setFilter] = useState('');
   const [meldung, setMeldung] = useState<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   /**
@@ -55,13 +60,18 @@ export function VorlagenView() {
   const [aufgeklappt, setAufgeklappt] = useState<Set<number>>(new Set());
 
   const presets = struktur.presets;
-  const index = Math.min(gewaehlt, presets.length - 1);
+  const gleicherName = presets[gewaehlt.index]?.name === gewaehlt.name ? gewaehlt.index : presets.findIndex((p) => p.name === gewaehlt.name);
+  const index = gleicherName >= 0 ? gleicherName : Math.min(gewaehlt.index, presets.length - 1);
   const preset = index >= 0 ? presets[index] : null;
-  const setPresets = (neu: VorlagenPreset[]) => setStruktur({ ...struktur, presets: neu });
-  const setPreset = (patch: Partial<VorlagenPreset>) => setPresets(presets.map((p, i) => (i === index ? { ...p, ...patch } : p)));
+  // immer auf den aktuellen Stand, nicht den der Darstellung: nach einer Rückfrage kann er neuer sein (anderer Rechner)
+  const setPresets = (f: (alt: VorlagenPreset[]) => VorlagenPreset[]) => {
+    const jetzt = useOrdner.getState().struktur;
+    setStruktur({ ...jetzt, presets: f(jetzt.presets) });
+  };
+  const setPreset = (patch: Partial<VorlagenPreset>) => setPresets((alt) => alt.map((p, i) => (i === index ? { ...p, ...patch } : p)));
   const setEintrag = (k: number, patch: Partial<VorlagenEintrag>) => preset && setPreset({ eintraege: preset.eintraege.map((e, i) => (i === k ? { ...e, ...patch } : e)) });
   const waehle = (i: number) => {
-    setGewaehlt(i);
+    setGewaehlt({ index: i, name: useOrdner.getState().struktur.presets[i]?.name ?? '' });
     setEntfernt(null);
     setAufgeklappt(new Set());
   };
@@ -115,12 +125,12 @@ export function VorlagenView() {
 
   const neuesPreset = () => {
     const name = freierName('Neues Preset', presets);
-    setPresets([...presets, { name, eintraege: [] }]);
+    setPresets((alt) => [...alt, { name, eintraege: [] }]);
     waehle(presets.length);
   };
   const duplizieren = () => {
     if (!preset) return;
-    setPresets([...presets, { ...preset, name: freierName(`${preset.name} Kopie`, presets), standard: false, eintraege: preset.eintraege.map((e) => ({ ...e })) }]);
+    setPresets((alt) => [...alt, { ...preset, name: freierName(`${preset.name} Kopie`, alt), standard: false, eintraege: preset.eintraege.map((e) => ({ ...e })) }]);
     waehle(presets.length);
   };
   /** Preset löschen – wie Bausteine und Ordner mit Rückfrage */
@@ -130,14 +140,20 @@ export function VorlagenView() {
     if (
       !(await bestaetigen(
         `Preset „${preset.name}“ löschen?`,
-        `${n ? `Seine ${n} ${n === 1 ? 'Zuordnung entfällt' : 'Zuordnungen entfallen'}. ` : ''}Projekte, die es gewählt haben, finden es danach nicht mehr; bereits angelegte Dateien bleiben unverändert.`,
+        `${n ? `Seine ${anzahl(n, 'Zuordnung entfällt', 'Zuordnungen entfallen')}. ` : ''}Projekte, die es gewählt haben, finden es danach nicht mehr; bereits angelegte Dateien bleiben unverändert.`,
         'Löschen',
         true,
       ))
     )
       return;
-    setPresets(presets.filter((_, i) => i !== index));
-    waehle(Math.max(0, index - 1));
+    // im jetzigen Stand suchen: die Liste kann während der Rückfrage neu hereingekommen sein (Namen können doppelt vorkommen)
+    const jetzt = useOrdner.getState().struktur.presets;
+    const gleich = (p: VorlagenPreset | undefined) => !!p && JSON.stringify(p) === JSON.stringify(preset);
+    const stelle = gleich(jetzt[index]) ? index : jetzt.findIndex(gleich);
+    if (stelle < 0) return setMeldung({ art: 'fehler', text: `Nicht gelöscht: Das Preset „${preset.name}“ wurde inzwischen auf einem anderen Rechner geändert oder entfernt.` });
+    setMeldung(null);
+    setPresets((alt) => alt.filter((_, i) => i !== stelle));
+    waehle(Math.max(0, stelle - 1));
   };
   const zuordnungEntfernen = (k: number) => {
     if (!preset) return;
@@ -160,6 +176,7 @@ export function VorlagenView() {
     if (presets.some((p, i) => i !== index && p.name.toLowerCase() === n.toLowerCase())) return setMeldung({ art: 'fehler', text: `Ein Preset „${n}“ gibt es schon.` });
     setMeldung(null);
     setPreset({ name: n });
+    setGewaehlt({ index, name: n });
   };
 
   const musterSchreiben = async () => {
@@ -205,26 +222,19 @@ export function VorlagenView() {
           </p>
           <ul className="list po-presets" aria-label="Presets">
             {presets.map((p, i) => (
-              <li key={`${i}:${p.name}`} className={i === index ? 'active' : ''}>
-                <button className="po-preset-knopf" aria-current={i === index ? 'true' : undefined} onClick={() => waehle(i)}>
-                  <span>{p.name}</span>
-                  <span className="muted small-text">
-                    {p.standard ? 'Standard · ' : ''}
-                    {p.eintraege.length} {p.eintraege.length === 1 ? 'Zuordnung' : 'Zuordnungen'}
-                  </span>
-                </button>
-              </li>
+              <ListenEintrag key={`${i}:${p.name}`} aktiv={i === index} onWahl={() => waehle(i)} zusatz={`${p.standard ? 'Standard · ' : ''}${anzahl(p.eintraege.length, 'Zuordnung', 'Zuordnungen')}`}>
+                {p.name}
+              </ListenEintrag>
             ))}
-            {!presets.length && <li className="muted">Noch keine Presets.</li>}
           </ul>
           <div className="button-row">
             <button className="small" disabled={gesperrt} title={grund} onClick={neuesPreset}>
               <Symbol name="plus" /> Preset
             </button>
-            <button className="small" disabled={!preset || gesperrt} title={grund} onClick={duplizieren}>
+            <button className="small" disabled={!preset || gesperrt} title={grund ?? (preset ? undefined : 'Erst ein Preset wählen')} onClick={duplizieren}>
               Duplizieren
             </button>
-            <button className="small danger" disabled={!preset || gesperrt} title={grund} onClick={() => void presetLoeschen()}>
+            <button className="small danger" disabled={!preset || gesperrt} title={grund ?? (preset ? undefined : 'Erst ein Preset wählen')} onClick={() => void presetLoeschen()}>
               Löschen …
             </button>
           </div>
@@ -281,9 +291,17 @@ export function VorlagenView() {
       {/* unlesbare Struktur: das gewählte Preset nur lesen – Felder und Knöpfe gesperrt, Vorschau und Suche bleiben */}
       <Karte als="main" titel={preset ? `Preset „${preset.name}“` : 'Preset'} className="po-preset">
         {!preset && (
-          <>
-            <p className="muted small-text">Mit dem Knopf „Preset“ (links, mit Plus) ein Preset anlegen und ihm Vorlagen aus dem Vorlagenordner zuordnen.</p>
-          </>
+          <Leerzustand
+            titel="Noch keine Presets"
+            symbol="ordner"
+            knoepfe={
+              <button className="primary" disabled={gesperrt} title={grund} onClick={neuesPreset}>
+                <Symbol name="plus" /> Preset
+              </button>
+            }
+          >
+            Ein Preset ordnet Vorlagen aus dem Vorlagenordner ihren Stellen im Projekt zu.
+          </Leerzustand>
         )}
         {preset && (
           <>
@@ -341,14 +359,7 @@ export function VorlagenView() {
                             }}
                           />
                         </span>
-                        <button
-                          className="small danger icon"
-                          title="Zuordnung entfernen („Rückgängig“ holt sie zurück)"
-                          aria-label={`Zuordnung ${k + 1} entfernen`}
-                          onClick={() => zuordnungEntfernen(k)}
-                        >
-                          <Symbol name="muell" />
-                        </button>
+                        <EntfernenKnopf was={`Zuordnung ${k + 1}`} aktion={() => zuordnungEntfernen(k)} hinweis="„Rückgängig“ holt sie zurück" />
                       </div>
                       <div className="field-row">
                         <Field label="Zielordner im Projekt">
@@ -419,12 +430,7 @@ export function VorlagenView() {
                             <td style={{ paddingLeft: 6 + tiefe * 16 }} title={q.pfad}>
                               <span className={`po-art ${q.ordner ? 'ordner' : 'datei'}`} aria-hidden />
                               {f ? q.pfad : q.pfad.split('/').pop()}
-                              {q.ordner && (
-                                <span className="muted small-text">
-                                  {' '}
-                                  ({q.anzahl} {q.anzahl === 1 ? 'Datei' : 'Dateien'})
-                                </span>
-                              )}
+                              {q.ordner && <span className="muted small-text"> ({anzahl(q.anzahl, 'Datei', 'Dateien')})</span>}
                             </td>
                             <td className="num po-status">
                               {drin ? (

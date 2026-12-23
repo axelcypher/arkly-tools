@@ -44,6 +44,9 @@ export function flaecheZahl(s: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+/** Steht etwas da, das sich nicht als Fläche lesen lässt („ca. 650 m²“)? */
+export const flaecheUnlesbar = (s: string) => !!s.trim() && flaecheZahl(s) === undefined;
+
 const kontakt = (k: Kontakt[], art: KontaktArt) => k.find((x) => x.art === art)?.wert ?? '';
 
 /** Angaben der Projektdatei als Text (für Abgleich und Übernehmen) */
@@ -113,8 +116,9 @@ export function metaMit(m: ProjectMeta, werte: Map<Angabe, string>): ProjectMeta
         break;
       case 'grundstuecksflaeche': {
         const f = flaecheZahl(t(a));
-        if (f === undefined) delete neu.grundstueck.flaeche;
-        else neu.grundstueck.flaeche = f;
+        // Unlesbares löscht den Wert nicht (die Aufrufer melden es), nur ein leeres Feld
+        if (f !== undefined) neu.grundstueck.flaeche = f;
+        else if (!t(a)) delete neu.grundstueck.flaeche;
         break;
       }
       case 'bauherr.name':

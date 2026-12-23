@@ -66,8 +66,11 @@ export interface Dateisystem {
   sperrePruefen(root: string, pfad: string): Promise<SperrProbe | null>;
   /** Name des Programms mit dieser Prozessnummer auf diesem Rechner; `null`, wenn keins läuft */
   prozess(pid: number): Promise<string | null>;
-  /** Vorhandenes Dokument (PDF, Excel, Word, Projektdatei .oap) ersetzen – mit Sicherungskopie; abgelehnt, wenn in Office geöffnet */
-  dokumentErsetzen(root: string, pfad: string, daten: Uint8Array): Promise<void>;
+  /**
+   * Vorhandenes Dokument (PDF, Excel, Word, Projektdatei .oap) ersetzen – mit Sicherungskopie; abgelehnt, wenn in Office
+   * geöffnet oder nicht mehr im Stand `stand` (`projektordner.liesMitStand`): dann hat es inzwischen jemand geändert
+   */
+  dokumentErsetzen(root: string, pfad: string, daten: Uint8Array, stand: DateiStand): Promise<void>;
   /** Ist das Dokument gerade in Excel oder Word geöffnet? */
   inOffice(root: string, pfad: string): Promise<boolean>;
   /** Neues Dokument anlegen (Ordner wird angelegt); vorhandene werden nie überschrieben */
@@ -184,7 +187,7 @@ export const tauriDateisystem: Dateisystem = {
     return p && { ...p, inhalt: base64ToBytes(p.inhalt) };
   },
   prozess: (pid) => invoke<string | null>('process_info', { pid }),
-  dokumentErsetzen: (root, pfad, daten) => invoke<void>('doc_replace', { root, pfad, contentsBase64: bytesToBase64(daten) }),
+  dokumentErsetzen: (root, pfad, daten, stand) => invoke<void>('doc_replace', { root, pfad, contentsBase64: bytesToBase64(daten), stand }),
   inOffice: (root, pfad) => invoke<boolean>('doc_in_office', { root, pfad }),
   dokumentAnlegen: (root, pfad, daten) => invoke<void>('doc_create', { root, pfad, contentsBase64: bytesToBase64(daten) }),
   ordnerAnlegen: (root, pfad) => invoke<void>('dir_create', { root, pfad }),
@@ -205,12 +208,6 @@ export async function waehleOrdner(titel: string): Promise<string | null> {
 /** Zeigt einen Ordner im Explorer bzw. öffnet eine Datei mit dem zugehörigen Programm */
 export async function oeffnePfad(pfad: string): Promise<void> {
   await invoke<void>('open_path', { pfad });
-}
-
-/** Pfad aus Ordner und relativem Teil – mit dem Trenner, den der Ordner schon verwendet */
-export function verbinde(root: string, rel: string): string {
-  const sep = root.includes('\\') ? '\\' : '/';
-  return `${root.replace(/[\\/]+$/, '')}${sep}${rel.split('/').join(sep)}`;
 }
 
 /** Dateien von FORMA, die nur FORMA selbst anlegt oder umbenennt */
@@ -378,11 +375,12 @@ export class SpeicherDateisystem implements Dateisystem {
     this.schreibvorgaenge.push(`neu ${pfad}`);
   }
 
-  async dokumentErsetzen(root: string, pfad: string, daten: Uint8Array): Promise<void> {
+  async dokumentErsetzen(root: string, pfad: string, daten: Uint8Array, stand: DateiStand): Promise<void> {
     const p = this.pfad(root, pfad);
     if (!/\.(pdf|xlsx|xlsm|docx|oap)$/i.test(pfad)) throw new Error(`${pfad}: Nur PDF-, Excel-, Word- und Projektdateien dürfen hier gespeichert werden`);
     if (!this.dateien.has(p)) throw new Error(`${pfad}: Datei nicht gefunden`);
     if (await this.inOffice(root, pfad)) throw new Error(`${pfad}: Die Datei ist gerade in Excel bzw. Word geöffnet – bitte dort schließen`);
+    if (this.dateien.get(p)!.length !== stand.groesse || (this.geaendert.get(p) ?? 0) !== stand.geaendert) throw new Error(`${pfad}: wurde inzwischen geändert – bitte neu laden`);
     this.dateien.set(p, daten);
     this.beruehren(p);
     this.schreibvorgaenge.push(`dokument ${pfad}`);

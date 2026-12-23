@@ -7,10 +7,12 @@ import { bytesToBase64, DateiVonAussenGeaendert, pickFile, saveMergedFile } from
 const PFAD = '/p/Foto.entz';
 let dateien: Map<string, { daten: Uint8Array; stand: { groesse: number; geaendert: number } }>;
 let aufrufe: string[];
+let sicherungen: string[];
 
 function desktop() {
   dateien = new Map();
   aufrufe = [];
+  sicherungen = [];
   (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
     invoke: async (befehl: string, a: Record<string, unknown>) => {
       aufrufe.push(befehl);
@@ -18,6 +20,9 @@ function desktop() {
       if (befehl === 'datei_stand') return d ? d.stand : null;
       if (befehl === 'read_binary_file') return d ? bytesToBase64(d.daten) : null;
       if (befehl === 'write_binary_file') {
+        const s = a.stand as { groesse: number; geaendert: number } | undefined;
+        if (s && (s.groesse !== d?.stand.groesse || s.geaendert !== d.stand.geaendert)) throw `${PFAD}: Die Datei wurde inzwischen geändert`;
+        if (a.sicherung) sicherungen.push(a.path as string);
         const daten = Uint8Array.from(atob(a.contentsBase64 as string), (c) => c.charCodeAt(0));
         dateien.set(a.path as string, { daten, stand: { groesse: daten.length, geaendert: (d?.stand.geaendert ?? 0) + 1 } });
         return;
@@ -63,6 +68,38 @@ describe('saveMergedFile', () => {
     await expect(saveMergedFile({ ...optionen, stand: { groesse: 2, geaendert: 6 }, build: () => new Uint8Array([4]) })).rejects.toBeInstanceOf(DateiVonAussenGeaendert);
     expect([...dateien.get(PFAD)!.daten]).toEqual([3]);
     expect(aufrufe.filter((a) => a === 'write_binary_file')).toHaveLength(1);
+  });
+
+  it('jemand speichert zwischen Lesen und Schreiben: neu lesen und neu zusammenführen, nichts geht verloren', async () => {
+    desktop();
+    dateien.set(PFAD, { daten: new Uint8Array([1]), stand: { groesse: 1, geaendert: 5 } });
+    const gesehen: number[][] = [];
+    const build = (v: Uint8Array | null) => {
+      gesehen.push([...v!]);
+      if (gesehen.length === 1) dateien.set(PFAD, { daten: new Uint8Array([1, 7]), stand: { groesse: 2, geaendert: 6 } });
+      return new Uint8Array([...v!, 9]);
+    };
+    expect(await saveMergedFile({ ...optionen, build })).toBe(PFAD);
+    expect(gesehen).toEqual([[1], [1, 7]]);
+    expect([...dateien.get(PFAD)!.daten]).toEqual([1, 7, 9]);
+  });
+
+  it('immer wieder geändert: gibt nach drei Versuchen auf, ohne zu überschreiben', async () => {
+    desktop();
+    let n = 0;
+    const fremd = () => dateien.set(PFAD, { daten: new Uint8Array([++n]), stand: { groesse: 1, geaendert: 100 + n } });
+    fremd();
+    await expect(saveMergedFile({ ...optionen, build: () => (fremd(), new Uint8Array([99])) })).rejects.toBeInstanceOf(DateiVonAussenGeaendert);
+    expect([...dateien.get(PFAD)!.daten]).toEqual([4]);
+  });
+
+  it('Sicherungskopie nur auf Wunsch (nach build gefragt)', async () => {
+    desktop();
+    let kopie = false;
+    await saveMergedFile({ ...optionen, sicherung: () => kopie, build: () => new Uint8Array([1]) });
+    expect(sicherungen).toEqual([]);
+    await saveMergedFile({ ...optionen, sicherung: () => kopie, build: () => ((kopie = true), new Uint8Array([2])) });
+    expect(sicherungen).toEqual([PFAD]);
   });
 
   it('stand: null – die Datei darf es noch nicht geben; Gegenprobe: neue Datei wird geschrieben', async () => {

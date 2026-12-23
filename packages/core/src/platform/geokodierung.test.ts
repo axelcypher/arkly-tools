@@ -42,4 +42,31 @@ describe('Koordinaten zur Adresse (EPSG:25832)', () => {
     // unvollständige Adresse: keine Abfrage
     expect(koordinatenVeraltet(meta('', '48143', 'Münster'))).toBe(false);
   });
+
+  it('„Neu abfragen“ bei unveränderter Adresse: scheitert es, bleiben die bisherigen Koordinaten', async () => {
+    geokodiererSetzen(async () => ({ ok: true, status: 200, json: async () => [{ lat: '51.96236', lon: '7.62571', place_rank: 30 }] }));
+    const alt = (await mitKoordinaten(meta('Prinzipalmarkt 10', '48143', 'Münster'))).meta;
+    const abruf = vi.fn(async (): Promise<Pick<Response, 'ok' | 'status' | 'json'>> => {
+      throw new Error('Netz');
+    });
+    geokodiererSetzen(abruf);
+    const offline = await mitKoordinaten(alt, undefined, true);
+    expect(abruf).toHaveBeenCalledTimes(1);
+    expect(offline.meta.koordinaten).toEqual(alt.koordinaten);
+    expect(offline.hinweis).toContain('Die bisherigen bleiben');
+    geokodiererSetzen(async () => ({ ok: true, status: 200, json: async () => [] }));
+    expect((await mitKoordinaten(alt, undefined, true)).meta.koordinaten).toEqual(alt.koordinaten);
+  });
+
+  it('der Stand ist das örtliche Datum, nicht das der UTC', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 10, 16, 0, 30) });
+    const utc = vi.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-11-15T23:30:00.000Z');
+    try {
+      geokodiererSetzen(async () => ({ ok: true, status: 200, json: async () => [{ lat: '51.96236', lon: '7.62571', place_rank: 30 }] }));
+      expect((await mitKoordinaten(meta('Prinzipalmarkt 10', '48143', 'Münster'))).meta.koordinaten?.stand).toBe('2026-11-16');
+    } finally {
+      utc.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });

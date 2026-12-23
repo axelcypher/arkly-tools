@@ -1,27 +1,55 @@
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Symbol } from '@core/ui/Symbol';
 import type { MenuePunkt } from '@core/ui/Menue';
 import { MenueKnopf } from '@core/ui/Menue';
 import { useMemo, useState } from 'react';
-import { fmt2 } from '@core/format';
+import { fmt2, zahlText } from '@core/format';
 import type { Kosten, KostenBezug, KostenPosition, KostenStufe } from '@core/model';
 import { newId } from '@core/model';
-import { Field, NumberField, TextField } from '@core/ui/fields';
-import { istKg, istRisiko, kg1, KG_ERSTE_EBENE, KG_RISIKO, kgName, kgUnter, standardBezug } from '../din276';
+import { Hinweisliste } from '@core/ui/Bericht';
+import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
+import { istKg, istRisiko, kg1, KG_ERSTE_EBENE, KG_RISIKO, kgName, kgUnter, standardBezug } from '@core/din276';
 import { gliederung, gliederungFuer } from '../katalog';
 import type { Ergebnis, PositionErgebnis } from '../kosten';
-import { berechne, euro, euroSpanne, standAus, vergleiche } from '../kosten';
+import { berechne, euro, euroSpanne, kennwertHerkunft, standAus, vergleiche } from '../kosten';
 import type { MengenBezug } from '../mengen';
 import { MENGEN_BEZUEGE, MENGEN_INFO } from '../mengen';
-import { addPositionen, mapPosition, removePosition, setKosten, useKosten } from '../store';
+import { addPositionen, mapPosition, mitUmsatzsteuer, removePosition, setKosten, useKosten } from '../store';
 import { GLIEDERUNG_KURZ, GLIEDERUNGSTIEFE, STUFEN, stufeLabel, stufeVon } from '../stufen';
 import { useBauteile } from '../bauteile';
-import { datumAnzeige as datum } from '../datum';
+import { datumText as datum } from '@core/datum';
 import { HilfeKnopf } from '@core/ui/Nachschlagewerk';
 import { bestaetigen } from '@core/ui/Rueckfrage';
 import { StammdatenKnopf } from '@core/ui/Stammdaten';
 import { Flaeche, FlaechenSpalte, Karte } from '@core/ui/Karte';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { BreitenLeiste } from '@core/ui/Leiste';
 
-const zahl = (v: number, d = 2) => v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+/** Name eines Schritts („Rückgängig: …“) aus den geänderten Feldern */
+const KOSTEN_AKTION: Partial<Record<keyof Kosten, string>> = {
+  stufe: 'Stufe ändern',
+  datum: 'Kostenstand ändern',
+  indexBasis: 'Baupreisindex ändern',
+  indexAktuell: 'Baupreisindex ändern',
+  regionalfaktor: 'Regionalfaktor ändern',
+  mwst: 'Umsatzsteuer ändern',
+  kennwerteBrutto: 'Kennwerte brutto/netto umstellen',
+};
+const POSITION_AKTION: Partial<Record<keyof KostenPosition, string>> = {
+  kg: 'Kostengruppe ändern',
+  bezeichnung: 'Bezeichnung ändern',
+  bezug: 'Bezug ändern',
+  basis: 'Grundlage ändern',
+  einheit: 'Einheit ändern',
+  menge: 'Menge ändern',
+  von: 'Kennwert ändern',
+  mittel: 'Kennwert ändern',
+  bis: 'Kennwert ändern',
+};
+function aktionVon<T extends object>(namen: Partial<Record<keyof T, string>>, patch: Partial<T>, sonst: string): string {
+  const feld = (Object.keys(namen) as (keyof T)[]).find((k) => k in patch);
+  return (feld && namen[feld]) ?? sonst;
+}
 
 /** neue Zeile in den Blick holen und das Feld für die Kostengruppe fokussieren */
 function fokussieren(id: string) {
@@ -36,10 +64,15 @@ function fokussieren(id: string) {
 export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMenge?: (b: MengenBezug) => void }) {
   const project = useKosten((s) => s.project);
   const waende = useBauteile((s) => s.waende);
-  const e = useMemo(() => berechne(project, undefined, waende), [project, waende]);
-  const k: Kosten = project.kosten ?? { positionen: [] };
+  const bauteilStatus = useBauteile((s) => s.status);
+  // bauteilStatus: der Hinweis zur Innenwandfläche nennt, ob das IFC-Modell lesbar war
+  // ohne Kosten: schon mit dem Satz des Büros, den der erste Eintrag festschreibt (setKosten)
+  const stand = useMemo(() => mitUmsatzsteuer(project), [project]);
+  const e = useMemo(() => berechne(stand, undefined, waende), [stand, waende, bauteilStatus]);
+  const k: Kosten = stand.kosten!;
+  const herkunft = kennwertHerkunft(k);
   const st = useKosten.getState();
-  const setK = (patch: Partial<Kosten>) => st.update((p) => setKosten(p, patch));
+  const setK = (patch: Partial<Kosten>) => st.update((p) => setKosten(p, patch), aktionVon(KOSTEN_AKTION, patch, 'Grundlagen ändern'));
   const stufe = stufeVon(k.stufe);
   // eine Kostengruppe gilt als vorhanden, wenn sie selbst oder eine darunterliegende erfasst ist (330 deckt 331 ab);
   // übergeordnete (KG 300 neben 330) werden beim Anlegen der feineren Gliederung zum Ausschalten angeboten
@@ -57,13 +90,13 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
       if (!ok) return;
     }
     const ids = new Set(ueber.map((p) => p.id));
-    st.update((p) => addPositionen(setKosten(p, { positionen: (p.kosten?.positionen ?? []).map((x) => (ids.has(x.id) ? { ...x, aus: true } : x)) }), fehlende));
+    st.update((p) => addPositionen(setKosten(p, { positionen: (p.kosten?.positionen ?? []).map((x) => (ids.has(x.id) ? { ...x, aus: true } : x)) }), fehlende), 'Gliederung anlegen');
   };
   const neu = (pos: KostenPosition) => {
-    st.update((p) => addPositionen(p, [pos]));
+    st.update((p) => addPositionen(p, [pos]), istRisiko(pos.kg) ? 'Kostenrisiko hinzufügen' : 'Position hinzufügen');
     fokussieren(pos.id);
   };
-  // Menü „Hinzufügen“: seltene Varianten neben dem Knopf „Position“ (docs/design.md, „Kopf- und Werkzeugleisten“)
+  // Menü „Weitere …“: seltene Varianten neben dem Knopf „Position hinzufügen“ (docs/design.md, „Kopf- und Werkzeugleisten“)
   const hinzufuegenPunkte = (): MenuePunkt[] => {
     const grob = fehlend('grob').length > 0;
     const fein = fehlend('fein').length > 0;
@@ -78,14 +111,14 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
         text: 'Gliederung 1. Ebene',
         aktion: () => void gliederungAnlegen('grob'),
         deaktiviert: !grob,
-        hinweis: grob ? undefined : 'schon erfasst',
+        hinweis: grob ? undefined : 'Schon erfasst',
         titel: 'Fehlende Positionen der 1. Ebene (KG 300, 400, 500, 700) mit üblicher Bezugsgröße anlegen',
       },
       {
         text: 'Gliederung 2. Ebene',
         aktion: () => void gliederungAnlegen('fein'),
         deaktiviert: !fein,
-        hinweis: fein ? undefined : 'schon erfasst',
+        hinweis: fein ? undefined : 'Schon erfasst',
         titel: `Fehlende Positionen der 2. Ebene mit Bauteilmengen anlegen (KG ${gliederung('fein')
           .map((p) => p.kg)
           .join(', ')}); erfasste Gruppen der 1. Ebene werden zum Ausschalten angeboten`,
@@ -95,97 +128,95 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
 
   return (
     <Flaeche className="ko-view">
-      <FlaechenSpalte breite={300}>
-        <Karte titel="Grundlagen" hilfe={<HilfeKnopf thema={['kosten', 'kennwerte']} titel="Kostenermittlung" />}>
-          <Field label="Projekt">
-            <TextField value={project.name} onChange={(v) => st.update((p) => (v.trim() && v.trim() !== p.name ? { ...p, name: v.trim() } : p))} />
-          </Field>
-          <StammdatenKnopf project={project} onAendern={(meta, name) => st.update((p) => ({ ...p, meta, name }))} />
-          <Field label="Stufe">
-            <select value={stufe} onChange={(ev) => setK({ stufe: ev.target.value as KostenStufe })}>
-              {STUFEN.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label} ({s.lph})
-                </option>
-              ))}
-            </select>
-          </Field>
-          <p className="muted small-text ko-hint" title={`${GLIEDERUNGSTIEFE[stufe]} – maßgeblich ist die im Vertrag vereinbarte Fassung.`}>
-            Gliederung: {GLIEDERUNG_KURZ[stufe]}
-          </p>
-          <Field label="Kostenstand (Preisstand)">
-            <input type="date" value={k.datum ?? ''} onChange={(ev) => setK({ datum: ev.target.value || undefined })} />
-          </Field>
-          <div className="field-row">
-            <Field label="Index Kennwerte">
-              <NumberField value={k.indexBasis} allowEmpty min={0} digits={1} label="Baupreisindex zum Stand der Kennwerte" onChange={(v) => setK({ indexBasis: v })} />
+      <BreitenLeiste schluessel="kosten:breite:grundlagen" vorgabe={300} min={260} max={480} titel="Breite der Grundlagen und Mengen" mitteMin={420}>
+        <FlaechenSpalte als="aside" ariaLabel="Grundlagen und Mengen">
+          <Karte titel="Grundlagen" hilfe={<HilfeKnopf thema={['kosten', 'kennwerte']} titel="Kostenermittlung" />}>
+            <Field label="Projekt">
+              <TextField value={project.name} onChange={(v) => st.update((p) => (v.trim() && v.trim() !== p.name ? { ...p, name: v.trim() } : p), 'Projekt umbenennen')} />
             </Field>
-            <Field label="Index aktuell">
-              <NumberField value={k.indexAktuell} allowEmpty min={0} digits={1} label="Baupreisindex aktuell" onChange={(v) => setK({ indexAktuell: v })} />
+            <StammdatenKnopf project={project} onAendern={(meta, name) => st.update((p) => ({ ...p, meta, name }), 'Stammdaten ändern')} />
+            <Field label="Stufe">
+              <select value={stufe} onChange={(ev) => setK({ stufe: ev.target.value as KostenStufe })}>
+                {STUFEN.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label} ({s.lph})
+                  </option>
+                ))}
+              </select>
             </Field>
-          </div>
-          <p className="muted small-text ko-hint">
-            Baupreisindex zum Stand der Kennwerte{k.katalog?.stand ? ` (${k.katalog.stand})` : ''} und aktuell; leer = keine Anpassung.
-          </p>
-          <div className="field-row">
-            <Field label="Regionalfaktor">
-              <NumberField value={k.regionalfaktor} allowEmpty min={0} digits={3} placeholder="1,000" onChange={(v) => setK({ regionalfaktor: v })} />
+            <p className="field-hint ko-hint" title={`${GLIEDERUNGSTIEFE[stufe]} – maßgeblich ist die im Vertrag vereinbarte Fassung.`}>
+              Gliederung: {GLIEDERUNG_KURZ[stufe]}
+            </p>
+            <Field label="Kostenstand (Preisstand)">
+              <DatumField value={k.datum} onChange={(datum) => setK({ datum })} />
             </Field>
-            <Field label="Umsatzsteuer [%]">
-              <NumberField value={k.mwst} allowEmpty min={0} max={100} digits={0} placeholder="19" onChange={(v) => setK({ mwst: v })} />
-            </Field>
-          </div>
-          <p className="muted small-text ko-hint">Regionalfaktor 1,000 = Bundesdurchschnitt; leer = 1,000 bzw. 19 %.</p>
-          <label className="toggle block">
-            <input type="checkbox" checked={!!k.kennwerteBrutto} onChange={(ev) => setK({ kennwerteBrutto: ev.target.checked || undefined })} />
-            Kennwerte enthalten die Umsatzsteuer (brutto)
-          </label>
-          <p className="muted small-text">
-            Faktor auf die Kennwerte: <strong>{e.faktor.toLocaleString('de-DE', { maximumFractionDigits: 4 })}</strong>
-            {k.katalog && (
-              <>
-                <br />
-                Kennwerte: {k.katalog.name}
-                {k.katalog.quelle ? ` (${k.katalog.quelle})` : ''}
-                {k.katalog.stand ? `, Stand ${k.katalog.stand}` : ''}
-              </>
-            )}
-          </p>
-        </Karte>
+            <div className="field-row">
+              <Field label="Index Kennwerte">
+                <NumberField value={k.indexBasis} allowEmpty min={0} digits={1} label="Baupreisindex zum Stand der Kennwerte" onChange={(v) => setK({ indexBasis: v })} />
+              </Field>
+              <Field label="Index aktuell">
+                <NumberField value={k.indexAktuell} allowEmpty min={0} digits={1} label="Baupreisindex aktuell" onChange={(v) => setK({ indexAktuell: v })} />
+              </Field>
+            </div>
+            <p className="field-hint ko-hint">Baupreisindex zum Stand der Kennwerte{k.katalog?.stand ? ` (${k.katalog.stand})` : ''} und aktuell; leer = keine Anpassung.</p>
+            <div className="field-row">
+              <Field label="Regionalfaktor">
+                <NumberField value={k.regionalfaktor} allowEmpty min={0} digits={3} placeholder="1,000" onChange={(v) => setK({ regionalfaktor: v })} />
+              </Field>
+              <Field label="Umsatzsteuer [%]">
+                <NumberField value={k.mwst} allowEmpty min={0} max={100} digits="frei" placeholder="19" onChange={(v) => setK({ mwst: v })} />
+              </Field>
+            </div>
+            <p className="field-hint ko-hint">Regionalfaktor 1,000 = Bundesdurchschnitt; leer = 1,000 bzw. 19 %.</p>
+            <label className="toggle block">
+              <input type="checkbox" checked={!!k.kennwerteBrutto} onChange={(ev) => setK({ kennwerteBrutto: ev.target.checked || undefined })} />
+              Kennwerte enthalten die Umsatzsteuer (brutto)
+            </label>
+            <p className="muted small-text">
+              Faktor auf die Kennwerte: <strong>{zahlText(e.faktor, 4, 0)}</strong>
+              {herkunft && (
+                <>
+                  <br />
+                  Kennwerte: {herkunft}
+                </>
+              )}
+            </p>
+          </Karte>
 
-        <Karte titel="Mengen" hilfe={<HilfeKnopf thema={['bri', 'bgf', 'sohle', 'wofl']} titel="Mengen" />}>
-          <table className="summary-table text felder ko-mengen">
-            <tbody>
-              {MENGEN_BEZUEGE.map((b) => (
-                <MengeZeile key={b} b={b} e={e} onMenge={onMenge} />
-              ))}
-            </tbody>
-          </table>
-          <p className="muted small-text">
-            Abgeleitet aus dem Projekt; ein eingetragener Wert gilt stattdessen (Zurücksetzen mit dem Pfeil daneben).
-            {onMenge && ' Klick auf das Kürzel: Herkunft im Grundriss und 3D-Modell.'}
-          </p>
-        </Karte>
-      </FlaechenSpalte>
+          <Karte titel="Mengen" hilfe={<HilfeKnopf thema={['bri', 'bgf', 'sohle', 'wofl']} titel="Mengen" />}>
+            <table className="summary-table text felder ko-mengen">
+              <tbody>
+                {MENGEN_BEZUEGE.map((b) => (
+                  <MengeZeile key={b} b={b} e={e} onMenge={onMenge} />
+                ))}
+              </tbody>
+            </table>
+            <p className="muted small-text">
+              Abgeleitet aus dem Projekt; ein eingetragener Wert gilt stattdessen (Zurücksetzen mit dem Pfeil daneben).
+              {onMenge && ' Klick auf das Kürzel: Herkunft im Grundriss und 3D-Modell.'}
+            </p>
+          </Karte>
+        </FlaechenSpalte>
+      </BreitenLeiste>
 
       <FlaechenSpalte wachsend als="main">
         <Karte titel="Positionen" hilfe={<HilfeKnopf thema={['din276', 'kennwerte']} titel="Kostengruppen" />}>
           <div className="button-row">
-            <button className="small" title="Position hinzufügen – leere Zeile, Kostengruppe eintragen" onClick={() => neu(neuePosition(''))}>
-              <Symbol name="plus" /> Position
+            <button className="small" title="Leere Zeile anlegen, dann die Kostengruppe eintragen" onClick={() => neu(neuePosition(''))}>
+              <Symbol name="plus" /> Position hinzufügen
             </button>
             <MenueKnopf className="small" punkte={hinzufuegenPunkte} title="Weitere Einträge: Kostenrisiko, Gliederung 1. oder 2. Ebene">
-              <Symbol name="plus" /> Hinzufügen
+              Weitere …
             </MenueKnopf>
             <button className="small" onClick={onKatalog} title="Kennwerte aus dem Kennwertkatalog als Positionen übernehmen">
               Kennwertkatalog …
             </button>
           </div>
           {!k.positionen.length ? (
-            <p className="muted small-text">
-              Noch keine Positionen. Für die {stufeLabel(stufe)} passt die Gliederung {gliederungFuer(stufe) === 'grob' ? '1. Ebene (Kennwerte je m² BGF)' : '2. Ebene (Kennwerte je Bauteilmenge)'};
-              die Kennwerte werden eingetragen oder aus dem Kennwertkatalog übernommen.
-            </p>
+            <Leerzustand titel="Noch keine Positionen">
+              Für die {stufeLabel(stufe)} passt die Gliederung {gliederungFuer(stufe) === 'grob' ? '1. Ebene (Kennwerte je m² BGF)' : '2. Ebene (Kennwerte je Bauteilmenge)'}; die Kennwerte werden
+              eingetragen oder aus dem Kennwertkatalog übernommen.
+            </Leerzustand>
           ) : (
             <table className="summary-table text felder ko-pos">
               <thead>
@@ -202,7 +233,7 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
                   <th className="num">bis</th>
                   <th className="num">Kosten (Mittel)</th>
                   <th>
-                    <span className="nur-vorlesen">Löschen</span>
+                    <span className="nur-vorlesen">Entfernen</span>
                   </th>
                 </tr>
               </thead>
@@ -210,9 +241,7 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
                 {KG_ERSTE_EBENE.filter((g) => e.positionen.some((x) => kg1(x.pos.kg) === g)).map((g) => (
                   <Gruppe key={g} kg={g} titel={kgName(g)} summe={e.summen.find((s) => s.kg === g)?.summe[1]} e={e} zeilen={e.positionen.filter((x) => kg1(x.pos.kg) === g)} />
                 ))}
-                {e.positionen.some((x) => istRisiko(x.pos.kg)) && (
-                  <Gruppe kg="" titel="Kostenrisiken" summe={e.risiko[1]} e={e} zeilen={e.positionen.filter((x) => istRisiko(x.pos.kg))} />
-                )}
+                {e.positionen.some((x) => istRisiko(x.pos.kg)) && <Gruppe kg="" titel="Kostenrisiken" summe={e.risiko[1]} e={e} zeilen={e.positionen.filter((x) => istRisiko(x.pos.kg))} />}
                 {e.positionen.some((x) => !istKg(x.pos.kg) && !istRisiko(x.pos.kg)) && (
                   <Gruppe kg="" titel="Ohne gültige Kostengruppe – wird nicht gerechnet" e={e} zeilen={e.positionen.filter((x) => !istKg(x.pos.kg) && !istRisiko(x.pos.kg))} />
                 )}
@@ -220,8 +249,8 @@ export function KostenView({ onKatalog, onMenge }: { onKatalog: () => void; onMe
             </table>
           )}
           <p className="muted small-text">
-            Kennwerte je Einheit, netto{k.kennwerteBrutto ? ' (eingetragen brutto, gerechnet netto)' : ''}; bei % der Prozentsatz, bei psch der Betrag. Fehlt „von“ oder „bis“, gilt der
-            Mittelwert. Der Faktor wirkt nicht auf Pauschalen und Prozentsätze.
+            Kennwerte je Einheit, netto{k.kennwerteBrutto ? ' (eingetragen brutto, gerechnet netto)' : ''}; bei % der Prozentsatz, bei psch der Betrag. Fehlt „von“ oder „bis“, gilt der Mittelwert. Der
+            Faktor wirkt nicht auf Pauschalen und Prozentsätze.
           </p>
         </Karte>
 
@@ -248,17 +277,20 @@ function MengeZeile({ b, e, onMenge }: { b: MengenBezug; e: Ergebnis; onMenge?: 
   const st = useKosten.getState();
   const wert = (v: number) => (b === 'we' ? String(v) : fmt2(v));
   const setMenge = (v: number | undefined) =>
-    st.update((p) => {
-      const mengen = { ...(p.kosten?.mengen ?? {}) };
-      if (v === undefined) delete mengen[b];
-      else mengen[b] = v;
-      return setKosten(p, { mengen: Object.keys(mengen).length ? mengen : undefined });
-    });
+    st.update(
+      (p) => {
+        const mengen = { ...(p.kosten?.mengen ?? {}) };
+        if (v === undefined) delete mengen[b];
+        else mengen[b] = v;
+        return setKosten(p, { mengen: Object.keys(mengen).length ? mengen : undefined });
+      },
+      v === undefined ? `${info.kurz} zurücksetzen` : `${info.kurz} festlegen`,
+    );
   return (
     <tr className={m.festgelegt ? 'festgelegt' : ''}>
-      <td title={`${info.label}: ${info.ermittlung}`}>
+      <td title={`${info.label}: ${m.ermittlung}`}>
         {onMenge ? (
-          <button className="link" onClick={() => onMenge(b)} title={`${info.label} prüfen: ${info.ermittlung}`}>
+          <button className="link" onClick={() => onMenge(b)} title={`${info.label} prüfen: ${m.ermittlung}`}>
             <strong>{info.kurz}</strong>
           </button>
         ) : (
@@ -281,7 +313,12 @@ function MengeZeile({ b, e, onMenge }: { b: MengenBezug; e: Ergebnis; onMenge?: 
       <td className="muted small-text ko-einheit">
         {info.einheit}
         {m.festgelegt && (
-          <button className="small icon ko-zurueck" aria-label={`${info.kurz} auf den abgeleiteten Wert zurücksetzen`} title={`Zurücksetzen auf abgeleitet: ${wert(m.abgeleitet)} ${info.einheit}`} onClick={() => setMenge(undefined)}>
+          <button
+            className="small icon ko-zurueck"
+            aria-label={`${info.kurz} auf den abgeleiteten Wert zurücksetzen`}
+            title={`Zurücksetzen auf abgeleitet: ${wert(m.abgeleitet)} ${info.einheit}`}
+            onClick={() => setMenge(undefined)}
+          >
             <Symbol name="rueckgaengig" />
           </button>
         )}
@@ -330,7 +367,11 @@ function PositionZeile({ x, e }: { x: PositionErgebnis; e: Ergebnis }) {
   const p = x.pos;
   const risiko = istRisiko(p.kg);
   const name = risiko ? 'Kostenrisiko' : `KG ${p.kg || 'neu'}`;
-  const upd = (patch: Partial<KostenPosition>) => st.update((pr) => mapPosition(pr, p.id, (q) => ({ ...q, ...patch })));
+  const upd = (patch: Partial<KostenPosition>) =>
+    st.update(
+      (pr) => mapPosition(pr, p.id, (q) => ({ ...q, ...patch })),
+      'aus' in patch ? (patch.aus ? 'Position ausschalten' : 'Position einschalten') : aktionVon(POSITION_AKTION, patch, 'Position ändern'),
+    );
   const setKg = (kg: string) => {
     const neu = kg.trim();
     const patch: Partial<KostenPosition> = { kg: neu };
@@ -348,7 +389,13 @@ function PositionZeile({ x, e }: { x: PositionErgebnis; e: Ergebnis }) {
   return (
     <tr data-pos={p.id} className={`${p.aus ? 'aus' : ''}${(hinweis || problem) && !p.aus ? ' warn' : ''}`}>
       <td>
-        <input type="checkbox" checked={!p.aus} aria-label={`${name} rechnen`} title="Position rechnen (ausgeschaltet bleibt sie sichtbar, z. B. als Alternative)" onChange={(ev) => upd({ aus: ev.target.checked ? undefined : true })} />
+        <input
+          type="checkbox"
+          checked={!p.aus}
+          aria-label={`${name} rechnen`}
+          title="Position rechnen (ausgeschaltet bleibt sie sichtbar, z. B. als Alternative)"
+          onChange={(ev) => upd({ aus: ev.target.checked ? undefined : true })}
+        />
       </td>
       <td className="ko-kg">
         {risiko ? (
@@ -404,14 +451,18 @@ function PositionZeile({ x, e }: { x: PositionErgebnis; e: Ergebnis }) {
         </td>
       ))}
       <td className="num">
-        {x.aktiv ? <strong>{euro(x.kosten[1])}</strong> : <span className="muted ko-nicht-gerechnet" title="wird nicht gerechnet">{euro(x.kosten[1])}</span>}
+        {x.aktiv ? (
+          <strong>{euro(x.kosten[1])}</strong>
+        ) : (
+          <span className="muted ko-nicht-gerechnet" title="wird nicht gerechnet">
+            {euro(x.kosten[1])}
+          </span>
+        )}
         {x.kosten[0] !== x.kosten[2] && <div className="muted small-text">{euroSpanne(x.kosten)}</div>}
         {hinweis && <div className="warning small-text">{hinweis}</div>}
       </td>
       <td>
-        <button className="small danger ko-loeschen" aria-label={`${name} löschen`} title="Position löschen (Strg+Z stellt sie wieder her)" onClick={() => st.update((pr) => removePosition(pr, p.id))}>
-          <Symbol name="muell" />
-        </button>
+        <EntfernenKnopf was={name} aktion={() => st.update((pr) => removePosition(pr, p.id), 'Position entfernen')} />
       </td>
     </tr>
   );
@@ -428,7 +479,7 @@ function Uebersicht({ e, k }: { e: Ergebnis; k: Kosten }) {
   const festhalten = () => {
     if (laedt) return;
     const s = standAus(e, stufeVon(k.stufe), bemerkung.trim());
-    st.update((p) => setKosten(p, { staende: [...(p.kosten?.staende ?? []), s] }));
+    st.update((p) => setKosten(p, { staende: [...(p.kosten?.staende ?? []), s] }), 'Stand festhalten');
     setBemerkung('');
     setVergleichId(s.id);
   };
@@ -470,7 +521,7 @@ function Uebersicht({ e, k }: { e: Ergebnis; k: Kosten }) {
             <td className="num">{euro(e.gesamtNetto[2])}</td>
           </tr>
           <tr>
-            <td colSpan={2}>+ {e.mwst} % USt.</td>
+            <td colSpan={2}>+ {zahlText(e.mwst, 2, 0)} % USt.</td>
             <td className="num">{euro(e.gesamtBrutto[0] - e.gesamtNetto[0])}</td>
             <td className="num">{euro(e.gesamtBrutto[1] - e.gesamtNetto[1])}</td>
             <td className="num">{euro(e.gesamtBrutto[2] - e.gesamtNetto[2])}</td>
@@ -495,11 +546,11 @@ function Uebersicht({ e, k }: { e: Ergebnis; k: Kosten }) {
                     € / {kw.einheit} {kw.kurz}
                   </td>
                   <td className="num">
-                    <strong>{zahl(kw.wert[1], 0)}</strong>
+                    <strong>{zahlText(kw.wert[1], 0)}</strong>
                     {Math.round(kw.wert[0]) !== Math.round(kw.wert[2]) && (
                       <span className="muted small-text">
                         {' '}
-                        ({zahl(kw.wert[0], 0)} – {zahl(kw.wert[2], 0)})
+                        ({zahlText(kw.wert[0], 0)} – {zahlText(kw.wert[2], 0)})
                       </span>
                     )}
                   </td>
@@ -513,11 +564,7 @@ function Uebersicht({ e, k }: { e: Ergebnis; k: Kosten }) {
       {e.hinweise.length > 0 && (
         <>
           <h3>Hinweise</h3>
-          <ul className="ko-hinweise">
-            {e.hinweise.map((h, i) => (
-              <li key={i}>{h}</li>
-            ))}
-          </ul>
+          <Hinweisliste zeilen={e.hinweise} name="Hinweise zur Kostenermittlung" />
         </>
       )}
 
@@ -551,7 +598,7 @@ function Uebersicht({ e, k }: { e: Ergebnis; k: Kosten }) {
               <th>Stand</th>
               <th className="num">Gesamt brutto</th>
               <th>
-                <span className="nur-vorlesen">Löschen</span>
+                <span className="nur-vorlesen">Entfernen</span>
               </th>
             </tr>
           </thead>
@@ -566,14 +613,10 @@ function Uebersicht({ e, k }: { e: Ergebnis; k: Kosten }) {
                 </td>
                 <td className="num">{euro(s.gesamtBrutto[1])}</td>
                 <td>
-                  <button
-                    className="small danger ko-loeschen"
-                    aria-label={`Stand vom ${datum(s.datum)} löschen`}
-                    title="Stand löschen (Strg+Z stellt ihn wieder her)"
-                    onClick={() => st.update((p) => setKosten(p, { staende: (p.kosten?.staende ?? []).filter((x) => x.id !== s.id) }))}
-                  >
-                    <Symbol name="muell" />
-                  </button>
+                  <EntfernenKnopf
+                    was={`Stand vom ${datum(s.datum)}`}
+                    aktion={() => st.update((p) => setKosten(p, { staende: (p.kosten?.staende ?? []).filter((x) => x.id !== s.id) }), 'Stand entfernen')}
+                  />
                 </td>
               </tr>
             ))}
@@ -614,10 +657,7 @@ function Uebersicht({ e, k }: { e: Ergebnis; k: Kosten }) {
             </tbody>
           </table>
           {v.mengen.length > 0 && (
-            <p className="small-text">
-              Geänderte Mengen:{' '}
-              {v.mengen.map((mm) => `${MENGEN_INFO[mm.bezug].kurz} ${fmt2(mm.vorher)} → ${fmt2(mm.jetzt)} ${MENGEN_INFO[mm.bezug].einheit}`).join(' · ')}
-            </p>
+            <p className="small-text">Geänderte Mengen: {v.mengen.map((mm) => `${MENGEN_INFO[mm.bezug].kurz} ${fmt2(mm.vorher)} → ${fmt2(mm.jetzt)} ${MENGEN_INFO[mm.bezug].einheit}`).join(' · ')}</p>
           )}
         </>
       )}

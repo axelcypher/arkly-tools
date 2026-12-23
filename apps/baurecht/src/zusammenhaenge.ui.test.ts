@@ -89,7 +89,7 @@ describe('Zusammenhänge', () => {
     act(() => useBaurecht.getState().waehlen('nw/bauo-nrw/31'));
     const abschnitt = [...host.querySelectorAll('.br-detail section')].find((s) => s.querySelector('h3')?.textContent === 'Zusammenhänge')!;
     expect(abschnitt).toBeTruthy();
-    const chips = [...abschnitt.querySelectorAll<HTMLButtonElement>('.br-chip-knopf')];
+    const chips = [...abschnitt.querySelectorAll<HTMLButtonElement>('button.marke')];
     expect(chips.map((c) => text(c))).toEqual(['Welche Fläche zählt bei der Deckenöffnung innerhalb einer Nutzungseinheit bis 400 m²?']);
     act(() => chips[0].click());
     expect(useBaurecht.getState().zusammenhang).toBe('nw/deckenoeffnung-flaeche-nutzungseinheit');
@@ -140,13 +140,21 @@ describe('Zusammenhänge ohne Land', () => {
 });
 
 describe('Zusammenhänge im Druck', () => {
+  it('hell gedruckt wird auch im dunklen Schema: die Papierfarben gelten nur, während gedruckt wird', () => {
+    render();
+    act(() => useBaurecht.getState().zusammenhangZeigen(''));
+    const hell = () => document.querySelector('.br-zh-dialog')!.classList.contains('papier-hell');
+    expect(hell()).toBe(false);
+    window.dispatchEvent(new Event('beforeprint'));
+    expect(hell()).toBe(true);
+    window.dispatchEvent(new Event('afterprint'));
+    expect(hell()).toBe(false);
+  });
+
   it('die Druckregel der App blendet den Dialog nicht aus', async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const css = readFileSync(join(import.meta.dirname, 'styles.css'), 'utf8');
-    // die allgemeine Regel (alles außer dem Protokoll ausblenden) muss den offenen Dialog aussparen
-    expect(css).not.toMatch(/^\s*\.br-app > \*:not\(\.br-protokoll-hintergrund\)/m);
-    expect(css).toContain('.br-app:not(:has(.br-zh-dialog)) > *:not(.br-protokoll-hintergrund)');
     expect(css).toContain('.br-app:has(.br-zh-dialog) > *:not(.modal-backdrop)');
     // base.css blendet im Druck alles unter .app außer .report-backdrop aus (mit !important) – der Hintergrund des
     // Dialogs muss dagegen mit !important sichtbar bleiben (im Browser geprüft: Playwright, Druckmedium, dunkles Schema)

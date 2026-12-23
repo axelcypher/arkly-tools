@@ -7,9 +7,9 @@
 import { fassungAus, gleicheFassung } from '@core/fassung';
 import type { Kuerzel } from '@core/namensschema';
 import type { Dateisystem, Eintrag } from './dateisystem';
-import { verbinde } from './dateisystem';
 import { cp1252Lesen, iniLesen } from './forma/cp1252';
 import { sperrPfad } from './forma/sperre';
+import { verbinde } from '@core/platform/pfade';
 
 export interface Projekt {
   /** Projektordner, in dem das Projekt liegt */
@@ -84,9 +84,7 @@ export async function projekteSuchen(ds: Dateisystem, roots: string[]): Promise<
           info.set(kopf, i);
         }
         const mitIni = new Set(eintraege.filter((e) => /\/sj_office\.ini$/i.test(e.pfad)).map((e) => e.pfad.split('/')[0]));
-        const gefunden = await Promise.all(
-          [...ordner.keys()].map(async (o) => ({ root, ordner: o, titel: mitIni.has(o) ? await projektTitel(ds, root, o) : '', info: info.get(o) })),
-        );
+        const gefunden = await Promise.all([...ordner.keys()].map(async (o) => ({ root, ordner: o, titel: mitIni.has(o) ? await projektTitel(ds, root, o) : '', info: info.get(o) })));
         projekte.push(...gefunden);
       } catch (e) {
         fehler.push(`${root}: ${e instanceof Error ? e.message : String(e)}`);
@@ -99,6 +97,40 @@ export async function projekteSuchen(ds: Dateisystem, roots: string[]): Promise<
 
 /** Schlüssel eines Projekts (Quelle und Ordner) */
 export const projektSchluessel = (p: Pick<Projekt, 'root' | 'ordner'>) => `${p.root}|${p.ordner}`;
+
+/* ---------- Zuordnungen je Projekt (Projektordner, Projektdatei), für alle Rechner gleich ---------- */
+
+type Ort = Pick<Projekt, 'root' | 'ordner'>;
+
+/** Gibt es das Kürzel in einem zweiten Formularordner? Dann gelten Zuordnungen unter dem ganzen Pfad statt unter dem Kürzel. */
+const mehrfach = (p: Ort, projekte: readonly Ort[]) => projekte.some((x) => x.ordner === p.ordner && x.root !== p.root);
+const ohneLaufwerk = (schluessel: string) =>
+  schluessel
+    .replace(/^[a-z]:/i, '')
+    .replace(/\\/g, '/')
+    .toLowerCase();
+/** Schlüssel desselben Projekts auf einem Rechner mit anderem Laufwerksbuchstaben */
+const mitAnderemLaufwerk = (schluessel: string, p: Ort) => /^[a-z]:/i.test(schluessel) && /^[a-z]:/i.test(p.root) && ohneLaufwerk(schluessel) === ohneLaufwerk(projektSchluessel(p));
+
+/** Zuordnung eines Projekts: unter dem ganzen Pfad, sonst unter dem Kürzel, sonst die eines Rechners mit anderem Laufwerksbuchstaben */
+export function zuordnungVon(wahl: Record<string, string>, p: Ort, projekte: readonly Ort[]): string | undefined {
+  const da = wahl[projektSchluessel(p)] ?? wahl[p.ordner];
+  if (da !== undefined || mehrfach(p, projekte)) return da;
+  return Object.entries(wahl).find(([k]) => mitAnderemLaufwerk(k, p))?.[1];
+}
+
+/**
+ * Zuordnungen mit einer geänderten (`null` = keine mehr): unter dem Kürzel, damit sie auch mit anderem Laufwerksbuchstaben
+ * gilt; gibt es das Kürzel in einem zweiten Formularordner, unter dem ganzen Pfad – sonst gälte sie auch für das gleichnamige Projekt.
+ */
+export function mitZuordnung(wahl: Record<string, string>, p: Ort, projekte: readonly Ort[], wert: string | null): Record<string, string> {
+  const doppelt = mehrfach(p, projekte);
+  const eigener = projektSchluessel(p);
+  const neu = Object.fromEntries(Object.entries(wahl).filter(([k]) => k !== eigener && (doppelt || !mitAnderemLaufwerk(k, p))));
+  if (wert === null) delete neu[p.ordner];
+  else neu[doppelt ? eigener : p.ordner] = wert;
+  return neu;
+}
 
 async function projektTitel(ds: Dateisystem, root: string, ordner: string): Promise<string> {
   try {

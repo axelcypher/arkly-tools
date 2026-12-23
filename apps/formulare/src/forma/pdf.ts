@@ -3,7 +3,9 @@
  * mit Rand, Rahmen, Linien, Beschriftungen, die Inhalte der Felder und Kästchen mit Kreuz, eingebettete Bilder.
  * Vektor-PDF mit echtem Text (durchsuchbar, kopierbar) in den PDF-Standardschriften: Helvetica hat die Breiten
  * von Arial, Courier die von Courier New, Times die von Times New Roman – die Zeilen brechen daher an denselben
- * Stellen um wie auf dem Bildschirm. Zeichen außerhalb von Windows-1252 werden zu „?“.
+ * Stellen um wie auf dem Bildschirm. Zeichen außerhalb von Windows-1252 („č“, „ł“, „ı“) haben die Standardschriften
+ * nicht: Sie kommen aus einer eingebetteten Ersatzschrift (ersatzschrift.ts), in der Breite des Grundbuchstabens. Was
+ * auch sie nicht hat, wird zu „?“ – `fremdeZeichen` nennt die Felder, damit vor dem Export gewarnt werden kann.
  *
  * Maße: Delphi rechnet in Bildschirmpixeln (96 dpi), die PDF in Punkt (72 dpi) – Faktor 0,75.
  */
@@ -11,90 +13,65 @@
 import { unzlibSync, zlibSync } from 'fflate';
 import type { Objekt } from './dfm';
 import { bezeichner, eigenschaft, text, zahl } from './dfm';
-import { bild, blatt, drehung, farbe, lage, seitenMasse } from './darstellung';
+import { PAPIERWEISS, bild, blatt, drehung, farbe, lage, seitenMasse } from './darstellung';
+import type { Ersatzschrift, Ersatzschriften } from './ersatzschrift';
 import type { Feld, Kasten } from './felder';
 import { kaesten, ohneKuerzel } from './felder';
 import type { Formular } from './formular';
-import { BREITEN } from './schriftbreiten';
+import type { Schriftfamilie } from '@core/dokumente/pdfText';
+import { pdfSchriftname, pdfText, winAnsi, winAnsiByte, zeilenUmbrechen } from '@core/dokumente/pdfText';
+import { BREITEN } from '@core/dokumente/schriftbreiten';
 
 /** Pixel → Punkt */
 const PT = 0.75;
 
-type Familie = 'Helvetica' | 'Courier' | 'Times';
-
 interface Schrift {
-  familie: Familie;
+  familie: Schriftfamilie;
   fett: boolean;
   kursiv: boolean;
   unterstrichen: boolean;
   durchgestrichen: boolean;
   /** Größe in Pixeln */
   groesse: number;
+  /** für Zeichen außerhalb von Windows-1252; ohne sie werden sie zu „?“ */
+  ersatz?: Ersatzschrift;
   farbe: [number, number, number];
 }
 
-/** Name der Standardschrift im PDF */
-function pdfSchrift(s: Pick<Schrift, 'familie' | 'fett' | 'kursiv'>): string {
-  if (s.familie === 'Times') return s.fett && s.kursiv ? 'Times-BoldItalic' : s.fett ? 'Times-Bold' : s.kursiv ? 'Times-Italic' : 'Times-Roman';
-  const zusatz = s.fett && s.kursiv ? '-BoldOblique' : s.fett ? '-Bold' : s.kursiv ? '-Oblique' : '';
-  return s.familie + zusatz;
-}
-
 /** Abstand der Grundlinie vom oberen Rand einer Zeile mit Zeilenhöhe 1,15 (nach den Maßen der Windows-Schriften) */
-const GRUNDLINIE: Record<Familie, number> = { Helvetica: 0.9215, Courier: 0.841, Times: 0.9125 };
+const GRUNDLINIE: Record<Schriftfamilie, number> = { Helvetica: 0.9215, Courier: 0.841, Times: 0.9125 };
 const ZEILE = 1.15;
 
-/** Windows-1252 für die PDF (WinAnsiEncoding); Unbekanntes wird zu „?“ */
-const SONDER: Record<string, number> = {
-  '€': 0x80, '‚': 0x82, 'ƒ': 0x83, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87, 'ˆ': 0x88, '‰': 0x89, 'Š': 0x8a, '‹': 0x8b, 'Œ': 0x8c, 'Ž': 0x8e,
-  '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '˜': 0x98, '™': 0x99, 'š': 0x9a, '›': 0x9b, 'œ': 0x9c, 'ž': 0x9e, 'Ÿ': 0x9f,
-};
-export function winAnsi(s: string): number[] {
-  return [...s].map((c) => {
-    if (SONDER[c] !== undefined) return SONDER[c];
-    const k = c.charCodeAt(0);
-    if (c === '\t') return 0x20;
-    return k >= 0x20 && k < 0x100 && !(k >= 0x7f && k < 0xa0) ? k : 0x3f;
-  });
+type Schnitt = Pick<Schrift, 'familie' | 'fett' | 'kursiv' | 'groesse' | 'ersatz'>;
+
+/** Grundbuchstaben, die sich nicht aus der Zerlegung (NFD) ergeben */
+const GRUND: Record<string, string> = { ł: 'l', Ł: 'L', ı: 'i', đ: 'd', Đ: 'D', ħ: 'h', Ħ: 'H', ŧ: 't', Ŧ: 'T', ŋ: 'n', Ŋ: 'N', ĸ: 'k', ŀ: 'l', Ŀ: 'L' };
+
+/** Zeichen der Ersatzschrift; 0, wenn es ein Zeichen der Standardschrift ist oder auch die Ersatzschrift es nicht hat */
+const ersatzGlyphe = (c: string, schrift: Pick<Schrift, 'ersatz'>) => (winAnsiByte(c) === undefined ? (schrift.ersatz?.glyphe(c.codePointAt(0)!) ?? 0) : 0);
+
+/** Breite eines Zeichens in Tausendstel – eines der Ersatzschrift so breit wie sein Grundbuchstabe in der Standardschrift */
+function zeichenBreite(c: string, schrift: Schnitt): number {
+  if (schrift.familie === 'Courier') return 600;
+  const tabelle = BREITEN[pdfSchriftname(schrift)];
+  const von = (z: string) => {
+    const b = winAnsiByte(z);
+    return b === undefined ? undefined : tabelle[b - 32];
+  };
+  const g = ersatzGlyphe(c, schrift);
+  if (!g) return von(c) ?? tabelle[0x3f - 32];
+  return von(GRUND[c] ?? c.normalize('NFD')[0]) ?? schrift.ersatz!.breite(g);
 }
 
-/** Breite eines Textes in Pixeln */
-export function textBreite(s: string, schrift: Pick<Schrift, 'familie' | 'fett' | 'kursiv' | 'groesse'>): number {
-  const tabelle = schrift.familie === 'Courier' ? null : BREITEN[pdfSchrift(schrift)];
+/** Breite eines Textes in Pixeln – mit den Zeichen der Ersatzschrift (sonst `textBreite` des Kerns) */
+export function textBreite(s: string, schrift: Schnitt): number {
   let summe = 0;
-  for (const c of winAnsi(s)) summe += tabelle ? (tabelle[c - 32] ?? 0) : 600;
+  for (const c of s) summe += zeichenBreite(c, schrift);
   return (summe / 1000) * schrift.groesse;
 }
 
 /** Zeilen umbrechen wie der Browser: an Leerzeichen, zu lange Wörter an beliebiger Stelle */
-export function umbrechen(s: string, breite: number, schrift: Pick<Schrift, 'familie' | 'fett' | 'kursiv' | 'groesse'>): string[] {
-  const out: string[] = [];
-  for (const absatz of s.split(/\r\n|\r|\n/)) {
-    if (!absatz) {
-      out.push('');
-      continue;
-    }
-    let zeile = '';
-    for (const wort of absatz.split(/(?<= )/)) {
-      const versuch = zeile + wort;
-      if (!zeile || textBreite(versuch.trimEnd(), schrift) <= breite + 0.01) {
-        zeile = versuch;
-        // ein einzelnes Wort, das nicht in die Zeile passt: zeichenweise teilen
-        while (textBreite(zeile.trimEnd(), schrift) > breite + 0.01 && zeile.trimEnd().length > 1) {
-          let n = zeile.length - 1;
-          while (n > 1 && textBreite(zeile.slice(0, n), schrift) > breite + 0.01) n--;
-          out.push(zeile.slice(0, n));
-          zeile = zeile.slice(n);
-        }
-      } else {
-        out.push(zeile.trimEnd());
-        zeile = wort;
-      }
-    }
-    out.push(zeile.trimEnd());
-  }
-  return out;
-}
+export const umbrechen = (s: string, breite: number, schrift: Schnitt): string[] => zeilenUmbrechen(s, breite, (t) => textBreite(t, schrift));
 
 const rgb = (hex: string | undefined, vorgabe: [number, number, number]): [number, number, number] => {
   if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return vorgabe;
@@ -102,12 +79,12 @@ const rgb = (hex: string | undefined, vorgabe: [number, number, number]): [numbe
 };
 
 /** Schrift eines Elements – wie in der Formularansicht: eigene Angaben, sonst Arial 13 px */
-function schriftVon(o: Objekt): Schrift {
+function schriftVon(o: Objekt, ersatz?: Ersatzschriften): Schrift {
   const hoehe = zahl(o, 'Font.Height');
   const stil = eigenschaft(o, 'Font.Style')?.wert;
   const stile = stil?.art === 'menge' ? stil.elemente : [];
   const name = (text(o, 'Font.Name') ?? 'Arial').toLowerCase();
-  const familie: Familie = /courier|consol|lucida console|mono/.test(name) ? 'Courier' : /times|roman|georgia|garamond|book antiqua|serif/.test(name) && !/sans/.test(name) ? 'Times' : 'Helvetica';
+  const familie: Schriftfamilie = /courier|consol|lucida console|mono/.test(name) ? 'Courier' : /times|roman|georgia|garamond|book antiqua|serif/.test(name) && !/sans/.test(name) ? 'Times' : 'Helvetica';
   return {
     familie,
     fett: stile.includes('fsBold'),
@@ -115,6 +92,7 @@ function schriftVon(o: Objekt): Schrift {
     unterstrichen: stile.includes('fsUnderline'),
     durchgestrichen: stile.includes('fsStrikeOut'),
     groesse: hoehe ? Math.abs(hoehe) : 13,
+    ...(ersatz ? { ersatz: stile.includes('fsBold') ? ersatz.fett : ersatz.normal } : {}),
     farbe: rgb(farbe(o, 'Font.Color'), [0, 0, 0]),
   };
 }
@@ -320,9 +298,14 @@ class Seite {
   readonly ops: string[] = [];
   readonly schriften = new Set<string>();
   readonly bilder: PdfBild[] = [];
+  /** gebrauchte Zeichen der Ersatzschriften: Nummer → Zeichen */
+  readonly ersatzZeichen = new Map<Ersatzschrift, Map<number, string>>();
 
   /** `hoehe`: Höhe der Seite in Punkt */
-  constructor(readonly hoehe: number) {}
+  constructor(
+    readonly hoehe: number,
+    readonly ersatz?: Ersatzschriften,
+  ) {}
 
   private x = (px: number) => zahlText(px * PT);
   private y = (px: number) => zahlText(this.hoehe - px * PT);
@@ -363,15 +346,47 @@ class Seite {
    */
   text(s: string, x: number, y: number, schrift: Schrift, winkel = 0, stauchung = 1) {
     if (!s) return;
-    const name = pdfSchrift(schrift);
+    const name = pdfSchriftname(schrift);
     this.schriften.add(name);
     const rad = (winkel * Math.PI) / 180;
     const [c, si] = [Math.cos(rad), Math.sin(rad)];
     this.ops.push('BT');
     this.farbe(schrift.farbe, 'rg');
-    this.ops.push(`/${name} ${zahlText(schrift.groesse * PT)} Tf`);
-    if (stauchung !== 1) this.ops.push(`${zahlText(stauchung * 100)} Tz`);
-    this.ops.push(`${zahlText(c)} ${zahlText(si)} ${zahlText(-si)} ${zahlText(c)} ${this.x(x)} ${this.y(y)} Tm`, `${pdfString(winAnsi(s))} Tj`, 'ET');
+    const setze = (font: string, zeichen: string, b: number) => {
+      this.ops.push(`/${font} ${zahlText(schrift.groesse * PT)} Tf`);
+      if (b !== 1 || zuletzt !== 1) this.ops.push(`${zahlText(b * 100)} Tz`);
+      zuletzt = b;
+      if (!gestellt) this.ops.push(`${zahlText(c)} ${zahlText(si)} ${zahlText(-si)} ${zahlText(c)} ${this.x(x)} ${this.y(y)} Tm`);
+      gestellt = true;
+      this.ops.push(zeichen);
+    };
+    let zuletzt = 1;
+    let gestellt = false;
+    let stueck = '';
+    const abschliessen = () => {
+      if (stueck) setze(name, `${pdfString(winAnsi(stueck))} Tj`, stauchung);
+      stueck = '';
+    };
+    for (const z of s) {
+      const g = ersatzGlyphe(z, schrift);
+      if (!g) {
+        stueck += z;
+        continue;
+      }
+      abschliessen();
+      const e = schrift.ersatz!;
+      if (!this.ersatzZeichen.has(e)) this.ersatzZeichen.set(e, new Map());
+      this.ersatzZeichen.get(e)!.set(g, z);
+      // auf die Breite des Grundbuchstabens gebracht (der Umbruch bleibt wie auf dem Bildschirm): breitere gestaucht,
+      // schmalere (ı in Courier) höchstens wenig gestreckt und sonst in die Mitte gesetzt
+      const [ziel, eigen] = [zeichenBreite(z, schrift), e.breite(g) || 1000];
+      const f = Math.min(1.1, ziel / eigen);
+      const rand = zahlText((eigen - ziel / f) / 2);
+      const nr = `<${g.toString(16).padStart(4, '0')}>`;
+      setze(e.name, rand === '0' ? `${nr} Tj` : `[${rand} ${nr} ${rand}] TJ`, stauchung * f);
+    }
+    abschliessen();
+    this.ops.push('ET');
     // Unter- und Durchstreichung (nur waagerecht)
     if (winkel === 0 && (schrift.unterstrichen || schrift.durchgestrichen)) {
       const breite = textBreite(s, schrift) * stauchung;
@@ -401,11 +416,11 @@ function textBlock(seite: Seite, zeilen: string[], x: number, y: number, b: numb
 
 /** Beschriftung – Umbruch nur mit WordWrap, sonst gestaucht, wenn sie breiter ist als ihr Kasten */
 function beschriftung(seite: Seite, k: Kasten) {
-  const inhalt = ohneKuerzel(text(k.o, 'Caption') ?? '');
+  const inhalt = pdfText(ohneKuerzel(text(k.o, 'Caption') ?? ''));
   const l = lage(k);
-  const schrift = schriftVon(k.o);
+  const schrift = schriftVon(k.o, seite.ersatz);
   const hintergrund = farbe(k.o, 'Color');
-  if (bezeichner(k.o, 'Transparent') !== 'True' && hintergrund && hintergrund !== '#ffffff') seite.rechteck(l.x, l.y, l.b, l.h, 'f', rgb(hintergrund, [1, 1, 1]));
+  if (bezeichner(k.o, 'Transparent') !== 'True' && hintergrund && hintergrund !== PAPIERWEISS) seite.rechteck(l.x, l.y, l.b, l.h, 'f', rgb(hintergrund, [1, 1, 1]));
   if (!inhalt.trim()) return;
   const ausrichtung = AUSRICHTUNG[bezeichner(k.o, 'Alignment') ?? ''] ?? 'links';
   const d = k.o.klasse === 'TExtendedLabel' ? drehung(k.o) : 0;
@@ -427,9 +442,10 @@ function beschriftung(seite: Seite, k: Kasten) {
 }
 
 /** Textfeld: Inhalt mit 1 px Rand oben und 3 px links/rechts, auf den Kasten beschränkt */
-function textfeld(seite: Seite, k: Kasten, wert: string) {
-  if (!wert) return;
-  const schrift = schriftVon(k.o);
+function textfeld(seite: Seite, k: Kasten, roh: string) {
+  if (!roh) return;
+  const wert = pdfText(roh);
+  const schrift = schriftVon(k.o, seite.ersatz);
   const innen = k.b - 6;
   const umbruch = bezeichner(k.o, 'WordWrap') !== 'False';
   const zeilen = umbruch ? umbrechen(wert, innen, schrift) : wert.split(/\r\n|\r|\n/);
@@ -440,8 +456,8 @@ function textfeld(seite: Seite, k: Kasten, wert: string) {
 
 /** Kästchen 12 × 12 px mit Kreuz, daneben die Beschriftung (Abstand 4 px) */
 function kaestchen(seite: Seite, k: Kasten, angekreuzt: boolean) {
-  const schrift = schriftVon(k.o);
-  const caption = ohneKuerzel(text(k.o, 'Caption') ?? '');
+  const schrift = schriftVon(k.o, seite.ersatz);
+  const caption = pdfText(ohneKuerzel(text(k.o, 'Caption') ?? ''));
   const rechts = bezeichner(k.o, 'Alignment') !== 'taLeftJustify';
   const breite = caption ? textBreite(caption, schrift) : 0;
   const kx = rechts ? k.x : k.x + breite + (caption ? 4 : 0);
@@ -468,7 +484,7 @@ function element(seite: Seite, k: Kasten, feld: Feld | undefined, wert: (f: Feld
   switch (k.o.klasse) {
     case 'TPanel': {
       const hintergrund = farbe(k.o, 'Color');
-      if (hintergrund && hintergrund !== '#ffffff') seite.rechteck(k.x, k.y, k.b, k.h, 'f', rgb(hintergrund, [1, 1, 1]));
+      if (hintergrund && hintergrund !== PAPIERWEISS) seite.rechteck(k.x, k.y, k.b, k.h, 'f', rgb(hintergrund, [1, 1, 1]));
       const ohneRand = bezeichner(k.o, 'BevelOuter') === 'bvNone' && bezeichner(k.o, 'BorderStyle') !== 'bsSingle';
       if (!ohneRand) seite.rechteck(k.x + 0.5, k.y + 0.5, k.b - 1, k.h - 1, 'S');
       return;
@@ -511,8 +527,44 @@ function element(seite: Seite, k: Kasten, feld: Feld | undefined, wert: (f: Feld
 
 const ascii = (s: string) => new TextEncoder().encode(s);
 
+/** Text im Anhang der PDF (Titel): außerhalb von ASCII als UTF-16, damit „–“ und „č“ nicht zu anderen Zeichen werden */
+function pdfTitel(s: string): string {
+  if (/^[\x20-\x7e]*$/.test(s)) return pdfString(winAnsi(s));
+  return `<FEFF${[...Array(s.length).keys()].map((i) => s.charCodeAt(i).toString(16).padStart(4, '0')).join('')}>`;
+}
+
+/** Ein Text des Formulars mit Zeichen außerhalb von Windows-1252 */
+export interface FremdeZeichen {
+  /** Beschriftung des Felds */
+  feld: string;
+  seite: number;
+  /** die Zeichen, jedes einmal */
+  zeichen: string;
+}
+
+/**
+ * Felder und Beschriftungen mit Zeichen, die es in den Standardschriften nicht gibt – mit `ersatz` nur die, die auch
+ * die Ersatzschrift nicht hat (sie würden zu „?“)
+ */
+export function fremdeZeichen(formular: Formular, felder: Feld[][], wert: (f: Feld) => string | boolean, ersatz?: Ersatzschriften): FremdeZeichen[] {
+  const out: FremdeZeichen[] = [];
+  formular.seiten.forEach((s, seite) => {
+    const nachName = new Map(felder[seite]?.map((f) => [f.name, f]) ?? []);
+    for (const k of kaesten(s)) {
+      const feld = nachName.get(k.o.name);
+      const w = k.o.klasse === 'TMemo' ? (feld ? wert(feld) : '') : ['TLabel', 'TExtendedLabel', 'TCheckBox'].includes(k.o.klasse) ? (text(k.o, 'Caption') ?? '') : '';
+      if (typeof w !== 'string' || !w) continue;
+      const fremd = [...new Set(pdfText(w).replace(/[\r\n]/g, ''))].filter((c) => winAnsiByte(c) === undefined && !(ersatz?.normal.glyphe(c.codePointAt(0)!) && ersatz.fett.glyphe(c.codePointAt(0)!)));
+      if (fremd.length) out.push({ feld: feld?.beschriftung || w.trim().slice(0, 40), seite, zeichen: fremd.join('') });
+    }
+  });
+  return out;
+}
+
 export interface PdfAngaben {
   titel?: string;
+  /** Ersatzschriften für Zeichen außerhalb von Windows-1252 (nur nötig, wenn `fremdeZeichen` welche findet) */
+  ersatz?: Ersatzschriften;
   /** Erzeugungszeit (für Tests fest) */
   zeit?: Date;
 }
@@ -533,7 +585,7 @@ export function formularPdf(formular: Formular, felder: Feld[][], wert: (f: Feld
     // genau A4, wenn das Blatt A4 ist (793 × 1122 px sind knapp darunter)
     const breite = masse.breite === 793 ? 595.28 : masse.breite * PT;
     const hoehe = masse.hoehe === 1122 ? 841.89 : masse.hoehe * PT;
-    const seite = new Seite(hoehe);
+    const seite = new Seite(hoehe, angaben.ersatz);
     const nachName = new Map(felder[i]?.map((f) => [f.name, f]) ?? []);
     // wie auf dem Blatt: das Formular mit Rand, alles außerhalb des Blatts abgeschnitten
     seite.beschneiden(0, 0, masse.breite, masse.hoehe);
@@ -551,6 +603,13 @@ export function formularPdf(formular: Formular, felder: Feld[][], wert: (f: Feld
   neu(); // Info
   const alleSchriften = [...new Set(seiten.flatMap((s) => [...s.seite.schriften]))].sort();
   const schriftNr = new Map(alleSchriften.map((name) => [name, neu(`<< /Type /Font /Subtype /Type1 /BaseFont /${name} /Encoding /WinAnsiEncoding >>`)]));
+  // Ersatzschriften: nur eingebettet, wenn gebraucht, und nur mit den gebrauchten Zeichen
+  const ersatz = new Map<Ersatzschrift, Map<number, string>>();
+  for (const { seite } of seiten) for (const [e, z] of seite.ersatzZeichen) ersatz.set(e, new Map([...(ersatz.get(e) ?? []), ...z]));
+  for (const [e, zeichen] of ersatz) {
+    schriftNr.set(e.name, ersatzschriftEinbetten(e, zeichen, neu));
+    alleSchriften.push(e.name);
+  }
   const seitenNr: number[] = [];
   for (const { seite, breite, hoehe } of seiten) {
     const bilder = seite.bilder.map((b) => {
@@ -568,9 +627,35 @@ export function formularPdf(formular: Formular, felder: Feld[][], wert: (f: Feld
   }
   objekte[0] = '<< /Type /Catalog /Pages 2 0 R >>';
   objekte[1] = `<< /Type /Pages /Kids [${seitenNr.map((n) => `${n} 0 R`).join(' ')}] /Count ${seitenNr.length} >>`;
-  const titel = angaben.titel ? ` /Title ${pdfString(winAnsi(angaben.titel))}` : '';
+  const titel = angaben.titel ? ` /Title ${pdfTitel(angaben.titel)}` : '';
   objekte[2] = `<< /Producer (PERMIO)${titel} /CreationDate (${pdfDatum(angaben.zeit ?? new Date())}) >>`;
   return schreibeDatei(objekte);
+}
+
+/** Ersatzschrift als Type0-Schrift (Zeichennummern wie in der Schriftdatei), mit Zuordnung zu Unicode fürs Suchen und Kopieren */
+function ersatzschriftEinbetten(e: Ersatzschrift, zeichen: Map<number, string>, neu: (inhalt: string | Uint8Array) => number): number {
+  const hex = (n: number) => n.toString(16).padStart(4, '0');
+  const reihe = [...zeichen].sort((a, b) => a[0] - b[0]);
+  const name = `PERMIO+${e.name}`;
+  const datei = e.gekuerzt(zeichen.keys());
+  const gepackt = zlibSync(datei);
+  const dateiNr = neu(strom(`<< /Length ${gepackt.length} /Length1 ${datei.length} /Filter /FlateDecode >>`, gepackt));
+  const { rahmen, oben, unten } = e.masse;
+  const angabenNr = neu(`<< /Type /FontDescriptor /FontName /${name} /Flags 32 /FontBBox [${rahmen.join(' ')}] /ItalicAngle 0 /Ascent ${oben} /Descent ${unten} /CapHeight 700 /StemV 80 /FontFile2 ${dateiNr} 0 R >>`);
+  const breiten = reihe.map(([g]) => `${g} [${zahlText(e.breite(g))}]`).join(' ');
+  const cidNr = neu(`<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${angabenNr} 0 R /DW 1000 /W [${breiten}] /CIDToGIDMap /Identity >>`);
+  const bloecke: string[] = [];
+  for (let i = 0; i < reihe.length; i += 100) {
+    const teil = reihe.slice(i, i + 100);
+    bloecke.push(`${teil.length} beginbfchar`, ...teil.map(([g, z]) => `<${hex(g)}> <${[...Array(z.length).keys()].map((n) => hex(z.charCodeAt(n))).join('')}>`), 'endbfchar');
+  }
+  const cmap = zlibSync(
+    ascii(
+      ['/CIDInit /ProcSet findresource begin', '12 dict begin', 'begincmap', '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def', '/CMapName /Adobe-Identity-UCS def', '/CMapType 2 def', '1 begincodespacerange', '<0000> <ffff>', 'endcodespacerange', ...bloecke, 'endcmap', 'CMapName currentdict /CMap defineresource pop', 'end', 'end'].join('\n'),
+    ),
+  );
+  const unicodeNr = neu(strom(`<< /Length ${cmap.length} /Filter /FlateDecode >>`, cmap));
+  return neu(`<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /DescendantFonts [${cidNr} 0 R] /ToUnicode ${unicodeNr} 0 R >>`);
 }
 
 function strom(kopf: string, daten: Uint8Array): Uint8Array {

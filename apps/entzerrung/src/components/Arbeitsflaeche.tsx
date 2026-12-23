@@ -11,13 +11,13 @@ import { entzerrung, zuEbene, zuFoto } from '../geo/ebene';
 import type { Entzerrung, Ergebnis } from '../geo/ebene';
 import { mul } from '../geo/mat';
 import type { Pt } from '../geo/mat';
-import { bereichVon, flaecheVon, inEbene, pixelGroesse } from '../geo/messen';
-import { fotosHinzufuegen } from '../projekt';
-import { Symbol } from '@core/ui/Symbol';
+import { bereichVon, flaecheText, inEbene, pixelGroesse } from '../geo/messen';
 import { ZeichenKarte } from '@core/ui/Karte';
+import { KuerzelKnopf } from '@core/ui/KuerzelHilfe';
+import { KUERZEL } from '../werkzeuge';
 import { kuerzelErlaubt } from '../tastatur';
 import { ECKEN, ECKEN_KURZ } from '../model';
-import type { Ebene, Foto } from '../model';
+import type { Dokument, Ebene, Foto } from '../model';
 import { Renderer } from '../render/gl';
 import { aktuell, useEntz } from '../store';
 import type { Auswahl } from '../store';
@@ -29,10 +29,10 @@ const LUPE_ZOOM = 4;
 /** Fangradius in Bildschirmpixeln */
 const FANG = 9;
 
-type Ziehen = { art: 'pan'; start: Pt; sicht: Sicht; bewegt: boolean; klickBeiEnde: boolean } | { art: 'punkt'; a: Auswahl; bewegt: boolean };
+type Ziehen = { art: 'pan'; start: Pt; sicht: Sicht; bewegt: boolean; klickBeiEnde: boolean } | { art: 'punkt'; a: Auswahl; bewegt: boolean; stand: Dokument };
 
-/** Zeichenfläche als Karte; `ablegen`: gerade wird eine Datei über das Fenster gezogen */
-export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) {
+/** Zeichenfläche als Karte */
+export function Arbeitsflaeche() {
   const doc = useEntz((s) => s.doc);
   const fotoId = useEntz((s) => s.fotoId);
   const ebeneId = useEntz((s) => s.ebeneId);
@@ -123,7 +123,7 @@ export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) 
     sichten.current.set(schluessel, s);
     neuZeichnen((v) => v + 1);
   };
-  // Einpassen auf Anforderung (Toolbar, Taste „Pos1“)
+  // Einpassen auf Anforderung (Toolbar, Tasten F und Pos1)
   useEffect(() => {
     const f = () => {
       const s = einpassenJetzt();
@@ -294,7 +294,7 @@ export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) 
     // Linien nur auswählen, Punkte auch ziehen
     if (a.index === undefined && a.art !== 'passpunkt') return;
     svg.current!.setPointerCapture(e.pointerId);
-    ziehen.current = { art: 'punkt', a, bewegt: false };
+    ziehen.current = { art: 'punkt', a, bewegt: false, stand: useEntz.getState().doc };
   };
 
   const zeigerBewegt = (e: RPointerEvent<SVGSVGElement>) => {
@@ -309,11 +309,17 @@ export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) 
       z.bewegt = true;
       setzeSicht({ ...z.sicht, ox: z.sicht.ox + dx, oy: z.sicht.oy + dy });
     } else {
+      // während des Ziehens rückgängig gemacht: nicht weiterziehen – das änderte den Stand ohne neuen Verlaufsschritt
+      if (useEntz.getState().doc !== z.stand) {
+        ziehen.current = null;
+        return;
+      }
       const q = punktAus(p, nachbar(z.a), aktuellerPunkt(z.a));
       if (!q) return;
-      if (!z.bewegt) useEntz.getState().merken();
+      if (!z.bewegt) useEntz.getState().merken('Punkt verschoben');
       z.bewegt = true;
       punktVerschieben(z.a, q);
+      z.stand = useEntz.getState().doc;
     }
   };
 
@@ -369,12 +375,13 @@ export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) 
       fuss={
         <>
           {foto && hinweis && (
-            <span className="ef-hinweis-text" aria-live="polite">
+            <span className="ef-hinweis-text kuerzen" title={hinweis} aria-live="polite">
               {hinweis}
             </span>
           )}
-          {/* Koordinaten nehmen ihren Platz auch ohne Maus ein (unsichtbarer Platzhalter gleicher Länge): sonst bräche der
-              Hinweis je nach Mausposition um und die Fläche änderte ihre Höhe */}
+          <KuerzelKnopf kuerzel={KUERZEL} />
+          {/* Koordinaten nehmen ihren Platz auch ohne Maus ein (unsichtbarer Platzhalter gleicher Länge): sonst würde der
+              Hinweis je nach Mausposition anders gekürzt und die Fläche änderte ihre Höhe */}
           {foto && (
             <span className="ef-koord">
               <span className="ef-platzhalter" aria-hidden="true">
@@ -393,7 +400,7 @@ export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) 
           className={`ef-overlay wz-${werkzeug}`}
           tabIndex={foto ? 0 : -1}
           role="img"
-          aria-label={foto ? `${ansicht === 'entzerrt' ? 'Entzerrte Ebene' : 'Foto'} ${foto.name} – Mausrad zoomt, Ziehen verschiebt, Pos1 zeigt alles` : 'Zeichenfläche'}
+          aria-label={foto ? `${ansicht === 'entzerrt' ? 'Entzerrte Ebene' : 'Foto'} ${foto.name} – Mausrad zoomt, Ziehen verschiebt, F passt ein` : 'Zeichenfläche'}
           onPointerDown={zeigerRunter}
           onPointerMove={zeigerBewegt}
           onPointerUp={zeigerHoch}
@@ -422,21 +429,8 @@ export function Arbeitsflaeche({ ablegen = false }: { ablegen?: boolean } = {}) 
             </g>
           )}
         </svg>
-        {!foto && (
-          <div className="canvas-message leer ef-leer">
-            <p>
-              <strong>Noch kein Foto</strong>
-              <br />
-              Ein Foto einer ebenen Fläche (Fassade, Wand, Boden) hinzufügen oder ins Fenster ziehen.
-            </p>
-            <button className="primary" onClick={() => void fotosHinzufuegen()}>
-              <Symbol name="plus" /> Foto hinzufügen …
-            </button>
-          </div>
-        )}
         {glFehler && <div className="canvas-message">Darstellung nicht möglich: {glFehler}</div>}
         {fotoFehler && fotoFehler.id === foto?.id && <div className="canvas-message">{fotoFehler.text}</div>}
-        {ablegen && <div className="ef-ablegen">Fotos oder Entzerrungs-Projekt hier ablegen</div>}
       </div>
     </ZeichenKarte>
   );
@@ -470,7 +464,7 @@ function werkzeugHinweis(w: string, ebene: Ebene | null, n: number, shift: boole
     case 'ausschnitt':
       return n ? 'Gegenüberliegende Ecke des Ausschnitts' : 'Erste Ecke des Ausschnitts anklicken';
     case 'auswahl':
-      return 'Mausrad zoomt, Ziehen verschiebt, Pos1 zeigt alles';
+      return 'Mausrad zoomt, Ziehen verschiebt, F passt ein';
     default:
       return '';
   }
@@ -595,7 +589,7 @@ function ebenenOverlay(el: ReactNode[], abb: Abbildung, ebene: Ebene, auswahl: A
     }
     if (zu && pts.length > 2 && pts.every(Boolean) && ep.every(Boolean)) {
       const c = { x: pts.reduce((s, p) => s + p!.x, 0) / pts.length, y: pts.reduce((s, p) => s + p!.y, 0) / pts.length };
-      el.push(beschriftung(`m${m.id}f`, c, `${fmt2(flaecheVon(ep as Pt[]))} m²`, 'fl-wert', 4));
+      el.push(beschriftung(`m${m.id}f`, c, flaecheText(ep as Pt[]), 'fl-wert', 4));
     }
     pts.forEach((p, i) => el.push(griff(`m${m.id}-${i}`, p, { art: 'messung', id: m.id, index: i }, auswahl, runter, 'klein')));
   }
@@ -636,7 +630,7 @@ function entwurfOverlay(el: ReactNode[], abb: Abbildung, entwurf: Pt[], cursor: 
     const ea = inEbene(pts[pts.length - 2]);
     const eb = inEbene(pts[pts.length - 1]);
     if (a && b) el.push(segmentText('ewl', a, b, `${fmt2(Math.hypot(eb.x - ea.x, eb.y - ea.y))} m`));
-    if (werkzeug === 'flaeche' && pts.length > 2 && b) el.push(beschriftung('ewf', b, `${fmt2(flaecheVon(pts.map(inEbene)))} m²`, 'fl-wert', 22));
+    if (werkzeug === 'flaeche' && pts.length > 2 && b) el.push(beschriftung('ewf', b, flaecheText(pts.map(inEbene)), 'fl-wert', 22));
   }
 }
 

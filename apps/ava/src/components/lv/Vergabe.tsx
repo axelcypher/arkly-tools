@@ -1,14 +1,18 @@
+import { anzahl } from '@core/format';
 import { useMemo, useState } from 'react';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import type { Lv } from '../../lv/modell';
-import { heuteIso } from '../../lv/modell';
 import { abstandText, summen } from '../../lv/rechnen';
 import type { PruefZeile, Vergabe, VergabeBieter } from '../../lv/vergabe';
 import { begruendungVorschlag, mitAuftrag, pruefung, vergabeBieterSetzen, vergabeSetzen, vergabeVon, vorschlagBieter, ABWEICHEND } from '../../lv/vergabe';
-import { datumDE, euro } from '../../abrechnung/pruefung';
+import { datumDE, euro, zahlDE } from '../../anzeige';
+import { verwaisteVergaben } from '../../lv/verwaist';
 import { useAva } from '../../store';
-import { Angabe, DatumEingabe, Feld, TextEingabe, ZahlEingabe, zahlDE } from '../eingaben';
-import { Druck } from '../Druck';
+import { useVorhandeneLvs, VerwaistHinweis } from './Verwaist';
+import { Angabe, DatumField, Field, NumberField, TextField } from '@core/ui/fields';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { Unterschriften } from '@core/ui/Druckansicht';
+import { Druck, LvDruckKopf } from '../Druck';
 
 /** Vergabe des offenen LV aus der Projektdatei, mit Schreiben auf dem frischen Stand (kein Rückgängig) */
 export function useVergabe(): { v: Vergabe; schreiben: (f: (v: Vergabe) => Vergabe) => Promise<boolean> } {
@@ -48,14 +52,14 @@ export async function vergabeVermerken(z: PruefZeile, nurAslv: boolean) {
   const gruende = [
     z.verspaetet && 'Das Angebot ist nach Ablauf der Angebotsfrist eingegangen.',
     z.ausgeschlossen && 'Das Angebot wird nicht gewertet.',
-    z.rang?.unvollstaendig && `Im Angebot fehlen ${z.rang.ohnePreis} Preis(e).`,
+    z.rang?.unvollstaendig && `Im Angebot ${z.rang.ohnePreis === 1 ? 'fehlt' : 'fehlen'} ${anzahl(z.rang.ohnePreis, 'Preis', 'Preise')}.`,
   ].filter(Boolean);
   if (
     gruende.length &&
     !(await bestaetigen('Angebot prüfen', `${gruende.join(' ')} Solche Angebote sind in der Regel auszuschließen – trotzdem die Vergabe an „${z.name}“ vermerken?`, 'Trotzdem vermerken'))
   )
     return;
-  useAva.getState().lvAendern((l) => mitAuftrag(l, z.id, nurAslv));
+  useAva.getState().lvAendern((l) => mitAuftrag(l, z.id, nurAslv), 'Vergabe vermerkt');
 }
 
 /** Angebote › Vergabe: Öffnungstermin, Angaben der Bieter, rechnerische Prüfung und Vergabevorschlag */
@@ -71,6 +75,10 @@ export function VergabeAnsicht() {
   const gewaehlt = zeilen.find((z) => z.id === angabenFuer);
   const vz = zeilen.find((z) => z.id === vorschlag);
   const nurAslv = offen.format === 'aslv';
+  const vergaben = useAva((x) => x.projekt?.ava.vergaben);
+  const vorhanden = useVorhandeneLvs();
+  const verwaist = vorhanden ? verwaisteVergaben(vergaben, offen.gewerk, vorhanden) : [];
+  const belegt = (vergaben ?? []).some((x) => !!x && typeof x === 'object' && (x as Vergabe).gewerk === offen.gewerk && (x as Vergabe).lv === offen.datei.pfad);
 
   const termin = (patch: Partial<Vergabe['termin']>) => void schreiben((x) => ({ ...x, termin: { ...x.termin, ...patch } }));
   const bieter = (z: PruefZeile, patch: Partial<VergabeBieter>) => void schreiben((x) => vergabeBieterSetzen(x, z.id, z.name, patch));
@@ -81,26 +89,29 @@ export function VergabeAnsicht() {
       return { ...x, vorschlag: { begruendung: '', ...x.vorschlag, ...patch, bieterId: id } };
     });
 
-  if (!zeilen.length) return <div className="ava-leer-hinweis">Noch keine Bieter – mit „Bieter …“ hinzufügen oder „Angebot aus GAEB (X84, D84) …“ einlesen.</div>;
+  if (!zeilen.length) return <Leerzustand titel="Noch keine Bieter">Mit „Bieter …“ hinzufügen oder „Angebot aus GAEB (X84, D84) …“ einlesen.</Leerzustand>;
 
   return (
     <div className="ava-vergabe">
+      {verwaist.map((x) => (
+        <VerwaistHinweis key={x} was="Vergabe" lv={x} belegt={belegt ? 'zu diesem LV sind schon Angaben zur Vergabe eingetragen; erst diese leeren.' : null} />
+      ))}
       <section className="ava-abschnitt">
         <h3>Öffnungstermin</h3>
         <div className="feldraster">
           <Angabe label="Ablauf der Angebotsfrist">{lv.kopf.eroeffnung ? terminText(lv.kopf.eroeffnung) : <span className="muted">in den LV-Eigenschaften eintragen</span>}</Angabe>
-          <Feld label="Ort" hinweis={lv.kopf.abgabeort ? `leer = ${lv.kopf.abgabeort.split('\n')[0]}` : undefined}>
-            <TextEingabe wert={v.termin.ort} onChange={(ort) => termin({ ort: ort.trim() || undefined })} />
-          </Feld>
-          <Feld label="Verhandlungsleitung">
-            <TextEingabe wert={v.termin.leitung} onChange={(leitung) => termin({ leitung: leitung.trim() || undefined })} />
-          </Feld>
-          <Feld label="Schriftführung">
-            <TextEingabe wert={v.termin.schriftfuehrung} onChange={(schriftfuehrung) => termin({ schriftfuehrung: schriftfuehrung.trim() || undefined })} />
-          </Feld>
-          <Feld label="Anwesende Bieter bzw. Vertreter" breit>
-            <TextEingabe mehrzeilig zeilen={2} wert={v.termin.anwesend} onChange={(anwesend) => termin({ anwesend: anwesend.trim() || undefined })} />
-          </Feld>
+          <Field label="Ort" hint={lv.kopf.abgabeort ? `leer = ${lv.kopf.abgabeort.split('\n')[0]}` : undefined}>
+            <TextField value={v.termin.ort ?? ''} onChange={(ort) => termin({ ort: ort.trim() || undefined })} />
+          </Field>
+          <Field label="Verhandlungsleitung">
+            <TextField value={v.termin.leitung ?? ''} onChange={(leitung) => termin({ leitung: leitung.trim() || undefined })} />
+          </Field>
+          <Field label="Schriftführung">
+            <TextField value={v.termin.schriftfuehrung ?? ''} onChange={(schriftfuehrung) => termin({ schriftfuehrung: schriftfuehrung.trim() || undefined })} />
+          </Field>
+          <Field label="Anwesende Bieter bzw. Vertreter" breite="breit">
+            <TextField mehrzeilig zeilen={2} value={v.termin.anwesend ?? ''} onChange={(anwesend) => termin({ anwesend: anwesend.trim() || undefined })} />
+          </Field>
           <label className="toggle feldraster-breit">
             <input type="checkbox" checked={!!v.termin.verschlossen} onChange={(e) => termin({ verschlossen: e.target.checked || undefined })} /> Der Verschluss der schriftlichen Angebote war
             unversehrt, die elektronischen Angebote waren verschlüsselt (soweit vorhanden)
@@ -154,9 +165,9 @@ export function VergabeAnsicht() {
                 </td>
                 <td>
                   <span className="ava-reihe ava-vergabe-eingang">
-                    <DatumEingabe
+                    <DatumField
                       label={`Eingang, ${z.name}`}
-                      wert={z.angaben?.eingang?.slice(0, 10)}
+                      value={z.angaben?.eingang?.slice(0, 10)}
                       onChange={(d) => bieter(z, { eingang: d ? `${d}${z.angaben?.eingang?.slice(10) ?? ''}` : undefined })}
                     />
                     <input
@@ -164,19 +175,22 @@ export function VergabeAnsicht() {
                       aria-label={`Uhrzeit des Eingangs, ${z.name}`}
                       value={z.angaben?.eingang?.slice(11, 16) ?? ''}
                       disabled={!z.angaben?.eingang}
+                      title={z.angaben?.eingang ? undefined : 'Erst das Datum des Eingangs eintragen'}
                       onChange={(e) => bieter(z, { eingang: `${z.angaben!.eingang!.slice(0, 10)}${e.target.value ? `T${e.target.value}` : ''}` })}
                     />
                   </span>
                 </td>
                 <td className="num">
-                  <ZahlEingabe label={`Endbetrag laut Angebot, ${z.name}`} wert={z.angaben?.endbetrag ?? null} stellen={2} onChange={(n) => bieter(z, { endbetrag: n ?? undefined })} />
+                  <NumberField allowEmpty label={`Endbetrag laut Angebot, ${z.name}`} value={z.angaben?.endbetrag} digits={2} onChange={(n) => bieter(z, { endbetrag: n ?? undefined })} />
                 </td>
                 <td className="num">{nachlassText(z.nachlass)}</td>
                 <td className="num ava-vergabe-anzahl">
-                  <ZahlEingabe
+                  <NumberField
+                    allowEmpty
+                    digits="frei"
                     label={`Nebenangebote, ${z.name}`}
-                    wert={z.angaben?.nebenangebote ?? null}
-                    onChange={(n) => bieter(z, { nebenangebote: n === null ? undefined : Math.max(0, Math.round(n)) })}
+                    value={z.angaben?.nebenangebote}
+                    onChange={(n) => bieter(z, { nebenangebote: n === undefined ? undefined : Math.max(0, Math.round(n)) })}
                   />
                 </td>
                 <td className="num">{euro(z.gerechnet)}</td>
@@ -209,7 +223,7 @@ export function VergabeAnsicht() {
       <section className="ava-abschnitt">
         <h3>Angaben zum Bieter</h3>
         <div className="feldraster">
-          <Feld label="Bieter">
+          <Field label="Bieter">
             <select value={angabenFuer ?? ''} onChange={(e) => setBieterWahl(Number(e.target.value))}>
               {zeilen.map((z) => (
                 <option key={z.id} value={z.id}>
@@ -217,21 +231,21 @@ export function VergabeAnsicht() {
                 </option>
               ))}
             </select>
-          </Feld>
+          </Field>
           {gewaehlt && (
             <>
-              <Feld label="E-Mail">
-                <TextEingabe wert={gewaehlt.angaben?.email} onChange={(email) => bieter(gewaehlt, { email: email.trim() || undefined })} />
-              </Feld>
-              <Feld label="Telefon">
-                <TextEingabe wert={gewaehlt.angaben?.telefon} onChange={(telefon) => bieter(gewaehlt, { telefon: telefon.trim() || undefined })} />
-              </Feld>
-              <Feld label="Anschrift" breit>
-                <TextEingabe mehrzeilig zeilen={3} wert={gewaehlt.angaben?.anschrift} onChange={(anschrift) => bieter(gewaehlt, { anschrift: anschrift.trim() || undefined })} />
-              </Feld>
-              <Feld label="Bemerkung für die Niederschrift" hinweis="z. B. „Angebot nicht unterschrieben“, „Muster beigefügt“" breit>
-                <TextEingabe wert={gewaehlt.angaben?.bemerkung} onChange={(bemerkung) => bieter(gewaehlt, { bemerkung: bemerkung.trim() || undefined })} />
-              </Feld>
+              <Field label="E-Mail">
+                <TextField value={gewaehlt.angaben?.email ?? ''} onChange={(email) => bieter(gewaehlt, { email: email.trim() || undefined })} />
+              </Field>
+              <Field label="Telefon">
+                <TextField value={gewaehlt.angaben?.telefon ?? ''} onChange={(telefon) => bieter(gewaehlt, { telefon: telefon.trim() || undefined })} />
+              </Field>
+              <Field label="Anschrift" breite="breit">
+                <TextField mehrzeilig zeilen={3} value={gewaehlt.angaben?.anschrift ?? ''} onChange={(anschrift) => bieter(gewaehlt, { anschrift: anschrift.trim() || undefined })} />
+              </Field>
+              <Field label="Bemerkung für die Niederschrift" hint="z. B. „Angebot nicht unterschrieben“, „Muster beigefügt“" breite="breit">
+                <TextField value={gewaehlt.angaben?.bemerkung ?? ''} onChange={(bemerkung) => bieter(gewaehlt, { bemerkung: bemerkung.trim() || undefined })} />
+              </Field>
             </>
           )}
         </div>
@@ -240,7 +254,7 @@ export function VergabeAnsicht() {
       <section className="ava-abschnitt">
         <h3>Vergabevorschlag</h3>
         <div className="feldraster">
-          <Feld label="Vorgeschlagen wird" hinweis={v.vorschlag ? undefined : 'Vorgabe: das günstigste vollständige, rechtzeitig eingegangene Angebot'}>
+          <Field label="Vorgeschlagen wird" hint={v.vorschlag ? undefined : 'Vorgabe: das günstigste vollständige, rechtzeitig eingegangene Angebot'}>
             <select value={vorschlag ?? ''} onChange={(e) => vorschlagSetzen({ bieterId: Number(e.target.value) })}>
               {vorschlag === null && <option value="">kein wertbares Angebot</option>}
               {zeilen
@@ -252,50 +266,31 @@ export function VergabeAnsicht() {
                   </option>
                 ))}
             </select>
-          </Feld>
-          <Feld label="Datum des Vorschlags">
-            <DatumEingabe wert={v.vorschlag?.datum} onChange={(datum) => vorschlagSetzen({ datum })} />
-          </Feld>
-          <Feld label="Begründung" breit>
-            <TextEingabe
+          </Field>
+          <Field label="Datum des Vorschlags">
+            <DatumField value={v.vorschlag?.datum} onChange={(datum) => vorschlagSetzen({ datum })} />
+          </Field>
+          <Field label="Begründung" breite="breit">
+            <TextField
               mehrzeilig
               zeilen={4}
-              wert={v.vorschlag?.begruendung}
+              value={v.vorschlag?.begruendung ?? ''}
               placeholder={begruendungVorschlag(zeilen, vorschlag)}
               onChange={(begruendung) => vorschlagSetzen({ begruendung: begruendung.trim() })}
             />
-          </Feld>
+          </Field>
           <div className="button-row feldraster-breit">
-            <button type="button" onClick={() => vorschlagSetzen({ begruendung: begruendungVorschlag(zeilen, vorschlag) })} disabled={vorschlag === null}>
+            <button type="button" onClick={() => vorschlagSetzen({ begruendung: begruendungVorschlag(zeilen, vorschlag) })} disabled={vorschlag === null} title={vorschlag === null ? 'Erst den Bieter für den Vorschlag wählen' : undefined}>
               Begründung vorschlagen
             </button>
             {vz && lv.auftrag?.bieterId !== vz.id && (
-              <button type="button" onClick={() => void vergabeVermerken(vz, nurAslv)} title="Vergabe im LV vermerken (Tab „Auftrag & Nachträge“); den Auftrag erteilt der Auftraggeber">
+              <button type="button" onClick={() => void vergabeVermerken(vz, nurAslv)} title="Vergabe im LV vermerken (Tab „Auftrag und Nachträge“); den Auftrag erteilt der Auftraggeber">
                 Vergabe an {vz.name} vermerken
               </button>
             )}
           </div>
         </div>
       </section>
-    </div>
-  );
-}
-
-export function DruckKopf({ titel, lv }: { titel: string; lv: Lv }) {
-  const projekt = useAva((s) => s.projekt)!;
-  return (
-    <div className="ava-lvd-kopf">
-      <div>
-        <div className="muted">
-          {projekt.meta.projektcode} {projekt.meta.vorhaben || projekt.name}
-        </div>
-        <h1>{titel}</h1>
-        <div className="ava-lvd-projekt">
-          {lv.kopf.bezeichnung}
-          {lv.kopf.nummer ? ` (LV-Nr. ${lv.kopf.nummer})` : ''}
-        </div>
-      </div>
-      <div className="muted">Stand {datumDE(heuteIso())}</div>
     </div>
   );
 }
@@ -324,14 +319,14 @@ export function NiederschriftDruck({ onClose }: { onClose: () => void }) {
       zusatz={`Niederschrift ${k.bezeichnung}`}
       onClose={onClose}
       hoch
-      aktionen={
+      optionen={
         <label className="toggle" title="Angebotsendsummen nach rechnerischer Prüfung vermerken (§ 16c Abs. 3 VOB/A)">
           <input type="checkbox" checked={mitPruefung} onChange={(e) => setMitPruefung(e.target.checked)} /> mit Ergebnis der Prüfung
         </label>
       }
     >
-      <DruckKopf titel="Niederschrift über die Öffnung der Angebote" lv={lv} />
-      <table className="ava-lvd-daten ava-vergabe-fakten">
+      <LvDruckKopf titel="Niederschrift über die Öffnung der Angebote" lv={lv} />
+      <table className="summary-table text ava-vergabe-fakten">
         <tbody>
           {fakten.map(([a, b]) => (
             <tr key={a}>
@@ -412,10 +407,7 @@ export function NiederschriftDruck({ onClose }: { onClose: () => void }) {
           <p className="small-text muted">Nicht geöffnet und nicht verlesen (§ 14a Abs. 2 und 5 VOB/A).</p>
         </>
       )}
-      <div className="ava-lvd-unterschrift">
-        <div>Verhandlungsleitung</div>
-        <div>Schriftführung</div>
-      </div>
+      <Unterschriften felder={['Verhandlungsleitung', 'Schriftführung']} />
     </Druck>
   );
 }
@@ -433,8 +425,8 @@ export function VergabevorschlagDruck({ onClose }: { onClose: () => void }) {
   const begruendung = v.vorschlag?.begruendung || begruendungVorschlag(zeilen, id);
   return (
     <Druck titel="Vergabevorschlag" zusatz={`Vergabevorschlag ${lv.kopf.bezeichnung}`} onClose={onClose} hoch>
-      <DruckKopf titel="Vergabevorschlag" lv={lv} />
-      <table className="ava-lvd-daten ava-vergabe-fakten">
+      <LvDruckKopf titel="Vergabevorschlag" lv={lv} />
+      <table className="summary-table text ava-vergabe-fakten">
         <tbody>
           {lv.kopf.vergabeart && (
             <tr>
@@ -501,11 +493,7 @@ export function VergabevorschlagDruck({ onClose }: { onClose: () => void }) {
         <p>Kein wertbares Angebot.</p>
       )}
       <p className="small-text muted">Den Auftrag erteilt der Auftraggeber.</p>
-      <div className="ava-lvd-unterschrift">
-        <div>Ort, Datum{v.vorschlag?.datum ? `: ${datumDE(v.vorschlag.datum)}` : ''}</div>
-        <div>Aufgestellt (Planung)</div>
-        <div>Einverstanden (Auftraggeber)</div>
-      </div>
+      <Unterschriften felder={[v.vorschlag?.datum ? `Ort, Datum: ${datumDE(v.vorschlag.datum)}` : 'Ort, Datum', 'Aufgestellt (Planung)', 'Einverstanden (Auftraggeber)']} />
     </Druck>
   );
 }

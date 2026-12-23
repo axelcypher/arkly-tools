@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { xmlLesen } from './xml';
+import { entschluesseln, verschluesseln, xmlLesen } from './xml';
 
 describe('xmlLesen bei abgeschnittenen Dateien', () => {
   it.each([
@@ -26,5 +26,14 @@ describe('xmlLesen bei abgeschnittenen Dateien', () => {
   it('Gegenprobe: „-->“ darf nicht mit dem Kommentaranfang „<!--“ zusammenfallen', () => {
     expect(() => xmlLesen('<a><!--></a>')).toThrow('XML: unvollständig');
     expect(xmlLesen('<a><!---->x</a>').kinder[0].text).toBe('x');
+  });
+});
+
+describe('Zeichen', () => {
+  it('Steuerzeichen, die XML 1.0 nicht kennt, entfallen; Tab und Zeilenumbruch bleiben', () => {
+    expect(verschluesseln('A\u000bB\u0000\u001f\uffff\t\n<"&')).toBe('AB\t\n&lt;&quot;&amp;');
+  });
+  it('eine ungültige Zeichennummer bleibt stehen, statt das Lesen abzubrechen', () => {
+    expect(entschluesseln('&#228;&#x1F600;&#x110000;&#99999999999;')).toBe('ä😀&#x110000;&#99999999999;');
   });
 });

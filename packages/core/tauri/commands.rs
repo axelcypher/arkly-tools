@@ -9,6 +9,38 @@
 use base64::Engine;
 use tauri_plugin_dialog::DialogExt;
 
+include!("dateien.rs");
+
+/// Die Befehle dieser Datei registrieren – in jeder Hülle dieselbe Liste; dahinter stehen die eigenen der App:
+/// `.invoke_handler(gemeinsame_befehle![qgis_suchen, qgis_ausfuehren])`
+macro_rules! gemeinsame_befehle {
+    ($($eigene:tt)*) => {
+        tauri::generate_handler![
+            konfig_basis,
+            konfig_dateien,
+            konfig_schreiben_wenn,
+            ordner_erreichbar,
+            ordner_waehlen,
+            ordner_zeigen,
+            projekt_liste,
+            projekt_lesen,
+            projekt_ordner_anlegen,
+            projekt_datei_anlegen,
+            projekt_oap_ersetzen,
+            projekt_dateien_suchen,
+            projekt_zip_eintrag,
+            save_file,
+            save_binary_file,
+            pick_save_path,
+            pick_open_path,
+            read_binary_file,
+            datei_stand,
+            write_binary_file,
+            $($eigene)*
+        ]
+    };
+}
+
 /// Öffnet einen nativen Speichern-Dialog und schreibt `contents` in die gewählte Datei.
 /// Gibt den Pfad zurück oder `None`, wenn der Benutzer abgebrochen hat.
 #[tauri::command]
@@ -33,9 +65,7 @@ async fn save_binary_file(
     filter_name: String,
     extensions: Vec<String>,
 ) -> Result<Option<String>, String> {
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(contents_base64.as_bytes())
-        .map_err(|e| format!("Ungültige Daten: {e}"))?;
+    let bytes = base64_lesen(&contents_base64)?;
     save_bytes(&app, &default_name, default_dir.as_deref(), &bytes, &filter_name, &extensions)
 }
 
@@ -106,12 +136,20 @@ async fn read_binary_file(path: String) -> Result<Option<String>, String> {
     }
 }
 
-/// Schreibt Base64-kodierte Daten in eine Datei (Pfad aus `pick_save_path`).
+/// Schreibt Base64-kodierte Daten in eine Datei (Pfad aus `pick_save_path`). Mit `stand` nur, wenn die Datei noch den
+/// Stand vom Lesen hat – sonst Fehler „wurde inzwischen geändert“ und nichts geschrieben. Mit `sicherung` kommt die
+/// bisherige Fassung vorher in den App-Ordner (Sicherungen); scheitert das, wird nichts geschrieben.
 #[tauri::command]
-async fn write_binary_file(path: String, contents_base64: String) -> Result<(), String> {
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(contents_base64.as_bytes())
-        .map_err(|e| format!("Ungültige Daten: {e}"))?;
+async fn write_binary_file(app: tauri::AppHandle, path: String, contents_base64: String, stand: Option<ErwarteterStand>, sicherung: Option<bool>) -> Result<(), String> {
+    let bytes = base64_lesen(&contents_base64)?;
+    let datei = std::path::Path::new(&path);
+    if sicherung == Some(true) && datei.is_file() {
+        let kopie = projekt_sicherung(&app, datei)?;
+        log::info!("Sicherungskopie: {} → {}", path, kopie.display());
+    }
+    if let Some(s) = stand {
+        stand_pruefen(datei, s)?;
+    }
     // Schreiben (mit möglichen Wiederholungen) nicht im asynchronen Befehl blockieren
     let ziel = path.clone();
     let laenge = bytes.len();
@@ -130,10 +168,21 @@ async fn write_binary_file(path: String, contents_base64: String) -> Result<(), 
 /// voll) hinterlässt nie eine halb geschriebene Projektdatei.
 fn write_atomic(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    // eigener Name je Schreibvorgang: Schreiben zwei Tabs von Arkly (ein Prozess) gleichzeitig dieselbe Datei, teilten sie
+    // sich sonst eine temporäre Datei – der Inhalt vermischte sich. create_new: auch eine liegengebliebene nie mitbenutzen.
+    static NUMMER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let mut anlaeufe = 0;
+    let (tmp, mut f) = loop {
+        let nr = NUMMER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = path.with_file_name(format!(".{name}.{}-{nr}.tmp", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && anlaeufe < 1000 => anlaeufe += 1,
+            Err(e) => return Err(e),
+        }
+    };
     let result = (|| {
-        let mut f = std::fs::File::create(&tmp)?;
         f.write_all(contents)?;
         f.sync_all()?;
         drop(f);
@@ -204,11 +253,44 @@ fn log_plugin<R: tauri::Runtime>(datei: &str) -> tauri::plugin::TauriPlugin<R> {
 /// Lokaler Ordner aller Apps für den Zeiger auf den Konfigurationsordner (%APPDATA%\arch-tools); wird angelegt.
 #[tauri::command]
 async fn konfig_basis(app: tauri::AppHandle) -> Result<String, String> {
-    let dir = tauri::Manager::path(&app).config_dir().map_err(|e| e.to_string())?.join("arch-tools");
+    let dir = konfig_basis_ordner(&app)?;
     // darin die lokale Kopie der Einstellungen einer Netzwerkinstallation (Notbetrieb ohne Netzlaufwerk)
     let kopie = dir.join("netz-kopie");
     std::fs::create_dir_all(&kopie).map_err(|e| format!("{}: {}", kopie.display(), e))?;
     Ok(dir.display().to_string())
+}
+
+/// %APPDATA%\arch-tools – der lokale Ordner aller Apps (legt nichts an)
+fn konfig_basis_ordner(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    Ok(tauri::Manager::path(app).config_dir().map_err(|e| e.to_string())?.join("arch-tools"))
+}
+
+/// Der geltende Konfigurationsordner wie im Frontend (zeigerAus in packages/core/src/platform/konfig.ts): bei einer
+/// Netzwerkinstallation der Ordner aus dem Zeiger (konfig.json im lokalen Ordner), als Einzelplatz (`modus:
+/// "einzelplatz"` oder ohne Ordner) der lokale. Ein vorhandener, aber nicht lesbarer Zeiger ist ein Fehler – sonst
+/// landete Gemeinsames still im lokalen Ordner. Den Notbetrieb (netz-kopie) kennt nur das Frontend.
+#[allow(dead_code)]
+fn konfig_ordner(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let basis = konfig_basis_ordner(app)?;
+    let datei = basis.join("konfig.json");
+    let zeiger = match std::fs::read_to_string(&datei) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("{}: {}", datei.display(), e)),
+    };
+    konfig_ordner_aus(&basis, zeiger.as_deref()).map_err(|e| format!("{}: {}", datei.display(), e))
+}
+
+/// `konfig_ordner` aus dem Text des Zeigers; ältere Zeiger kennen nur `ordner` (gesetzt = Netzwerkinstallation)
+#[allow(dead_code)]
+fn konfig_ordner_aus(basis: &std::path::Path, zeiger: Option<&str>) -> Result<std::path::PathBuf, String> {
+    let Some(text) = zeiger else { return Ok(basis.to_path_buf()) };
+    let z: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let ordner = z.get("ordner").and_then(|o| o.as_str()).map(str::trim).unwrap_or_default();
+    if ordner.is_empty() || z.get("modus").and_then(|m| m.as_str()) == Some("einzelplatz") {
+        return Ok(basis.to_path_buf());
+    }
+    Ok(ordner.into())
 }
 
 /// Ist der Ordner erreichbar? Mit Zeitlimit: Ein getrenntes Netzlaufwerk lässt die Prüfung sonst lange hängen.
@@ -352,14 +434,7 @@ async fn ordner_zeigen(pfad: String) -> Result<(), String> {
     if !p.is_absolute() || !p.is_dir() {
         return Err(format!("Ordner nicht gefunden: {pfad}"));
     }
-    #[cfg(target_os = "windows")]
-    let programm = "explorer";
-    #[cfg(target_os = "macos")]
-    let programm = "open";
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let programm = "xdg-open";
-    std::process::Command::new(programm).arg(p).spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    system_oeffnen(p)
 }
 
 // ---------- Projektordner: lesen, neu anlegen, Projektdatei gezielt ersetzen ----------
@@ -420,11 +495,24 @@ fn projekt_unterhalb(root: &str, rel: &str) -> Result<std::path::PathBuf, String
     Ok(out)
 }
 
+/// Einträge unter `dir` sammeln. Ein Fehler nur, wenn die Wurzel (`prefix` leer) nicht lesbar ist; ein nicht lesbarer
+/// Unterordner („System Volume Information“, fehlende Rechte) bleibt leer, statt die ganze Liste scheitern zu lassen.
 fn projekt_sammle(dir: &std::path::Path, prefix: &str, tiefe: u32, out: &mut Vec<ProjektEintrag>) -> Result<(), String> {
-    let lesen = std::fs::read_dir(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
+    let lesen = match std::fs::read_dir(dir) {
+        Ok(l) => l,
+        Err(e) if !prefix.is_empty() => {
+            log::warn!("Ordner übersprungen (nicht lesbar): {}: {}", dir.display(), e);
+            return Ok(());
+        }
+        Err(e) => return Err(format!("{}: {}", dir.display(), e)),
+    };
     for e in lesen {
-        let e = e.map_err(|e| format!("{}: {}", dir.display(), e))?;
-        let typ = e.file_type().map_err(|e| e.to_string())?;
+        let e = match e {
+            Ok(e) => e,
+            Err(_) if !prefix.is_empty() => continue,
+            Err(e) => return Err(format!("{}: {}", dir.display(), e)),
+        };
+        let Ok(typ) = e.file_type() else { continue };
         if typ.is_symlink() {
             continue;
         }
@@ -520,25 +608,13 @@ async fn projekt_ordner_anlegen(root: String, pfad: String) -> Result<bool, Stri
 /// Schreibt eine neue Datei. Eine vorhandene Datei bleibt unverändert – dann `false`.
 #[tauri::command]
 async fn projekt_datei_anlegen(root: String, pfad: String, contents_base64: String) -> Result<bool, String> {
-    use std::io::Write;
     let p = projekt_unterhalb(&root, &pfad)?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(contents_base64.as_bytes())
-        .map_err(|e| format!("Ungültige Daten: {e}"))?;
+    let bytes = base64_lesen(&contents_base64)?;
     if let Some(parent) = p.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
     }
-    // create_new: schlägt fehl, wenn die Datei existiert – nie überschreiben
-    match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-        Ok(mut f) => {
-            // scheitert das Schreiben (Datenträger voll, Netz weg), keine halb geschriebene Datei liegen lassen – sonst
-            // gälte sie beim nächsten Versuch als „gibt es schon“
-            // (sync_all kann auf manchen SMB-Freigaben scheitern, obwohl die Daten da sind – dann lieber neu versuchen)
-            if let Err(e) = f.write_all(&bytes).and_then(|_| f.sync_all()) {
-                drop(f);
-                let _ = std::fs::remove_file(&p);
-                return Err(format!("{}: {}", p.display(), e));
-            }
+    match neu_anlegen(&p, &bytes) {
+        Ok(()) => {
             log::info!("Datei angelegt: {} ({} Bytes)", p.display(), bytes.len());
             Ok(true)
         }
@@ -575,25 +651,7 @@ async fn projekt_oap_ersetzen(app: tauri::AppHandle, root: String, pfad: String,
     if !ist_oap {
         return Err(format!("{}: Nur Projektdateien (.oap) dürfen ersetzt werden", p.display()));
     }
-    let meta = std::fs::metadata(&p).map_err(|e| format!("{}: {}", p.display(), e))?;
-    if !meta.is_file() {
-        return Err(format!("{}: Datei nicht gefunden", p.display()));
-    }
-    if meta.len() != groesse || projekt_ms(&meta) != geaendert {
-        return Err(format!("{}: wurde inzwischen geändert – bitte neu einlesen und erneut versuchen", p.display()));
-    }
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(contents_base64.as_bytes())
-        .map_err(|e| format!("Ungültige Daten: {e}"))?;
-    let kopie = projekt_sicherung(&app, &p)?;
-    let ziel = p.clone();
-    let laenge = bytes.len();
-    tauri::async_runtime::spawn_blocking(move || write_atomic(&ziel, &bytes))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("{}: {}", p.display(), e))?;
-    log::info!("Projektdatei ersetzt: {} ({} Bytes, Sicherung {})", p.display(), laenge, kopie.display());
-    Ok(())
+    dokument_ersetzen(&app, &p, base64_lesen(&contents_base64)?, Some(ErwarteterStand { groesse, geaendert })).await
 }
 
 fn projekt_suche(dir: &std::path::Path, prefix: &str, tiefe: u32, endung: &str, out: &mut Vec<ProjektEintrag>, gesehen: &mut usize) -> Result<(), String> {

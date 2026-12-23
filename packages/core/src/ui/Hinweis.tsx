@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { create } from 'zustand';
+import { dialogOffen } from '../platform/eingabe';
 import { logger } from '../platform/log';
 import { Symbol } from './Symbol';
 
 /**
  * Hinweis nach einer Aktion (docs/design.md „Meldungen im Inhalt“), z. B. „Gespeichert unter …“ nach dem direkten Export:
- * unten rechts, hält nichts auf, nimmt keinen Fokus und verschwindet nicht von selbst (WCAG 2.2.1). Er bleibt, bis man
+ * unten rechts, hält nichts auf, nimmt keinen Fokus und verschwindet nicht von selbst (WCAG 2.2.1; einzige Ausnahme ist
+ * die Bestätigung aus `gespeichertMelden`, sie befristet sich selbst). Er bleibt, bis man
  * ihn schließt oder ein neuer Hinweis mit derselben `id` ihn ersetzt; verschiedene Hinweise stapeln sich (höchstens drei).
  * Angezeigt von `HinweisHost` (steckt in der Titelleiste, also in jeder App). F6 springt hinein und wieder zurück, Esc
  * zurück – nicht, solange ein Dialog offen ist. Apps mit eigenem F6-Kreis rufen `hinweisF6Eigen()` und nehmen den Stapel
@@ -63,9 +65,6 @@ let fokusHalten: string | null = null;
 /** die App führt F6 selbst (eigener F6-Kreis, LEXIO) und ruft `hinweisFokussieren()` */
 let f6Eigen = false;
 
-/** Ein Dialog ist offen: dann gehören F6 und der Fokus ihm, der Stapel liegt darunter */
-const dialogOffen = () => !!document.querySelector('[role="dialog"], [role="alertdialog"]');
-
 const ansageText = (h: Hinweis) => [h.text, h.pfad].filter(Boolean).join(' ');
 
 /** Zeigt einen Hinweis; liefert seine id (zum Schließen mit `schliesseHinweis`) */
@@ -101,6 +100,12 @@ export function schliesseHinweis(id: string): void {
   }
   useStapel.setState((s) => ({ liste: s.liste.filter((x) => x.id !== id) }));
 }
+
+/** Steht ein Hinweis mit dieser id im Stapel? */
+export const hinweisDa = (id: string): boolean => useStapel.getState().liste.some((x) => x.id === id);
+
+/** Liegt das Element im Stapel der Hinweise? */
+export const imHinweisStapel = (el: EventTarget | null): boolean => !!stapelEl && el instanceof Node && stapelEl.contains(el);
 
 /**
  * Für Apps mit eigenem F6-Kreis (LEXIO): der Stapel reagiert dann nicht selbst auf F6; die App nimmt ihn mit

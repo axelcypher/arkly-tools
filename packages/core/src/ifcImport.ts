@@ -7,7 +7,7 @@ import type { IfcExtract, IfcMeshPart } from './ifcData';
 import type { DxfPolyline, IfcStand, Lageplan, LageplanFlaeche, Nutzungsgruppe, OutlineShape, Storey, VectorBackground } from './model';
 import { createLageplanFlaeche, createOutline, createProject, createRoom, createStorey, istKellergeschoss } from './model';
 import { modellRoofParams, sohlenPolygon } from './calc';
-import { inMP } from './polygon';
+import { areaMP, inMP, intersectMP, unionAll } from './polygon';
 import type { DachModell } from './roofMesh';
 import { meshRoofStats } from './roofMesh';
 import { dachAusModell } from './roofFit';
@@ -46,6 +46,14 @@ export interface IfcImportResult {
   /** Flächen aus dem Geschoss „Lageplan“ und dem IFC-Gelände (für den GRZ/GFZ-Nachweis) */
   lageplan?: Lageplan;
   report: string[];
+  /** Teil von `report`, der auch beim Aktualisieren zählt: geschätzte Geschosshöhen (dort nur, wenn sie ins Projekt kamen) */
+  hoehenHinweise: HoehenHinweis[];
+}
+
+/** Hinweis auf eine unsichere Geschosshöhe; geschoss: `Storey.id` in `IfcImportResult.storeys` */
+export interface HoehenHinweis {
+  geschoss: string;
+  text: string;
 }
 
 /** Bauteile, deren Grundriss die BGF-Außenkontur bildet */
@@ -82,8 +90,143 @@ export const LAGEPLAN_NAME = /lageplan/i;
  */
 export const istGelaendeElement = (e: { type: string }) => e.type === 'IFCSITE' || e.type === 'IFCGEOGRAPHICELEMENT';
 
+/** Bauteile eines Geschosses, aus denen seine BGF-Umrisse entstehen */
+function umrissTeile(x: IfcExtract, storey: number): { teile: Float32Array[]; oeffnungen: Float32Array[] } {
+  const im = x.elements.filter((e) => e.storey === storey);
+  return {
+    teile: [...im.filter(isOutlinePart).map((e) => e.tris), ...x.spaces.filter((sp) => sp.storey === storey).map((sp) => sp.tris)],
+    oeffnungen: im.filter((e) => OPENING_TYPES.has(e.type)).map((e) => e.tris),
+  };
+}
+
+/** so weit liegen Fußböden übereinanderliegender Geschosse mindestens auseinander [m] (wie in TERRIO, massNutzung.ts) */
+const GESCHOSSHOCH = 1.5;
+
+/** ab diesem Anteil gilt der untere Grundriss als ganz überdeckt (Rest: Zeichenungenauigkeit) */
+const GANZ_UEBERDECKT = 0.95;
+/** so weit darf die Oberkante der Wände vom Fußboden darüber abweichen (Decke, Aufbau) [m] */
+const DECKE_MAX = 0.6;
+
+/** so weit dürfen Bauteile eines niedrigen Geschosses über den Fußboden darüber hinausreichen und enden doch an ihm [m] */
+const UEBERSTAND_MAX = 0.3;
+/** Anteil der Bauteile (nach Länge), ab dem ein Geschoss als darüber hinausreichend gilt – ein Schornstein allein genügt nicht */
+const UEBERSTAND_ANTEIL = 0.25;
+
+/** Geschosshöhe und – für den Bericht – die Geschosse, die nur über einem Teil des Grundrisses liegen */
+interface Hoehenermittlung {
+  hoehe: number;
+  teilweise: { name: string; anteil: number }[];
+  /** Geschoss, bis zu dessen Fußboden die Höhe reicht; fehlt: Oberkante der Wände bzw. Vorgabe */
+  bis?: string;
+  /** Höhe endet an einem Geschoss dicht darüber, obwohl die Bauteile deutlich über dessen Fußboden hinausreichen */
+  reichtWeiter?: boolean;
+  /** Höhe endet an einem Fußboden, über den die Bauteile deutlich hinausreichen: Höhe bis zu ihrer Oberkante */
+  bisOberkante?: number;
+  /** überwiegend überdeckender Fußboden dicht darüber, der als Podest galt, weil die Bauteile weiter reichen */
+  podest?: { name: string; hoehe: number };
+}
+
+/** Oberkanten der Bauteile und Räume eines Geschosses: z absolut, laenge = größte Ausdehnung im Grundriss */
+type Oberkanten = { z: number; laenge: number }[];
+
+function oberkantenVon(x: IfcExtract, storey: number): Oberkanten {
+  const t = umrissTeile(x, storey);
+  return [...t.teile, ...t.oeffnungen].map((tris) => {
+    let [x0, x1, y0, y1, z] = [Infinity, -Infinity, Infinity, -Infinity, -Infinity];
+    for (let j = 0; j < tris.length; j += 3) {
+      x0 = Math.min(x0, tris[j]);
+      x1 = Math.max(x1, tris[j]);
+      y0 = Math.min(y0, tris[j + 1]);
+      y1 = Math.max(y1, tris[j + 1]);
+      z = Math.max(z, tris[j + 2]);
+    }
+    return { z, laenge: Math.max(x1 - x0, y1 - y0, 0) };
+  });
+}
+
+/** Oberkante, bis zu der mehr als UEBERSTAND_ANTEIL der Bauteile (nach Länge) reichen – ein Schornstein allein zählt nicht */
+function oberkanteUeblich(oberkanten: Oberkanten): number | undefined {
+  const laenge = oberkanten.reduce((s, b) => s + b.laenge, 0);
+  let summe = 0;
+  for (const b of [...oberkanten].sort((a, c) => c.z - a.z)) {
+    summe += b.laenge;
+    if (summe > UEBERSTAND_ANTEIL * laenge) return b.z;
+  }
+  return undefined;
+}
+
+/**
+ * Höhe eines Geschosses: Abstand zum nächsten Geschoss, das mindestens geschosshoch (1,50 m) darüber liegt und SEINEN
+ * Grundriss überwiegend überdeckt – eine Galerie, ein Podest oder ein Anbau daneben ist kein Geschoss darüber.
+ *
+ * Liegt der Fußboden darüber weniger als 1,50 m höher, ist es entweder ein Kriechkeller unter dem EG (Höhe endet dort) oder
+ * ein Podest bzw. Splitlevel im Geschoss (Höhe reicht weiter). Das entscheiden die Bauteile: Enden sie an diesem Fußboden, endet
+ * das Geschoss dort – gleich, ob es größer oder kleiner ist als das Geschoss darüber. Reichen sie weiter, endet es nur dort,
+ * wenn es ganz überdeckt ist (durchlaufende Außenwände); weil das auch anders gemeint sein kann, steht es im Bericht.
+ *
+ * Ein niedriges Geschoss, von dem nur ein kleiner Teil überbaut ist, endet nur dann dort, wenn kein Geschoss überwiegend unter ihm liegt
+ * (Kriechkeller) – über dem Erdgeschoss wäre es z. B. ein Drempel mit Gauben auf einer Ebene „Traufe“.
+ *
+ * Ohne Grundriss (Dachspitze ohne Wände) entscheidet der Abstand, außer die Wände reichen bis zu einem höheren, überdeckenden
+ * Geschoss. Gibt es keines, zählt die Oberkante der Wände; reichen sie bis zu einem Geschoss, das nur auf einem Teil
+ * steht (kleines Haus auf großer Tiefgarage), dessen Fußboden. Alle Fälle stehen als Tabelle in ifcImport.test.ts.
+ */
+function geschossHoehe(
+  kote: number,
+  umriss: Point[][],
+  darueber: { name: string; kote: number; umriss: Point[][] }[],
+  darunter: Point[][][],
+  wandOben: number,
+  oberkanten: Oberkanten,
+): Hoehenermittlung {
+  const grundriss = unionAll(umriss);
+  const flaeche = areaMP(grundriss);
+  const laenge = oberkanten.reduce((s, b) => s + b.laenge, 0);
+  const kandidaten = darueber.map((g) => {
+    const oben = unionAll(g.umriss);
+    const gemeinsam = areaMP(intersectMP(grundriss, oben));
+    const hinaus = oberkanten.reduce((s, b) => s + (b.z > g.kote + UEBERSTAND_MAX ? b.laenge : 0), 0);
+    return {
+      name: g.name,
+      kote: g.kote,
+      abstand: g.kote - kote,
+      niedrig: g.kote - kote < GESCHOSSHOCH - 1e-6,
+      // undefined: einer von beiden hat keinen Grundriss
+      anteil: flaeche > 1e-6 && areaMP(oben) > 1e-6 ? gemeinsam / flaeche : undefined,
+      /** steht selbst überwiegend auf diesem Geschoss (nicht nur überkragend) */
+      stehtHier: gemeinsam >= 0.5 * areaMP(oben),
+      /** die Bauteile dieses Geschosses reichen über den Fußboden darüber hinaus */
+      reichtWeiter: hinaus > UEBERSTAND_ANTEIL * laenge,
+    };
+  });
+  type Kandidat = (typeof kandidaten)[number];
+  const deckt = (k: Kandidat) => k.anteil !== undefined && (k.anteil >= GANZ_UEBERDECKT || (k.anteil >= 0.5 && !(k.niedrig && k.reichtWeiter)));
+  // niedriges Geschoss, von dem nur ein kleiner Teil überbaut ist (Kriechkeller unter einem viel kleineren EG)
+  const unterstes = areaMP(intersectMP(grundriss, unionAll(darunter.flat()))) < 0.5 * flaeche;
+  const kleiner = unterstes ? kandidaten.filter((k) => k.niedrig && !k.reichtWeiter && k.stehtHier && k.anteil !== undefined && k.anteil >= 0.01) : [];
+  const deckend = kandidaten.find(deckt);
+  const voll = deckend?.niedrig || !kleiner.length ? deckend : kleiner.reduce((a, b) => (b.anteil! > a.anteil! ? b : a));
+  const wandBisVoll = !!voll && voll.kote <= wandOben + DECKE_MAX;
+  const next = kandidaten.find((k) => k === voll || (k.anteil === undefined && k.abstand > GESCHOSSHOCH && !wandBisVoll));
+  // Zeichenungenauigkeit an gemeinsamen Außenwänden (unter 1 %) ist keine Teilüberdeckung
+  const teile = kandidaten.filter((k) => k.anteil !== undefined && k.anteil >= 0.01 && k.anteil < GANZ_UEBERDECKT && (!next || k.kote <= next.kote));
+  const teilweise = teile.map((k) => ({ name: k.name, anteil: k.anteil! }));
+  const p = teile.find((k) => k !== next && k.niedrig && k.reichtWeiter && k.anteil! >= 0.5);
+  const podest = p && { name: p.name, hoehe: p.abstand };
+  if (next) {
+    const oberkante = next.reichtWeiter ? oberkanteUeblich(oberkanten) : undefined;
+    return { hoehe: next.abstand, teilweise, bis: next.name, reichtWeiter: next.niedrig && next.reichtWeiter, bisOberkante: oberkante === undefined ? undefined : oberkante - kote, podest };
+  }
+  const hoch = teile.filter((k) => k.stehtHier && !k.niedrig);
+  const wand = wandOben - kote > GESCHOSSHOCH ? wandOben - kote : undefined;
+  const amTeil = wand === undefined ? hoch[0] : hoch.find((k) => Math.abs(k.abstand - wand) <= DECKE_MAX);
+  // kein Geschoss darüber: Oberkante der Wände, sonst 3 m
+  return amTeil ? { hoehe: amTeil.abstand, teilweise, bis: amTeil.name, podest } : { hoehe: wand ?? 3, teilweise, podest };
+}
+
 export function buildFromIfc(x: IfcExtract, o: IfcImportOptions): IfcImportResult {
   const report: string[] = [];
+  const hoehenHinweise: HoehenHinweis[] = [];
   // Das Lageplan-Geschoss ist kein Gebäudegeschoss – egal, wo es im IFC einsortiert ist
   const lageplanIdx = new Set(x.storeys.map((s, i) => (LAGEPLAN_NAME.test(s.name) ? i : -1)).filter((i) => i >= 0));
   const imGebaeude = (storeyIdx: number) => !lageplanIdx.has(storeyIdx);
@@ -94,25 +237,51 @@ export function buildFromIfc(x: IfcExtract, o: IfcImportOptions): IfcImportResul
   const storeys: Storey[] = [];
   const storeyByIfcIndex = new Map<number, Storey>();
 
-  order.forEach((s) => {
-    // nächstes Geschoss mit höherer Kote (Geschosse auf gleicher Höhe, z. B. „Lageplan“, zählen nicht)
-    const next = order.find((o) => o.elevation > s.elevation + 1e-6);
-    let h = next ? next.elevation - s.elevation : NaN;
-    if (!next) {
-      // oberstes Geschoss: Oberkante der Wände, sonst 3 m
-      let top = -Infinity;
-      for (const e of x.elements) {
-        if (e.storey !== s.i || !e.type.startsWith('IFCWALL')) continue;
-        for (let j = 2; j < e.tris.length; j += 3) top = Math.max(top, e.tris[j]);
-      }
-      h = top - s.elevation > 1.5 ? top - s.elevation : 3;
+  /** BGF-Umrisse eines Geschosses aus Wänden, Öffnungen und Räumen (je Geschoss nur einmal ermittelt) */
+  const umrisse = new Map<number, Point[][]>();
+  const umrisseVon = (i: number): Point[][] => {
+    let u = umrisse.get(i);
+    if (!u) {
+      const t = umrissTeile(x, i);
+      u = outlinesFromParts(t.teile, t.oeffnungen);
+      umrisse.set(i, u);
     }
-    const st = createStorey(s.name, round(Math.max(h, 0.1), 3));
+    return u;
+  };
+
+  order.forEach((s) => {
+    let wandOben = -Infinity;
+    for (const e of x.elements) {
+      if (e.storey !== s.i || !e.type.startsWith('IFCWALL')) continue;
+      for (let j = 2; j < e.tris.length; j += 3) wandOben = Math.max(wandOben, e.tris[j]);
+    }
+    const h = geschossHoehe(
+      s.elevation,
+      umrisseVon(s.i),
+      order.filter((o) => o.elevation > s.elevation + 1e-6).map((o) => ({ name: o.name, kote: o.elevation, umriss: umrisseVon(o.i) })),
+      // geschosshoch tiefer: „Fundament“ dicht unter dem Kriechkeller ist kein Geschoss
+      order.filter((o) => o.elevation <= s.elevation - GESCHOSSHOCH + 1e-6).map((o) => umrisseVon(o.i)),
+      wandOben,
+      oberkantenVon(x, s.i),
+    );
+    const st = createStorey(s.name, round(Math.max(h.hoehe, 0.1), 3));
+    const oberkante = h.bisOberkante !== undefined ? ` (bis zur Oberkante der Wände wären es ${fmt(h.bisOberkante)} m)` : '';
+    if (h.teilweise.length)
+      hoehenHinweise.push({
+        geschoss: st.id,
+        text: `${s.name}: Darüber liegt teilweise ein anderes Geschoss (${h.teilweise.map((t) => `${t.name} über ${fmt(t.anteil * 100, 0)} %`).join(', ')}) – Geschosshöhe ${fmt(st.hoehe)} m ${h.bis ? `bis zum Fußboden „${h.bis}“` : 'aus dem Modell geschätzt (Oberkante der Wände, sonst 3 m)'} angesetzt, bitte prüfen${h.podest ? ` (bis zum Fußboden „${h.podest.name}“ wären es ${fmt(h.podest.hoehe)} m, z. B. bei einem Kriechkeller)` : ''}${oberkante}.`,
+      });
+    else if (h.reichtWeiter)
+      hoehenHinweise.push({
+        geschoss: st.id,
+        text: `${s.name}: Der Fußboden „${h.bis}“ liegt nur ${fmt(st.hoehe)} m höher, die Bauteile reichen aber darüber hinaus – Geschosshöhe ${fmt(st.hoehe)} m bis zu diesem Fußboden angesetzt, bitte prüfen${oberkante}.`,
+      });
     st.elevation = round(s.elevation, 3);
     if (s.globalId) st.ifcId = s.globalId;
     storeys.push(st);
     storeyByIfcIndex.set(s.i, st);
   });
+  report.push(...hoehenHinweise.map((h) => h.text));
   if (!storeys.length) {
     const st = createStorey('EG', 3);
     st.elevation = 0;
@@ -255,17 +424,14 @@ export function buildFromIfc(x: IfcExtract, o: IfcImportOptions): IfcImportResul
   if (o.outlines) {
     order.forEach((s, k) => {
       const st = storeyFor(s.i);
-      const parts = x.elements.filter((e) => e.storey === s.i && isOutlinePart(e));
-      const openings = x.elements.filter((e) => e.storey === s.i && OPENING_TYPES.has(e.type)).map((e) => e.tris);
-      const spaceTris = x.spaces.filter((sp) => sp.storey === s.i).map((sp) => sp.tris);
-      const partTris = parts.map((p) => p.tris).concat(spaceTris);
-      let outlines = outlinesFromParts(partTris, openings);
+      let outlines = umrisseVon(s.i);
       // Dachgeschoss: BGF bis dorthin, wo die Dachhaut die Fußbodenebene schneidet (nicht nur bis zu den Drempel-/Innenwänden)
       const below = k > 0 ? storeyFor(order[k - 1].i).shapes.filter((x): x is OutlineShape => x.kind === 'outline' && !x.subtract).map((x) => x.points) : [];
       const dach = dachUeberFussboden(x.elements.filter((e) => e.storey === s.i && isRoofPart(e)), s.elevation);
       if (outlines.length && below.length && dach.length && anteilUeberdeckt(outlines, dach) > 0.5) {
         const vorher = outlines.reduce((a, q) => a + polygonArea(q), 0);
-        const erweitert = outlinesFromParts(partTris, openings, { flaechen: dach, innerhalb: below });
+        const { teile, oeffnungen } = umrissTeile(x, s.i);
+        const erweitert = outlinesFromParts(teile, oeffnungen, { flaechen: dach, innerhalb: below });
         const nachher = erweitert.reduce((a, q) => a + polygonArea(q), 0);
         if (nachher > vorher + 0.5) {
           outlines = erweitert;
@@ -362,7 +528,7 @@ export function buildFromIfc(x: IfcExtract, o: IfcImportOptions): IfcImportResul
   const gelaendeTris = upwardTriangles(gelaendeTeile);
   const gelaendeModell = gelaendeTris.length ? { name: 'IFC-Gelände', triangles: gelaendeTris } : undefined;
   if (gelaendeModell) report.push('Geländeoberfläche aus dem Modell übernommen – TERRIO (GRZ-Nachweis) prüft die Geschossigkeit am tatsächlichen Geländeverlauf.');
-  return { storeys, dachModell, gelaendeModell, lageplan, report };
+  return { storeys, dachModell, gelaendeModell, lageplan, report, hoehenHinweise };
 }
 
 /* ---------- Stand für den erneuten Import ---------- */

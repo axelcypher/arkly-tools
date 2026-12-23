@@ -40,6 +40,24 @@ export function kopfWert(s: string): string {
   return teile.join('\r\n ');
 }
 
+/**
+ * Empfänger bzw. Absender für die Kopfzeile: Nur der Anzeigename wird kodiert (Umlaute) bzw. in Anführungszeichen gesetzt
+ * (Komma u. Ä.) – die Adresse selbst bleibt immer lesbar, sonst kennt das Mailprogramm den Empfänger nicht.
+ */
+export function adresseKopf(s: string): string {
+  const roh = s.replace(/[\r\n]+/g, ' ').trim();
+  const m = /^(.*?)\s*<([^<>]*)>$/.exec(roh);
+  if (!m) return roh.includes('@') ? roh : kopfWert(roh);
+  const name = m[1]
+    .trim()
+    .replace(/^"(.*)"$/, '$1')
+    .replace(/\\(["\\])/g, '$1');
+  const adresse = `<${m[2].trim()}>`;
+  if (!name) return adresse;
+  if (!/^[\x20-\x7e]*$/.test(name)) return `${kopfWert(name)} ${adresse}`;
+  return `${/^[A-Za-z0-9 !#$%&'*+/=?^_`{|}~-]+$/.test(name) ? name : `"${name.replace(/["\\]/g, '\\$&')}"`} ${adresse}`;
+}
+
 const zeilen76 = (b64: string) => b64.replace(/.{1,76}/g, '$&\r\n');
 
 function mimeTyp(name: string): string {
@@ -56,9 +74,9 @@ function dateinameKopf(name: string): string {
 
 export function emlBauen(m: Mail, jetzt = new Date(), grenze = `----=_arch-tools_${jetzt.getTime().toString(36)}`): Uint8Array {
   const kopf: string[] = [];
-  if (m.von) kopf.push(`From: ${kopfWert(m.von)}`);
-  if (m.an.length) kopf.push(`To: ${m.an.map(kopfWert).join(', ')}`);
-  if (m.cc?.length) kopf.push(`Cc: ${m.cc.map(kopfWert).join(', ')}`);
+  if (m.von) kopf.push(`From: ${adresseKopf(m.von)}`);
+  if (m.an.length) kopf.push(`To: ${m.an.map(adresseKopf).join(', ')}`);
+  if (m.cc?.length) kopf.push(`Cc: ${m.cc.map(adresseKopf).join(', ')}`);
   kopf.push(`Subject: ${kopfWert(m.betreff)}`);
   kopf.push('X-Unsent: 1');
   kopf.push('MIME-Version: 1.0');

@@ -1,31 +1,20 @@
 import { useMemo } from 'react';
-import { heuteIso } from '../../lv/modell';
+import { anzahl } from '@core/format';
 import { rangfolge, summen, abstandText } from '../../lv/rechnen';
-import { datumDE, euro } from '../../abrechnung/pruefung';
+import { euro } from '../../anzeige';
 import { useAva } from '../../store';
-import { Druck } from '../Druck';
+import { Druck, LvDruckKopf } from '../Druck';
 import { Preisspiegel } from './Angebote';
 
 /** Preisspiegel zum Drucken (A4 quer) mit Rangfolge und Vergabevorschlag */
 export function PreisspiegelDruck({ onClose, nurAbschnitte = false }: { onClose: () => void; nurAbschnitte?: boolean }) {
   const offen = useAva((s) => s.lv)!;
-  const projekt = useAva((s) => s.projekt)!;
   const lv = offen.lv;
   const s = useMemo(() => summen(lv), [lv]);
   const rang = useMemo(() => rangfolge(lv, s), [lv, s]);
   return (
     <Druck titel="Preisspiegel" zusatz={`Preisspiegel ${lv.kopf.bezeichnung}`} onClose={onClose}>
-      <div className="ava-lvd-kopf">
-        <div>
-          <div className="muted">
-            {projekt.meta.projektcode} {projekt.meta.vorhaben || projekt.name}
-          </div>
-          <h1>
-            {nurAbschnitte ? 'Preisspiegel (Abschnitte)' : 'Preisspiegel'} {lv.kopf.bezeichnung}
-          </h1>
-        </div>
-        <div className="muted">Stand {datumDE(heuteIso())}</div>
-      </div>
+      <LvDruckKopf titel={nurAbschnitte ? 'Preisspiegel (Abschnitte)' : 'Preisspiegel'} lv={lv} />
       <Preisspiegel druck nurAbschnitte={nurAbschnitte} />
       <h3>Rangfolge</h3>
       <table className="summary-table text ava-rang-tabelle">
@@ -44,7 +33,7 @@ export function PreisspiegelDruck({ onClose, nurAbschnitte = false }: { onClose:
               <td>{r.rang}.</td>
               <td>
                 {lv.bieter.find((b) => b.id === r.id)?.name}
-                {r.unvollstaendig ? ` – unvollständig (${r.ohnePreis} fehlende Preise)` : ''}
+                {r.unvollstaendig ? ` – unvollständig (${anzahl(r.ohnePreis, 'fehlender Preis', 'fehlende Preise')})` : ''}
               </td>
               <td className="num">{euro(r.netto)}</td>
               <td className="num">{euro(s.bieter.get(r.id)?.brutto)}</td>

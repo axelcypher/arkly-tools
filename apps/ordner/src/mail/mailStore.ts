@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { konfigAendern, konfigLesen, konfigNeuLesen } from '@core/platform/konfig';
+import { konfigAendern, konfigBeobachten, konfigLesen, konfigNeuLesen } from '@core/platform/konfig';
 import type { Korrektur, Person } from './ursprung';
 
 /**
@@ -44,6 +44,9 @@ export function adressbuchKontakte(roh: unknown): Person[] {
   });
 }
 
+/** Anfang der Meldung, wenn das Lesen scheiterte – nur sie entfällt mit dem nächsten gelungenen Lesen */
+const NICHT_LESBAR = 'Einstellungen nicht lesbar';
+
 const aus = (roh: unknown): MailEinstellungen => {
   const o = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>;
   const eigene = Array.isArray(o.eigene)
@@ -72,6 +75,21 @@ interface MailState extends MailEinstellungen {
   setKorrektur: (schluessel: string, k: Korrektur | null) => Promise<void>;
 }
 
+/** laufende eigene Schreibvorgänge – solange liest die Änderungsmeldung nicht nach: Die angezeigte Änderung gilt schon */
+let schreibt = 0;
+/** zählt begonnene und beendete eigene Schreibvorgänge – was `laden` davor las, ist überholt */
+let schreibStand = 0;
+async function schreiben<T>(aendern: (roh: unknown) => T): Promise<T> {
+  schreibt++;
+  schreibStand++;
+  try {
+    return await konfigAendern(BEREICH_MAILS, aendern);
+  } finally {
+    schreibt--;
+    schreibStand++;
+  }
+}
+
 export const useMails = create<MailState>()((set, get) => ({
   eigene: [],
   korrekturen: {},
@@ -80,10 +98,17 @@ export const useMails = create<MailState>()((set, get) => ({
   fehler: null,
   laden: async () => {
     try {
-      const roh = await konfigLesen(BEREICH_MAILS);
-      set({ ...aus(roh), korrekturen: korrekturenAus((roh as Record<string, unknown> | null)?.korrekturen), geladen: true, fehler: null });
+      let roh: unknown;
+      let stand: number;
+      do {
+        stand = schreibStand;
+        roh = await konfigLesen(BEREICH_MAILS);
+      } while (stand !== schreibStand);
+      set({ ...aus(roh), korrekturen: korrekturenAus((roh as Record<string, unknown> | null)?.korrekturen), geladen: true });
+      // „nicht gespeichert“ bleibt stehen: ein Wegfall des Netzlaufwerks stößt sofort dieses Neuladen an
+      if (get().fehler?.startsWith(NICHT_LESBAR)) set({ fehler: null });
     } catch (e) {
-      set({ geladen: true, fehler: `Einstellungen nicht lesbar: ${e instanceof Error ? e.message : String(e)}` });
+      set({ geladen: true, fehler: `${NICHT_LESBAR}: ${e instanceof Error ? e.message : String(e)}` });
     }
     try {
       set({ adressbuch: adressbuchKontakte(((await konfigLesen('formulare')) as Record<string, unknown> | null)?.adressen) });
@@ -98,7 +123,7 @@ export const useMails = create<MailState>()((set, get) => ({
     else delete lokal[schluessel];
     set({ korrekturen: lokal, fehler: null });
     try {
-      const ergebnis = await konfigAendern(BEREICH_MAILS, (roh) => {
+      const ergebnis = await schreiben((roh) => {
         const o = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>;
         const alle = korrekturenAus(o.korrekturen);
         if (k) alle[schluessel] = k;
@@ -107,7 +132,11 @@ export const useMails = create<MailState>()((set, get) => ({
       });
       set({ korrekturen: korrekturenAus(ergebnis.korrekturen) });
     } catch (e) {
-      set({ korrekturen: vorher, fehler: `Korrektur nicht gespeichert: ${e instanceof Error ? e.message : String(e)}` });
+      // nur diese Korrektur zurücknehmen – inzwischen gespeicherte andere bleiben
+      const zurueck = { ...get().korrekturen };
+      if (schluessel in vorher) zurueck[schluessel] = vorher[schluessel];
+      else delete zurueck[schluessel];
+      set({ korrekturen: zurueck, fehler: `Korrektur nicht gespeichert: ${e instanceof Error ? e.message : String(e)}` });
     }
   },
   setEigene: async (eigene) => {
@@ -117,9 +146,9 @@ export const useMails = create<MailState>()((set, get) => ({
     const neu = aus({ eigene });
     const dazu = neu.eigene.filter((x) => !vorher.includes(x));
     const weg = vorher.filter((x) => !neu.eigene.includes(x));
-    set(neu);
+    set({ ...neu, fehler: null });
     try {
-      const ergebnis = await konfigAendern(BEREICH_MAILS, (roh) => {
+      const ergebnis = await schreiben((roh) => {
         const o = (roh && typeof roh === 'object' ? roh : {}) as Record<string, unknown>;
         return { ...o, eigene: [...aus(o).eigene.filter((x) => !weg.includes(x)), ...dazu.filter((x) => !aus(o).eigene.includes(x))] };
       });
@@ -147,4 +176,8 @@ export function eigeneDomainRaten(mails: { domains: string[] }[]): string | null
 // Speicherort der Einstellungen gewechselt bzw. Netzlaufwerk weg oder wieder da: neu lesen (gelesen wird erst bei Bedarf)
 konfigNeuLesen(() => {
   if (useMails.getState().geladen) void useMails.getState().laden();
+});
+// in einem anderen Fenster oder an einem anderen Rechner geändert
+konfigBeobachten(BEREICH_MAILS, () => {
+  if (useMails.getState().geladen && !schreibt) void useMails.getState().laden();
 });

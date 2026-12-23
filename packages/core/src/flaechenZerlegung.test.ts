@@ -44,6 +44,13 @@ describe('Zerlegung von Flächen in Rechtecke und Dreiecke', () => {
     expect(summe(z)).toBeCloseTo(22 * 21 - 12 * 11.25, 9);
   });
 
+  it('überlappende Flächen: keine Rechtecke, deren Summe nicht der Fläche entspricht', () => {
+    const z = flaecheZerlegen([{ aussen: rectPoints({ x: 0, y: 0 }, { x: 4, y: 4 }) }, { aussen: rectPoints({ x: 2, y: 0 }, { x: 6, y: 4 }) }]);
+    expect(z.flaeche).toBeCloseTo(32, 9);
+    if (z.zerlegt) expect(summe(z)).toBeCloseTo(z.flaeche, 6);
+    else expect(z.teile).toEqual([]);
+  });
+
   it('Dreieck und schiefes Viereck: Grundseite × Höhe / 2', () => {
     const tri: Point[] = [
       { x: 0, y: 0 },

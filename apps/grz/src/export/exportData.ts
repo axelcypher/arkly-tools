@@ -1,14 +1,35 @@
 import { raumBodenVersatz } from '@core/calc';
 import type { ExportContext, Row, Value } from '@core/excel/context';
+import { zugehoerigkeit } from '@core/excel/anbindung';
+import { runden } from '@core/format';
 import { projektWerte } from '@core/excel/projekt';
 import { polygonArea } from '@core/geometry';
 import { nutzungLabel, versiegelungInfo } from '@core/lageplan';
 import type { Project, RoomShape } from '@core/model';
 import type { Kennzahl, Nachweis } from '../massNutzung';
-import { baunvoLabel, bauoLabel, istAufenthaltsraum, massNachweis, sachlicheHinweise } from '../massNutzung';
-import { ANRECHNUNG, AUFENTHALT, flaechenVergleich, GELAENDE_QUELLE, GF_ART, GRUNDSTUECK_QUELLE, HAFTUNG, kennzahlStellenVon, roemisch, STATUS } from '../texte';
+import { aktiveVariante, baunvoLabel, bauoLabel, istAufenthaltsraum, massNachweis, sachlicheHinweise, varianten } from '../massNutzung';
+import type { KennzahlArt } from '../texte';
+import {
+  ANRECHNUNG,
+  AUFENTHALT,
+  bmzArt,
+  bmzOffenWas,
+  einstufungText,
+  flaechenVergleich,
+  gfOffenWas,
+  gfzArt,
+  raumEinstufung,
+  GELAENDE_QUELLE,
+  GF_ART,
+  GRUNDSTUECK_QUELLE,
+  HAFTUNG,
+  kennzahlStellenVon,
+  roemisch,
+  STATUS,
+  unterirdischAnrechnung,
+} from '../texte';
 import { bebauungsplanText, GEBIETSARTEN } from '@core/model';
-import { datumText } from '@core/ui/DruckKopf';
+import { datumText } from '@core/datum';
 import { flaechenNummern, rechenweg, teilName } from '../rechenweg';
 
 /**
@@ -20,13 +41,10 @@ import { flaechenNummern, rechenweg, teilName } from '../rechenweg';
  *   {{lageplan[eigen].name}}              mit Filter
  */
 
-const r2 = (v: number) => Math.round(v * 100) / 100;
-const r4 = (v: number) => Math.round(v * 10000) / 10000;
+const r2 = (v: number) => runden(v, 2);
+const r4 = (v: number) => runden(v, 4);
 /** Kennzahl auf die Stellen der App gerundet (mindestens 3, nahe am Grenzwert mehr) */
-const rk = (v: number, k: Kennzahl) => {
-  const f = 10 ** kennzahlStellenVon(k);
-  return Math.round(v * f) / f;
-};
+const rk = (v: number, k: Kennzahl) => runden(v, kennzahlStellenVon(k));
 const opt = (v: number | undefined, f = r4): Value => (v === undefined ? '' : f(v));
 
 const FILTERS: Record<string, (r: Row) => boolean> = {
@@ -47,13 +65,12 @@ const FILTERS: Record<string, (r: Row) => boolean> = {
   gf: (r) => r._gf === 'ja',
 };
 
-function zugehoerig(child: string, row: Row, parent: string, p: Row): boolean {
-  if (parent === 'geschoss' && child === 'raum') return row._geschossId === p._id;
-  if (parent === 'raum' && child === 'geschoss') return row._id === p._geschossId;
-  return true;
-}
+const zugehoerig = zugehoerigkeit({
+  'geschoss/raum': (r, g) => r._geschossId === g._id,
+  'raum/geschoss': (g, r) => g._id === r._geschossId,
+});
 
-function kennzahlWerte(prefix: string, k: Kennzahl | undefined, kurz: string): Record<string, Value> {
+function kennzahlWerte(prefix: string, k: Kennzahl | undefined, kurz: string, art?: KennzahlArt): Record<string, Value> {
   return {
     [prefix]: k && k.wert !== undefined ? rk(k.wert, k) : '',
     [`${prefix}.stellen`]: k ? kennzahlStellenVon(k) : '',
@@ -64,7 +81,7 @@ function kennzahlWerte(prefix: string, k: Kennzahl | undefined, kurz: string): R
     [`${prefix}.flaeche_mit_offenen`]: opt(k?.flaecheMitOffenen, r2),
     [`${prefix}.reserve`]: opt(k?.reserve, r2),
     [`${prefix}.status`]: k ? STATUS[k.status].label : '',
-    [`${prefix}.vergleich`]: (k && flaechenVergleich(kurz, k)) ?? '',
+    [`${prefix}.vergleich`]: (k && flaechenVergleich(kurz, k, art)) ?? '',
   };
 }
 
@@ -72,6 +89,7 @@ function absolutWerte(prefix: string, a: Nachweis['grAbsolut'], bezeichnung: str
   return {
     [`${prefix}.bezeichnung`]: a ? bezeichnung : '',
     [prefix]: a ? r2(a.flaeche) : '',
+    [`${prefix}.mit_offenen`]: opt(a?.flaecheMitOffenen, r2),
     [`${prefix}.zulaessig`]: a ? r2(a.zulaessig) : '',
     [`${prefix}.status`]: a ? STATUS[a.status].label : '',
   };
@@ -80,6 +98,9 @@ function absolutWerte(prefix: string, a: Nachweis['grAbsolut'], bezeichnung: str
 export function buildGrzContext(project: Project, date = new Date(), n: Nachweis = massNachweis(project)): ExportContext {
   const G = n.grundstueck.flaeche;
   const m = project.massNutzung ?? {};
+  // nur bei mehr als einer Variante des Lageplans – sonst gibt es nichts zu unterscheiden
+  const variante = varianten(project).length > 1 ? aktiveVariante(project) : '';
+  const grz1Offen = n.grz2 ? n.grz.flaecheMitOffenen : undefined;
   const scalars: Record<string, Value> = {
     ...projektWerte(project, date),
     'bplan.datum': m.planDatum ? datumText(m.planDatum) : '',
@@ -88,15 +109,18 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
     gebietsart: m.gebietsart ?? '',
     'gebietsart.bezeichnung': m.gebietsart ? 'Baugebiet' : '',
     'gebietsart.text': m.gebietsart ? (GEBIETSARTEN.find((g) => g.id === m.gebietsart)?.label ?? m.gebietsart) : '',
+    variante,
+    'variante.text': variante ? `Variante ${variante}` : '',
     stand: m.stand ? datumText(m.stand) : '',
     'stand.text': m.stand ? `Stand ${datumText(m.stand)}` : '',
     ...absolutWerte('gr_absolut', n.grAbsolut, n.recht.baunvo === '1990' ? 'GR I (absolut)' : 'GR (absolut)'),
     ...absolutWerte('gr2_absolut', n.gr2Absolut, 'GR II absolut (§ 19 Abs. 4 S. 2)'),
     ...absolutWerte('gf_absolut', n.gfAbsolut, 'GF (absolut)'),
     'grundstueck.gemeinschaftsanlagen': opt(n.grundstueck.gemeinschaftsanlagen, r2),
-    ...kennzahlWerte('bmz', n.bmz, 'BM'),
+    ...kennzahlWerte('bmz', n.bmz, 'BM', bmzArt(n)),
     'bmz.bezeichnung': n.bmz ? 'BMZ' : '',
     'bmz.text': n.bmz ? 'Baumasse (vereinfacht)' : '',
+    'bmz.offen.bezeichnung': n.bmz?.flaecheMitOffenen !== undefined ? `BMZ mit zu prüfenden ${bmzOffenWas(n)}` : '',
     'bmz.baumasse': n.bmz ? r2(n.baumasse) : '',
     'vollgeschosse.mindestens': n.vollgeschosse.mindestens ?? '',
     'vollgeschosse.zwingend': n.vollgeschosse.zwingend ? 'ja' : '',
@@ -104,26 +128,34 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
     'bauo.fassung': bauoLabel(n.recht.bauo),
     'recht.hinweise': n.recht.hinweise.join(' '),
     // offene Spanne („prüfen“): zur GRZ II (1990) bzw. zur GRZ
-    'grz.offen.bezeichnung': (n.grz2 ?? n.grz).mitOffenen !== undefined ? `${n.grz2 ? 'GRZ II' : 'GRZ'} mit ungeklärten Flächen („prüfen“)` : '',
+    'grz.offen.bezeichnung': (n.grz2 ?? n.grz).flaecheMitOffenen !== undefined ? `${n.grz2 ? 'GRZ II' : 'GRZ'} mit ungeklärten Flächen („prüfen“)` : '',
+    // dieselbe Spanne für die GRZ I (1990: Terrassen, Wege) und die GFZ (zu prüfende Räume bzw. Geschosse)
+    'grz.i_offen.bezeichnung': grz1Offen !== undefined ? 'GRZ I mit ungeklärten Flächen („prüfen“)' : '',
+    'grz.i_offen.flaeche': opt(grz1Offen, r4),
+    'gfz.offen.bezeichnung': n.gfz.flaecheMitOffenen !== undefined ? `GFZ mit zu prüfenden ${gfOffenWas(n)}` : '',
+    'gfz.offen.flaeche': opt(n.gfz.flaecheMitOffenen, r4),
     'grundstueck.flaeche_nachweis': opt(G, r4),
     'grundstueck.quelle': GRUNDSTUECK_QUELLE[n.grundstueck.quelle],
     gelaende: r2(n.gelaende.hoehe),
     'gelaende.quelle': GELAENDE_QUELLE[n.gelaende.quelle],
     'grz.bezeichnung': n.recht.baunvo === '1990' ? 'GRZ I' : 'GRZ',
     'grz.ii.bezeichnung': n.grz2 ? 'GRZ II (§ 19 Abs. 4)' : '',
-    'aufenthalt.titel': n.aufenthaltZaehlt ? 'Aufenthaltsräume in Nicht-Vollgeschossen' : '',
+    'aufenthalt.titel': n.aufenthaltZaehlt || n.bmz ? 'Aufenthaltsräume in Nicht-Vollgeschossen' : '',
     hauptanlage: r4(n.hauptanlage),
     ...kennzahlWerte('grz', n.grz, n.recht.baunvo === '1990' ? 'GR I' : 'GR'),
     ...kennzahlWerte('grz.ii', n.grz2, 'GR II'),
     'grz.offen.flaeche': opt((n.grz2 ?? n.grz).flaecheMitOffenen, r4),
     'lageplan.angerechnet_auf': n.grz2 ? 'GR II' : 'GR',
+    'unterirdisch.bezeichnung': n.unterirdisch && n.unterirdisch.flaeche > 0.005 ? 'Kellergeschoss außerhalb der Hauptanlage' : '',
+    'unterirdisch.anrechnung': n.unterirdisch && n.unterirdisch.flaeche > 0.005 ? unterirdischAnrechnung(n) : '',
     'unterirdisch.flaeche': n.unterirdisch ? r2(n.unterirdisch.flaeche) : '',
     'unterirdisch.angerechnet': n.unterirdisch ? r2(n.unterirdisch.angerechnet) : '',
     'garagen.frei': opt(n.garagenFrei, r2),
     gf: r4(n.gf),
     'gf.aufenthalt': r2(n.gfAufenthalt),
-    ...kennzahlWerte('gfz', n.gfz, 'GF'),
+    ...kennzahlWerte('gfz', n.gfz, 'GF', gfzArt(n)),
     vollgeschosse: n.vollgeschosse.anzahl,
+    'vollgeschosse.uebereinander': n.vollgeschosse.uebereinander,
     'vollgeschosse.roemisch': roemisch(n.vollgeschosse.anzahl),
     'vollgeschosse.zulaessig': n.vollgeschosse.zulaessig ?? '',
     'vollgeschosse.status': STATUS[n.vollgeschosse.status].label,
@@ -158,7 +190,7 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
       flaeche_hoch: r2(g.flaecheHoch),
       bezugsflaeche: r2(g.bezugsflaeche),
       vollgeschoss: g.vollgeschoss ? 'ja' : '',
-      ergebnis: g.vollgeschoss ? 'Vollgeschoss' : 'kein Vollgeschoss',
+      ergebnis: einstufungText(g),
       festlegung: g.automatisch ? 'automatisch' : 'festgelegt',
       begruendung: g.begruendung,
       gf: r2(gf?.flaeche ?? 0),
@@ -197,21 +229,21 @@ export function buildGrzContext(project: Project, date = new Date(), n: Nachweis
       s.shapes
         .filter((r): r is RoomShape => r.kind === 'room' && !r.subtract)
         .map((r) => {
-          // vor 1990 aus der Prüfung nach Nutzung und lichter Höhe, sonst nach Nutzung
+          // in Nicht-Vollgeschossen aus der Prüfung nach Nutzung und lichter Höhe (vor 1990 bzw. mit BMZ), sonst nach Nutzung
           const pr = n.raeume.find((x) => x.roomId === r.id);
           const a = pr?.ergebnis ?? istAufenthaltsraum(r);
           return {
             _geschossId: s.id,
             _aufenthalt: a,
-            // vor 1990 (1990 bei Festsetzung nach § 20 Abs. 3 S. 2) zählen Aufenthaltsräume in Nicht-Vollgeschossen zur Geschossfläche
-            _gf: n.aufenthaltZaehlt && !vg.get(s.id) ? 'ja' : '',
+            // Aufenthaltsräume in Nicht-Vollgeschossen: zur Geschossfläche vor 1990 (1990 bei Festsetzung nach § 20 Abs. 3 S. 2), zur Baumasse immer
+            _gf: (n.aufenthaltZaehlt || n.bmz) && !vg.get(s.id) ? 'ja' : '',
             nr: ++nr,
             geschoss: s.name,
             vollgeschoss: vg.get(s.id) ? 'ja' : '',
             nummer: r.nummer,
             name: r.name,
             flaeche: r2(polygonArea(r.points)),
-            aufenthalt: AUFENTHALT[a],
+            aufenthalt: pr ? raumEinstufung(pr) : AUFENTHALT[a],
             festlegung: r.aufenthalt ? 'festgelegt' : 'automatisch',
             begruendung: pr?.begruendung ?? '',
             hoehenlage: raumBodenVersatz(r, s) ? r2(raumBodenVersatz(r, s)) : '',

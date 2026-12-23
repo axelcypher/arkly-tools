@@ -30,6 +30,10 @@ export const konfigAblage: RechtSpeicher = {
     try {
       return JSON.parse(t) as unknown;
     } catch {
+      // ein beschädigtes Verzeichnis ist nicht leer: als leer gelesen, würde es überschrieben und die Liste der früheren
+      // Fassungen ginge verloren (Rechtsstand.verzeichnis). Ein beschädigter Text wird dagegen einfach neu geholt.
+      if (schluessel.endsWith('/verzeichnis'))
+        throw new Error(`${await pfad(schluessel)} ist beschädigt und wird nicht überschrieben – bitte aus einer Sicherung wiederherstellen oder die Datei umbenennen`);
       return null;
     }
   },

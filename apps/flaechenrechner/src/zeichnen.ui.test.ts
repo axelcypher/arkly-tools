@@ -52,14 +52,14 @@ describe('QUADRIO: Zeichenfläche (Einstieg, Rückgängig im Entwurf)', () => {
     const p = createProject('Leer');
     useEditor.getState().loadProject(p, p, 'Leer.oap');
     const host = render();
-    const karte = host.querySelector('.canvas-leer');
+    const karte = host.querySelector('.canvas-wrap .leerzustand');
     expect(karte?.textContent).toMatch(/Plan laden \(PDF, DXF, Bild\) …/);
     act(() => [...karte!.querySelectorAll('button')].find((b) => /IFC/.test(b.textContent ?? ''))!.click());
     expect(useEditor.getState().ifcOpen).toBe(true);
     act(() => useEditor.getState().setIfcOpen(false));
     // Gegenprobe: mit einer Fläche kein Einstieg
     act(() => useEditor.getState().update((q) => ({ ...q, storeys: q.storeys.map((s) => ({ ...s, shapes: [createOutline(rectPoints({ x: 0, y: 0 }, { x: 5, y: 4 }))] })) })));
-    expect(host.querySelector('.canvas-leer')).toBeNull();
+    expect(host.querySelector('.canvas-wrap .leerzustand')).toBeNull();
   });
 
   it('Strg+Z beim Zeichnen nimmt den letzten Entwurfspunkt zurück, die fertige Fläche bleibt; danach wie gewohnt', () => {
@@ -180,6 +180,71 @@ describe('QUADRIO: Zeichenfläche (Einstieg, Rückgängig im Entwurf)', () => {
     expect(umriss().points).not.toEqual(vorher);
     expect(umriss().pruefen).toBeFalsy();
   });
+
+  describe('Ziehen abbrechen', () => {
+    /** Umriss gewählt, erster Eckpunkt um 40 px gezogen (Maustaste noch gedrückt) */
+    function amEckpunktZiehen() {
+      const p = createProject('Haus');
+      p.storeys[0].shapes.push(createOutline(rectPoints({ x: 0, y: 0 }, { x: 5, y: 4 })));
+      useEditor.getState().loadProject(p, p, 'Haus.oap');
+      const host = render();
+      const svg = host.querySelector('svg.canvas')!;
+      act(() => useEditor.getState().select(p.storeys[0].shapes[0].id));
+      const griff = host.querySelector('.griff circle.vertex-handle')!;
+      const x = Number(griff.getAttribute('cx'));
+      const y = Number(griff.getAttribute('cy'));
+      const zeiger = (el: Element, art: string, dx: number) => act(() => void el.dispatchEvent(new PointerEvent(art, { button: 0, clientX: x + dx, clientY: y, pointerId: 1, bubbles: true })));
+      zeiger(griff.parentElement!, 'pointerdown', 0);
+      zeiger(svg, 'pointermove', 40);
+      return { svg, vorher: p.storeys[0].shapes[0].points, punkte: () => useEditor.getState().project.storeys[0].shapes[0].points, bewegen: (dx: number) => zeiger(svg, 'pointermove', dx), svgEreignis: (art: string) => zeiger(svg, art, 40) };
+    }
+
+    it('Strg+Z während des Ziehens: Stand vor dem Ziehen, weitere Mausbewegungen ändern nichts mehr', () => {
+      const z = amEckpunktZiehen();
+      expect(z.punkte()).not.toEqual(z.vorher);
+      taste('z', true);
+      expect(z.punkte()).toEqual(z.vorher);
+      z.bewegen(80);
+      expect(z.punkte()).toEqual(z.vorher);
+      // Wiederholen bleibt möglich – das Weiterziehen hätte den Stand still überschrieben
+      expect(useEditor.getState().future).toHaveLength(1);
+    });
+
+    it('Zeiger abgebrochen bzw. Fenster verliert den Fokus: das Ziehen endet; Gegenprobe: sonst geht es weiter', () => {
+      const enden: ((z: ReturnType<typeof amEckpunktZiehen>) => void)[] = [
+        (z) => z.svgEreignis('pointercancel'),
+        (z) => z.svgEreignis('lostpointercapture'),
+        () => act(() => void window.dispatchEvent(new Event('blur'))),
+      ];
+      for (const ende of enden) {
+        const z = amEckpunktZiehen();
+        const stand = z.punkte();
+        ende(z);
+        z.bewegen(120);
+        expect(z.punkte()).toEqual(stand);
+        act(() => root?.unmount());
+        document.body.innerHTML = '';
+      }
+      const z = amEckpunktZiehen();
+      const stand = z.punkte();
+      z.bewegen(120);
+      expect(z.punkte()).not.toEqual(stand);
+    });
+
+    it('Leertaste gedrückt und Fenster gewechselt: danach wird wieder gezeichnet statt verschoben', () => {
+      const p = createProject('Haus');
+      useEditor.getState().loadProject(p, p, 'Haus.oap');
+      const host = render();
+      const svg = host.querySelector('svg.canvas')!;
+      act(() => useEditor.getState().setTool('polygon'));
+      taste(' ');
+      klick(svg, 100, 100);
+      expect(host.querySelectorAll('.draft-start')).toHaveLength(0);
+      act(() => void window.dispatchEvent(new Event('blur')));
+      klick(svg, 100, 100);
+      expect(host.querySelectorAll('.draft-start')).toHaveLength(1);
+    });
+  });
 });
 
 describe('QUADRIO: Kontextmenü der Zeichenfläche und Werkzeugleiste (gemeinsames Menü und Symbole)', () => {
@@ -223,7 +288,7 @@ describe('QUADRIO: Kontextmenü der Zeichenfläche und Werkzeugleiste (gemeinsam
     expect(menue()?.getAttribute('aria-label')).toBe('BGF-Umriss');
     const gesperrt = punkt(/Einfügen/);
     expect(gesperrt.getAttribute('aria-disabled')).toBe('true');
-    expect(gesperrt.textContent).toMatch(/Nichts kopiert/);
+    expect(gesperrt.textContent).toMatch(/Erst Flächen kopieren/);
     expect(gesperrt.hasAttribute('aria-keyshortcuts')).toBe(false); // gesperrt: Grund statt Kürzel
     // Kürzel als tasten (vorgelesen), Löschen zuletzt hinter dem Trenner
     expect(punkt(/Fläche kopieren/).getAttribute('aria-keyshortcuts')).toBe('Control+C');
@@ -266,7 +331,7 @@ describe('QUADRIO: Kontextmenü der Zeichenfläche und Werkzeugleiste (gemeinsam
     act(() => useEditor.getState().select(null));
     act(() => void svg.dispatchEvent(new MouseEvent('contextmenu', { clientX: 0, clientY: 0, bubbles: true, cancelable: true })));
     expect(menue()?.getAttribute('aria-label')).toBe('Zeichenfläche');
-    expect(punkt(/Alles zeigen/).getAttribute('aria-keyshortcuts')).toBe('F');
+    expect(punkt(/Einpassen/).getAttribute('aria-keyshortcuts')).toBe('F');
     act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
   });
 
@@ -325,11 +390,11 @@ describe('QUADRIO: Kontextmenü der Zeichenfläche und Werkzeugleiste (gemeinsam
     const export_ = [...document.querySelectorAll<HTMLButtonElement>('.menue [role="menuitem"]')].find((b) => b.textContent?.trim().startsWith('Exportieren'))!;
     expect(export_.getAttribute('aria-haspopup')).toBe('menu');
     act(() => export_.click());
-    expect(menuePunkte().slice(-3)).toEqual(['Excel …', 'PDF …nur Desktop-App', 'CSV …']);
+    expect(menuePunkte().slice(-3)).toEqual(['Excel …', 'PDF …Nur in der Desktop-App', 'CSV …']);
     const unterpunkt = (t: string) => [...document.querySelectorAll<HTMLButtonElement>('.menue [role="menuitem"]')].find((b) => b.textContent?.trim().startsWith(t))!;
     // im Browser kein PDF: gesperrt, Grund steht daneben
     expect(unterpunkt('PDF …').getAttribute('aria-disabled')).toBe('true');
-    expect(unterpunkt('PDF …').textContent).toContain('nur Desktop-App');
+    expect(unterpunkt('PDF …').textContent).toContain('Nur in der Desktop-App');
     act(() => unterpunkt('Excel …').click());
     expect(useEditor.getState().excelOpen).toEqual({ art: 'excel' });
     act(() => useEditor.getState().setExcelOpen(null));
@@ -366,7 +431,7 @@ describe('QUADRIO: Kontextmenü der Zeichenfläche und Werkzeugleiste (gemeinsam
       const punkt = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.menue [role="menuitem"]')].find((b) => b.textContent?.includes(text));
       // Direktexport – im Browser gesperrt, der kurze Grund steht daneben; ein Klick tut nichts
       expect(punkt('Exportieren')!.getAttribute('aria-disabled')).toBe('true');
-      expect(punkt('Exportieren')!.textContent).toContain('nur Desktop-App');
+      expect(punkt('Exportieren')!.textContent).toContain('Nur in der Desktop-App');
       await act(async () => punkt('Exportieren')!.click());
       expect(useEditor.getState().excelOpen).toBeNull();
       // Gegenprobe: genug Platz – „Mehr“ verschwindet, „Exportieren“ steht wieder in der Leiste

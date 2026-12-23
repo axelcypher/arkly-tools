@@ -9,7 +9,7 @@ import { nw010001Leer } from './__fixtures__/synthetisch';
 import { App } from './App';
 import { useAntrag } from './antragStore';
 import { formularBytes, parseFormular } from './forma/formular';
-import { useDateiMerkmale } from './merkmalWerte';
+import { useDateiMerkmale } from './dateiMerkmale';
 import { useFeldFilter } from './pruefen';
 import { useFormulare } from './store';
 
@@ -31,7 +31,10 @@ beforeEach(() => {
   useDateiMerkmale.setState({ werte: {} });
   useFeldFilter.setState({ filter: 'alle', suche: '' });
 });
-afterEach(() => {
+afterEach(async () => {
+  // eine offen gebliebene Rückfrage („… als Antragsmerkmal übernehmen?“) gehört nicht in den nächsten Test – F8 wirkt dahinter nicht
+  const abbrechen = [...document.querySelectorAll<HTMLButtonElement>('[aria-modal="true"] button')].find((b) => b.textContent === 'Abbrechen');
+  if (abbrechen) await klick(abbrechen);
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = '';

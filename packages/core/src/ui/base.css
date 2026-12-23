@@ -90,6 +90,16 @@
   --backdrop: rgba(20, 24, 31, 0.4);
   /* Schatten schwebender Flächen (Menüs, Aufklappfelder) */
   --schatten-schwebend: 0 6px 24px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.12);
+  /* Schatten: Dialog über dem Hintergrund, Papierblatt auf der Fläche, kleine Meldung auf einer Zeichenfläche */
+  --schatten-dialog: 0 10px 40px rgba(0, 0, 0, 0.25);
+  --schatten-blatt: 0 1px 3px rgba(0, 0, 0, 0.25), 0 6px 18px rgba(0, 0, 0, 0.18);
+  --schatten-leicht: 0 2px 10px rgba(0, 0, 0, 0.1);
+  /* Dateitypen wie die Programme, als Symbol- oder Schriftfarbe (4,5 : 1); --on-typ: Schrift auf einer Marke darin */
+  --typ-ordner: #a8790f;
+  --typ-pdf: #c0392b;
+  --typ-excel: #1e7145;
+  --typ-word: #2b579a;
+  --on-typ: #ffffff;
   --titlebar: #e9ebef;
   /* Zeichenfläche: im dunklen Schema invertiert (Pläne bleiben lesbar, Farbtöne erhalten) */
   --canvas-filter: none;
@@ -208,8 +218,7 @@ body,
 
 /* ---------- Fläche und Karten (Karte.tsx, docs/design.md „Fläche und Karten“) ----------
    Unter der Werkzeugleiste eine ruhige Fläche; darauf Seitenleisten, Hauptbereich und Zeichenfläche als Karten mit
-   Spalt. Jede Karte scrollt für sich (Ausnahme: die rollende Spalte), die Fläche nie. Die alten Muster (.workspace,
-   .sidebar, eigene Spalten der Apps) laufen unverändert weiter, bis die App umgestellt ist. */
+   Spalt. Jede Karte scrollt für sich (Ausnahme: die rollende Spalte), die Fläche nie. */
 .flaeche {
   /* das eigene min einer Seitenkarte gilt nur für sie selbst, nicht für Karten einer darin verschachtelten Fläche */
   --leiste-eigen-min: initial;
@@ -465,6 +474,29 @@ body,
 .zeichen-fuss:empty {
   display: none;
 }
+/* Maßstabsleiste in der Fußzeile (Massstabsleiste.tsx): in den Farben der Oberfläche (hell und dunkel) */
+.massstab {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  color: var(--muted);
+}
+.massstab-balken {
+  height: 5px;
+  border: 1px solid var(--text);
+  border-top: none;
+  background: linear-gradient(90deg, var(--text) 50%, var(--panel) 50%);
+}
+/* Werkzeuge der Zeichenfläche als Gruppe in der Werkzeugleiste (design.md „Zeichenfläche“) */
+.tb-werkzeuge {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
 .zeichen-flaeche {
   position: relative;
   flex: 1;
@@ -491,8 +523,8 @@ body,
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 6px;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
@@ -503,7 +535,7 @@ body,
   align-items: center;
   gap: var(--s1);
   /* mit dem gap der Leiste (4px) rund 10px Luft um den Trennstrich – bewusst zwischen --s2 und --s3 */
-  padding-right: 6px;
+  padding-right: var(--s2);
   border-right: 1px solid var(--border);
 }
 
@@ -559,7 +591,7 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 6px;
+  padding: 0 var(--s1);
   min-width: var(--ctl-h);
 }
 .toolbar.werkzeugleiste > [hidden] {
@@ -577,18 +609,12 @@ body,
 
 .tb-label {
   color: var(--muted);
-  margin-right: 4px;
-}
-
-.tb-icon {
-  display: inline-block;
-  width: 1.1em;
-  text-align: center;
+  margin-right: var(--s1);
 }
 
 button {
   font: inherit;
-  padding: 4px 8px;
+  padding: var(--s1) var(--s2);
   border: 1px solid var(--border);
   background: var(--input-bg);
   border-radius: var(--radius-s);
@@ -666,12 +692,12 @@ button.danger {
 }
 
 button.small {
-  padding: 2px 8px;
-  font-size: 12px;
+  padding: 2px var(--s2);
+  font-size: var(--fs-s);
 }
 
 button.icon {
-  padding: 0 6px;
+  padding: 0 var(--s1);
 }
 
 /* Knopf als Verweis im Text (z. B. ein Wert in einer Tabelle, der seine Prüfung öffnet): ohne Rahmen und Grund, in der
@@ -697,10 +723,16 @@ button.link:focus-visible {
 .toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--s1);
   cursor: pointer;
   user-select: none;
   margin-right: var(--s2);
+}
+/* Umschalter in eigener Zeile: das Kästchen steht bei mehrzeiligem Text an der ersten Zeile */
+.toggle.block {
+  display: flex;
+  align-items: flex-start;
+  margin: var(--s1) 0;
 }
 /* gesperrt: kein Zeiger, Text gedämpft (--muted statt der Deckkraft gesperrter Knöpfe, damit der Text lesbar bleibt);
    das Kästchen selbst dämpft der Browser */
@@ -716,55 +748,10 @@ button.link:focus-visible {
 
 /* ---------- Layout ---------- */
 
-.workspace {
-  flex: 1;
-  display: flex;
-  min-height: 0;
-}
-
 .main {
   flex: 1;
   min-width: 0;
   position: relative;
-}
-
-.sidebar {
-  width: 280px;
-  background: var(--panel);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-}
-
-.sidebar-left {
-  border-right: 1px solid var(--border);
-}
-
-.sidebar-right {
-  width: 310px;
-  border-left: 1px solid var(--border);
-}
-
-.sidebar section {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.sidebar section.grow {
-  flex: 1;
-}
-
-.sidebar h2 {
-  /* Satzschreibung statt Versalien: liest sich schneller, auch bei langen Titeln („Referenz · Ebene 1“) */
-  font-size: var(--fs-m);
-  font-weight: 600;
-  color: var(--text);
-  margin: 0 0 var(--s2);
-}
-
-.sidebar h3 {
-  font-size: 12px;
-  margin: 12px 0 6px;
 }
 
 .section-head {
@@ -773,7 +760,7 @@ button.link:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: var(--s1) var(--s2);
-  margin-bottom: 8px;
+  margin-bottom: var(--s2);
 }
 /* in schmalen Karten rückt der Knopf in eine zweite Zeile und bleibt dort rechts */
 .section-head > :last-child:not(:first-child) {
@@ -788,24 +775,24 @@ button.link:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-bottom: 8px;
+  margin-bottom: var(--s2);
   flex: 1;
   min-width: 0;
 }
 
 .field-label {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
 .field-hint {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
 .field-row {
   display: flex;
-  gap: 8px;
+  gap: var(--s2);
 }
 
 /* Feldraster für Formulare: beschriftete Felder (Beschriftung über dem Feld) in so vielen Spalten, wie Platz ist.
@@ -861,7 +848,7 @@ button.link:focus-visible {
    damit auch bloßer Text neben dem Kästchen (ohne span) in die Spur der Felder fällt */
 .feldraster > label.toggle {
   grid-template-columns: auto 1fr;
-  column-gap: 4px;
+  column-gap: var(--s1);
   align-items: center; /* für bloßen Text ohne span (anonymes Element) */
 }
 .feldraster > label.toggle > * {
@@ -932,13 +919,25 @@ button.link:focus-visible {
 input,
 select {
   font: inherit;
-  padding: 4px 6px;
+  padding: var(--s1);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   background: var(--input-bg);
   color: var(--text);
   width: 100%;
   min-width: 0;
+}
+/* mehrzeilige Felder sehen aus wie die übrigen; Spezifität null: eine App-Regel für ein bestimmtes Feld geht vor */
+:where(textarea) {
+  font: inherit;
+  padding: var(--s1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--input-bg);
+  color: var(--text);
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
 }
 
 input[type='checkbox'],
@@ -1018,9 +1017,9 @@ textarea:focus {
 
 .button-row {
   display: flex;
-  gap: 4px;
+  gap: var(--s1);
   flex-wrap: wrap;
-  margin: 6px 0;
+  margin: var(--s2) 0;
 }
 
 .list {
@@ -1032,8 +1031,8 @@ textarea:focus {
 .list li {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
   border-radius: var(--radius-xs);
   cursor: pointer;
 }
@@ -1057,6 +1056,11 @@ textarea:focus {
 .num {
   font-variant-numeric: tabular-nums;
   text-align: right;
+  /* Zahl und Einheit bleiben beieinander; Spaltenköpfe dürfen umbrechen */
+  white-space: nowrap;
+}
+:where(th).num {
+  white-space: normal;
 }
 
 .swatch {
@@ -1071,22 +1075,22 @@ textarea:focus {
 }
 
 .small-text {
-  font-size: 12px;
+  font-size: var(--fs-s);
 }
 
 .warning {
   background: var(--warn-bg);
   border: 1px solid var(--warn-border);
   color: var(--warn-text);
-  padding: 6px 8px;
+  padding: var(--s2);
   border-radius: var(--radius-s);
-  font-size: 12px;
+  font-size: var(--fs-s);
 }
 
 .layer-toggles {
   display: flex;
   flex-wrap: wrap;
-  margin-bottom: 6px;
+  margin-bottom: var(--s2);
 }
 
 /* Kennzahlen: Kacheln nebeneinander, in schmalen Karten umbrechend statt gestaucht (die Mindestbreite ist der Inhalt,
@@ -1167,7 +1171,7 @@ textarea:focus {
 }
 
 .points-editor {
-  margin-top: 8px;
+  margin-top: var(--s2);
 }
 
 .points-editor summary {
@@ -1178,13 +1182,13 @@ textarea:focus {
 .points-editor table {
   width: 100%;
   border-collapse: collapse;
-  margin-top: 6px;
+  margin-top: var(--s2);
 }
 
 .points-editor td,
 .points-editor th {
   padding: 1px 2px;
-  font-size: 12px;
+  font-size: var(--fs-s);
 }
 
 .points-editor th {
@@ -1205,11 +1209,11 @@ textarea:focus {
   font-weight: normal;
   color: var(--muted);
   font-size: var(--fs-xs);
-  padding: 2px 4px;
+  padding: 2px var(--s1);
 }
 
 .summary-table td {
-  padding: 3px 4px;
+  padding: 3px var(--s1);
   border-top: 1px solid var(--line-soft);
 }
 
@@ -1283,6 +1287,13 @@ textarea:focus {
 .summary-table input.zelle:is(.feld-fehler, [aria-invalid='true']):focus {
   border-color: var(--danger);
   outline-color: var(--danger);
+}
+/* festgeschriebenes Zellenfeld (`nurLesen`): Text wie in den Nachbarzellen, ohne Rahmen beim Überfahren */
+.summary-table input.zelle.zelle-fest,
+.summary-table input.zelle.zelle-fest:is(:hover, :focus) {
+  border-color: transparent;
+  background: transparent;
+  cursor: default;
 }
 /* Tabellen mit wählbaren Zeilen (.waehlbar): Überfahren tönt die Zeile leicht in der Akzentfarbe – von der grauen
    Gruppenzeile (--tabelle-gruppe, hell gleich --hover) und der gewählten Zeile (volle Tönung und Linie) unterscheidbar;
@@ -1436,12 +1447,12 @@ textarea:focus {
 
 .modal {
   /* Innenabstand als Variable: die sticky Knopfzeile leitet ihre Versätze daraus ab */
-  --modal-pad-y: 18px;
-  --modal-pad-x: 22px;
+  --modal-pad-y: var(--s4);
+  --modal-pad-x: var(--s5);
   background: var(--panel);
   padding: var(--modal-pad-y) var(--modal-pad-x);
   border-radius: var(--radius);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--schatten-dialog);
   width: 380px;
   max-height: 90vh;
   overflow: auto;
@@ -1464,7 +1475,7 @@ textarea:focus {
 }
 
 .modal h3 {
-  margin: 0 0 10px;
+  margin: 0 0 var(--s2);
   font-size: var(--fs-l);
   font-weight: 600;
 }
@@ -1476,28 +1487,15 @@ textarea:focus {
   font-weight: 600;
 }
 
-.radio-row {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  margin: 8px 0;
-  cursor: pointer;
-}
-
-.radio-row input {
-  width: auto;
-  margin-top: 3px;
-}
-
 .indent {
-  margin-left: 22px;
+  margin-left: var(--s5);
 }
 
 .dialog-buttons {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--s2);
   margin-top: var(--s3);
 }
 /* in langen Dialogen bleiben die Knöpfe unten sichtbar */
@@ -1514,7 +1512,7 @@ textarea:focus {
 
 code {
   font-family: Consolas, 'Cascadia Mono', monospace;
-  font-size: 11.5px;
+  font-size: var(--fs-s);
   background: var(--code-bg);
   padding: 0 3px;
   border-radius: var(--radius-xs);
@@ -1522,11 +1520,11 @@ code {
 
 .busy {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-s);
 }
 
 .layer-list {
-  margin-top: 8px;
+  margin-top: var(--s2);
 }
 
 .layer-list summary {
@@ -1540,7 +1538,7 @@ code {
 }
 
 .layer-list li {
-  padding: 1px 4px;
+  padding: 1px var(--s1);
 }
 
 .detect-controls {
@@ -1565,9 +1563,9 @@ code {
   background: var(--warn-bg);
   border: 1px solid var(--warn-border);
   color: var(--warn-text);
-  padding: 6px 12px;
+  padding: var(--s2) var(--s3);
   border-radius: var(--radius);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--schatten-leicht);
 }
 /* Meldung, die sich per Klick schließt (Hand nur dort) */
 .canvas-message.klickbar,
@@ -1583,6 +1581,15 @@ code {
   background: var(--panel);
   border-color: var(--border);
   color: var(--text);
+}
+/* im Fluss der Karte statt schwebend über der Zeichenfläche (z. B. über einem Plan, der darunter sichtbar bleibt) */
+.canvas-message.im-fluss {
+  position: static;
+  transform: none;
+  width: fit-content;
+  max-width: min(480px, 100%);
+  border-radius: var(--radius-s);
+  box-shadow: none;
 }
 /* Leerzustand („Foto hinzufügen …“): neutral statt Warnfarbe, mittig auf der Fläche */
 .canvas-message.leer {
@@ -1628,6 +1635,7 @@ code {
   --report-rand: 24px;
   --report-pad-y: 28px;
   --report-pad-x: 36px;
+  --report-titel: 22px;
   position: fixed;
   inset: 0;
   background: var(--backdrop);
@@ -1637,6 +1645,8 @@ code {
 }
 
 .report {
+  /* Papier ist hell: Kästchen, Felder und Rollbalken des Browsers ebenso */
+  color-scheme: light;
   background: #fff;
   max-width: 1100px;
   margin: 0 auto;
@@ -1653,7 +1663,7 @@ code {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--s2);
   margin: calc(-1 * var(--report-pad-y, 28px)) calc(-1 * var(--report-pad-x, 36px)) var(--s4);
   padding: var(--s2) var(--report-pad-x, 36px);
   background: var(--panel);
@@ -1671,13 +1681,13 @@ code {
 
 .report-header {
   border-bottom: 2px solid var(--text);
-  padding-bottom: 8px;
-  margin-bottom: 16px;
+  padding-bottom: var(--s2);
+  margin-bottom: var(--s4);
 }
 
 .report-header h1 {
-  margin: 0 0 6px;
-  font-size: 22px;
+  margin: 0 0 var(--s2);
+  font-size: var(--report-titel, 22px);
 }
 
 .report-meta {
@@ -1688,12 +1698,12 @@ code {
 .druck-kopf-zeilen {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px 18px;
+  gap: 1px var(--s4);
   margin: 0;
 }
 .druck-kopf-zeilen > div {
   display: flex;
-  gap: 6px;
+  gap: var(--s2);
   min-width: 0;
 }
 .druck-kopf-zeilen dt {
@@ -1707,14 +1717,14 @@ code {
 }
 
 .report h2 {
-  font-size: 15px;
-  margin: 22px 0 8px;
+  font-size: var(--fs-l);
+  margin: var(--s5) 0 var(--s2);
 }
 
 .report-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-s);
 }
 
 .report-table.narrow {
@@ -1725,13 +1735,18 @@ code {
 .report-table th {
   text-align: left;
   border-bottom: 1px solid var(--text);
-  padding: 4px 6px;
+  padding: var(--s1) var(--s2);
   font-weight: 600;
   white-space: nowrap;
 }
 
+/* Zahlenspalten: Kopf und Werte rechts, wie .summary-table.text */
+.report-table :is(th, td).num {
+  text-align: right;
+}
+
 .report-table td {
-  padding: 3px 6px;
+  padding: 3px var(--s2);
   border-bottom: 1px solid #e5e7eb;
 }
 
@@ -1756,9 +1771,9 @@ code {
 }
 
 .report-note {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
-  margin-top: 6px;
+  margin-top: var(--s2);
 }
 
 .report-actions {
@@ -1767,12 +1782,12 @@ code {
 
 .report-keyfigures {
   color: var(--muted);
-  margin: -4px 0 8px;
+  margin: calc(-1 * var(--s1)) 0 var(--s2);
   font-variant-numeric: tabular-nums;
 }
 
 .plan-figure {
-  margin: 0 0 12px;
+  margin: 0 0 var(--s3);
 }
 
 .plan-svg {
@@ -1795,17 +1810,17 @@ code {
 .plan-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  font-size: 11px;
+  gap: var(--s1) var(--s3);
+  font-size: var(--fs-xs);
   color: var(--muted);
-  margin-top: 4px;
+  margin-top: var(--s1);
 }
 
 .plan-legend i {
   display: inline-block;
   width: 10px;
   height: 10px;
-  margin-right: 4px;
+  margin-right: var(--s1);
   vertical-align: -1px;
   opacity: 0.7;
   border: 1px solid #555;
@@ -1838,6 +1853,14 @@ code {
     overflow: visible;
   }
 
+  /* Papier ist weiß, auch wenn die App dunkel ist oder eine Hülle eigenen Grund hat (!important: gegen jede App-Regel) */
+  html,
+  body,
+  #root,
+  #root > .app {
+    background: #fff !important;
+  }
+
   .app > :not(.report-backdrop) {
     display: none !important;
   }
@@ -1866,10 +1889,6 @@ code {
     break-inside: avoid;
   }
 
-  .page-break {
-    break-before: page;
-  }
-
   .plan-figure {
     break-inside: avoid;
   }
@@ -1877,54 +1896,45 @@ code {
 
 /* Gauben im Dach-Editor */
 .gauben {
-  margin-top: 12px;
+  margin-top: var(--s3);
 }
 .gaube {
   border: 1px solid var(--border, #d8dbe0);
   border-radius: var(--radius);
-  padding: 8px;
-  margin-bottom: 8px;
+  padding: var(--s2);
+  margin-bottom: var(--s2);
 }
 .gaube-foot {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: var(--s2);
   flex-wrap: wrap;
 }
 
 /* Projektdaten in der Seitenleiste */
 .projekt-info {
   line-height: 1.45;
-  margin-bottom: 8px;
+  margin-bottom: var(--s2);
 }
 .projekt-code {
   font-weight: 700;
-  font-size: 16px;
+  font-size: var(--fs-l);
   margin-bottom: 2px;
 }
 .projekt-name {
   font-weight: 600;
 }
 .projekt-block {
-  margin-top: 6px;
+  margin-top: var(--s2);
 }
 .projekt-info hr {
   border: none;
   border-top: 1px solid var(--border);
-  margin: 8px 0;
+  margin: var(--s2) 0;
 }
 .projekt-settings {
-  margin-top: 10px;
-}
-.kontakt-row {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-.kontakt-row input {
-  flex: 1;
-  min-width: 0;
+  margin-top: var(--s2);
 }
 
 /* ---------- Dunkles Schema ---------- */
@@ -1972,6 +1982,11 @@ code {
   --schatten-schwebend: 0 6px 24px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.5);
   --titlebar: #121418;
   color-scheme: dark;
+  --typ-ordner: #e0b85a;
+  --typ-pdf: #f08a7e;
+  --typ-excel: #6cc69a;
+  --typ-word: #8fb1ea;
+  --on-typ: #10131a;
 }
 
 :root[data-theme='dunkel'][data-canvas='dunkel'] {
@@ -2091,7 +2106,7 @@ code {
 :root[data-app] .titlebar-btn:is(.titlebar-update, .titlebar-notbetrieb):hover:not(:disabled) {
   background: var(--ausgabe-hover);
 }
-/* die Warnung unterscheidet sich vom Angebot (Update) durch einen dunklen Rand, nicht nur durch das ⚠ */
+/* die Warnung unterscheidet sich vom Angebot (Update) durch einen dunklen Rand, nicht nur durch das Warnsymbol */
 :root[data-app] .titlebar-btn.titlebar-notbetrieb {
   box-shadow: inset 0 0 0 1px var(--on-ausgabe);
 }
@@ -2150,15 +2165,21 @@ code {
   filter: var(--canvas-filter);
 }
 
+/* fokussierbare Zeichenfläche: Rahmen innen, außen schnitte ihn die Karte ab */
+.canvas:focus-visible {
+  outline: 2px solid var(--fokus);
+  outline-offset: -2px;
+}
+
 /* ---------- Titelleiste ---------- */
 
 .titlebar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s2);
   height: 34px;
   flex: 0 0 34px;
-  padding-left: 10px;
+  padding-left: var(--s3);
   background: var(--titlebar);
   border-bottom: 1px solid var(--border);
   user-select: none;
@@ -2219,12 +2240,8 @@ code {
   border: none;
   background: transparent;
   height: 26px;
-  padding: 0 8px;
+  padding: 0 var(--s2);
   color: var(--muted);
-}
-
-.schema-symbol {
-  vertical-align: -2px;
 }
 
 .titlebar-btn:hover:not(:disabled) {
@@ -2244,14 +2261,14 @@ code {
 }
 
 .update-notizen {
-  margin: 8px 0;
-  padding: 8px 10px;
+  margin: var(--s2) 0;
+  padding: var(--s2) var(--s3);
   max-height: 180px;
   overflow: auto;
   background: var(--bg);
   border-radius: var(--radius-xs);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-s);
   white-space: pre-wrap;
 }
 
@@ -2270,70 +2287,21 @@ code {
 .titlebar-badge {
   display: inline-block;
   min-width: 16px;
-  margin-left: 4px;
-  padding: 0 4px;
+  margin-left: var(--s1);
+  padding: 0 var(--s1);
   border-radius: 999px;
   background: var(--danger);
   /* dunkles Schema: dunkle Schrift auf dem helleren Rot (Kontrast) */
   color: var(--on-accent);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   line-height: 16px;
   text-align: center;
-}
-
-.titlebar-menu {
-  position: relative;
-}
-
-.titlebar-dropdown {
-  position: absolute;
-  right: 0;
-  top: 30px;
-  z-index: 40;
-  width: 250px;
-  padding: 6px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.titlebar-dropdown-head {
-  padding: 2px 6px 4px;
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-}
-
-.titlebar-dropdown [role='menu'] {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.titlebar-dropdown button {
-  text-align: left;
-  border-color: transparent;
-  background: transparent;
-}
-
-.titlebar-dropdown button.active {
-  background: var(--accent-soft);
-}
-
-.titlebar-dropdown .toggle {
-  margin: 6px 6px 2px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
 }
 
 .window-controls {
   display: flex;
   align-self: stretch;
-  margin-left: 4px;
+  margin-left: var(--s1);
 }
 
 .wc-btn {
@@ -2394,14 +2362,14 @@ code {
   border-radius: var(--radius-xs);
   background: var(--input-bg);
   font-family: Consolas, 'Cascadia Mono', ui-monospace, monospace;
-  font-size: 12px;
+  font-size: var(--fs-s);
 }
 
 .log-entry {
   display: grid;
   grid-template-columns: 92px 48px 90px 1fr;
-  gap: 8px;
-  padding: 2px 8px;
+  gap: var(--s2);
+  padding: 2px var(--s2);
   border-bottom: 1px solid var(--line-soft);
 }
 
@@ -2468,7 +2436,7 @@ code {
 .crash {
   max-width: 640px;
   margin: 12vh auto;
-  padding: 24px;
+  padding: var(--s5);
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -2488,9 +2456,9 @@ code {
   z-index: 1000;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s2);
   max-width: min(760px, calc(100vw - 32px));
-  padding: 8px 12px;
+  padding: var(--s2) var(--s3);
   background: var(--warn-bg);
   color: var(--warn-text);
   border: 1px solid var(--warn-border);
@@ -2499,7 +2467,7 @@ code {
 
 .unterbau-liste {
   margin: 2px 0 0;
-  padding-left: 16px;
+  padding-left: var(--s4);
   color: var(--muted);
 }
 
@@ -2539,9 +2507,9 @@ code {
   height: 18px;
   min-height: 0;
   padding: 0;
-  margin-left: 6px;
+  margin-left: var(--s2);
   border-radius: 50%;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   line-height: 1;
   color: var(--accent);
@@ -2583,37 +2551,38 @@ code {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(220px, 300px) 1fr;
-  gap: 12px;
+  gap: var(--s3);
 }
 
 .nw-liste {
   overflow-y: auto;
   overflow-x: hidden;
   border-right: 1px solid var(--border);
-  padding-right: 8px;
+  padding-right: var(--s2);
 }
 
 .nw-gruppe {
-  margin-bottom: 10px;
+  margin-bottom: var(--s2);
 }
 
 .nw-gruppe-titel {
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--muted);
-  margin: 4px 0;
+  margin: var(--s1) 0;
 }
 
 .nw-eintrag {
   display: block;
   width: 100%;
   text-align: left;
-  /* lange Titel umbrechen statt abschneiden (keine waagerechte Bildlaufleiste) */
+  /* lange Titel umbrechen statt abschneiden (keine waagerechte Bildlaufleiste); die Höhe folgt dem Text */
+  height: auto;
   white-space: normal;
   overflow-wrap: anywhere;
   border-color: transparent;
   background: transparent;
-  padding: 4px 6px;
+  padding: var(--s1) var(--s2);
 }
 
 .nw-eintrag.active {
@@ -2622,12 +2591,12 @@ code {
 
 .nw-text {
   overflow: auto;
-  padding-right: 6px;
+  padding-right: var(--s2);
   line-height: 1.5;
 }
 
 .regel h3 {
-  margin: 0 0 4px;
+  margin: 0 0 var(--s1);
 }
 
 .regel-kurz {
@@ -2636,17 +2605,17 @@ code {
 }
 
 .regel-zitat {
-  margin: 10px 0;
-  padding: 8px 12px;
+  margin: var(--s3) 0;
+  padding: var(--s2) var(--s3);
   border-left: 3px solid var(--accent);
   background: var(--code-bg);
   font-style: italic;
 }
 
 .regel-zitat footer {
-  margin-top: 4px;
+  margin-top: var(--s1);
   font-style: normal;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -2680,8 +2649,8 @@ svg[tabindex]:focus:not(:focus-visible) {
 /* ---------- Stammdaten (gemeinsamer Dialog und Assistent) ---------- */
 
 .sd-felder .sd-titel {
-  margin: 14px 0 6px;
-  font-size: 13px;
+  margin: var(--s3) 0 var(--s1);
+  font-size: var(--fs-m);
 }
 .sd-vorschlag {
   margin: 0 0 var(--s2);
@@ -2689,39 +2658,39 @@ svg[tabindex]:focus:not(:focus-visible) {
 .sd-lph {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 2px 8px;
-  margin-bottom: 8px;
-  font-size: 12px;
+  gap: 2px var(--s2);
+  margin-bottom: var(--s2);
+  font-size: var(--fs-s);
 }
 .sd-lph-schnell {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-bottom: 6px;
+  gap: var(--s1);
+  margin-bottom: var(--s2);
 }
 .sd-ordnername {
-  margin: -2px 0 8px;
+  margin: -2px 0 var(--s2);
 }
 .sd-beteiligte {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
-  margin-bottom: 6px;
+  font-size: var(--fs-s);
+  margin-bottom: var(--s2);
 }
 .sd-beteiligte th {
   text-align: left;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-weight: 600;
-  padding: 2px 4px;
+  padding: 2px var(--s1);
 }
 .sd-beteiligte td {
-  padding: 2px 4px;
+  padding: 2px var(--s1);
 }
 .sd-beteiligte input {
   width: 100%;
-  padding: 2px 5px;
-  font-size: 12px;
+  padding: 2px var(--s1);
+  font-size: var(--fs-s);
 }
 .sd-beteiligte td:last-child {
   width: 30px;
@@ -2729,12 +2698,12 @@ svg[tabindex]:focus:not(:focus-visible) {
 .sd-beteiligte-knoepfe {
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--s1);
 }
 .sd-rollen-schnell {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--s1);
 }
 .sd-rollen-schnell button {
   color: var(--muted);
@@ -2765,11 +2734,11 @@ svg[tabindex]:focus:not(:focus-visible) {
 }
 .rf input {
   width: 100%;
-  margin: 4px 0 2px;
+  margin: var(--s1) 0 2px;
 }
 .rf-details {
-  margin: 6px 0;
-  font-size: 12px;
+  margin: var(--s2) 0;
+  font-size: var(--fs-s);
   color: var(--muted);
 }
 .rf-details pre {
@@ -2778,7 +2747,7 @@ svg[tabindex]:focus:not(:focus-visible) {
   max-height: 160px;
   overflow: auto;
   background: var(--code-bg);
-  padding: 6px 8px;
+  padding: var(--s2);
   border-radius: var(--radius-xs);
   user-select: text;
 }
@@ -2793,7 +2762,7 @@ input.feld-fehler:focus {
 .feld-meldung {
   display: block;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.3;
   color: var(--danger);
   white-space: normal;
@@ -2808,13 +2777,13 @@ input.feld-fehler:focus {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: 2px 0 8px;
+  margin: 2px 0 var(--s2);
 }
 .sd-koordinaten-zeile {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--s2);
 }
 .sd-koordinaten-wert {
   font-variant-numeric: tabular-nums;
@@ -2833,24 +2802,24 @@ input.feld-fehler:focus {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
-  margin-top: 4px;
+  gap: var(--s1) var(--s2);
+  margin-top: var(--s1);
 }
 .ph-gruppe {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--s2);
 }
 .ph-gruppe-titel {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   margin-right: 2px;
 }
 button.ph-chip {
   font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  font-size: 11px;
-  padding: 2px 7px;
+  font-size: var(--fs-xs);
+  padding: 2px var(--s2);
   min-height: 22px;
 }
 /* global: gilt überall gleich – Akzentfarbe; lokal: nur hier – neutral mit gestricheltem Rand */
@@ -2870,9 +2839,9 @@ button.ph-lokal {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--s1) var(--s2);
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--warn-text);
 }
 
@@ -2904,8 +2873,8 @@ button.ph-lokal {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 6px;
-  margin-bottom: 8px;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
 }
 .sp-zeile > div {
   flex: 1;
@@ -2919,12 +2888,12 @@ button.ph-lokal {
   margin: 0;
 }
 .sp-aktuell {
-  margin-bottom: 10px;
+  margin-bottom: var(--s2);
 }
 .sp-ort {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s2);
   margin-top: 2px;
 }
 .sp-zeile code,
@@ -2932,7 +2901,7 @@ button.ph-lokal {
   display: block;
   flex: 1;
   min-width: 0;
-  padding: 3px 6px;
+  padding: 3px var(--s2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2942,8 +2911,8 @@ button.ph-lokal {
 .sp-notbetrieb {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: var(--s2);
+  margin-top: var(--s2);
 }
 .sp-notbetrieb > span {
   flex: 1;
@@ -2951,16 +2920,16 @@ button.ph-lokal {
 .sp-wahl {
   border: none;
   padding: 0;
-  margin: 0 0 6px;
+  margin: 0 0 var(--s2);
 }
-.sp-wahl .radio-row {
-  margin: 6px 0;
+.sp-wahl .auswahlkarten {
+  margin-top: 2px;
 }
 /* ---------- Meldungen im Inhalt (Dialoge, Seitenleisten) – eine Familie, Art über die zweite Klasse ---------- */
 
 /* neutral leicht im Akzent getönt: sonst sieht die Meldung in Seitenleisten wie ein Eingabefeld aus */
 .meldung {
-  padding: 6px 8px;
+  padding: var(--s2);
   border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, var(--panel));
   color: var(--text);
@@ -3249,6 +3218,15 @@ button.ungespeichert::after {
 .statuspunkt.fehler {
   background: var(--fehler-punkt);
 }
+/* offen: noch zu tun (Ring in Akzentfarbe); leer: nicht betroffen, nicht geprüft (Ring gedämpft) */
+.statuspunkt.offen,
+.statuspunkt.leer {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--muted);
+}
+.statuspunkt.offen {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
 @media (forced-colors: active) {
   /* alle drei Zustände gleich – reicht, weil das Wort immer daneben steht */
   .statuspunkt {
@@ -3418,7 +3396,7 @@ button.ungespeichert::after {
   border: 1px solid transparent;
   background: transparent;
   border-radius: var(--radius);
-  padding: var(--s2) var(--s2);
+  padding: var(--s2);
 }
 .einst-nav-eintrag > .symbol {
   flex: none;
@@ -3659,6 +3637,7 @@ button.ungespeichert::after {
 /* Knopf neben einer Liste bleibt oben, statt mit der Liste zu wachsen */
 .einst-feldzeile > button {
   align-self: flex-start;
+  min-height: var(--ctl-h);
 }
 /* Platzhalter-Chips nur am Eintrag mit dem Fokus (wie die kompakten Namensfelder): die lange Seite bleibt ruhig */
 .einst-eintrag:not(:focus-within) .ph-chips {
@@ -3719,4 +3698,588 @@ button.ungespeichert::after {
   .einst-nav-text {
     display: none;
   }
+}
+
+/* ---------- Bausteine ----------
+   Gemeinsame Muster der Apps (docs/design.md, „Bausteine“); die Komponente steht jeweils dabei. */
+
+/* eine Zeile, der Rest mit „…“ (voller Text im title); auch in Flex-Kindern */
+.kuerzen {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal hr {
+  margin: var(--s3) 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+/* die Karte schneidet am Rand ab: Fokusrahmen im Kartenfuß nach innen */
+.karte-fuss button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Leerzustand.tsx: was fehlt, warum, nächster Schritt */
+.leerzustand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  max-width: 420px;
+  margin: 0 auto;
+  padding: var(--s5) var(--s4);
+  color: var(--muted);
+  text-align: center;
+}
+.leerzustand > * {
+  margin: 0;
+}
+.leerzustand-symbol {
+  font-size: 2em;
+  line-height: 1;
+}
+.leerzustand-titel {
+  color: var(--text);
+  font-size: var(--fs-l);
+  font-weight: 600;
+}
+.leerzustand-text > p {
+  margin: 0;
+}
+.leerzustand > .button-row {
+  justify-content: center;
+}
+.leerzustand.klein {
+  align-items: flex-start;
+  max-width: none;
+  padding: var(--s2);
+  text-align: left;
+}
+.leerzustand.klein .leerzustand-titel {
+  font-size: var(--fs-m);
+}
+.leerzustand.klein > .button-row {
+  justify-content: flex-start;
+}
+/* über einer Zeichenfläche: mittig als kleine Karte; Klicks und Ziehen daneben gehen an die Fläche */
+.leerzustand.auf-flaeche {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: fit-content;
+  height: fit-content;
+  max-width: min(420px, calc(100% - 2 * var(--s4)));
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--overlay-bg);
+}
+
+/* ListenEintrag.tsx: wählbare Zeile als Knopf über die ganze Breite */
+.list li:has(> .list-btn) {
+  padding: 0;
+}
+.list-btn {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: var(--s1) var(--s2);
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* die Zeile (li) tönt sich, nicht der Knopf darin – ebenso genau wie `button:hover`, sonst verdeckte dessen Tönung die
+   Farbe des gewählten Eintrags */
+.list-btn:hover:not(:disabled):not([aria-disabled='true']) {
+  background: none;
+}
+.list-btn:focus-visible {
+  outline-offset: -2px;
+}
+.list-btn-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Baum.tsx */
+.baum {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.baum-zeile {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--ctl-h-s);
+  padding: 0 var(--s1) 0 calc(var(--s1) + var(--ebene, 0) * var(--s4));
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  user-select: none;
+}
+.baum-zeile:hover {
+  background: var(--hover);
+}
+.baum-zeile[aria-selected='true'] {
+  background: var(--accent-soft);
+}
+.baum-zeile:focus-visible {
+  outline-offset: -2px;
+}
+.baum-pfeil {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: var(--ctl-h-s);
+  color: var(--muted);
+}
+.baum-inhalt {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+}
+.baum-aktionen {
+  display: inline-flex;
+  flex: none;
+  gap: var(--s1);
+}
+
+/* Umsortieren mit dem Zeiger (ziehen.ts): die gezogene Zeile blass, eine Linie an der Einfügestelle, gestrichelter
+   Rahmen beim Ablegen hinein. In Tabellen trägt die Zelle die Linie. */
+[data-ziehen='quelle'] {
+  opacity: 0.45;
+}
+:is(div, li:not([role='treeitem']))[data-ziehen='davor'],
+tr[data-ziehen='davor'] > td {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+:is(div, li:not([role='treeitem']))[data-ziehen='danach'],
+tr[data-ziehen='danach'] > td {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+[data-ziehen='hinein'] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+html.zieht,
+html.zieht * {
+  user-select: none;
+}
+
+/* Marke.tsx: Marke als Knopf, Umschalt-Chip */
+button.marke {
+  justify-content: center;
+  height: auto;
+  /* Zielgröße 24px wie alle kleinen Knöpfe (docs/design.md „Zielgrößen“) */
+  min-height: var(--ctl-h-s);
+  min-width: var(--ctl-h-s);
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+button.marke:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  height: auto;
+  min-height: var(--ctl-h-s);
+  padding: 0 var(--s2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--fs-s);
+  white-space: nowrap;
+}
+.chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+/* teils an: Rand wie an, aber gestrichelt, ohne Tönung */
+.chip[aria-pressed='mixed'] {
+  border-style: dashed;
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.chip-zahl {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.chip[aria-pressed='true'] .chip-zahl {
+  color: inherit;
+}
+
+/* Auswahlkarte.tsx: Einfachauswahl mit Erläuterung – Optionsfelder als Karten */
+.auswahlkarten {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--auswahlkarte-min, 240px), 100%), 1fr));
+  gap: var(--s2);
+}
+.auswahlkarte {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--s2);
+  min-width: 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--fs-m);
+  cursor: pointer;
+}
+.auswahlkarte:hover:not(.gesperrt) {
+  background: var(--hover);
+}
+.auswahlkarte.gewaehlt,
+.auswahlkarte.gewaehlt:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.auswahlkarte.gesperrt {
+  background: var(--bg);
+  cursor: default;
+}
+.auswahlkarte:has(input:focus-visible) {
+  outline: 2px solid var(--fokus);
+  outline-offset: 2px;
+}
+.auswahlkarte input[type='radio'] {
+  flex: none;
+  width: auto;
+  margin: 3px 0 0;
+}
+.auswahlkarte input[type='radio']:focus-visible {
+  outline: none;
+}
+.auswahlkarte-inhalt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.auswahlkarte-titel {
+  font-weight: 600;
+}
+.auswahlkarte.gesperrt .auswahlkarte-titel,
+.auswahlkarte-text {
+  color: var(--muted);
+}
+.auswahlkarte-text {
+  font-size: var(--fs-s);
+}
+
+/* KuerzelHilfe.tsx: die Taste in der Zeilenüberschrift hervorgehoben */
+.kuerzel-tabelle th[scope='row'] {
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  vertical-align: top;
+  /* Abstand und durchgehende Zeilenlinie wie am td daneben */
+  padding-block: 3px;
+  border-top: 1px solid var(--line-soft);
+}
+
+/* Balken.tsx: Fortschritt und Verteilung */
+.balken {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background: var(--chip-bg);
+}
+.balken > span {
+  flex: none;
+  height: 100%;
+  background: var(--accent);
+}
+.balken > .ok {
+  background: var(--ok-punkt);
+}
+.balken > .warnung {
+  background: var(--warn-punkt);
+}
+.balken > .fehler {
+  background: var(--fehler-punkt);
+}
+.balken > .neutral {
+  background: var(--muted);
+}
+.balken.unbestimmt > span {
+  width: 35%;
+  animation: balken-lauf 1.4s ease-in-out infinite alternate;
+}
+@keyframes balken-lauf {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(186%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .balken.unbestimmt > span {
+    width: 100%;
+    opacity: 0.5;
+    animation: none;
+  }
+}
+
+/* ZoomWahl.tsx */
+.zoomwahl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.zoomwahl > button:nth-child(2) {
+  min-width: 92px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bericht.tsx: Hinweisliste, Bericht nach dem Öffnen, wiederhergestellter Zwischenstand */
+.hinweisliste {
+  margin: var(--s1) 0;
+  padding-left: var(--s4);
+}
+.hinweisliste > li + li {
+  margin-top: var(--s1);
+}
+.hinweisliste > .warnung {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+.hinweisliste > .fehler {
+  color: var(--fehler-text);
+  font-weight: 600;
+}
+.bericht {
+  flex: none;
+  max-height: 40vh;
+  margin: var(--spalt) var(--spalt) 0;
+  overflow: auto;
+}
+.bericht-kopf {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.bericht-knoepfe {
+  display: inline-flex;
+  flex: none;
+  gap: var(--s1);
+}
+
+/* Ansicht3D.tsx: Bedienleiste über der Fläche, Legende */
+.ansicht3d {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.ansicht3d-flaeche {
+  position: absolute;
+  inset: 0;
+}
+.ansicht3d-flaeche > canvas {
+  display: block;
+}
+.canvas-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s1);
+  width: max-content;
+  max-width: 100%;
+  padding: var(--s1) var(--s1) var(--s1) var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--overlay-bg);
+  font-size: var(--fs-s);
+}
+/* ganze Optionen umbrechen, nicht Wörter in einer Option */
+.canvas-controls > * {
+  white-space: nowrap;
+}
+.ansicht3d > .canvas-controls {
+  position: absolute;
+  top: var(--s2);
+  right: var(--s2);
+  max-width: calc(100% - 2 * var(--s2));
+}
+.ansicht3d-legende {
+  position: absolute;
+  bottom: var(--s2);
+  left: var(--s2);
+  max-width: calc(100% - 2 * var(--s2));
+  max-height: calc(100% - 64px);
+  padding: var(--s1) var(--s2);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--overlay-bg);
+  font-size: var(--fs-s);
+}
+.legende {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  list-style: none;
+}
+.legende > li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.legende i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1px solid color-mix(in srgb, var(--text) 35%, transparent);
+}
+.legende-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
+/* Druckansicht.tsx */
+.druck-optionen,
+.druck-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.report-actions > .druck-knoepfe {
+  margin-left: auto;
+}
+.unterschriften {
+  display: flex;
+  gap: var(--s6);
+  margin-top: var(--s6);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  break-inside: avoid;
+}
+.unterschriften > div {
+  flex: 1;
+  max-width: 260px;
+}
+.unterschriften span {
+  display: block;
+  height: 28px;
+  margin-bottom: var(--s1);
+  border-bottom: 1px solid var(--text);
+}
+@media print {
+  @page hoch {
+    size: A4 portrait;
+    margin: 15mm 14mm;
+  }
+  .report-backdrop.druck-hoch {
+    page: hoch;
+  }
+}
+
+/* Papier und Vorlagen, die auch im dunklen Schema hell bleiben (Seitenansicht, Ausdruck eines Dialogs): die hellen Werte
+   aus :root und der Akzent der App – papierHell.test.ts hält beide gleich. Im dunklen Schema nicht mit --canvas-filter
+   verwenden. */
+.papier-hell {
+  --bg: #f3f4f6;
+  --panel: #ffffff;
+  --border: #d8dbe0;
+  --text: #1f2328;
+  --muted: #5f6673;
+  --accent: #3b5b8c;
+  --accent-hover: #304c77;
+  --accent-soft: #e8edf5;
+  --accent-text: #3b5b8c;
+  --on-accent: #ffffff;
+  --danger: #c0392b;
+  --input-bg: #ffffff;
+  --hover: #f1f3f6;
+  --line-soft: #eef0f3;
+  --tabelle-gruppe: #f1f3f6;
+  --warn-bg: #fff4e5;
+  --warn-border: #f5c26b;
+  --warn-text: #8a5300;
+  --ok-bg: #e9f6ee;
+  --ok-border: #9fd3b3;
+  --ok-text: #1f6b3d;
+  --fehler-bg: #fbe4e1;
+  --fehler-border: #e8a59c;
+  --fehler-text: #a3281d;
+  --ok-punkt: #2f9a5b;
+  --warn-punkt: #e0a420;
+  --fehler-punkt: #d64534;
+  --chip-bg: #eef0f2;
+  --overlay-bg: rgba(255, 255, 255, 0.92);
+  --code-bg: rgba(0, 0, 0, 0.05);
+  --typ-ordner: #a8790f;
+  --typ-pdf: #c0392b;
+  --typ-excel: #1e7145;
+  --typ-word: #2b579a;
+  --on-typ: #ffffff;
+  --fokus: var(--accent);
+  --fokus-saum: color-mix(in srgb, var(--accent) 35%, transparent);
+  color-scheme: light;
+  color: var(--text);
+  background: var(--panel);
+}
+:root[data-app='flaechenrechner'] .papier-hell {
+  --accent: #2855ad;
+  --accent-hover: #1f4590;
+  --accent-soft: #e7edf8;
+  --accent-text: #2855ad;
+}
+:root[data-app='entzerrung'] .papier-hell {
+  --accent: #63489a;
+  --accent-hover: #533b84;
+  --accent-soft: #efebf6;
+  --accent-text: #63489a;
+}
+:root[data-app='ava'] .papier-hell {
+  --accent: #853a77;
+  --accent-hover: #6f2f63;
+  --accent-soft: #f5ebf3;
+  --accent-text: #853a77;
+}
+:root[data-app='baurecht'] .papier-hell {
+  --accent: #33607e;
+  --accent-hover: #29506a;
+  --accent-soft: #e8eff4;
+  --accent-text: #33607e;
 }

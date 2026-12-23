@@ -1,3 +1,5 @@
+import { zeigeHinweis } from '@core/ui/Hinweis';
+import { anzahl } from '@core/format';
 import { useEffect, useId, useState } from 'react';
 import { create } from 'zustand';
 import { Modal } from '@core/ui/Dialog';
@@ -36,7 +38,7 @@ export const gaebDateiLesen = (bytes: Uint8Array) => (istGaeb90(bytes) ? gaeb90L
 const lvSchluessel = (lv: { gewerk: string; datei: { pfad: string } } | null) => (lv ? `${lv.gewerk}|${lv.datei.pfad}` : null);
 
 /**
- * GAEB-Export offen? – zwei Einstiege (LV-Menü und „Datei → Exportieren“), ein Dialog (in App.tsx eingehängt).
+ * GAEB-Export offen? – geöffnet über „Datei → Exportieren“, eingehängt in App.tsx.
  * `fuer` ist die Kennung des LV, für das er geöffnet wurde: wird das LV geschlossen oder gewechselt (auch beim
  * Projektwechsel), schließt der Dialog, statt beim nächsten LV wieder aufzuspringen.
  */
@@ -193,12 +195,16 @@ export async function angebotEinlesen(): Promise<number | null> {
     if (vorhanden) {
       if (await bestaetigen('Bieter schon vorhanden', `„${vorhanden.name}“ steht schon im LV. Seine Einheitspreise durch die aus ${r.name} ersetzen? (Sonst wird ein weiterer Bieter angelegt.)`, 'Preise ersetzen')) ersetzen = vorhanden.id;
     }
-    const u = angebotUebernehmen(lv.lv, r.g, ersetzen);
-    useAva.getState().lvAendern(() => u.lv);
-    await meldung(
-      'Angebot übernommen',
-      `${r.g.bieter?.name ?? 'Bieter'}: ${u.zugeordnet} Einheitspreis(e) übernommen.${u.ohneZuordnung.length ? `\n\nOhne passende Position im LV (OZ): ${u.ohneZuordnung.slice(0, 20).join(', ')}${u.ohneZuordnung.length > 20 ? ' …' : ''}` : ''}`,
-    );
+    // Dateiauswahl und Rückfragen dauern: auf dem jetzigen Stand rechnen (Nachträge eines Kollegen können dazugekommen sein)
+    const jetzt = useAva.getState();
+    if (jetzt.projekt?.ordner !== projekt.ordner || jetzt.lv?.datei.pfad !== lv.datei.pfad) return null;
+    const u = angebotUebernehmen(jetzt.lv.lv, r.g, ersetzen);
+    // abgewiesen (festgeschriebenes Auftrags-LV): die Meldung steht schon
+    if (!jetzt.lvAendern(() => u.lv, 'Angebot eingelesen')) return null;
+    const ergebnis = `${r.g.bieter?.name ?? 'Bieter'}: ${anzahl(u.zugeordnet, 'Einheitspreis', 'Einheitspreise')} übernommen.`;
+    // nicht zugeordnete Preise sind zu prüfen: dafür ein Dialog, sonst genügt der Hinweis
+    if (u.ohneZuordnung.length) await meldung('Angebot übernommen', `${ergebnis}\n\nOhne passende Position im LV (OZ): ${u.ohneZuordnung.slice(0, 20).join(', ')}${u.ohneZuordnung.length > 20 ? ' …' : ''}`);
+    else zeigeHinweis({ id: 'angebot', text: ergebnis });
     return u.bieterId;
   } catch (e) {
     log.error('GAEB-Import fehlgeschlagen', e);

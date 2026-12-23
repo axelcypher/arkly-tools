@@ -1,20 +1,23 @@
 import type { Workbook, Worksheet } from 'exceljs';
 import { APP_NAMEN } from '@core/appNamen';
-import { excel, fuelleVorlage, platzhalterBlattAusSchema, pruefeVorlage } from '@core/excel/fill';
+import { excel, fuelleVorlage, platzhalterBlattAusSchema } from '@core/excel/fill';
 import type { Project } from '@core/model';
+import { bauteileLaden } from '../bauteile';
 import { buildKostenContext } from './exportData';
 import { NUMIO_SCHEMA } from './platzhalterSchema';
 
 /**
  * Excel-Export der Kostenermittlung. Das Standardlayout ist die Muster-Vorlage selbst (ohne Hilfeblatt),
  * gefüllt über dieselbe Vorlagen-Engine wie eigene Vorlagen – was die Muster-Vorlage zeigt, kommt auch
- * im Standardexport heraus.
+ * im Standardexport heraus. Beträge stehen centgenau in den Zellen (Anzeige in ganzen Euro), damit die Summenformeln
+ * dasselbe Ergebnis zeigen wie der Druck.
  */
 
 const EURO = '#,##0 "€"';
 const ZAHL = '#,##0.00';
 const FAKTOR = '0.0000';
-const PROZENT = '0.## "%"';
+// „0.##“ zeigte bei ganzen Zahlen das Trennzeichen mit („19, %“)
+const PROZENT = 'General "%"';
 const SPALTEN = 8;
 const THIN = { style: 'thin' as const, color: { argb: 'FF1F2328' } };
 const GRAU = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFD9D9D9' } };
@@ -103,7 +106,7 @@ function kostenBlatt(wb: Workbook): Worksheet {
   // ab hier dynamisch (Wiederholungszeilen)
   abschnitt(16, 'Kostenübersicht (netto)');
   kopf(17, ['KG', 'Kostengruppe', '', '', '', 'von', 'Mittel', 'bis'], 5);
-  zeile(18, ['{{kg.kg}}', '{{kg.name}}', null, null, null, '{{kg.von}}', '{{kg.mittel}}', '{{kg.bis}}'], { fmts: euro3 });
+  zeile(18, ['{{kg.kg}}', '{{kg.name}}', null, null, null, '{{kg.von_genau}}', '{{kg.mittel_genau}}', '{{kg.bis_genau}}'], { fmts: euro3 });
   betraege(19, 'Gesamt netto', (s) => `SUM(${s}18:${s}18)`, { bold: true, strich: true });
   betraege(20, 'Umsatzsteuer', (s) => `${s}19*$C$20/100`);
   put('C20', '{{mwst}}', { fmt: PROZENT });
@@ -127,9 +130,9 @@ function kostenBlatt(wb: Workbook): Worksheet {
       '{{position[aktiv].menge}}',
       '{{position[aktiv].bezug}}',
       '{{position[aktiv].kennwert}}',
-      '{{position[aktiv].kosten_von}}',
-      '{{position[aktiv].kosten}}',
-      '{{position[aktiv].kosten_bis}}',
+      '{{position[aktiv].kosten_von_genau}}',
+      '{{position[aktiv].kosten_genau}}',
+      '{{position[aktiv].kosten_bis_genau}}',
     ],
     { fmts: [undefined, undefined, ZAHL, undefined, ZAHL, EURO, EURO, EURO], wrap: [1] },
   );
@@ -169,15 +172,8 @@ async function vorlage(mitHilfe: boolean): Promise<Uint8Array> {
 /** Erzeugt die Muster-Vorlage (Blatt „Kosten“ und Platzhalter-Hilfe) – Ausgangspunkt für eigene Vorlagen. */
 export const buildSampleTemplate = () => vorlage(true);
 
-/** Vorlagenprüfung: mögliche Tippfehler der Vorlage (Blatt, Zelle) */
-export async function pruefeMitVorlage(template: Uint8Array, p: Project) {
-  return pruefeVorlage(template, buildKostenContext(p), NUMIO_SCHEMA);
-}
-
-export async function exportWithTemplate(template: Uint8Array, project: Project, date = new Date()): Promise<Uint8Array> {
-  return fuelleVorlage(template, buildKostenContext(project, date));
-}
-
 export async function exportDefault(project: Project, date = new Date()): Promise<Uint8Array> {
-  return exportWithTemplate(await vorlage(false), project, date);
+  // die Innenwandfläche braucht die Wände des IFC-Modells: ein laufendes Lesen abwarten
+  await bauteileLaden(project);
+  return fuelleVorlage(await vorlage(false), buildKostenContext(project, date));
 }

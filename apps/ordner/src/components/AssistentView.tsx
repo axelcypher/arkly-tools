@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { zahlText, anzahl } from '@core/format';
 import { APP_NAMEN } from '@core/appNamen';
 import type { Beteiligter, ProjektStatus } from '@core/model';
 import { anschriftEinzeilig, bebauungsplanText, flurText, LEISTUNGSPHASEN } from '@core/model';
 import { zuletztMerken } from '@core/platform/konfig';
-import { projekteAuflisten } from '@core/platform/projektordner';
+import { ordnerName, projekteAuflisten } from '@core/platform/projektordner';
 import { saveBinaryFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
 import { anRahmen, ZUR_APP } from '@core/platform/rahmen';
+import { bestaetigen } from '@core/ui/Rueckfrage';
 import { StammdatenFelder } from '@core/ui/Stammdaten';
 import { Flaeche, Karte } from '@core/ui/Karte';
 import { Symbol } from '@core/ui/Symbol';
@@ -44,12 +46,7 @@ const REITER: { id: SchrittId; label: string }[] = [{ id: 'ausfuehren', label: '
 
 /** Desktop: Projektordner einlesen (`fs` ersetzt das Dateisystem des Desktops, etwa in Tests) */
 export async function ladeProjektordner(pfad: string, fs: Dateisystem = tauriDateisystem): Promise<GeladenerOrdner> {
-  const name =
-    pfad
-      .replace(/[\\/]+$/, '')
-      .split(/[\\/]/)
-      .pop() ?? pfad;
-  return { pfad, name, eintraege: await fs.liste(pfad, 12), lies: (p) => fs.lies(pfad, p) };
+  return { pfad, name: ordnerName(pfad), eintraege: await fs.liste(pfad, 12), lies: (p) => fs.lies(pfad, p) };
 }
 
 /** Auftrag aus einer anderen App (Rahmen-App): neues Projekt anlegen und danach dorthin zurück */
@@ -65,7 +62,7 @@ export interface Auftrag {
 const RUECKGAENGIG_MS = 10_000;
 
 /** „1 Datei“, „2 Dateien“ */
-const anzahlDateien = (n: number) => `${n} ${n === 1 ? 'Datei' : 'Dateien'}`;
+const anzahlDateien = (n: number) => anzahl(n, 'Datei', 'Dateien');
 
 /**
  * Satz zur Projektdatei je Lage: neu angelegt, auf dem Desktop gezielt ergänzt, nicht lesbar (bleibt unverändert); im
@@ -85,6 +82,13 @@ const AM_FELD: Record<string, { feld: number; kurz: string }> = {
 };
 /** „Noch offen: …“ – kurz; was nicht an einem Feld steht, betrifft den Ordnernamen (die Meldung steht darüber) */
 const offenKurz = (f: string) => AM_FELD[f]?.kurz ?? (f.endsWith('…') ? f : 'Ordnername (siehe Meldung)');
+
+/** Felder der Stammdaten, die gegenüber `basis` geändert sind (mit dem neuen Wert) – null, wenn nichts geändert ist */
+function geaenderteAngaben(basis: Stammdaten | null, jetzt: Stammdaten | null): Partial<Stammdaten> | null {
+  if (!basis || !jetzt) return null;
+  const felder = ([...new Set([...Object.keys(basis), ...Object.keys(jetzt)])] as (keyof Stammdaten)[]).filter((k) => JSON.stringify(basis[k]) !== JSON.stringify(jetzt[k]));
+  return felder.length ? (Object.fromEntries(felder.map((k) => [k, jetzt[k]])) as Partial<Stammdaten>) : null;
+}
 
 /** nur, was etwas tut (Neues anlegen, die Projektdatei ergänzen) */
 const nurWasEtwasTut = (plan: Plan): Plan => ({ ...plan, schritte: plan.schritte.filter(tutEtwas) });
@@ -141,7 +145,10 @@ export function AssistentView({
   const [ergebnis, setErgebnis] = useState<{ ordner: string; liste: Ergebnis[] } | null>(null);
   /** neues Projekt erfolgreich angelegt: Abschlussseite; der Entwurf ist geleert und lässt sich kurz wiederherstellen */
   const [abschluss, setAbschluss] = useState<{ ordner: string; pfad: string; liste: Ergebnis[]; entwurf: Stammdaten; rueckgaengig: boolean } | null>(null);
-  const [lesung, setLesung] = useState(0);
+  /** hochgezählt, um die Projektordner neu aufzulisten (nach dem Anlegen, beim Neubeginn) */
+  const [auflistung, setAuflistung] = useState(0);
+  /** die Liste der Projektordner ist aktuell – erst dann taugt der Nummernvorschlag zum Vorbelegen */
+  const namenAktuell = useRef(false);
   /** Ordnernamen aller Stammordner – für den Nummernvorschlag */
   const [alleNamen, setAlleNamen] = useState<string[]>([]);
   /** Projektnummer beim neuen Projekt schon einmal vorausgefüllt (danach nicht mehr überschreiben) */
@@ -174,7 +181,7 @@ export function AssistentView({
     return () => {
       aktuell = false;
     };
-  }, [desktop, stammordner, ergebnis]);
+  }, [desktop, stammordner, ergebnis, auflistung]);
 
   // Nummernvorschlag aus den Ordnern ALLER Stammordner (auch Archiv, Akquise …)
   const stammordnerSchluessel = allgemein.projekte.join('|');
@@ -183,13 +190,24 @@ export function AssistentView({
     let aktuell = true;
     // auch Projekte in Gruppen-, Akquise- und Archivordnern zählen mit
     void projekteAuflisten(tauriDateisystem, allgemein.projekte).then(
-      (r) => aktuell && setAlleNamen(r.projekte.map((p) => p.name)),
+      (r) => {
+        if (!aktuell) return;
+        namenAktuell.current = true;
+        setAlleNamen(r.projekte.map((p) => p.name));
+      },
       () => aktuell && setAlleNamen([]),
     );
     return () => {
       aktuell = false;
     };
-  }, [desktop, stammordnerSchluessel, ergebnis]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [desktop, stammordnerSchluessel, ergebnis, auflistung]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Projektordner frisch auflisten – die eben vergebene Nummer (hier oder bei Kollegen) zählt dann mit */
+  const neuAuflisten = () => {
+    namenAktuell.current = false;
+    setAlleNamen([]);
+    setAuflistung((n) => n + 1);
+  };
 
   // Beteiligte früherer Projekte als Vorschläge (im Hintergrund, sobald die Beteiligten dran sind)
   useEffect(() => {
@@ -210,6 +228,17 @@ export function AssistentView({
     if (abgleich) setOrdner((alt) => (alt && alt.pfad === abgleich.pfad && alt.name === abgleich.name ? { ...alt, eintraege: abgleich.eintraege } : abgleich));
   }, [abgleich]);
 
+  const stammERef = useRef(stammE);
+  stammERef.current = stammE;
+  const stammEBasisRef = useRef(stammEBasis);
+  stammEBasisRef.current = stammEBasis;
+  /** Stammdaten eines gelesenen Projekts – ohne Projektdatei Nummer und Kurzname aus dem Ordnernamen als Vorschlag */
+  const basisAus = (g: GeladenesProjekt, ordnerName: string): Stammdaten => {
+    if (!g.angaben) return { ...leereStammdaten(), ...ausOrdnername(struktur.ordnername, ordnerName), bearbeiter: entwurf.bearbeiter };
+    const { angelegt: _a, struktur: _s, dateischema: _d, ...stamm } = g.angaben;
+    return stamm;
+  };
+
   // bestehendes Projekt: Projektdatei (oder alte projekt.json) lesen
   const ordnerSchluessel = ordner ? `${ordner.pfad}|${ordner.name}` : '';
   useEffect(() => {
@@ -222,36 +251,46 @@ export function AssistentView({
     projektEinlesen(ordner).then(
       (g) => {
         if (!aktuell) return;
+        const basis = basisAus(g, ordner.name);
         setGeladen(g);
-        if (g.angaben) {
-          const { angelegt: _a, struktur: _s, dateischema: _d, ...stamm } = g.angaben;
-          setStammE(stamm);
-          setStammEBasis(stamm);
-        } else {
-          // ohne Projektdatei: Nummer und Kurzname aus dem Ordnernamen vorschlagen
-          const vorschlag = { ...leereStammdaten(), ...ausOrdnername(struktur.ordnername, ordner.name), bearbeiter: entwurf.bearbeiter };
-          setStammE(vorschlag);
-          setStammEBasis(vorschlag);
-        }
+        setStammE(basis);
+        setStammEBasis(basis);
       },
       (e) => aktuell && setFehler(`Der Projektordner ließ sich nicht lesen: ${e instanceof Error ? e.message : String(e)}`),
     );
     return () => {
       aktuell = false;
     };
-  }, [ordnerSchluessel, lesung]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ordnerSchluessel]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * nach dem Abgleich die Projektdatei neu lesen. Stehen die Angaben `gespeichert` in ihr, gilt der neue Stand; Angaben,
+   * die nicht hineinkamen (Schreiben gescheitert, Schritt abgewählt) bzw. erst danach eingetippt wurden, bleiben im
+   * Formular und werden auf den neuen Stand gesetzt. Lässt sich die Datei gerade nicht lesen, bleibt mit offenen Angaben
+   * alles, wie es ist.
+   */
+  const nachAbgleichLesen = async (o: GeladenerOrdner, gespeichert: Stammdaten | null) => {
+    const g = await projektEinlesen(o);
+    const offen = geaenderteAngaben(gespeichert ?? stammEBasisRef.current, stammERef.current);
+    if (offen && (g.quelle.fehler || (!g.projektdatei && geladen?.projektdatei))) return;
+    const basis = basisAus(g, o.name);
+    setGeladen(g);
+    setStammEBasis(basis);
+    setStammE({ ...basis, ...offen });
+  };
 
   const stamm = modus === 'ergaenzen' ? stammE : entwurf;
   // Was ginge bei einem Neustart des Assistenten verloren? Der Entwurf eines neuen Projekts nicht (er liegt im Store),
   // wohl aber geänderte Angaben beim Ergänzen und im letzten Schritt („Anlegen“ bzw. „Ergänzen“) abgewählte Einträge –
   // benannt wie in der Oberfläche
+  const stammOffen = modus === 'ergaenzen' && !!geaenderteAngaben(stammEBasis, stammE);
   const nichtAngelegt = useMemo(() => {
     if (abschluss) return null;
     const teile: string[] = [];
-    if (modus === 'ergaenzen' && stammE && stammEBasis && JSON.stringify(stammE) !== JSON.stringify(stammEBasis)) teile.push(`die geänderten Angaben zu „${ordner?.name ?? ''}“`);
+    if (stammOffen) teile.push(`die geänderten Angaben zu „${ordner?.name ?? ''}“`);
     if (abgewaehlt.size) teile.push(`${abgewaehlt.size} unter „${modus === 'ergaenzen' ? 'Übersicht' : 'Anlegen'}“ ${abgewaehlt.size === 1 ? 'abgewählter Eintrag' : 'abgewählte Einträge'}`);
     return teile.length ? teile.join(' und ') : null;
-  }, [modus, abschluss, stammE, stammEBasis, abgewaehlt, ordner?.name]);
+  }, [modus, abschluss, stammOffen, abgewaehlt, ordner?.name]);
   const onOffenRef = useRef(onOffen);
   onOffenRef.current = onOffen;
   useEffect(() => {
@@ -289,10 +328,10 @@ export function AssistentView({
   const vorschlag = useMemo(() => naechsteNummer(struktur.nummernschema, alleNamen), [struktur.nummernschema, alleNamen]);
   // neues Projekt: den Vorschlag einmal ins Feld übernehmen (bleibt änderbar)
   useEffect(() => {
-    if (vorbelegt || modus !== 'neu' || !desktop || !alleNamen.length || entwurf.nummer.trim()) return;
+    if (vorbelegt || abschluss || modus !== 'neu' || !desktop || !namenAktuell.current || !alleNamen.length || entwurf.nummer.trim()) return;
     setStamm({ nummer: vorschlag });
     setVorbelegt(true);
-  }, [vorbelegt, modus, desktop, alleNamen, vorschlag]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [vorbelegt, abschluss, modus, desktop, alleNamen, vorschlag]); // eslint-disable-line react-hooks/exhaustive-deps
   const nummerBeispiel = vorschlag;
   const nummerPruefen = (v: string) => (!v.trim() || nummerPasst(struktur.nummernschema, v) ? null : `Passt nicht zum Schema ${struktur.nummernschema} – erwartet z. B. ${nummerBeispiel}.`);
 
@@ -307,6 +346,7 @@ export function AssistentView({
     setFehler(null);
     setAbgewaehlt(new Set());
     setSchritt('stammdaten');
+    neuAuflisten();
   };
   const stammWaehlen = async () => {
     const p = await waehleOrdner('Stammordner für Projekte wählen');
@@ -332,13 +372,29 @@ export function AssistentView({
     setAbschluss({ ordner: ordnerName, pfad, liste, entwurf, rueckgaengig: true });
     neuesProjekt();
   };
+  /** Anlegen bzw. Abgleichen läuft – gegen einen zweiten Start, bevor der Knopf gesperrt ist */
+  const gestartet = useRef(false);
   const naechstesProjekt = () => {
     setAbschluss(null);
     neuBeginnen();
   };
 
+  /**
+   * unmittelbar vor dem Anlegen: Trägt schon ein anderer Projektordner (gleich in welchem Stammordner) diese Nummer –
+   * etwa von einem Kollegen, mit anderem Kurznamen? Liefert seinen Namen, sonst null. Ein nicht erreichbarer Stammordner
+   * hält das Anlegen nicht auf (`projekteAuflisten` übergeht ihn).
+   */
+  const nummerSchonVergeben = async (): Promise<string | null> => {
+    const nummer = entwurf.nummer.trim().toLowerCase();
+    if (!nummer) return null;
+    const { projekte: alle } = await projekteAuflisten(tauriDateisystem, [...new Set([stammordner, ...allgemein.projekte])]);
+    return alle.find((p) => (ausOrdnername(struktur.ordnername, p.name).nummer ?? p.name.trim().split(/\s+/)[0]).toLowerCase() === nummer)?.name ?? null;
+  };
+
   const ausfuehrenJetzt = async () => {
-    if (!auszufuehren) return;
+    // läuft schon (Doppelklick, solange noch geprüft wird)
+    if (!auszufuehren || gestartet.current) return;
+    gestartet.current = true;
     setFehler(null);
     setErgebnis(null);
     try {
@@ -354,12 +410,21 @@ export function AssistentView({
             );
             return;
           }
+          const gleicheNummer = await nummerSchonVergeben();
+          if (
+            gleicheNummer &&
+            !(await bestaetigen(`Projektnummer ${entwurf.nummer.trim()} trotzdem verwenden?`, `Es gibt schon ein Projekt mit dieser Nummer: „${gleicheNummer}“.`, 'Trotzdem anlegen'))
+          ) {
+            neuAuflisten();
+            return;
+          }
           const liste = await ausfuehren(tauriDateisystem, stammordner, auszufuehren, { fortschritt: (i, n) => setLaeuft(`Projektordner wird angelegt … ${i} / ${n}`) });
           log.info(`Projektordner angelegt: ${auszufuehren.ordner}`, {
             angelegt: liste.filter((x) => x.status === 'angelegt').length,
             fehler: liste.filter((x) => x.status === 'fehler').length,
             presets: auszufuehren.presets,
           });
+          neuAuflisten();
           fertig(auszufuehren.ordner, verbinde(stammordner, auszufuehren.ordner), liste);
           void zuletztMerken(verbinde(stammordner, auszufuehren.ordner), APP_NAMEN.ordner.name).catch(() => undefined);
         } else {
@@ -380,9 +445,12 @@ export function AssistentView({
           });
           setErgebnis({ ordner: ordner.pfad, liste });
           setAbgewaehlt(new Set());
-          // neu einlesen, damit die Vorschau den neuen Stand zeigt
-          setOrdner({ ...ordner, eintraege: await tauriDateisystem.liste(ordner.pfad, 12) });
-          setLesung((n) => n + 1);
+          // neu einlesen, damit die Vorschau den neuen Stand zeigt – nicht gespeicherte Angaben bleiben stehen
+          const frisch = { ...ordner, eintraege: await tauriDateisystem.liste(ordner.pfad, 12) };
+          setOrdner(frisch);
+          const oap = liste.find((x) => x.schritt.herkunft === 'projektdatei' && x.schritt.art === 'datei');
+          const gespeichert = oap && (oap.status === 'angelegt' || oap.status === 'ergaenzt' || (oap.status === 'vorhanden' && !!oap.schritt.aenderung));
+          await nachAbgleichLesen(frisch, gespeichert ? stamm : null);
           onAbgeglichen?.();
         } else {
           // Browser: nur Neues als ZIP – die vorhandene Projektdatei lässt sich hier nicht ändern
@@ -398,6 +466,7 @@ export function AssistentView({
       log.error('Ausführen fehlgeschlagen', e instanceof Error ? e.message : String(e));
       setFehler(e instanceof Error ? e.message : String(e));
     } finally {
+      gestartet.current = false;
       setLaeuft(null);
     }
   };
@@ -701,12 +770,7 @@ export function AssistentView({
                 <p className="muted small-text">
                   Beauftragte Leistungsphasen: Ordner und Vorlagen, die an Leistungsphasen gebunden sind, entstehen nur für die beauftragten. Keine Auswahl = alle Ordner.
                 </p>
-                <StammdatenFelder
-                  meta={formularMeta(stamm)}
-                  onChange={(m) => aendereStamm(stammAusMeta(m, stamm.presets ? { presets: stamm.presets } : undefined))}
-                  bereiche={['leistungen']}
-                  bearbeiterVorschlaege={allgemein.mitarbeiter}
-                />
+                <StammdatenFelder meta={formularMeta(stamm)} onChange={(m) => aendereStamm(stammAusMeta(m, stamm.presets ? { presets: stamm.presets } : undefined))} bereiche={['leistungen']} />
               </>
             )}
 
@@ -730,7 +794,7 @@ export function AssistentView({
                   <legend>Welche Vorlagen?</legend>
                   <PresetAuswahl struktur={struktur} auswahl={stamm.presets} onChange={(presets) => aendereStamm({ presets })} nichtAutomatisch={nichtAutomatisch} />
                 </fieldset>
-                <p className="muted small-text">Welche Datei wohin kommt und wie sie heißt, steht unter „Einrichtung“ → „Vorlagen“. Die Auswahl wird in der Projektdatei vermerkt.</p>
+                <p className="muted small-text">Welche Datei wohin kommt und wie sie heißt, steht unter „Einrichtung → Vorlagen“. Die Auswahl wird in der Projektdatei vermerkt.</p>
               </>
             )}
 
@@ -784,7 +848,9 @@ export function AssistentView({
                     <div>
                       <span className="field-label">{desktop ? 'Stammordner für Projekte' : 'Ausgabe'}</span>
                       {desktop ? (
-                        <code title={stammordner}>{stammordner || 'noch nicht gewählt'}</code>
+                        <code className="kuerzen" title={stammordner}>
+                          {stammordner || 'noch nicht gewählt'}
+                        </code>
                       ) : (
                         <span className="muted small-text">Im Browser entsteht der Projektordner als ZIP-Datei zum Herunterladen – entpacken, wo das Projekt liegen soll.</span>
                       )}
@@ -854,6 +920,9 @@ export function AssistentView({
                       {projektdateiSatz(modus, desktop, plan.projektdatei.neu, oapNichtLesbar)} Einzelne Einträge lassen sich abwählen.
                     </p>
                   </>
+                )}
+                {ergebnis && modus === 'ergaenzen' && desktop && stammOffen && !oapNichtLesbar && (
+                  <p className="meldung">Die geänderten Angaben stehen noch nicht in der Projektdatei – sie bleiben hier stehen, bis Sie erneut abgleichen.</p>
                 )}
                 {ergebnis && (
                   <ErgebnisAnzeige ordner={ergebnis.ordner} liste={ergebnis.liste}>
@@ -991,7 +1060,7 @@ function Steckbrief({ stamm, presets, onSchritt, nichtGespeichert = false }: { s
         flurText(s.grundstueck) || s.bebauungsplan || s.aktenzeichen || s.grundstueck.flaeche ? (
           <>
             {flurText(s.grundstueck) && <div>{flurText(s.grundstueck)}</div>}
-            {s.grundstueck.flaeche ? <div>{s.grundstueck.flaeche.toLocaleString('de-DE')} m²</div> : null}
+            {s.grundstueck.flaeche ? <div>{zahlText(s.grundstueck.flaeche, 3, 0)} m²</div> : null}
             {s.bebauungsplan && <div>Bebauungsplan {bebauungsplanText(s.bebauungsplan)}</div>}
             {s.aktenzeichen && <div>Aktenzeichen {s.aktenzeichen}</div>}
           </>

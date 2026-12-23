@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { rectPoints } from './geometry';
 import type { IfcImportResult } from './ifcImport';
 import { ifcStandVon, LAGEPLAN_FELDER, RAUM_FELDER, STOCKWERK_FELDER, UMRISS_FELDER } from './ifcImport';
-import { ifcAbgleichen, projektAusIfc } from './ifcAbgleich';
-import type { OutlineShape, RoomShape, Storey } from './model';
+import { ifcAbgleichen, ifcHinzufuegen, projektAusIfc } from './ifcAbgleich';
+import type { Lageplan, OutlineShape, RoomShape, Storey } from './model';
 import { createLageplanFlaeche, createOutline, createProject, createRoom, createStorey } from './model';
 
 const alle = { raeume: true, umrisse: true, modelle: true, lageplan: true, plaene: true };
@@ -26,7 +26,7 @@ function importErgebnis(o: { wohnenBreite?: number; mitBad?: boolean; kote?: num
   for (const s of eg.shapes) s.ifcStand = ifcStandVon(s, s.kind === 'room' ? RAUM_FELDER : UMRISS_FELDER);
   const zufahrt = { ...createLageplanFlaeche(rectPoints({ x: 10, y: 0 }, { x: 14, y: 6 }), 'Zufahrt'), ifcId: 'GEO-1/0', hoehe: -0.1 };
   zufahrt.ifcStand = ifcStandVon(zufahrt, LAGEPLAN_FELDER);
-  return { storeys: [eg], report: [], lageplan: { flaechen: [zufahrt] } };
+  return { storeys: [eg], report: [], hoehenHinweise: [], lageplan: { flaechen: [zufahrt] } };
 }
 
 function projektAus(r: IfcImportResult) {
@@ -347,5 +347,53 @@ describe('IFC erneut importieren: Platzhalter-Geschoss', () => {
     neu.storeys.push(ifcOg);
     const r = ifcAbgleichen(p, neu, alle);
     expect(r.bericht.some((b) => b.startsWith('OG: BGF-Umriss aus der IFC liegt auf einer von Hand gezeichneten'))).toBe(true);
+  });
+});
+
+describe('IFC erneut importieren: Lageplan-Angaben des Nutzers', () => {
+  const grenze = [{ id: 'g1', name: 'Flurstück 1', points: rectPoints({ x: -5, y: -5 }, { x: 25, y: 15 }) }];
+  const unterlage = {
+    type: 'raster',
+    name: 'Lageplan.png',
+    dataUrl: 'data:image/png;base64,AA==',
+    x: 0,
+    y: 0,
+    scale: 0.01,
+    rotation: 0,
+    opacity: 0.5,
+    visible: true,
+    width: 10,
+    height: 10,
+  } as unknown as Lageplan['unterlage'];
+  const mitGrenze = () => {
+    const p = projektAusIfc('Haus', importErgebnis());
+    // „zusatz“ steht für ein Feld, das eine neuere Fassung ergänzt
+    p.lageplan = { ...p.lageplan!, grenze, unterlage, ...{ zusatz: 'bleibt' } };
+    return p;
+  };
+
+  it('Abgleich behält Grundstücksgrenze, Unterlage und unbekannte Felder und gleicht nur die Flächen ab', () => {
+    const neu = importErgebnis();
+    neu.lageplan!.flaechen[0].hoehe = -0.3;
+    neu.lageplan!.flaechen[0].ifcStand = ifcStandVon(neu.lageplan!.flaechen[0], LAGEPLAN_FELDER);
+    const r = ifcAbgleichen(mitGrenze(), neu, alle).project.lageplan!;
+    expect(r).toMatchObject({ grenze, unterlage, zusatz: 'bleibt' });
+    expect(r.flaechen.map((f) => f.hoehe)).toEqual([-0.3]);
+  });
+
+  it('„Geschosse hinzufügen“ behält sie ebenso', () => {
+    const r = ifcHinzufuegen(mitGrenze(), importErgebnis()).lageplan!;
+    expect(r).toMatchObject({ grenze, unterlage, zusatz: 'bleibt' });
+    expect(r.flaechen).toHaveLength(2);
+  });
+
+  it('eine Fläche, der von Hand eine Variante zugeordnet ist, entfällt nicht mit dem Modell', () => {
+    const p = mitGrenze();
+    p.lageplan!.flaechen[0].variante = 'B';
+    const neu = importErgebnis();
+    neu.lageplan!.flaechen = [];
+    const r = ifcAbgleichen(p, neu, alle);
+    expect(r.project.lageplan!.flaechen).toHaveLength(1);
+    expect(r.bericht.some((z) => z.startsWith('Lageplan: „Zufahrt“ fehlt in der IFC'))).toBe(true);
   });
 });

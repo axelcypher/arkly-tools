@@ -4,7 +4,7 @@ import type { Block, Lauf } from '../../dokumente/docx';
 import { docxAendern, docxLesen } from '../../dokumente/docx';
 import type { OffeneDatei } from '../../store';
 import { dateiSchluessel, useFormulare } from '../../store';
-import { DateiKopf, useSpeichernTaste } from './DateiAnsicht';
+import { DateiKopf, schonGespeichert, useSpeichernTaste } from './DateiAnsicht';
 
 /**
  * Bearbeitbares Textstück. Der Text wird nur beim ersten Zeichnen gesetzt – danach gehört er dem Benutzer;
@@ -57,22 +57,24 @@ export function WordAnsicht({ datei }: { datei: OffeneDatei }) {
   }, [datei.bytes]);
   const aenderungen = useMemo(() => entwurf ?? new Map<number, string>(), [entwurf]);
   const bearbeitbar = !datei.inOffice;
+  /** wird gerade gespeichert – die Ansicht nimmt solange keine Eingaben an (danach baut sie sich aus der neuen Fassung auf) */
+  const speichert = useFormulare((s) => s.dateiSpeichert.includes(dateiSchluessel(datei)));
 
   const setzen = (id: number, text: string) => {
     const neu = new Map(aenderungen);
     if (dok && text === dok.texte[id]) neu.delete(id);
     else neu.set(id, text);
-    setDateiEntwurf(neu.size ? neu : null);
+    setDateiEntwurf(neu.size ? neu : null, datei);
   };
 
   const speichern = useCallback(async () => {
-    if (!aenderungen.size) return;
+    if (!aenderungen.size) return schonGespeichert();
     try {
-      if (await dateiSpeichern(docxAendern(datei.bytes, aenderungen))) setBearbeiten(false);
+      if (await dateiSpeichern(docxAendern(datei.bytes, aenderungen), datei)) setBearbeiten(false);
     } catch (e) {
       setFehler(e instanceof Error ? e.message : String(e));
     }
-  }, [aenderungen, datei.bytes, dateiSpeichern]);
+  }, [aenderungen, datei, dateiSpeichern]);
   useSpeichernTaste(() => void speichern(), bearbeitbar);
 
   const lauf = (l: Lauf, i: number) => {
@@ -117,26 +119,28 @@ export function WordAnsicht({ datei }: { datei: OffeneDatei }) {
         datei={datei}
         geaendert={aenderungen.size > 0}
         bearbeitbar={bearbeitbar}
+        beschaeftigt={speichert}
         hinweis={
-          datei.inOffice
-            ? 'Nur ansehen: Das Dokument ist gerade in Word geöffnet.'
-            : fehler || (bearbeiten ? 'Text direkt im Dokument ändern. Formatierung, Bilder, Kopf- und Fußzeilen bleiben unverändert.' : undefined)
+          speichert
+            ? 'Wird gespeichert …'
+            : datei.inOffice
+              ? 'Nur ansehen: Das Dokument ist gerade in Word geöffnet.'
+              : fehler || (bearbeiten ? 'Text direkt im Dokument ändern. Formatierung, Bilder, Kopf- und Fußzeilen bleiben unverändert.' : undefined)
         }
-        onSpeichern={() => void speichern()}
         onVerwerfen={() => {
-          setDateiEntwurf(null);
+          setDateiEntwurf(null, datei);
           setRunde((r) => r + 1);
         }}
         werkzeuge={
           bearbeitbar && dok ? (
-            <button className={bearbeiten ? 'active' : ''} onClick={() => setBearbeiten(!bearbeiten)}>
+            <button className={bearbeiten ? 'active' : ''} aria-pressed={bearbeiten} disabled={speichert} onClick={() => setBearbeiten(!bearbeiten)}>
               Text bearbeiten
             </button>
           ) : undefined
         }
       />
-      <div className="dok-flaeche wd-flaeche">
-        {dok ? <article className={`wd-blatt${bearbeiten ? ' bearbeiten' : ''}`}>{bloecke(dok.bloecke)}</article> : <p className="warning">Das Dokument lässt sich nicht lesen{fehler ? `: ${fehler}` : ''}.</p>}
+      <div className="dok-flaeche wd-flaeche" inert={speichert} aria-busy={speichert}>
+        {dok ? <article className={`wd-blatt papier-hell${bearbeiten ? ' bearbeiten' : ''}`}>{bloecke(dok.bloecke)}</article> : <p className="warning">Das Dokument lässt sich nicht lesen{fehler ? `: ${fehler}` : ''}.</p>}
       </div>
     </div>
   );

@@ -14,14 +14,29 @@ import { aktiveFassung, antragsOrdner, antragSperre, useAntrag, wechselLaeuft } 
 import type { SchreibInfo } from './antragStore';
 import type { UmfangEintrag } from './antrag';
 import { abschnittVon, formularSchluessel, formularVerweiseUmbenennen, formularVon, klein } from './antrag';
-import { bestaetigen, frageText } from './components/Rueckfrage';
-import { nurFormaLoescht, verbinde } from './dateisystem';
+import { bestaetigen, frageText } from '@core/ui/Rueckfrage';
+import { nurFormaLoescht } from './dateisystem';
 import { parseFormular } from './forma/formular';
 import { sperrPfad, sperreSchreiben, zeitstempel } from './forma/sperre';
 import { sperreVergessen, sperreVermerken } from './eigeneSperren';
 import { profilSchluessel } from './profil';
 import type { FormularEintrag } from './projekte';
-import { ablageVon, dateiEntwurfVerschieben, dateiSchluessel, dateiVerlassen, formularLokalVerschieben, hatEntwurf, unterordnerAnbindung, useFormulare } from './store';
+import type { Meldung } from './store';
+import {
+  ablageVon,
+  dateiEntwurfVerschieben,
+  dateiSchluessel,
+  dateiSpeichernAbwarten,
+  dateiVerlassen,
+  dateiKopieren,
+  formularLokalVergessen,
+  formularLokalVerschieben,
+  hatEntwurf,
+  oeffnenStand,
+  unterordnerAnbindung,
+  useFormulare,
+} from './store';
+import { verbinde } from '@core/platform/pfade';
 
 interface Zwischenablage {
   basis: string;
@@ -84,7 +99,7 @@ export async function duplizieren(basis: string, pfad: string) {
   try {
     const ordner = ordnerVon(pfad);
     const ziel = zusammen(ordner, freierName(await namenIn(basis, ordner), nameVon(pfad)));
-    await ds.kopieren(basis, pfad, ziel);
+    await dateiKopieren(ds, basis, pfad, ziel);
     geaendert();
   } catch (e) {
     fehler('Duplizieren', e);
@@ -97,14 +112,21 @@ export async function umbenennen(basis: string, pfad: string, vorschlag?: string
   const neu = await frageText('Umbenennen', vorschlag ?? nameVon(pfad), 'Umbenennen', text);
   if (!neu || neu === nameVon(pfad)) return;
   if (/[<>:"/\\|?*]/.test(neu)) return fehler('Umbenennen', new Error('Diese Zeichen sind in Dateinamen nicht erlaubt: < > : " / \\ | ? *'));
+  let warOffen = false;
   try {
-    if (istGeoeffnet(basis, pfad) && !(await dateiVerlassen())) return;
+    await dateiSpeichernAbwarten({ root: basis, pfad });
+    warOffen = istGeoeffnet(basis, pfad);
+    if (warOffen && !(await dateiVerlassen())) return;
+    // vor dem Umbenennen schließen: Was dabei noch in eine PDF geschrieben würde, ginge mit ihrer Ansicht verloren
+    geoeffnetesSchliessen(basis, pfad);
     const ziel = zusammen(ordnerVon(pfad), neu);
     await ds.umbenennen(basis, pfad, ziel);
-    geoeffnetesSchliessen(basis, pfad);
     dateiEntwurfVerschieben(basis, pfad, ziel);
     geaendert();
   } catch (e) {
+    // nicht umbenannt: das Dokument wieder zeigen, sofern inzwischen nichts anderes gewählt ist
+    const s = useFormulare.getState();
+    if (warOffen && !s.datei && s.haupt === 'formular') await s.dateiAnsehen(basis, pfad);
     fehler('Umbenennen', e);
   }
 }
@@ -117,6 +139,8 @@ export async function loeschen(basis: string, pfad: string) {
   const text = `„${nameVon(pfad)}“ löschen? Eine Sicherungskopie bleibt im Ordner „Sicherungen“ der App.${entwurf ? ' Nicht gespeicherte Bearbeitungen gehen verloren.' : ''}`;
   if (!(await bestaetigen('Löschen', text, 'Löschen', true))) return;
   try {
+    // ein laufendes Speichern erst fertig werden lassen – es schriebe sonst in die gelöschte Datei
+    await dateiSpeichernAbwarten({ root: basis, pfad });
     await ds.loeschen(basis, pfad);
     geoeffnetesSchliessen(basis, pfad);
     dateiEntwurfVerschieben(basis, pfad, null);
@@ -142,8 +166,10 @@ export async function formularLoeschen(f: FormularEintrag) {
   try {
     if (hier) await useFormulare.getState().schliessen();
     await ds.loeschen(projekt.root, f.pfad);
+    // Eingaben und Verlauf auch: ein neues Formular mit demselben Namen bekäme sonst die alten
+    formularLokalVergessen(projekt, f.pfad);
     if (useFormulare.getState().projekt === projekt) await useFormulare.getState().formulareNeuLesen();
-    useFormulare.getState().setMeldung({ art: 'info', text: `„${f.name}“ gelöscht – die Sicherungskopie liegt im Ordner „Sicherungen“ der App.` });
+    useFormulare.getState().setMeldung({ art: 'ok', text: `„${f.name}“ gelöscht – die Sicherungskopie liegt im Ordner „Sicherungen“ der App.` });
   } catch (e) {
     fehler('Löschen', e);
   }
@@ -186,7 +212,7 @@ export async function einfuegen(basis: string, ordner: string) {
   if (z.basis !== basis) return fehler('Einfügen', new Error('Nur innerhalb desselben Projektordners'));
   try {
     const ziel = zusammen(ordner, freierName(await namenIn(basis, ordner), nameVon(z.pfad)));
-    await ds.kopieren(basis, z.pfad, ziel);
+    await dateiKopieren(ds, basis, z.pfad, ziel);
     geaendert();
   } catch (e) {
     fehler('Einfügen', e);
@@ -215,7 +241,7 @@ export async function verknuepfen(basis: string, pfad: string, umfangId: string,
   const projekt = useFormulare.getState().projekt;
   if (!ds || !projekt) return;
   const st = useAntrag.getState();
-  const melde = (art: 'info' | 'fehler', text: string) => useFormulare.getState().setMeldung({ art, text });
+  const melde = (art: Meldung['art'], text: string) => useFormulare.getState().setMeldung({ art, text });
   // die Fassung des Menüs (sonst die aktive) und ihr Ordner: liegt die Datei schon dort, wird nur verknüpft
   const aktiv = aktiveFassung(st, projekt);
   const fassung = o.fassung ?? aktiv;
@@ -233,7 +259,7 @@ export async function verknuepfen(basis: string, pfad: string, umfangId: string,
     let name = nameVon(pfad);
     if (kopiert) {
       name = freierName(await namenIn(basis, ziel), name);
-      await ds.kopieren(basis, pfad, zusammen(ziel, name));
+      await dateiKopieren(ds, basis, pfad, zusammen(ziel, name));
       // inzwischen ein anderes Projekt: kopiert ist im bisherigen, verknüpft wird nicht (sonst im falschen Projekt)
       if (useFormulare.getState().projekt !== projekt) {
         melde('info', `„${name}“ in ${fassung} von ${projekt.ordner} kopiert, aber nicht verknüpft – inzwischen ist ein anderes Projekt offen.`);
@@ -254,7 +280,7 @@ export async function verknuepfen(basis: string, pfad: string, umfangId: string,
     // die Kopie ist angelegt – gemeldet wird nach dem Speichern, was daraus wurde (nicht noch einmal kopieren)
     const f = useFormulare.getState();
     const verknuepft = useAntrag.getState().projektdatei?.umfang?.find((u) => u.id === umfangId)?.dateien?.[fassung] === name;
-    if (info.geschrieben || verknuepft) melde('info', `„${name}“ in ${fassung} kopiert und verknüpft.`);
+    if (info.geschrieben || verknuepft) melde('ok', `„${name}“ in ${fassung} kopiert und verknüpft.`);
     else if (info.dialog) {
       // die Zusage nur, solange der Dialog noch offen ist (abgebrochen: die Rücknahme ist schon gemeldet)
       if (f.stammdatenDialog || f.ordnerDialog) melde('info', `„${name}“ in ${fassung} kopiert – verknüpft wird nach dem Anlegen der Projektdatei.`);
@@ -372,12 +398,14 @@ export async function formularUmbenennen(f: FormularEintrag) {
   // hier geöffnet: schließen – wartet auf ein laufendes Speichern, die eigene Sperre fällt; ungespeicherte Eingaben
   // bleiben als Entwurf und ziehen unten mit um
   const warOffen = hier();
+  const nr = oeffnenStand();
   if (warOffen) {
     if (!(await dateiVerlassen())) return;
     await useFormulare.getState().schliessen();
   }
   const wiederOeffnen = async (pfad: string) => {
-    if (!warOffen || useFormulare.getState().projekt !== projekt) return;
+    // inzwischen etwas anderes gewählt (Ansicht, Dokument, Formular): nicht darüber springen
+    if (!warOffen || nr !== oeffnenStand() || useFormulare.getState().projekt !== projekt) return;
     const e = useFormulare.getState().formulare.find((x) => x.pfad === pfad);
     if (e) await useFormulare.getState().formularOeffnen(e);
   };
@@ -453,7 +481,7 @@ export async function formularUmbenennen(f: FormularEintrag) {
       // zurück zum alten Namen – sonst verlöre das Formular seine Zuordnung (am neuen Namen liegt noch die eigene Sperre)
       try {
         await ds.formularUmbenennen(projekt.root, ziel, f.pfad, sperre);
-        formularLokalVerschieben(projekt, ziel, f.pfad);
+        formularLokalVerschieben(projekt, ziel, f.pfad, true);
         await zielFrei();
         fehler('Umbenennen', new Error(`Die Projektdatei (.oap) ließ sich nicht schreiben – „${f.name}“ heißt weiter so`));
         await neuLesen();
@@ -478,11 +506,12 @@ export async function formularUmbenennen(f: FormularEintrag) {
     await neuLesen();
     await useAntrag.getState().laden();
     await wiederOeffnen(ziel);
+    const nichtOffen = warOffen && useFormulare.getState().offen?.pfad !== ziel ? ' Es ist nicht mehr geöffnet und steht links bei den Formularen.' : '';
     if (fehlgeschlagen) fehler('Umbenennen', zuordnungPruefen);
     else
       useFormulare.getState().setMeldung({
-        art: lokalOk ? 'info' : 'fehler',
-        text: `„${f.name}“ in „${name}“ umbenannt${verweise ? ' – die Zuordnung im Antragsumfang ist erhalten geblieben' : ''}.${ohneEingaben}`,
+        art: lokalOk ? 'ok' : 'fehler',
+        text: `„${f.name}“ in „${name}“ umbenannt${verweise ? ' – die Zuordnung im Antragsumfang ist erhalten geblieben' : ''}.${ohneEingaben}${nichtOffen}`,
       });
   });
 }

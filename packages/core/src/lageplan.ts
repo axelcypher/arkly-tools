@@ -42,8 +42,8 @@ const VERSIEGELUNG_KEYWORDS: [RegExp, Versiegelung][] = [
   [/teil-?\s*versiegel/i, 'teil'],
   [/voll-?\s*versiegel/i, 'voll'],
   [/unversiegel|grünfläche|gruenflaeche/i, 'gruen'],
-  [/grün|gruen|(?<!schotter)rasen(?!gitter)|garten|beet|wiese|pflanz|hecke/i, 'gruen'],
-  [/teil|rasengitter|rasenfuge|schotter|kies|splitt|öko|oeko|drän|draen|wassergebunden/i, 'teil'],
+  [/grün|gruen|(?<!schotter)rasen(?!gitter)|garten(?!haus|häus|haeus|weg|treppe|mauer|terrasse|laube|hütte|huette)|beet|wiese|pflanz|hecke/i, 'gruen'],
+  [/(?<!\p{L})teil|rasengitter|rasenfuge|schotter|kies|splitt|öko|oeko|drän|draen|wassergebunden/iu, 'teil'],
   [/voll|asphalt|beton|pflaster|platten|versiegelt/i, 'voll'],
 ];
 

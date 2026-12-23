@@ -1026,3 +1026,61 @@ describe('Runde 19: Kriterium „gestellt“ und Paketregeln für Fragen', () =>
     expect(f).toMatch(/Fragen-Zyklus: x\.a → x\.b → x\.a/);
   });
 });
+
+describe('Quelle ohne Fassungsdatum', () => {
+  const id = 'bund/bnatschg/14';
+  const innen = { Vorhaben: 'Errichtung', Gebäudeart: 'Einfamilienhaus', Planungsrecht: 'Innenbereich' };
+  const texte = (abgerufen: string) =>
+    new Map([['bund/bnatschg', { fassung: { ...fassung({ '14/1': 'aaaaaaaa', '14': 'x' }), gueltigAb: abgerufen, datumUnbekannt: true as const, fassung: 'Fassungsdatum unbekannt' }, geprueft: '2026-11-12T08:00:00Z', stichtag: '2026-12-01' }]]);
+
+  it('vor dem Stichtag abgerufen: belegt; erst danach abgerufen: gelb mit Grund, auch von Hand kein wirksames „entfällt“', () => {
+    expect(p(auswerten(eingabe({ merkmale: innen, texte: texte('2026-11-12') })), id).ampel).toBe('gruen');
+    const spaeter = auswerten(eingabe({ merkmale: innen, texte: texte('2026-12-05') }));
+    expect(p(spaeter, id).ampel).toBe('gelb');
+    expect(p(spaeter, id).gruende[0]).toMatch(/Fassungsdatum unbekannt, Text erst am 05\.12\.2026 abgerufen/);
+    expect(p(spaeter, id).entfaelltVorbehalt).toMatch(/Fassungsdatum unbekannt/);
+    expect(spaeter.normen.find((n) => n.id === 'bund/bnatschg')!.fassung).toMatchObject({ datumUnbekannt: true });
+  });
+});
+
+describe('gesetze-im-internet.de: nur der Stand der Datei bekannt', () => {
+  const id = 'bund/bnatschg/14';
+  const innen = { Vorhaben: 'Errichtung', Gebäudeart: 'Einfamilienhaus', Planungsrecht: 'Innenbereich' };
+  const werten2 = (einreichung: string, o: Partial<TextStand> = {}) =>
+    auswerten(
+      eingabe({
+        merkmale: innen,
+        einreichung,
+        texte: new Map([
+          [
+            'bund/bnatschg',
+            {
+              fassung: { ...fassung({ '14/1': 'aaaaaaaa', '14': 'x' }), gueltigAb: '2026-10-20', kennung: 'gii:bnatschg_2009:2026-10-20', fassung: 'Stand der Datei 20.10.2026 (zuletzt geändert durch Art. 1 G v. 8.12.2022 I 2240)' },
+              geprueft: '2026-11-12T08:00:00Z',
+              stichtag: einreichung,
+              ...o,
+            },
+          ],
+        ]),
+      }),
+    );
+
+  it('Stichtag vor dem Tag der Datei: Vorbehalt „ob er zum Stichtag galt, ist offen“, kein „gültig ab“ und keine Ankündigung', () => {
+    expect(p(werten2('2026-12-01'), id).ampel).toBe('gruen');
+    const a = werten2('2026-10-01');
+    expect(p(a, id).ampel).toBe('gelb');
+    expect(p(a, id).gruende[0]).toBe('Stand der Datei 20.10.2026 – ob der Text zum Stichtag galt, ist offen.');
+    expect(p(a, id).entfaelltVorbehalt).toMatch(/Stand der Datei 20\.10\.2026/);
+    expect(JSON.stringify(p(a, id))).not.toMatch(/angekündigt|gültig ab/i);
+    expect(a.normen.find((n) => n.id === 'bund/bnatschg')!.fassung).toMatchObject({ dateistand: true });
+    // letzte Änderung laut Datei nach dem Stichtag: der Grund sagt es
+    expect(p(werten2('2022-01-01'), id).gruende[0]).toMatch(/erst nach dem Stichtag zuletzt geändert \(Änderung vom 08\.12\.2022\)/);
+  });
+
+  it('spätere Datei mit anderem Text: gelb mit Grund, auch von Hand kein wirksames „entfällt“', () => {
+    const a = p(werten2('2026-12-01', { geaendertInDatei: '2026-12-15' }), id);
+    expect(a.ampel).toBe('gelb');
+    expect(a.gruende[0]).toMatch(/Datei mit Stand 15\.12\.2026 enthält einen geänderten Text – seit wann er gilt, ist offen/);
+    expect(a.entfaelltVorbehalt).toMatch(/geänderten Text/);
+  });
+});

@@ -117,6 +117,34 @@ describe('Titelleiste auf dem Desktop', () => {
     act(() => useUpdate.setState({ status: 'aktuell', version: undefined }));
   });
 
+  it('Update installieren fragt bei ungespeicherten Änderungen wie ×: Speichern fehlgeschlagen oder Abbrechen installiert nicht', async () => {
+    const { useUpdate } = await import('../platform/update');
+    const installieren = vi.fn(async () => {});
+    let gespeichert = false;
+    const host = await render({ onSpeichern: async () => gespeichert });
+    act(() => useUpdate.setState({ status: 'verfuegbar', version: '9.9.9', installieren }));
+    const klick = async (text: string) => {
+      await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes(text))!.click());
+      await warten();
+    };
+    await klick('Update 9.9.9');
+    await klick('Jetzt installieren');
+    expect(dialog(host)?.textContent).toContain('Änderungen an ‚P1‘ speichern?');
+    await antwort(host, 'Abbrechen');
+    expect(installieren).not.toHaveBeenCalled();
+    await klick('Jetzt installieren');
+    await antwort(host, 'Speichern');
+    await warten();
+    expect(installieren).not.toHaveBeenCalled();
+    gespeichert = true;
+    await klick('Jetzt installieren');
+    await antwort(host, 'Speichern');
+    await warten();
+    expect(installieren).toHaveBeenCalledTimes(1);
+    await klick('Später');
+    act(() => useUpdate.setState({ status: 'aktuell', version: undefined }));
+  });
+
   it('ohne Änderungen schließt das Fenster ohne Rückfrage', async () => {
     await render({ dirty: false });
     await act(async () => fenster.schliessenAngefragt!({ preventDefault: () => {} }));
@@ -175,12 +203,12 @@ describe('Titelleiste auf dem Desktop', () => {
   });
 
   it('Andocken ohne Speichermöglichkeit (verlierende App): Verwerfen-Rückfrage, Abbrechen lässt alles', async () => {
-    window.history.replaceState(null, '', '/?rahmen=fenster&app=baurecht');
+    window.history.replaceState(null, '', '/?rahmen=fenster&app=ordner');
     const andocken: unknown[] = [];
     await listen('arch-tools:andocken', (e) => void andocken.push(e.payload));
-    const host = await render({ app: 'LEXIO' });
+    const host = await render({ app: 'ATLAS' });
     await andockenKlicken(host);
-    expect(dialog(host)?.textContent).toContain('Änderungen an ‚LEXIO – P1‘ verwerfen?');
+    expect(dialog(host)?.textContent).toContain('Änderungen an ‚ATLAS – P1‘ verwerfen?');
     expect(dialog(host)?.textContent).toContain('Beim Andocken startet die App neu, die Änderungen gehen verloren.');
     expect([...dialog(host)!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Abbrechen', 'Verwerfen und andocken']);
     await antwort(host, 'Abbrechen');
@@ -189,7 +217,7 @@ describe('Titelleiste auf dem Desktop', () => {
     await andockenKlicken(host);
     await antwort(host, 'Verwerfen und andocken');
     await warten();
-    expect(andocken).toEqual([{ app: 'baurecht' }]);
+    expect(andocken).toEqual([{ app: 'ordner' }]);
   });
 
   it('vor dem Schließen wartet das Fenster auf ausstehendes Schreiben (vorDemSchliessen), auch ohne ungespeicherte Änderungen', async () => {

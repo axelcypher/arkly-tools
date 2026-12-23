@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { computeProject } from '@core/calc';
-import { fmt2 } from '@core/format';
+import { anzahl, fmt2 } from '@core/format';
 import type { IfcExtract } from '@core/ifcData';
 import type { IfcImportOptions } from '@core/ifcImport';
 import { buildFromIfc } from '@core/ifcImport';
@@ -11,11 +11,11 @@ import { ifcReference, loadIfc } from '@core/platform/ifc';
 import { addDatei } from '@core/model';
 import { pickFile } from '@core/platform/files';
 import { useEditor } from '../store/store';
+import { Auswahlkarten } from '@core/ui/Auswahlkarte';
 import { NumberField } from '@core/ui/fields';
 import { logger } from '@core/platform/log';
 import { verwerfenOk } from './Toolbar';
 import { Modal } from '@core/ui/Dialog';
-import { anzahl } from '../core/text';
 
 const log = logger('ifc');
 
@@ -40,6 +40,9 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
     dachform: true,
     modus: hatIfcHerkunft(useEditor.getState().project) ? 'aktualisieren' : 'neu',
   }));
+
+  /** Projekt, auf das sich die Art des Imports bezieht – aus ATLAS kann währenddessen ein anderes geöffnet werden */
+  const ziel = useRef(useEditor.getState().dokument);
 
   // web-ifc schon beim Öffnen des Dialogs laden (F-22) – das Lesen der Datei startet dann ohne Wartezeit
   useEffect(() => {
@@ -85,15 +88,22 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
     try {
       const r = buildFromIfc(x, opts);
       const st = useEditor.getState();
+      if (opts.modus !== 'neu' && st.dokument !== ziel.current) {
+        // nicht ungefragt in das andere Projekt: Art des Imports neu wählen lassen
+        ziel.current = st.dokument;
+        setOpts({ ...opts, modus: hatIfcHerkunft(st.project) ? 'aktualisieren' : 'neu' });
+        setError(`Inzwischen ist ein anderes Projekt offen: „${st.project.name}“. Bitte die Art des Imports prüfen und erneut importieren.`);
+        setStep({ kind: 'options', x, file });
+        return;
+      }
+      setError(null);
       if (opts.modus === 'aktualisieren') {
         // Abgleich über die IFC-GlobalIds: Änderungen von Hand bleiben, das Modell wird ersetzt
         const a = ifcAbgleichen(st.project, r, { raeume: opts.rooms, umrisse: opts.outlines, modelle: opts.roof, lageplan: true, plaene: !!opts.planSchnitthoehe, wohnflaeche: opts.wohnflaeche });
-        st.update(() => {
-          return original.current ? ifcDateiErsetzen(a.project, file, original.current) : a.project;
-        });
+        st.update(() => (original.current ? ifcDateiErsetzen(a.project, file, original.current) : a.project), 'IFC aktualisieren');
         st.setIfcModel(ifcReference(x, file));
         log.info('IFC abgeglichen', { datei: file, ...a.zaehler });
-        setStep({ kind: 'done', report: [...a.bericht, ...r.report.filter((z) => !/übernommen\.$/.test(z))] });
+        setStep({ kind: 'done', report: [...a.bericht, ...a.hoehenHinweise, ...r.report.filter((z) => !/übernommen\.$/.test(z) && !r.hoehenHinweise.some((h) => h.text === z))] });
         return;
       }
       if (opts.modus === 'neu') {
@@ -103,12 +113,12 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
         }
         // samt Lageplan (Geschoss „Lageplan“, IFC-Gelände) für den GRZ/GFZ-Nachweis
         const p = projektAusIfc(x.projectName || file.replace(/\.ifc$/i, ''), r);
-        st.loadProject(original.current ? addDatei(p, file, 'ifc', original.current).project : p);
+        st.importiertesLaden(original.current ? addDatei(p, file, 'ifc', original.current).project : p);
       } else {
         st.update((p) => {
           const next = ifcHinzufuegen(p, r);
           return original.current ? addDatei(next, file, 'ifc', original.current).project : next;
-        });
+        }, 'IFC hinzufügen');
       }
       st.setIfcModel(ifcReference(x, file));
       const res = computeProject(useEditor.getState().project);
@@ -169,7 +179,12 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
           </>
         )}
         {step.kind === 'options' && (
-          <>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void doImport(step.x, step.file);
+            }}
+          >
             <p className="small-text">
               <strong>{step.file}</strong> ({step.x.schema}) – {anzahl(step.x.storeys.length, 'Geschoss', 'Geschosse')}, {anzahl(step.x.spaces.length, 'Raum/Zone', 'Räume/Zonen')},{' '}
               {anzahl(step.x.elements.length, 'Bauteil', 'Bauteile')}
@@ -189,25 +204,20 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
             </ul>
             <fieldset className="ifc-block">
               <legend>Art des Imports</legend>
-              <label className="toggle block">
-                <input type="radio" name="ifc-modus" checked={opts.modus === 'aktualisieren'} onChange={() => setOpts({ ...opts, modus: 'aktualisieren' })} />
-                aktuelles Projekt aktualisieren
-              </label>
-              <label className="toggle block">
-                <input type="radio" name="ifc-modus" checked={opts.modus === 'neu'} onChange={() => setOpts({ ...opts, modus: 'neu' })} />
-                als neues Projekt öffnen
-              </label>
-              <label className="toggle block">
-                <input type="radio" name="ifc-modus" checked={opts.modus === 'hinzufuegen'} onChange={() => setOpts({ ...opts, modus: 'hinzufuegen' })} />
-                Geschosse zum aktuellen Projekt hinzufügen
-              </label>
-              <p className="muted small-text ifc-modus-text">
-                {opts.modus === 'aktualisieren'
-                  ? 'Für einen erneuten Export desselben Modells: Räume werden über die IFC-GlobalId zugeordnet und erhalten die neue Geometrie; von Hand geänderte Angaben bleiben, neue Zonen kommen hinzu.'
-                  : opts.modus === 'neu'
-                    ? 'Ersetzt das geöffnete Projekt durch ein neues aus dem Modell (vorher wird nach ungespeicherten Änderungen gefragt).'
-                    : 'Fügt die Geschosse des Modells zum geöffneten Projekt hinzu; vorhandene Geschosse bleiben unverändert.'}
-              </p>
+              <Auswahlkarten
+                name="Art des Imports"
+                wert={opts.modus}
+                aendern={(modus) => setOpts({ ...opts, modus })}
+                optionen={[
+                  {
+                    wert: 'aktualisieren',
+                    titel: 'Aktuelles Projekt aktualisieren',
+                    text: 'Für einen erneuten Export desselben Modells: Räume werden über die IFC-GlobalId zugeordnet und erhalten die neue Geometrie; von Hand geänderte Angaben bleiben, neue Zonen kommen hinzu.',
+                  },
+                  { wert: 'neu', titel: 'Als neues Projekt öffnen', text: 'Ersetzt das geöffnete Projekt durch ein neues aus dem Modell (vorher wird nach ungespeicherten Änderungen gefragt).' },
+                  { wert: 'hinzufuegen', titel: 'Geschosse zum aktuellen Projekt hinzufügen', text: 'Vorhandene Geschosse bleiben unverändert.' },
+                ]}
+              />
             </fieldset>
             <fieldset className="ifc-block">
               <legend>Übernehmen</legend>
@@ -273,12 +283,14 @@ export function IfcImportDialog({ onClose }: { onClose: () => void }) {
               )}
             </fieldset>
             <div className="dialog-buttons">
-              <button onClick={onClose}>Abbrechen</button>
-              <button className="primary" autoFocus onClick={() => doImport(step.x, step.file)}>
+              <button type="button" onClick={onClose}>
+                Abbrechen
+              </button>
+              <button type="submit" className="primary" autoFocus>
                 {opts.modus === 'aktualisieren' ? 'Aktualisieren' : 'Importieren'}
               </button>
             </div>
-          </>
+          </form>
         )}
         {step.kind === 'done' && (
           <>

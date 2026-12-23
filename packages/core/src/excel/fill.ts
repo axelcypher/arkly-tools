@@ -9,6 +9,7 @@ import type { VorlagenHinweis } from './pruefung';
 import { pruefeBlatt, pruefeText } from './pruefung';
 import { nutzbarText } from './referenz';
 import type { PlatzhalterSchema } from './schema';
+import { spalteZahl } from '../dokumente/xlsxRechnen';
 import type { EvalValue } from './formulaEval';
 import { evaluateSheet } from './formulaEval';
 import type { CellValue, TemplateRow } from './template';
@@ -128,7 +129,7 @@ function fillSheet(ws: Worksheet, ctx: ExportContext) {
     const r2 = Number(mm[4]);
     if (r2 < firstDynamic) continue;
     ws.unMergeCells(m);
-    if (r1 === r2) merges.push({ row: r1, c1: colNumber(mm[1]), c2: colNumber(mm[3]) });
+    if (r1 === r2) merges.push({ row: r1, c1: spalteZahl(mm[1]), c2: spalteZahl(mm[3]) });
   }
 
   // Zeilen oberhalb: nur Platzhalter ersetzen (Zeilennummern sind dort identisch)
@@ -168,11 +169,16 @@ export function writeFormulaResults(ws: Worksheet) {
   const cells = new Map<string, EvalValue | { formula: string }>();
   ws.eachRow({ includeEmpty: false }, (row) =>
     row.eachCell({ includeEmpty: false }, (cell) => {
+      // verbundene Zellen: ExcelJS liefert für jede den Wert der Hauptzelle – in Excel sind die übrigen leer
+      if (cell.isMerged && cell.master !== cell) return;
       const f = formulaOf(cell);
       if (f !== null) cells.set(cell.address, { formula: f });
       else {
         const v = cell.value as unknown;
         if (typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean') cells.set(cell.address, v);
+        // Datum als Excel-Seriennummer, formatierter Text und Verweise als Text – sonst rechnete die Formel mit einer leeren Zelle
+        else if (v instanceof Date) cells.set(cell.address, (v.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000);
+        else if (v !== null && v !== undefined) cells.set(cell.address, cell.text);
       }
     }),
   );
@@ -181,12 +187,6 @@ export function writeFormulaResults(ws: Worksheet) {
     const f = cells.get(addr) as { formula: string };
     ws.getCell(addr).value = { formula: f.formula, result: result ?? '' } as never;
   }
-}
-
-function colNumber(letters: string): number {
-  let n = 0;
-  for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
-  return n;
 }
 
 export function toCellValue(v: Value): string | number | null {

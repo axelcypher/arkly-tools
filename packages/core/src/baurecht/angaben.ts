@@ -23,7 +23,7 @@ const OHNE_LAGE = 'ohne Koordinaten an keine Lage gebunden – bitte Adresse/Koo
 /** das Ergebnis eines Dienstes, das an einer Angabe hängt: bei Werten des Dienstes der Wert selbst, sonst `dienst` */
 export function dienstVon(f: FaktWert | undefined): FaktWert['dienst'] {
   if (!f) return undefined;
-  if (f.herkunft === 'geodienst') return { wert: f.wert, sicherheit: f.sicherheit, ...(f.quelle ? { quelle: f.quelle } : {}), ...(f.stand ? { stand: f.stand } : {}) };
+  if (f.herkunft === 'geodienst') return { wert: f.wert, sicherheit: f.sicherheit, ...(f.quelle ? { quelle: f.quelle } : {}), ...(f.stand ? { stand: f.stand } : {}), ...(f.lage ? { lage: f.lage } : {}) };
   return f.dienst;
 }
 

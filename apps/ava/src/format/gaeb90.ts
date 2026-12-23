@@ -10,12 +10,15 @@
  * Sätze 00, 21 und 23 folgen der Feldbeschreibung; Lesen ist großzügig und nimmt Zahlen auch aus verschobenen Spalten.
  */
 
+import { anzahl } from '@core/format';
 import { APP_NAMEN } from '@core/appNamen';
 import type { Formattext } from './rtf';
 import { alsText, ersteZeile, textAlsAbsaetze } from './rtf';
 import type { GaebExport, GaebGelesen } from './gaeb';
+import { bedarfMitGesamtbetrag } from './gaeb';
 import type { Abschnitt, Hinweis, Lv, LvElement, OzMaske, Position, PositionsArt } from '../lv/modell';
-import { heuteIso, leeresLv, neueId, ozDubletten } from '../lv/modell';
+import { heuteIso } from '@core/datum';
+import { leeresLv, neueId, ozDubletten } from '../lv/modell';
 import { gesamtbetrag, summen } from '../lv/rechnen';
 
 /* ---------- Zeichensatz IBM 850 ---------- */
@@ -23,9 +26,20 @@ import { gesamtbetrag, summen } from '../lv/rechnen';
 const CP850_OBEN = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´­±‗¾¶§÷¸°¨·¹³²■ ';
 const ZU_CP850 = new Map([...CP850_OBEN].map((c, i) => [c, 0x80 + i]));
 
-/** Text als IBM 850; was fehlt (z. B. €), wird ersetzt */
+/**
+ * Zeichen ersetzen, die IBM 850 nicht kennt – vor dem Umbruch und dem Aufbau der Sätze, denn der Ersatz kann länger sein
+ * („€“ → „EUR“) und verschöbe sonst alle Spalten dahinter. Steuerzeichen (außer dem Zeilenwechsel) werden zum Leerzeichen.
+ */
+const zeichenErsatz = (s: string) => s.replace(/€/g, 'EUR').replace(/[„“”]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—−]/g, '-').replace(/…/g, '...');
+const ersatz = (s: string) =>
+  zeichenErsatz(s)
+    .replace(/\r\n?/g, '\n')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, ' ');
+
+/** Text als IBM 850, ein Byte je Zeichen; was fehlt, wird ersetzt */
 export function cp850(s: string): Uint8Array {
-  const t = s.replace(/€/g, 'EUR').replace(/[„“”]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...');
+  const t = zeichenErsatz(s);
   const out = new Uint8Array(t.length);
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
@@ -116,8 +130,8 @@ const vorzeichen = (n: number) => (n < 0 ? '-' : ' ');
 /** Text auf Zeilen von höchstens `breite` Zeichen umbrechen (an Leerzeichen, sonst hart) */
 function umbrechen(text: string, breite: number): string[] {
   const out: string[] = [];
-  for (const absatz of text.split('\n')) {
-    let rest = absatz.replace(/\t/g, ' ').trimEnd();
+  for (const absatz of ersatz(text).split('\n')) {
+    let rest = absatz.trimEnd();
     if (!rest) {
       out.push('');
       continue;
@@ -160,8 +174,13 @@ export function gaeb90Schreiben(lv: Lv, o: GaebExport): Uint8Array {
   const zeilen: string[] = [];
   /** Satz: Inhalt ab Spalte 3 (Felder an festen Spalten über `felder`: Spalte → Text), Satznummer in 75–80 */
   const satz = (art: string, inhalt = '', felder: [number, string][] = []) => {
-    const z = (art + inhalt).padEnd(74, ' ').slice(0, 74).split('');
-    for (const [spalte, t] of felder) for (let i = 0; i < t.length && spalte - 1 + i < 74; i++) z[spalte - 1 + i] = t[i];
+    // Zeilenwechsel im Feld (mehrzeilige Bezeichnung) sprengte den Satz
+    const zeile = (t: string) => ersatz(t).replace(/\n/g, ' ');
+    const z = (art + zeile(inhalt)).padEnd(74, ' ').slice(0, 74).split('');
+    for (const [spalte, roh] of felder) {
+      const t = zeile(roh);
+      for (let i = 0; i < t.length && spalte - 1 + i < 74; i++) z[spalte - 1 + i] = t[i];
+    }
     zeilen.push(z.join('') + String(zeilen.length + 1).padStart(6, '0'));
   };
   const zz = (n: number) => String(n).padStart(2, '0');
@@ -175,17 +194,17 @@ export function gaeb90Schreiben(lv: Lv, o: GaebExport): Uint8Array {
     [72, '90'],
   ]);
   satz('01', '', [[4, datum]]);
-  satz('02', (o.projektName ?? lv.kopf.projektName ?? lv.kopf.bezeichnung).slice(0, 60));
+  satz('02', ersatz(o.projektName ?? lv.kopf.projektName ?? lv.kopf.bezeichnung).slice(0, 60));
   const ag = (o.auftraggeber ?? lv.kopf.auftraggeber ?? '')
     .split('\n')
     .map((s) => s.trim())
     .filter(Boolean);
-  if (ag.length) satz('03', ag.join(', ').slice(0, 60));
+  if (ag.length) satz('03', ersatz(ag.join(', ')).slice(0, 60));
   satz('08', '', [
     [3, lv.kopf.waehrung === 'EUR' ? 'EURO' : lv.kopf.waehrung.slice(0, 4)],
     [8, lv.kopf.waehrung === 'EUR' ? 'Euro' : lv.kopf.waehrung],
   ]);
-  satz('70', `${APP_NAMEN.ava.name} – ${lv.kopf.bezeichnung}`.slice(0, 70));
+  satz('70', ersatz(`${APP_NAMEN.ava.name} – ${lv.kopf.bezeichnung}`).slice(0, 70));
 
   const hinweis = (h: Hinweis) => {
     // Kurztext, Leerzeile, Langtext – der Leser trennt an der ersten Leerzeile wieder
@@ -236,7 +255,7 @@ export function gaeb90Schreiben(lv: Lv, o: GaebExport): Uint8Array {
       [3, eigen.padEnd(9, ' ')],
       [12, 'N'],
     ]);
-    satz('12', a.kurztext.slice(0, 40));
+    satz('12', ersatz(a.kurztext).slice(0, 40));
     // Langtext der Gruppe: Satz 20 direkt nach 12. Ist das erste Kind ein Hinweis, steht ein (leerer) Gruppentext davor,
     // sonst hielte der Leser den Hinweis für den Gruppentext.
     if (alsText(a.langtext).trim() || a.kinder[0]?.art === 'hinweis') {
@@ -350,6 +369,7 @@ export function gaeb90Lesen(bytes: Uint8Array): GaebGelesen {
   };
   let posStellen = 4;
   let unbekannt = 0;
+  const mitGesamtbetrag: string[] = [];
 
   for (const z of zeilen) {
     const art = z.slice(0, 2);
@@ -437,6 +457,7 @@ export function gaeb90Lesen(bytes: Uint8Array): GaebGelesen {
         if (flags[0] === 'G') art = 'grund';
         else if (flags[0] === 'A') art = 'wahl';
         else if (flags[1] === 'E' || flags[1] === 'M') art = 'bedarf';
+        if (art === 'bedarf' && flags[1] === 'M') mitGesamtbetrag.push([...stapel.map((s) => s.a.oz), eigen].join('.'));
         const p: Position = {
           id: neueId(),
           art: 'position',
@@ -508,7 +529,8 @@ export function gaeb90Lesen(bytes: Uint8Array): GaebGelesen {
   abschliessen();
   lv.elemente = oben;
   lv.kopf.datum = heuteIso();
-  if (unbekannt) hinweise.push(`${unbekannt} Zeile(n) mit unbekannter Satzart übergangen.`);
+  if (mitGesamtbetrag.length) hinweise.push(bedarfMitGesamtbetrag(mitGesamtbetrag));
+  if (unbekannt) hinweise.push(`${anzahl(unbekannt, 'Zeile', 'Zeilen')} mit unbekannter Satzart übergangen.`);
   if (dp === 84 && !preise.size) hinweise.push('Die Angebotsdatei enthält keine Einheitspreise.');
   return { dp, format: '90', lv, preise, ...(bieterName || dp === 84 ? { bieter: { name: bieterName ?? 'Bieter (GAEB 90)' } } : {}), hinweise };
 }

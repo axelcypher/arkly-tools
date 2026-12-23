@@ -18,7 +18,7 @@ import { istText, kurzText, offenText, tragendeBlaetter, warumText, werten } fro
 import type { Paket } from './paket';
 import { regeldateiFuer } from './paket';
 import { ableitungenAnwenden, einzelfragenVon, frageGestellt, frageStand, vorfragenKarte } from './fragen';
-import { plusMonate } from '../recht/quellen';
+import { giiLetzteAenderung, istDateistand, plusMonate } from '../recht/quellen';
 import { ortGeaendert } from './ort';
 import type { Ampel, FaktDef, FaktWert, Festlegung, Hinweis, Kurz, Modul, NormErgebnis, Ort, ParagrafErgebnis, ParagrafRegel, Wahrheit } from './typen';
 import { faktStatus, fundstelleName, paragrafName, verweisName } from './typen';
@@ -29,6 +29,8 @@ export interface TextStand {
   vorige?: Fassung | null;
   fehler?: string;
   kuenftige?: { gueltigAb: string; url: string }[];
+  /** eine Datei der Quelle von diesem Tag (nach dem Stichtag) hat einen anderen Text – seit wann er gilt, ist offen */
+  geaendertInDatei?: string;
   /** letzte erfolgreiche Prüfung an der Quelle (ISO) – für die Altersgrenze des Rechtsstands */
   geprueft?: string;
   /** Stichtag, für den der Text geholt wurde (fehlt = unbekannt); passt er nicht zur Einreichung, trägt der Text kein Grün */
@@ -347,7 +349,10 @@ export function auswerten(e: AuswertungsEingabe): Auswertung {
     for (const norm of Object.keys(m.normen)) {
       const key = `${m.id}/${norm}`;
       const stand = e.texte.get(key);
-      const datei = regeldateiFuer(e.paket.regeln.get(key), stand?.fassung?.gueltigAb, e.einreichung);
+      // ohne „gültig ab“ (Tag des Abrufs bzw. der Datei nach dem Stichtag) zählt der Stichtag
+      const f = stand?.fassung;
+      const ab = !f || f.datumUnbekannt || (istDateistand(f) && f.gueltigAb > e.einreichung) ? undefined : f.gueltigAb;
+      const datei = regeldateiFuer(e.paket.regeln.get(key), ab, e.einreichung);
       normen.push({ modul: m, norm, key, datei, stand });
       for (const [nr, r] of Object.entries(datei?.regel.paragrafen ?? {})) titelCache.set(`${key}/${nr}`, verweisName(nr, stand?.fassung?.paragrafen[nr]?.titel || r.titel || '', m.normen[norm].kurz));
     }
@@ -452,6 +457,23 @@ export function auswerten(e: AuswertungsEingabe): Auswertung {
       geaendert: !!f && paras.some((p) => Object.entries(p.stand ?? {}).some(([k, s]) => f.summen[k] !== s)),
     };
   };
+
+  // Quelle ohne Datum: ein Text, der erst nach dem Stichtag abgerufen wurde, kann am Stichtag anders gelautet haben. Ab dem
+  // Tag des Abrufs ist er belegt – dann genügt die Anzeige „Fassungsdatum unbekannt“
+  const datumOffen = (f: Fassung): string | undefined => {
+    if (f.gueltigAb <= e.einreichung) return undefined;
+    if (f.datumUnbekannt) return `Fassungsdatum unbekannt, Text erst am ${datumText(f.gueltigAb)} abgerufen – ob er zum Stichtag galt, ist offen`;
+    if (!istDateistand(f)) return undefined;
+    // gesetze-im-internet.de führt nur den laufenden Text: Der Tag der Datei ist kein „gültig ab“. Eine Änderung nach dem
+    // Stichtag (Datum des Änderungsgesetzes) heißt, dass der Text damals anders gelautet haben kann
+    const geaendert = giiLetzteAenderung(f.fassung);
+    return geaendert && geaendert > e.einreichung
+      ? `Stand der Datei ${datumText(f.gueltigAb)}, laut Datei erst nach dem Stichtag zuletzt geändert (Änderung vom ${datumText(geaendert)}) – ob der Text zum Stichtag galt, ist offen`
+      : `Stand der Datei ${datumText(f.gueltigAb)} – ob der Text zum Stichtag galt, ist offen`;
+  };
+  /** eine spätere Datei derselben Quelle hat einen anderen Text (bis zur voraussichtlichen Entscheidung) */
+  const spaeterGeaendert = (s: TextStand | undefined): string | undefined =>
+    s?.geaendertInDatei && s.geaendertInDatei <= entscheidungBis ? `Die Datei mit Stand ${datumText(s.geaendertInDatei)} enthält einen geänderten Text – seit wann er gilt, ist offen; am neuen Text prüfen` : undefined;
 
   function paragraf(id: string): ParagrafErgebnis {
     const vorhanden = ergebnisse.get(id);
@@ -651,6 +673,8 @@ export function auswerten(e: AuswertungsEingabe): Auswertung {
       if (fassung && pruefbar && !n.stand?.geprueft) herab.push('Rechtsstand nie an der Quelle bestätigt – ob die Fassung noch gilt, ist offen.');
       else if (fassung && pruefbar && n.stand?.geprueft && tageSeit(n.stand.geprueft, e.heute) > tageAlt) herab.push(`Rechtsstand seit ${tageSeit(n.stand.geprueft, e.heute)} Tagen nicht an der Quelle bestätigt – ob die Fassung noch gilt, ist offen.`);
       if (fassung && pruefbar && n.stand?.ueberholtAb) herab.push(`Zum Stichtag gilt schon die Fassung ab ${datumText(n.stand.ueberholtAb)} – ihr Text liegt noch nicht vor.`);
+      if (fassung && pruefbar && datumOffen(fassung)) herab.push(`${datumOffen(fassung)}.`);
+      if (fassung && pruefbar && spaeterGeaendert(n.stand)) herab.push(`${spaeterGeaendert(n.stand)}.`);
       if (fassung && pruefbar && n.stand?.stichtag && n.stand.stichtag !== e.einreichung) herab.push('Text für einen anderen Stichtag geholt – wird aktualisiert.');
       const angekuendigt = (n.stand?.kuenftige ?? []).filter((k) => k.gueltigAb > e.einreichung && k.gueltigAb <= entscheidungBis);
       if (pruefbar && angekuendigt.length) herab.push(`Neue Fassung ab ${angekuendigt.map((k) => datumText(k.gueltigAb)).join(', ')} angekündigt – voraussichtlich vor der Entscheidung; an der künftigen Fassung prüfen.`);
@@ -669,6 +693,7 @@ export function auswerten(e: AuswertungsEingabe): Auswertung {
       if (pruef.w === 'ja' && r.pruefen) hinweise.push(/^Im Einzelfall prüfen/i.test(r.pruefen.grund) ? r.pruefen.grund : `Im Einzelfall prüfen: ${r.pruefen.grund}`);
       const neu = (n.stand?.kuenftige ?? []).filter((k) => k.gueltigAb > e.einreichung && k.gueltigAb <= entscheidungBis);
       if (neu.length) hinweise.push(`Neue Fassung ab ${neu.map((k) => datumText(k.gueltigAb)).join(', ')} angekündigt – voraussichtlich vor der Entscheidung; Anforderungen der künftigen Fassung prüfen.`);
+      if (spaeterGeaendert(n.stand)) hinweise.push(`${spaeterGeaendert(n.stand)}.`);
       if (geaendert.length) hinweise.push(`Text seit der Prüfung der Regel geändert (${geaendert.map(fundstelleName).join(', ')}).`);
     }
     if (r.hinweis) hinweise.push(r.hinweis);
@@ -685,10 +710,12 @@ export function auswerten(e: AuswertungsEingabe): Auswertung {
       else if (Object.keys(r.stand).some((k) => !fassung.summen[k])) systemVorbehalt.push('Fundstelle fehlt im Text der geltenden Fassung');
       else if (!n.stand?.geprueft || tageSeit(n.stand.geprueft, e.heute) > tageAlt) systemVorbehalt.push('Rechtsstand nicht aktuell an der Quelle bestätigt');
       else if (n.stand?.ueberholtAb) systemVorbehalt.push(`zum Stichtag gilt schon die Fassung ab ${datumText(n.stand.ueberholtAb)}`);
+      else if (datumOffen(fassung)) systemVorbehalt.push(datumOffen(fassung)!);
       else if (n.stand?.stichtag && n.stand.stichtag !== e.einreichung) systemVorbehalt.push('Text für einen anderen Stichtag geholt – wird aktualisiert');
       // wie beim automatischen „entfällt“: eine angekündigte Fassung vor der Entscheidung ist erst noch zu prüfen
       const angekuendigt = (n.stand?.kuenftige ?? []).filter((k) => k.gueltigAb > e.einreichung && k.gueltigAb <= entscheidungBis);
       if (angekuendigt.length) systemVorbehalt.push(`neue Fassung ab ${angekuendigt.map((k) => datumText(k.gueltigAb)).join(', ')} angekündigt – an der künftigen Fassung prüfen`);
+      if (fassung && spaeterGeaendert(n.stand)) systemVorbehalt.push(spaeterGeaendert(n.stand)!);
     }
     const fl = e.festlegungen[id];
     let ueberholt: string | undefined;
@@ -804,11 +831,12 @@ export function auswerten(e: AuswertungsEingabe): Auswertung {
       ...(n.datei?.regel.geltungGrund ? { geltungGrund: n.datei.regel.geltungGrund } : {}),
       paragrafen,
       zaehler,
-      ...(f ? { fassung: { gueltigAb: f.gueltigAb, text: f.fassung, url: f.url, abgerufen: f.abgerufen, ...(f.texterkennung ? { texterkennung: true } : {}) } } : {}),
+      ...(f ? { fassung: { gueltigAb: f.gueltigAb, ...(f.datumUnbekannt ? { datumUnbekannt: true as const } : {}), ...(istDateistand(f) ? { dateistand: true as const } : {}), text: f.fassung, url: f.url, abgerufen: f.abgerufen, ...(f.texterkennung ? { texterkennung: true } : {}) } } : {}),
       ...(!f && def.quelle.art !== 'verweis' ? { ohneText: true } : {}),
       ...(!n.datei ? { ohneRegel: true } : {}),
       ...(n.stand?.fehler ? { fehler: n.stand.fehler } : {}),
       ...(n.stand?.kuenftige?.length ? { kuenftige: n.stand.kuenftige } : {}),
+      ...(n.stand?.geaendertInDatei ? { geaendertInDatei: n.stand.geaendertInDatei } : {}),
       ...(n.stand?.geprueft ? { geprueft: n.stand.geprueft } : {}),
     };
   });

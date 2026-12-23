@@ -190,6 +190,16 @@ describe('Dachform und Gauben aus dem Modell', () => {
     expect(e.abweichung).toBeLessThan(0.01);
   });
 
+  it('sehr große Gaube (weit über 100 000 Rasterzellen) bricht nicht ab', () => {
+    const pts = rectPoints({ x: 0, y: 0 }, { x: 20, y: 20 });
+    const d: Dach = { typ: 'pult', traufhoehe: 1, neigung: 30, firstrichtung: 0, gauben: [{ typ: 'schlepp', seite: 0, abstand: 1, breite: 18, vorne: 0.5, tiefe: 17, neigung: 10 }] };
+    const { m, waende } = modell(d, pts);
+    const e = dachAusModell(m, pts, 0, waende);
+    if (!e.dach) throw new Error(e.grund);
+    expect(e.dach.typ).toBe('pult');
+    expect(e.abweichung).toBeLessThan(0.03);
+  });
+
   it('ohne Gauben: reines Satteldach', () => {
     const d: Dach = { typ: 'sattel', traufhoehe: 0, neigung: 30, firstrichtung: 0 };
     const { m } = modell(d, rect);

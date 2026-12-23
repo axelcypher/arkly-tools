@@ -113,6 +113,40 @@ describe('Outlook-Nachrichten (.msg) lesen', () => {
     expect(htmlText('a&#228;&#x00FC;&auml;&unbekannt;')).toBe('aäüä&unbekannt;');
   });
 
+  it('eml: Komma im kodierten Namen trennt keine Empfänger; kaputte Kodierung macht die Mail nicht unlesbar', () => {
+    const eml = [
+      'From: =?utf-8?Q?M=C3=BCller=2C_Hans?= <hans@example.com>',
+      'To: =?utf-8?Q?M=C3=BCller=2C_Hans?= <hans@example.com>, "Beispiel, Erika" <erika@example.com>, tom@example.com',
+      `Cc: =?utf-8?B?${btoa('Muster, Max')}?= <max@example.com>, =?utf-8?Q?Eva_<eva@example.com>?=`,
+      'Subject: =?utf-8?B?A?= Rest',
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<p>a&#99999999;b&#xFFFFFFF;</p>',
+    ].join('\r\n');
+    const k = emlKopf(new TextEncoder().encode(eml));
+    expect(k).toMatchObject({ vonName: 'Müller, Hans', vonMail: 'hans@example.com', betreff: '=?utf-8?B?A?= Rest', text: 'a\ufffdb\ufffd\n' });
+    expect(k.empfaenger).toEqual([
+      { name: 'Müller, Hans', mail: 'hans@example.com', art: 'an' },
+      { name: 'Beispiel, Erika', mail: 'erika@example.com', art: 'an' },
+      { name: '', mail: 'tom@example.com', art: 'an' },
+      { name: 'Muster, Max', mail: 'max@example.com', art: 'cc' },
+      { name: 'Eva', mail: 'eva@example.com', art: 'cc' },
+    ]);
+  });
+
+  it('beschädigte .msg mit Verweisen im Kreis und unmöglichen Größen hängt nicht', () => {
+    const bytes = testMsg({ betreff: 'Kreis', vonName: 'a', vonMail: 'a@example.com', an: [{ name: 'b', mail: 'b@example.com' }], anhaenge: ['x.pdf'] });
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const verzeichnis = (dv.getUint32(48, true) + 1) * 512;
+    // jeder Eintrag verweist links und rechts auf die ersten beiden: ohne Merken verdoppelte sich der Aufwand je Ebene
+    for (let o = verzeichnis + 128; o < verzeichnis + 512; o += 128) {
+      dv.setUint32(o + 68, 1, true);
+      dv.setUint32(o + 72, 2, true);
+      dv.setUint32(o + 120, 0xfffffff0, true);
+    }
+    expect(() => msgKopf(bytes)).not.toThrow();
+  });
+
   it('keine Outlook-Nachricht: verständlicher Fehler', () => {
     expect(() => msgKopf(new TextEncoder().encode('From: a@b.example\n\nHallo'))).toThrow('Keine Outlook-Nachricht (.msg)');
   });

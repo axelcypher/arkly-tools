@@ -1,11 +1,13 @@
 import type { KeyboardEvent } from 'react';
+import { useFormulare } from '../store';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { pfadWertLesen } from '@core/einstellungen/pfade';
 import { einstellungenOeffnen } from '@core/ui/Einstellungen';
 import { Modal } from '@core/ui/Dialog';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { Symbol } from '@core/ui/Symbol';
 import { freierDokumentname, type DokumentVorlage } from '@core/vorlagen/dokument';
-import { oeffnePfad, verbinde } from '../dateisystem';
+import { oeffnePfad } from '../dateisystem';
 import {
   antragsordnerJetzt,
   dateinameFuer,
@@ -20,10 +22,11 @@ import {
   type VorlagenStand,
 } from '../neuesDokument';
 import { OrdnerWahl } from './ExportDialog';
+import { verbinde } from '@core/platform/pfade';
+import { datumText } from '@core/datum';
 
 const VORGABE_SCHEMA = '{PROJEKT_KUERZEL} {Name}';
 const PROGRAMM = { word: 'Word', excel: 'Excel' } as const;
-const datum = (ms: number) => (ms ? new Date(ms).toLocaleDateString('de-DE') : '');
 
 /**
  * „Neues Dokument aus Vorlage“: Vorlage wählen (Word oder Excel aus dem Vorlagenordner), Dokumentname eingeben, Ordner
@@ -42,7 +45,7 @@ export function NeuesDokumentDialog({ kontext, onClose }: { kontext: string | nu
   const [ordnerWaehlen, setOrdnerWaehlen] = useState(false);
   // Zielordner von Hand gewählt: kein Vorschlag mehr, bis eine andere Vorlage gewählt wird
   const [ordnerVonHand, setOrdnerVonHand] = useState(false);
-  const listeRef = useRef<HTMLDivElement>(null);
+  const listeRef = useRef<HTMLUListElement>(null);
   const hinweisId = useId();
   const zielId = useId();
   // Dateien im Zielordner; `null`, solange sie gelesen werden
@@ -93,6 +96,7 @@ export function NeuesDokumentDialog({ kontext, onClose }: { kontext: string | nu
   const frei = datei && vorhanden ? freierDokumentname(vorhanden, datei) : '';
   const konflikt = !!frei && frei !== datei;
   const ohneOap = !mitProjektdatei();
+  const oapFehler = useFormulare((s) => s.oapFehler);
 
   const waehle = (v: DokumentVorlage) => {
     if (v.pfad !== wahl?.pfad) {
@@ -132,7 +136,7 @@ export function NeuesDokumentDialog({ kontext, onClose }: { kontext: string | nu
   return (
     <Modal titel="Neues Dokument aus Vorlage" kopf onClose={laeuft ? undefined : onClose} breit className="fh nd">
       <form
-        className="nd-form"
+        className="fo-dialog-form"
         onSubmit={(e) => {
           e.preventDefault();
           void los();
@@ -186,36 +190,30 @@ export function NeuesDokumentDialog({ kontext, onClose }: { kontext: string | nu
               </p>
             )}
             {stand && !stand.fehler && !stand.vorlagen.length && <p className="muted small-text">Im Vorlagenordner gibt es keine Word- oder Excel-Vorlagen (.docx, .dotx, .xlsx, .xltx).</p>}
-            {stand && !!stand.vorlagen.length && !liste.length && <p className="muted small-text">Keine passende Vorlage gefunden.</p>}
+            {stand && !!stand.vorlagen.length && !liste.length && <Leerzustand klein>Keine passende Vorlage gefunden.</Leerzustand>}
             {!!liste.length && (
-              <div className="fh-liste" role="listbox" aria-label="Vorlagen" ref={listeRef} onKeyDown={listeTaste}>
+              <ul className="list fh-liste" role="listbox" aria-label="Vorlagen" ref={listeRef} onKeyDown={listeTaste}>
                 {liste.map((v, i) => (
-                  <button
-                    type="button"
-                    key={v.pfad}
-                    role="option"
-                    tabIndex={i === aktivIndex ? 0 : -1}
-                    aria-selected={wahl?.pfad === v.pfad}
-                    className={`fh-zeile${wahl?.pfad === v.pfad ? ' aktiv' : ''}`}
-                    onClick={() => waehle(v)}
-                  >
-                    <Symbol name={v.art === 'word' ? 'datei' : 'tabelle'} />
-                    <span className="fh-text">
-                      <strong>{v.name}</strong>
-                      <span className="muted small-text">
-                        {v.ordner ? `${v.ordner} · ` : ''}
-                        {v.datei}
-                        {v.geaendert ? ` · ${datum(v.geaendert)}` : ''}
+                  <li key={v.pfad} role="presentation" className={wahl?.pfad === v.pfad ? 'active' : undefined}>
+                    <button type="button" role="option" tabIndex={i === aktivIndex ? 0 : -1} aria-selected={wahl?.pfad === v.pfad} className="list-btn" onClick={() => waehle(v)}>
+                      <Symbol name={v.art === 'word' ? 'datei' : 'tabelle'} />
+                      <span className="list-btn-text">
+                        <span className="kuerzen">{v.name}</span>
+                        <span className="kuerzen muted small-text">
+                          {v.ordner ? `${v.ordner} · ` : ''}
+                          {v.datei}
+                          {v.geaendert ? ` · ${datumText(v.geaendert)}` : ''}
+                        </span>
                       </span>
-                    </span>
-                    <span className="marke fh-da">{PROGRAMM[v.art]}</span>
-                  </button>
+                      <span className="marke">{PROGRAMM[v.art]}</span>
+                    </button>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
             {wahl && (
               <>
-                <label className="ex-feld">
+                <label className="field">
                   <span className="field-label">Dokumentname</span>
                   <input
                     aria-label="Dokumentname"
@@ -273,11 +271,12 @@ export function NeuesDokumentDialog({ kontext, onClose }: { kontext: string | nu
                 )}
                 {ohneOap && (
                   <p className="meldung" role="status">
-                    Zu diesem Projekt gibt es keine Projektdatei (.oap). Eingesetzt werden nur Kürzel, Titel, Datum und Antrag; die übrigen Platzhalter bleiben stehen.
+                    {oapFehler ? 'Die Projektdatei (.oap) dieses Projekts ist gerade nicht lesbar.' : 'Zu diesem Projekt gibt es keine Projektdatei (.oap).'} Eingesetzt werden nur Kürzel, Titel, Datum
+                    und Antrag; die übrigen Platzhalter bleiben stehen.
                   </p>
                 )}
-                <label className="ex-hinweis small-text">
-                  <input type="checkbox" checked={oeffnen} onChange={(e) => setOeffnen(e.target.checked)} /> danach in {PROGRAMM[wahl.art]} öffnen
+                <label className="toggle block">
+                  <input type="checkbox" checked={oeffnen} onChange={(e) => setOeffnen(e.target.checked)} /> <span>danach in {PROGRAMM[wahl.art]} öffnen</span>
                 </label>
               </>
             )}

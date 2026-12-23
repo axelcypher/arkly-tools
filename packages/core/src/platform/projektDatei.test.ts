@@ -5,17 +5,20 @@ import { createProject } from '../model';
 
 /** Speicherziel nachbilden: Dialog (pfad null) liefert „gewaehlt“, sonst wird direkt geschrieben */
 const platte = new Map<string, Uint8Array>();
+const sicherungen: string[] = [];
 let gewaehlt: string | null = 'C:/Neu/Gewählt.oap';
 const aufrufe: { pfad: string | null; defaultName: string; defaultDir: string | null | undefined }[] = [];
 vi.mock('./files', async (orig) => ({
   ...(await orig<typeof import('./files')>()),
-  saveMergedFile: vi.fn(async (o: { pfad?: string | null; defaultName: string; defaultDir?: string | null; build: (v: Uint8Array | null) => Uint8Array }) => {
+  saveMergedFile: vi.fn(async (o: { sicherung?: () => boolean; pfad?: string | null; defaultName: string; defaultDir?: string | null; build: (v: Uint8Array | null) => Uint8Array }) => {
     aufrufe.push({ pfad: o.pfad ?? null, defaultName: o.defaultName, defaultDir: o.defaultDir });
     const ziel = o.pfad ?? gewaehlt;
     if (!ziel) return null;
     // langsames Schreiben: ein zweites Speichern in dieser Zeit muss abgewiesen werden
     await new Promise((r) => setTimeout(r, 5));
-    platte.set(ziel, o.build(platte.get(ziel) ?? null));
+    const daten = o.build(platte.get(ziel) ?? null);
+    if (platte.has(ziel) && o.sicherung?.()) sicherungen.push(ziel);
+    platte.set(ziel, daten);
     return ziel;
   }),
 }));
@@ -24,6 +27,7 @@ const { exportDateiname, projektSpeichern, standNachSpeichern } = await import('
 
 beforeEach(() => {
   platte.clear();
+  sicherungen.length = 0;
   aufrufe.length = 0;
   gewaehlt = 'C:/Neu/Gewählt.oap';
 });
@@ -72,6 +76,58 @@ describe('Speichern', () => {
     expect(a?.datei).toBe('C:/P/Haus.oap');
     expect(b).toBeNull();
     expect(aufrufe).toHaveLength(1);
+  });
+});
+
+describe('Inhalt der geöffneten Datei lässt sich nicht übernehmen', () => {
+  const PFAD = 'C:/P/Haus.oap';
+  const speichere = (p: Project, antwort: 'ersetzen' | 'unter' | null) => {
+    const nachfragen = vi.fn(async (_g: { art: string; datei: string; fehler?: unknown }) => antwort);
+    return { nachfragen, ergebnis: projektSpeichern({ project: p, basis: p, datei: PFAD, app: 'test', nachfragen }) };
+  };
+
+  it('unlesbar (neuere Fassung, beschädigt): nie still ersetzt; Abbrechen lässt die Datei unverändert', async () => {
+    const p = createProject('Haus');
+    const neuer = new Uint8Array([1, 2, 3]);
+    platte.set(PFAD, neuer);
+    const { nachfragen, ergebnis } = speichere(p, null);
+    expect(await ergebnis).toBeNull();
+    expect(nachfragen).toHaveBeenCalledWith(expect.objectContaining({ art: 'unlesbar', datei: PFAD }));
+    expect(platte.get(PFAD)).toBe(neuer);
+  });
+
+  it('ohne gemeinsame Kennung: Rückfrage; „Ersetzen“ schreibt mit Sicherungskopie, „Speichern unter“ an anderer Stelle', async () => {
+    const p = createProject('Haus');
+    const fremd = writeArchive(createProject('Anderes Haus'), { app: 'test' });
+    platte.set(PFAD, fremd);
+    const unter = speichere(p, 'unter');
+    expect((await unter.ergebnis)?.datei).toBe('C:/Neu/Gewählt.oap');
+    expect(unter.nachfragen).toHaveBeenCalledWith(expect.objectContaining({ art: 'fremd' }));
+    expect(platte.get(PFAD)).toBe(fremd);
+    expect(sicherungen).toEqual([]);
+    expect((await speichere(p, 'ersetzen').ergebnis)?.datei).toBe(PFAD);
+    expect(readProjectFile(platte.get(PFAD)!).name).toBe('Haus');
+    expect(sicherungen).toEqual([PFAD]);
+  });
+
+  it('im Dialog gewählte fremde Datei: das Ersetzen ist schon bestätigt – ohne Rückfrage, aber mit Sicherungskopie', async () => {
+    const p = createProject('Haus');
+    platte.set('C:/Neu/Gewählt.oap', writeArchive(createProject('Anderes Haus'), { app: 'test' }));
+    const nachfragen = vi.fn(async () => null);
+    const r = await projektSpeichern({ project: p, basis: p, datei: PFAD, unter: true, app: 'test', nachfragen });
+    expect(r?.datei).toBe('C:/Neu/Gewählt.oap');
+    expect(nachfragen).not.toHaveBeenCalled();
+    expect(sicherungen).toEqual(['C:/Neu/Gewählt.oap']);
+  });
+
+  it('dasselbe Projekt ohne Geschoss in der Datei wird erkannt', async () => {
+    const { parseProject, serializeProject } = await import('../serialize');
+    const roh = JSON.parse(serializeProject(createProject('Haus'))) as Record<string, unknown>;
+    const text = JSON.stringify({ ...roh, storeys: [] });
+    platte.set(PFAD, new TextEncoder().encode(text));
+    const { nachfragen, ergebnis } = speichere(parseProject(text), null);
+    expect((await ergebnis)?.datei).toBe(PFAD);
+    expect(nachfragen).not.toHaveBeenCalled();
   });
 });
 

@@ -16,8 +16,10 @@ import { zeigeHinweis } from '@core/ui/Hinweis';
 import { alsDokument, dokumentDateiname, dokumentVorlagen, fuelleVorlage, offenePlatzhalter, projektKontext, type DokumentVorlage } from '@core/vorlagen/dokument';
 import { aktiveFassung, antragsOrdner, artVonFassung, useAntrag } from './antragStore';
 import { useDateiAktionen } from './dateiAktionen';
-import { oeffnePfad, verbinde } from './dateisystem';
-import { ablageVon, useFormulare } from './store';
+import { oeffnePfad } from './dateisystem';
+import { ablageVon, dokumentDateiAnlegen, useFormulare } from './store';
+import { verbinde } from '@core/platform/pfade';
+import { lokalLesen, lokalSchreiben } from '@core/platform/lokal';
 
 const log = logger('formulare');
 
@@ -91,23 +93,14 @@ interface Gemerkt {
   oeffnen: boolean;
 }
 
-export function gemerkt(): Gemerkt {
-  try {
-    const roh = JSON.parse(localStorage.getItem(SCHLUESSEL) ?? '{}') as Partial<Gemerkt>;
+export const gemerkt = (): Gemerkt =>
+  lokalLesen(SCHLUESSEL, (x) => {
+    const roh = (x && typeof x === 'object' ? x : {}) as Partial<Gemerkt>;
     const ziel = roh.ziel && typeof roh.ziel === 'object' ? Object.fromEntries(Object.entries(roh.ziel).filter(([, v]) => typeof v === 'string')) : {};
     return { ziel, oeffnen: roh.oeffnen !== false };
-  } catch {
-    return { ziel: {}, oeffnen: true };
-  }
-}
+  });
 
-function merken(aendern: (g: Gemerkt) => Gemerkt) {
-  try {
-    localStorage.setItem(SCHLUESSEL, JSON.stringify(aendern(gemerkt())));
-  } catch {
-    // nur für diese Sitzung
-  }
-}
+const merken = (aendern: (g: Gemerkt) => Gemerkt) => void lokalSchreiben(SCHLUESSEL, aendern(gemerkt()));
 
 export const oeffnenMerken = (oeffnen: boolean) => merken((g) => ({ ...g, oeffnen }));
 
@@ -222,7 +215,7 @@ export async function dokumentAusVorlage(a: Anlegen): Promise<string | null> {
     const vorlage = await ds.lies(a.vorlagenordner, a.vorlage.pfad);
     if (!vorlage) throw new Error(`„${a.vorlage.datei}“ gibt es im Vorlagenordner nicht mehr.`);
     const daten = await fuelleVorlage(a.datei, alsDokument(a.vorlage.datei, vorlage), inhaltKontext());
-    await ds.dokumentAnlegen(basis, pfad, daten);
+    await dokumentDateiAnlegen(ds, basis, pfad, daten);
     log.info(`Neues Dokument ${pfad} aus Vorlage ${a.vorlage.pfad}`);
     merken((g) => ({ ...g, ziel: { ...g.ziel, [klein(a.vorlage.pfad)]: a.ordner }, oeffnen: a.oeffnen }));
     useDateiAktionen.getState().neu();

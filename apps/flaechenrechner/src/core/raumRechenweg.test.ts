@@ -82,7 +82,7 @@ describe('Fläche außerhalb der BGF (ebenerdige Terrasse) mit Abzug darin', () 
     expect(w.zeilen.some((z) => z.art === 'nrf')).toBe(false);
     expect(w.wofl).toBeCloseTo(19 * 0.25, 10);
     const csv = projectToCsv(p, r);
-    expect(csv).toMatch(/0\.02;Terrasse;außerhalb BGF;;20,00/);
+    expect(csv).toContain('"=""0.02""";Terrasse;außerhalb BGF;;20,00');
     expect(statistik(r).sonstigeNutzflaeche).toBe(0);
   });
 });

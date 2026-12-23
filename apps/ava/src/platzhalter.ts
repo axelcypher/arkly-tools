@@ -43,18 +43,24 @@ export const MAIL_PROTOKOLL_VARIABLEN: Variable[] = [
 export const mailVariablen = (id: string) => (id === 'protokoll' ? MAIL_PROTOKOLL_VARIABLEN : MAIL_RECHNUNG_VARIABLEN);
 
 /**
+ * Wer unter Freigaben, Protokollen, Tagesberichten und Mängelanzeigen („i.A.“) und in {BEARBEITER} steht: der Bearbeiter
+ * des Projekts; der büroweite Eintrag gilt nur, wenn im Projekt niemand eingetragen ist. Überall diese Funktion verwenden.
+ */
+export const bearbeiterVon = (meta: Pick<ProjectMeta, 'bearbeiter'>, bueroweit?: string): string => meta.bearbeiter?.trim() || bueroweit?.trim() || '';
+
+/**
  * Werte der globalen Variablen in FABRIO: {PROJEKT_VORHABEN} ohne Vorhaben der Name des Projekts (wie früher
- * {Projekt}), {BEARBEITER} aus den Einstellungen des Deckblatts, sonst aus der Projektdatei.
+ * {Projekt}), {BEARBEITER} nach `bearbeiterVon`; `bueroweit` ist der Eintrag aus den Einstellungen des Deckblatts.
  */
 export function globaleAva(
   meta: Pick<ProjectMeta, 'projektcode' | 'kurzname' | 'vorhaben' | 'bearbeiter' | 'planphase'>,
   projektName: string,
-  bearbeiter?: string,
+  bueroweit?: string,
   datum?: Date,
   namensschema?: unknown,
 ): Record<string, Wert> {
   const phase = phaseQuelle(projektPlanphase({ meta, namensschema }));
-  return globaleWerte({ projektcode: meta.projektcode, kurzname: meta.kurzname, vorhaben: meta.vorhaben || projektName, bearbeiter: bearbeiter || meta.bearbeiter || '', datum, phase });
+  return globaleWerte({ projektcode: meta.projektcode, kurzname: meta.kurzname, vorhaben: meta.vorhaben || projektName, bearbeiter: bearbeiterVon(meta, bueroweit), datum, phase });
 }
 
 /** Name einer neuen LV-Datei (ohne Bezeichnung und Endung); unbekannte Platzhalter fallen weg */

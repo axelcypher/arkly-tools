@@ -1,4 +1,5 @@
 import { logger } from './log';
+import { lokalLoeschen, lokalText, lokalTextSchreiben } from './lokal';
 
 /**
  * Startschutz für den automatischen Zwischenstand: Stürzt eine App ab, während oder kurz nachdem sie ihn
@@ -17,21 +18,14 @@ const log = logger('startschutz');
 const schluessel = (app: string) => `${app}.zwischenstand`;
 
 function lesen(app: string): Vermerk | null {
-  try {
-    const v = localStorage.getItem(schluessel(app));
-    return v === 'laeuft' || v === 'aussetzen' ? v : null;
-  } catch {
-    return null;
-  }
+  const v = lokalText(schluessel(app));
+  return v === 'laeuft' || v === 'aussetzen' ? v : null;
 }
 
 function schreiben(app: string, v: Vermerk | null) {
-  try {
-    if (v) localStorage.setItem(schluessel(app), v);
-    else localStorage.removeItem(schluessel(app));
-  } catch {
-    // ohne localStorage kein Schutz – die App läuft trotzdem
-  }
+  // ohne localStorage kein Schutz – die App läuft trotzdem
+  if (v) lokalTextSchreiben(schluessel(app), v);
+  else lokalLoeschen(schluessel(app));
 }
 
 let aktiv: string | null = null;

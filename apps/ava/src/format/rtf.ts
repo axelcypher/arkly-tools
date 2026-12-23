@@ -82,6 +82,16 @@ const OHNE_INHALT = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'listt
 
 export const istRtf = (s: string | undefined) => !!s && /^\s*\{\\rtf/.test(s);
 
+/** Steuerwörter für Bilder und Objekte, Tabellen, Hoch-/Tiefstellung und Durchstreichung; ein Wert 0 schaltet nur ab */
+const NICHT_GEFUEHRT = /\\(?:pict|shppict|object|shp|trowd|cell|super|sub|strike|striked|up|dn)(?!0(?!\d))(?:\d+)?(?![a-zA-Z])/;
+
+/** Enthält das RTF Inhalte, die die App weder zeigt noch beim Neuschreiben eines bearbeiteten Texts erhält? */
+export function rtfNichtGefuehrt(rtf: string | undefined): boolean {
+  if (!istRtf(rtf)) return false;
+  // maskierte Zeichen (Rückstrich und Klammern als Text) zuerst entfernen
+  return NICHT_GEFUEHRT.test(rtf!.replace(/\\[\\{}]/g, ' '));
+}
+
 interface Zustand {
   fett: boolean;
   kursiv: boolean;

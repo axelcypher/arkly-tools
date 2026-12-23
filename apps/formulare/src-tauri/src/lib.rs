@@ -26,29 +26,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(EigeneSperren::default())
-        .invoke_handler(tauri::generate_handler![
+        // die gemeinsamen Befehle (Liste in commands.rs) und die eigenen dieser Hülle
+        .invoke_handler(gemeinsame_befehle![
             qgis_suchen,
             qgis_ausfuehren,
-            konfig_basis,
-            konfig_dateien,
-            konfig_schreiben_wenn,
-            ordner_erreichbar,
-            ordner_waehlen,
-            ordner_zeigen,
-            projekt_liste,
-            projekt_lesen,
-            projekt_ordner_anlegen,
-            projekt_datei_anlegen,
-            projekt_oap_ersetzen,
-            projekt_dateien_suchen,
-            projekt_zip_eintrag,
-            save_file,
-            save_binary_file,
-            pick_save_path,
-            pick_open_path,
-            read_binary_file,
-            datei_stand,
-            write_binary_file,
             pick_folder,
             fs_list,
             fs_read,
@@ -190,7 +171,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("TÖB/BAUA 2")).unwrap();
         std::fs::write(dir.join("TÖB/BAUA 2/a.pdf"), b"x").unwrap();
         let mut out = Vec::new();
-        sammle(&dir, "", 3, &mut out).unwrap();
+        projekt_sammle(&dir, "", 3, &mut out).unwrap();
         let datei = out.iter().find(|e| e.pfad == "TÖB/BAUA 2/a.pdf").expect("Datei gelistet");
         assert!(!datei.ordner && datei.groesse == 1 && datei.geaendert > 1_600_000_000_000);
         assert!(out.iter().any(|e| e.pfad == "TÖB/BAUA 2" && e.ordner));

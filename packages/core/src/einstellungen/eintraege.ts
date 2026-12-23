@@ -163,6 +163,19 @@ export const PFAD_EINSTELLUNGEN: PfadEinstellung[] = [
     speicher: unterSchluessel('allgemein', 'projekte', 'liste', []),
   },
   {
+    id: 'projekt.permio.formularprojekte',
+    bezug: { art: 'absolut' },
+    apps: ['formulare'],
+    thema: 'projekt',
+    art: 'liste',
+    zeilen: 'ordner',
+    bezeichnung: 'Formularprojekte',
+    erklaerung: 'Ordner mit den Formularprojekten von PERMIO: je Projekt ein Unterordner mit dem Kürzel (z. B. „BS5“), darin die Formulare und die Projektdaten.',
+    vorgabe: [],
+    // bisheriger Schlüssel von PERMIO – ältere Listen übernimmt PERMIO selbst (bueroUebernahme.ts)
+    speicher: unterSchluessel('formulare', 'projektordner', 'liste', []),
+  },
+  {
     id: 'projekt.nummernschema',
     bezug: { art: 'frei', text: 'Teil des Namens des Projektordners ({PROJEKT_KUERZEL}) – kein Pfad' },
     apps: ['ordner'],
@@ -221,7 +234,7 @@ export const PFAD_EINSTELLUNGEN: PfadEinstellung[] = [
   {
     id: 'ablage.permio.antragsordner',
     bezug: { art: 'projekt' },
-    apps: ['formulare'],
+    apps: ['formulare', 'ordner'],
     thema: 'ablage',
     art: 'pfad',
     bezeichnung: 'Antragsordner',
@@ -369,6 +382,18 @@ export const PFAD_EINSTELLUNGEN: PfadEinstellung[] = [
     projektwert: 'Je Projekt lässt sich in FABRIO (Übersicht) eine andere Datei wählen; sie steht in der Projektdatei.',
   },
 
+  {
+    id: 'ablage.fabrio.scanordner',
+    bezug: { art: 'absolut' },
+    apps: ['ava'],
+    thema: 'ablage',
+    art: 'ordner',
+    bezeichnung: 'Scanordner',
+    erklaerung: 'Ordner, in dem der Scanner die Dateien ablegt; der Rechnungseingang von FABRIO zeigt sie. Leer = noch keiner gewählt.',
+    vorgabe: '',
+    speicher: unterSchluessel('ava', 'scan.ordner', 'ordner', ''),
+  },
+
   /* ---------- Pläne und Dokumente ---------- */
   {
     id: 'plaene.dateischema',
@@ -492,7 +517,7 @@ export const PFAD_EINSTELLUNGEN: PfadEinstellung[] = [
   {
     id: 'vorlagen.atlas.vorlagenordner',
     bezug: { art: 'absolut' },
-    apps: ['ordner'],
+    apps: ['ordner', 'formulare'],
     thema: 'vorlagen',
     art: 'ordner',
     bezeichnung: 'Vorlagenordner',

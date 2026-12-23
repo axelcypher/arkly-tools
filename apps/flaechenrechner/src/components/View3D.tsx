@@ -1,4 +1,3 @@
-import { Symbol } from '@core/ui/Symbol';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -7,9 +6,14 @@ import { disposeGroup, facesToGeometry, fitCamera, outlineFaces, prismaGeometrie
 import { fmt2 } from '@core/format';
 import { storeyElevations } from '@core/model';
 import { nutzungInfo, raumNutzung } from '@core/norms';
+import { logger } from '@core/platform/log';
 import { useTheme } from '@core/platform/theme';
+import { Ansicht3D, Legende } from '@core/ui/Ansicht3D';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { useEditor } from '../store/store';
 import { trefferWaehlen } from '../core/auswahl3d';
+
+const log = logger('3d');
 
 /**
  * 3D-Ansicht der Rauminhalte: jeder BGF-Umriss als Körper vom Fußboden bis zur Dachhaut
@@ -26,7 +30,7 @@ export default function View3D() {
   const [showRooms, setShowRooms] = useState(true);
   const [showIfc, setShowIfc] = useState(true);
   const [onlyActive, setOnlyActive] = useState(false);
-  const [legendeZu, setLegendeZu] = useState(false);
+  const [fehler, setFehler] = useState<string | null>(null);
   const setMainView = useEditor((s) => s.setMainView);
   const hatUmriss = project.storeys.some((st) => st.shapes.some((x) => x.kind === 'outline' && x.points.length >= 3));
   // Nutzungsgruppen der sichtbaren Räume für die Legende
@@ -51,7 +55,14 @@ export default function View3D() {
   // Grundgerüst einmalig anlegen
   useEffect(() => {
     const host = hostRef.current!;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    } catch (e) {
+      log.warn('3D-Ansicht nicht verfügbar', e);
+      setFehler('Die 3D-Ansicht steht auf diesem Gerät nicht zur Verfügung (WebGL fehlt). Die Rauminhalte stehen rechts in der Auswertung.');
+      return;
+    }
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.setClearColor(0xf4f5f7);
     host.appendChild(renderer.domElement);
@@ -264,10 +275,14 @@ export default function View3D() {
   };
 
   return (
-    <div className="view3d">
-      <div ref={hostRef} className="view3d-canvas" role="img" aria-label="3D-Ansicht der Rauminhalte (Maus: drehen, Mausrad: zoomen)" />
-      <div className="canvas-oben">
-        <div className="canvas-controls view3d-controls">
+    <Ansicht3D
+      flaeche={hostRef}
+      name="3D-Ansicht der Rauminhalte"
+      onEinpassen={fit}
+      className="qu-3d"
+      fehler={fehler}
+      steuerung={
+        <>
           <label className="toggle">
             <input type="checkbox" checked={explode} onChange={(e) => setExplode(e.target.checked)} />
             Geschosse auseinanderziehen
@@ -286,77 +301,52 @@ export default function View3D() {
               IFC-Modell
             </label>
           )}
-          <button className="small" onClick={fit}>
-            ⤢ Alles
-          </button>
-        </div>
-      </div>
-      {!hatUmriss && (
-        <div className="view3d-leer">
-          <p>
-            <strong>Noch keine BGF-Umrisse</strong>
-          </p>
-          <p className="muted">Die 3D-Ansicht zeigt die Körper, aus denen der Brutto-Rauminhalt berechnet wird. Umrisse im Grundriss zeichnen oder per IFC-Import übernehmen.</p>
-          <button className="primary" onClick={() => setMainView('2d')}>
-            Zum Grundriss
-          </button>
-        </div>
-      )}
-      {hatUmriss && (
-        <div className={`view3d-legend${legendeZu ? ' zu' : ''}`}>
-          <div className="view3d-legend-kopf">
-            <strong>Brutto-Rauminhalt</strong>
-            <button className="icon hud-hint-knopf" onClick={() => setLegendeZu(!legendeZu)} aria-expanded={!legendeZu} title={legendeZu ? 'Legende aufklappen' : 'Legende einklappen'} aria-label={legendeZu ? 'Legende aufklappen' : 'Legende einklappen'}>
-              <Symbol name={legendeZu ? 'pfeilRechts' : 'pfeilUnten'} />
-            </button>
-          </div>
-          {legendeZu ? (
-            <span className="num">{fmt2(result.total.bri.total)} m³</span>
-          ) : (
-            <>
-              <table className="summary-table">
-                <tbody>
-                  {/* oberstes Geschoss oben – wie in der Seitenleiste */}
-                  {[...result.storeys].reverse().map((s) => (
-                    <tr key={s.storeyId} className={s.storeyId === activeStoreyId ? 'active' : ''}>
-                      <td>{s.name}</td>
-                      <td className="num">{fmt2(s.bri.total)} m³</td>
-                    </tr>
-                  ))}
-                  <tr className="strong">
-                    <td>Summe</td>
-                    <td className="num">{fmt2(result.total.bri.total)} m³</td>
-                  </tr>
-                </tbody>
-              </table>
-              <div className="legend-items">
-                <span>
-                  <i style={{ background: '#2a5bd7' }} />
-                  Regelfall (R)
-                </span>
-                <span>
-                  <i style={{ background: '#2fa39a' }} />
-                  Sonderfall (S)
-                </span>
-                <span>
-                  <i style={{ background: '#c0392b' }} />
-                  Abzug
-                </span>
-              </div>
-              {showRooms && nutzungen.length > 0 && (
-                <div className="legend-items">
-                  {nutzungen.map((n) => (
-                    <span key={n.id} title={n.label}>
-                      <i style={{ background: n.color }} />
-                      {n.kurz}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
-    </div>
+        </>
+      }
+      leer={
+        !hatUmriss && (
+          <Leerzustand
+            aufFlaeche
+            titel="Noch keine BGF-Umrisse"
+            knoepfe={
+              <button className="primary" onClick={() => setMainView('2d')}>
+                Zum Grundriss
+              </button>
+            }
+          >
+            Die 3D-Ansicht zeigt die Körper, aus denen der Brutto-Rauminhalt berechnet wird. Umrisse im Grundriss zeichnen oder per IFC-Import übernehmen.
+          </Leerzustand>
+        )
+      }
+      legende={
+        <Legende
+          titel="Brutto-Rauminhalt"
+          einklappbar
+          kurz={<span className="num">{fmt2(result.total.bri.total)} m³</span>}
+          eintraege={[
+            { farbe: 'var(--qu-bgf)', text: 'Regelfall (R)' },
+            { farbe: 'var(--qu-sonderfall)', text: 'Sonderfall (S)' },
+            { farbe: 'var(--qu-abzug)', text: 'Abzug' },
+            ...(showRooms ? nutzungen.map((n) => ({ farbe: n.color, text: n.kurz, title: n.label })) : []),
+          ]}
+        >
+          <table className="summary-table">
+            <tbody>
+              {/* oberstes Geschoss oben – wie in der Seitenleiste */}
+              {[...result.storeys].reverse().map((s) => (
+                <tr key={s.storeyId} className={s.storeyId === activeStoreyId ? 'active' : ''}>
+                  <td>{s.name}</td>
+                  <td className="num">{fmt2(s.bri.total)} m³</td>
+                </tr>
+              ))}
+              <tr className="strong">
+                <td>Summe</td>
+                <td className="num">{fmt2(result.total.bri.total)} m³</td>
+              </tr>
+            </tbody>
+          </table>
+        </Legende>
+      }
+    />
   );
 }

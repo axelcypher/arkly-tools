@@ -1,5 +1,6 @@
 import type { AreaTotals, ProjectResult } from '@core/calc';
 import { outlineVolume, raumBodenVersatz } from '@core/calc';
+import { runden } from '@core/format';
 import { polygonArea } from '@core/geometry';
 import type { OutlineShape, Project } from '@core/model';
 import { istDachgeschoss } from '@core/model';
@@ -8,6 +9,7 @@ import { MASSGRUNDLAGEN, NUF_IDS, NUTZUNGSGRUPPEN, nutzungInfo, WOFL_KATEGORIEN,
 import { briKoerper, briRechenweg, rechteckMasse } from '@core/rechenweg';
 import { planungsunterlagen, statistik } from './bericht';
 import { gueltigesKontrollmass, kontrollText } from './background';
+import { zugehoerigkeit } from '@core/excel/anbindung';
 import type { ExportContext, Row, Value } from '@core/excel/context';
 
 /**
@@ -33,9 +35,9 @@ export type Collection = (typeof COLLECTIONS)[number];
 /** Kontext von QUADRIO: alle Sammlungen sind immer vorhanden */
 export type FlaechenContext = ExportContext & { collections: Record<Collection, Row[]> };
 
-const r2 = (v: number) => Math.round(v * 100) / 100;
-const r3 = (v: number) => Math.round(v * 1000) / 1000;
-const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
+const r2 = (v: number) => runden(v, 2);
+const r3 = (v: number) => runden(v, 3);
+const r6 = (v: number) => runden(v, 6);
 
 /** Fläche eines Raums für die Summen nach DIN 277 (ungerundet) */
 interface RaumFlaeche {
@@ -343,24 +345,30 @@ const NAMED_FILTERS: Record<string, (r: Row) => boolean> = {
 const OHNE_ZUORDNUNG = '(ohne Zuordnung)';
 const wohnungVon = (r: Row) => (r.wohnung ? r.wohnung : r.wohnflaeche === 'ja' ? OHNE_ZUORDNUNG : '');
 
-/** Wie hängen Sammlungen in Blöcken zusammen? (Kind-Datensatz passt zum gebundenen Eltern-Datensatz) */
-function zugehoerig(child: string, row: Row, parent: string, p: Row, ctx: ExportContext): boolean {
-  const raeume = ctx.collections.raum ?? [];
-  if (parent === 'geschoss') {
-    if (child === 'raum' || child === 'bgf' || child === 'bri' || child === 'koerper') return row._geschossId === p._id;
-    if (child === 'wohnung') return raeume.some((r) => r._geschossId === p._id && wohnungVon(r) === row.name);
-  }
-  if (parent === 'wohnung') {
-    if (child === 'raum') return wohnungVon(row) === p.name;
-    if (child === 'geschoss') return raeume.some((r) => r._geschossId === row._id && wohnungVon(r) === p.name);
-  }
-  if (parent === 'nutzung' && child === 'raum') return row.nutzung === p.gruppe;
-  if (parent === 'bgf') {
-    // Körper dieser Teilfläche; Räume des Geschosses (ohne Zuordnung zu einzelnen Teilflächen)
-    if (child === 'bri' || child === 'koerper') return row._umrissId === p._id;
-    if (child === 'raum') return row._geschossId === p._geschossId;
-  }
-  if (child === 'bgf' && (parent === 'bri' || parent === 'koerper')) return row._id === p._umrissId;
-  if ((parent === 'raum' || parent === 'bgf' || parent === 'bri' || parent === 'koerper') && child === 'geschoss') return row._id === p._geschossId;
-  return true;
-}
+const imGeschoss = (r: Row, g: Row) => r._geschossId === g._id;
+const imUmriss = (r: Row, b: Row) => r._umrissId === b._id;
+const geschossVon = (g: Row, e: Row) => g._id === e._geschossId;
+const umrissVon = (b: Row, e: Row) => b._id === e._umrissId;
+const mitRaum = (ctx: ExportContext, geschossId: Value | undefined, wohnung: Value | undefined) => (ctx.collections.raum ?? []).some((r) => r._geschossId === geschossId && wohnungVon(r) === wohnung);
+
+/** Wie hängen Sammlungen in Blöcken zusammen? „Eltern/Kind“: Gehört der Kind-Datensatz zum Eltern-Datensatz? */
+const zugehoerig = zugehoerigkeit({
+  'geschoss/raum': imGeschoss,
+  'geschoss/bgf': imGeschoss,
+  'geschoss/bri': imGeschoss,
+  'geschoss/koerper': imGeschoss,
+  'geschoss/wohnung': (w, g, ctx) => mitRaum(ctx, g._id, w.name),
+  'wohnung/raum': (r, w) => wohnungVon(r) === w.name,
+  'wohnung/geschoss': (g, w, ctx) => mitRaum(ctx, g._id, w.name),
+  'nutzung/raum': (r, n) => r.nutzung === n.gruppe,
+  // Körper dieser Teilfläche; Räume des Geschosses (ohne Zuordnung zu einzelnen Teilflächen)
+  'bgf/bri': imUmriss,
+  'bgf/koerper': imUmriss,
+  'bgf/raum': (r, b) => r._geschossId === b._geschossId,
+  'bri/bgf': umrissVon,
+  'koerper/bgf': umrissVon,
+  'raum/geschoss': geschossVon,
+  'bgf/geschoss': geschossVon,
+  'bri/geschoss': geschossVon,
+  'koerper/geschoss': geschossVon,
+});

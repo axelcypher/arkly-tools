@@ -19,6 +19,7 @@ import {
   verknuepfungLoesen,
 } from './ansicht';
 import { Modal } from './Dialog';
+import { EntfernenKnopf } from './EntfernenKnopf';
 import { Symbol } from './Symbol';
 import { einfuegeStelle, zeigerZiehen } from './ziehen';
 import './ansicht.css';
@@ -129,7 +130,13 @@ export function AnsichtEditor({
         <h3>{titel}</h3>
         <p className="muted small-text">
           {text ?? 'Rechts anhaken, links am Griff ordnen (oder Griff wählen und ↑/↓, Entf entfernt).'} Beschriftung direkt ändern, Breite wählen; ein Haken bei „neue Zeile“ lässt das Feld eine neue
-          Zeile beginnen{verknuepfbar ? ', ⛓\uFE0E füllt Felder gemeinsam aus' : ''}.
+          Zeile beginnen
+          {verknuepfbar && (
+            <>
+              , <Symbol name="kette" titel="Kette" /> füllt Felder gemeinsam aus
+            </>
+          )}
+          .
         </p>
       </header>
       <div className="av-ed-koerper">
@@ -162,7 +169,7 @@ export function AnsichtEditor({
                     aria-label={`Abschnitt ${x.titel || ai + 1} nach oben`}
                     onClick={() => setzen(abschnittVerschieben(a, x.id, ai - 1))}
                   >
-                    ↑
+                    <Symbol name="nachOben" />
                   </button>
                   <button
                     type="button"
@@ -172,18 +179,13 @@ export function AnsichtEditor({
                     aria-label={`Abschnitt ${x.titel || ai + 1} nach unten`}
                     onClick={() => setzen(abschnittVerschieben(a, x.id, ai + 1))}
                   >
-                    ↓
+                    <Symbol name="nachUnten" />
                   </button>
-                  <button
-                    type="button"
-                    className="icon"
-                    disabled={a.abschnitte.length === 1}
-                    title="Abschnitt entfernen (die Felder bleiben im Katalog)"
-                    aria-label={`Abschnitt ${x.titel || ai + 1} entfernen`}
-                    onClick={() => setzen(abschnittEntfernen(a, x.id))}
-                  >
-                    ×
-                  </button>
+                  <EntfernenKnopf
+                    was={`Abschnitt ${x.titel || ai + 1}`}
+                    gesperrt={a.abschnitte.length === 1 ? 'Erst einen weiteren Abschnitt hinzufügen' : undefined}
+                    aktion={() => setzen(abschnittEntfernen(a, x.id))}
+                  />
                 </div>
                 <ul className="av-ed-felder">
                   {x.felder.map((f, i) => {
@@ -200,7 +202,7 @@ export function AnsichtEditor({
                           onPointerDown={feldZiehen(f)}
                           onKeyDown={feldTaste(f, ai, i)}
                         >
-                          ⠿
+                          <Symbol name="griff" />
                         </button>
                         <span className="av-ed-feld-text">
                           <input
@@ -225,7 +227,7 @@ export function AnsichtEditor({
                           aria-label={`${def?.titel ?? f} aus der Ansicht nehmen`}
                           onClick={() => setzen(feldEntfernen(a, f))}
                         >
-                          ×
+                          <Symbol name="schliessen" />
                         </button>
                       </li>
                     );
@@ -253,7 +255,7 @@ export function AnsichtEditor({
               <div key={g} className="av-ed-gruppe">
                 {g && <div className="av-ed-gruppe-titel">{g}</div>}
                 {felder.map((f) => (
-                  <label key={f.id} className={`av-ed-kat-feld${drin.has(f.id) ? ' drin' : ''}`} title={f.hinweis}>
+                  <label key={f.id} className={`toggle av-ed-kat-feld${drin.has(f.id) ? ' drin' : ''}`} title={f.hinweis}>
                     <input type="checkbox" checked={drin.has(f.id)} onChange={() => umschalten(f)} />
                     <span>{f.titel}</span>
                   </label>
@@ -288,7 +290,7 @@ function FeldLayout({ optionen, def, titel, onChange }: { optionen?: FeldOptione
           </option>
         ))}
       </select>
-      <label className="av-ed-umbruch" title="Dieses Feld beginnt eine neue Zeile">
+      <label className="toggle av-ed-umbruch" title="Dieses Feld beginnt eine neue Zeile">
         <input type="checkbox" checked={!!optionen?.neueZeile} aria-label={`${titel} beginnt eine neue Zeile`} onChange={(e) => onChange({ neueZeile: e.target.checked })} />
         <span aria-hidden>neue Zeile</span>
       </label>
@@ -325,8 +327,8 @@ function Verknuepfung({ a, feld: def, nach, passt, onChange }: { a: Ansicht; fel
         title={mit.length ? `Verknüpft mit: ${mit.map(name).join(', ')} – wird gemeinsam ausgefüllt` : 'Mit anderen Feldern verknüpfen – sie werden gemeinsam ausgefüllt'}
         onClick={() => setOffen(true)}
       >
-        {/* ⛓ mit Textdarstellung (U+FE0E) – nicht als farbiges Emoji */}
-        {`⛓\uFE0E${mit.length ? ` ${mit.length}` : ''}`}
+        <Symbol name="kette" />
+        {mit.length > 0 && ` ${mit.length}`}
       </button>
       {/* außerhalb des Editors eingehängt: sein Container (container-type) wäre sonst der Bezugsrahmen des Hintergrunds */}
       {offen &&
@@ -404,7 +406,7 @@ function VerknuepfenAuswahl({
           <div key={g} className="av-ed-gruppe">
             {g && <div className="av-ed-gruppe-titel">{g}</div>}
             {felder.map((f) => (
-              <label key={f.id} className="av-ed-kat-feld" title={f.hinweis}>
+              <label key={f.id} className="toggle av-ed-kat-feld" title={f.hinweis}>
                 <input type="checkbox" checked={mit.includes(f.id)} onChange={(e) => onChange(e.target.checked ? verknuepfen(a, def.id, f.id) : verknuepfungLoesen(a, f.id))} />
                 <span>{f.titel}</span>
                 {drin.has(f.id) && <span className="muted small-text av-verknuepfen-marke">in der Ansicht</span>}
@@ -416,7 +418,7 @@ function VerknuepfenAuswahl({
           <div className="av-ed-gruppe">
             <div className="av-ed-gruppe-titel">Nicht mehr in der Projektkarte</div>
             {unbekannt.map((f) => (
-              <label key={f} className="av-ed-kat-feld fehlt" title="Dieses Feld gibt es in der Projektkarte nicht mehr – Haken entfernen löst die Verknüpfung">
+              <label key={f} className="toggle av-ed-kat-feld fehlt" title="Dieses Feld gibt es in der Projektkarte nicht mehr – Haken entfernen löst die Verknüpfung">
                 <input type="checkbox" checked onChange={() => onChange(verknuepfungLoesen(a, f))} />
                 <span>{f}</span>
               </label>

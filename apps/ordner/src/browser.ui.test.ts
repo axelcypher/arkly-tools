@@ -60,7 +60,7 @@ const doppelklick = (host: Element, name: string) => act(() => void zeile(host, 
 const knopf = (host: Element, text: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === text)!;
 const pfad = (host: Element) => [...host.querySelectorAll('.po-pfad li')].map((l) => l.textContent);
 const baumEintrag = (host: Element, name: string) => host.querySelector<HTMLElement>(`[role="tree"] [role="treeitem"][aria-label="${name}"]`)!;
-const baumKlick = (host: Element, name: string) => act(() => baumEintrag(host, name).querySelector<HTMLElement>(':scope > .po-baum-zeile')!.click());
+const baumKlick = (host: Element, name: string) => act(() => baumEintrag(host, name).click());
 const taste = (el: Element, key: string, mehr: KeyboardEventInit = {}) => act(() => void el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...mehr })));
 
 describe('Projektbrowser', () => {
@@ -74,7 +74,7 @@ describe('Projektbrowser', () => {
     expect(pfad(host)).toEqual(['2026-014 EFH', '02 Pläne', 'Entwurf']);
     expect(host.querySelector('.po-browser .karte-kopf h2')?.textContent).toBe('Entwurf');
     // der Baum klappt auf, was zum Ordner führt, und markiert ihn
-    expect(host.querySelector('.po-baum-zeile.aktiv')?.textContent).toContain('Entwurf');
+    expect(host.querySelector('[role="treeitem"][aria-selected="true"]')?.textContent).toContain('Entwurf');
     expect(baumEintrag(host, 'Entwurf').getAttribute('aria-selected')).toBe('true');
     expect(baumEintrag(host, 'Entwurf').getAttribute('aria-level')).toBe('3');
     act(() => knopf(host, 'Zurück').click());

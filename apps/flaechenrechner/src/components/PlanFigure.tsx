@@ -46,10 +46,10 @@ export function PlanFigure({ storey, showBackground }: { storey: Storey; showBac
       <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" className="plan-svg">
         <defs>
           <pattern id={`ph-s-${storey.id}`} width={fs * 0.6} height={fs * 0.6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2={fs * 0.6} stroke="#2a5bd7" strokeWidth={fs * 0.05} opacity="0.5" />
+            <line x1="0" y1="0" x2="0" y2={fs * 0.6} stroke="var(--qu-bgf)" strokeWidth={fs * 0.05} opacity="0.5" />
           </pattern>
           <pattern id={`ph-x-${storey.id}`} width={fs * 0.5} height={fs * 0.5} patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-            <line x1="0" y1="0" x2="0" y2={fs * 0.5} stroke="#c0392b" strokeWidth={fs * 0.05} opacity="0.6" />
+            <line x1="0" y1="0" x2="0" y2={fs * 0.5} stroke="var(--qu-abzug)" strokeWidth={fs * 0.05} opacity="0.6" />
           </pattern>
         </defs>
         {bg && bgHit && <BackgroundLayer bg={{ ...bg, opacity: Math.min(bg.opacity, 0.45) }} k={1} tx={0} ty={0} minTextPx={0} />}
@@ -57,8 +57,8 @@ export function PlanFigure({ storey, showBackground }: { storey: Storey; showBac
           <path
             key={s.id}
             d={path(s.points)}
-            fill={s.subtract ? `url(#ph-x-${storey.id})` : s.umschliessung === 'S' ? `url(#ph-s-${storey.id})` : 'rgba(42,91,215,0.06)'}
-            stroke={s.subtract ? '#c0392b' : '#2a5bd7'}
+            fill={s.subtract ? `url(#ph-x-${storey.id})` : s.umschliessung === 'S' ? `url(#ph-s-${storey.id})` : 'var(--qu-bgf-flaeche)'}
+            stroke={s.subtract ? 'var(--qu-abzug)' : 'var(--qu-bgf)'}
             strokeWidth={1.4}
             vectorEffect="non-scaling-stroke"
           />
@@ -70,7 +70,7 @@ export function PlanFigure({ storey, showBackground }: { storey: Storey; showBac
               d={path(s.points)}
               fill={s.subtract ? `url(#ph-x-${storey.id})` : nutzungInfo(raumNutzung(s)).color}
               fillOpacity={s.subtract ? 1 : 0.5}
-              stroke="#333"
+              stroke="var(--qu-linie)"
               strokeWidth={0.8}
               strokeDasharray={s.umschliessung === 'S' ? '4 2' : undefined}
               vectorEffect="non-scaling-stroke"
@@ -109,9 +109,9 @@ export function PlanFigure({ storey, showBackground }: { storey: Storey; showBac
           );
         })}
         <g>
-          <rect x={vb.x} y={vb.y + vb.h - fs * 2.2} width={vb.w} height={fs * 2.2} fill="#fff" />
-          <rect x={sbX} y={sbY - fs * 0.25} width={nice / 2} height={fs * 0.25} fill="#333" />
-          <rect x={sbX + nice / 2} y={sbY - fs * 0.25} width={nice / 2} height={fs * 0.25} fill="#fff" stroke="#333" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
+          <rect x={vb.x} y={vb.y + vb.h - fs * 2.2} width={vb.w} height={fs * 2.2} fill="var(--qu-saum)" />
+          <rect x={sbX} y={sbY - fs * 0.25} width={nice / 2} height={fs * 0.25} fill="var(--qu-linie)" />
+          <rect x={sbX + nice / 2} y={sbY - fs * 0.25} width={nice / 2} height={fs * 0.25} fill="var(--qu-saum)" stroke="var(--qu-linie)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
           <text x={sbX} y={sbY - fs * 0.45} fontSize={fs * 0.75} className="plan-label">
             0
           </text>

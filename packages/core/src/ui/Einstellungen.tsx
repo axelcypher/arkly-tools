@@ -2,8 +2,9 @@ import { createContext, Fragment, useContext, useEffect, useId, useMemo, useRef,
 import type { KeyboardEvent, ReactNode } from 'react';
 import { create } from 'zustand';
 import { APP_NAMEN, type AppKennung } from '../appNamen';
-import { allgemeinAendern, allgemeinLaden, konfigGeaendertMelden } from '../platform/konfig';
-import { isTauri } from '../platform/files';
+import { allgemeinAendern, benutzerAendern, gleicherPfad, VORGABE_UMSATZSTEUER, type AllgemeineEinstellungen, type Benutzer } from '../platform/konfig';
+import { konfigBereichNeuLesen, useAllgemein, useBenutzer } from '../platform/konfigHooks';
+import { isTauri, openFileWithPath } from '../platform/files';
 import { ordnerWaehlen } from '../platform/projektordner';
 import { logger } from '../platform/log';
 import { EINSTELLUNGEN_OEFFNEN, vomRahmen } from '../platform/rahmen';
@@ -12,12 +13,17 @@ import { sichererDateiname } from '../projektdatei';
 import { bezugText, elternVon, kinderVon, vollerOrt, vorfahren } from '../einstellungen/baum';
 import { PFAD_EINSTELLUNGEN } from '../einstellungen/eintraege';
 import { wirksamAus } from '../einstellungen/gemeinsam';
-import { pfadEinstellung, pfadSpeichern, usePfadWerte, type PfadWerte } from '../einstellungen/pfade';
+import { bueroProfilUebernehmen } from '../einstellungen/bueroprofil';
+import { lokaleUebernahmeEntscheiden, useLokaleAbweichungen } from '../einstellungen/lokaleUebernahme';
+import { pfadEinstellung, pfadSpeichern, usePfadWerteStand, type PfadWerte } from '../einstellungen/pfade';
 import { abweichungEntschieden, pfadeUebernehmen, type Abweichung } from '../einstellungen/uebernahme';
 import { PFAD_THEMEN, gleicherWert, hatFehler, istAbsolut, pfadPruefen, type PfadEinstellung, type PfadWert } from '../einstellungen/verzeichnis';
 import { Modal } from './Dialog';
 import { dialogVerhaltenEinrichten } from './dialoge';
+import './einstellungen.css';
+import { EntfernenKnopf } from './EntfernenKnopf';
 import type { MenuePunkt } from './Menue';
+import { NamensschemaEintrag, SCHEMA_APPS, schemaEntwurf } from './NamensschemaEinstellungen';
 import { inFeldEinfuegen, PlatzhalterChips } from './Platzhalter';
 import { aenderungenVerwerfen, fehlerText } from './Rueckfrage';
 import { SpeicherortZeile, useKonfigOrt } from './Speicherort';
@@ -185,6 +191,7 @@ const Gesperrt = createContext<string | null>(null);
 export const useEinstellungenGesperrt = (): string | null => useContext(Gesperrt);
 
 const NOTBETRIEB = 'Das Netzlaufwerk mit den Einstellungen ist nicht erreichbar – die Einstellungen sind nur lesbar.';
+const ORT_UNLESBAR = 'Der Speicherort der Einstellungen ist nicht lesbar – er lässt sich unter „Allgemein“ neu festlegen.';
 
 /* ---------- Dialog ---------- */
 
@@ -198,13 +205,16 @@ export function EinstellungenDialog() {
   const kopfId = `${basis}-kopf`;
   const navRef = useRef<HTMLDivElement>(null);
   const ort = useKonfigOrt();
-  const gesperrt = ort && ort !== 'fehler' && ort.notbetrieb ? NOTBETRIEB : null;
+  const gesperrt = ort === 'fehler' ? ORT_UNLESBAR : ort?.notbetrieb ? NOTBETRIEB : null;
+  const abweichungen = useLokaleAbweichungen().length;
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState<string | null>(null);
 
   // Entwürfe beginnen bei jedem Öffnen frisch
   useEffect(() => {
     for (const s of seiten) s.entwurf?.verwerfen();
+    // alte Angaben (dieser Rechner, FABRIO) übernehmen; Abweichungen zeigt „Allgemein“
+    void bueroProfilUebernehmen();
   }, []);
 
   const geaendert = seiten.some((s) => s.entwurf?.geaendert());
@@ -232,11 +242,12 @@ export function EinstellungenDialog() {
     }
   };
 
-  /** zum ersten fehlerhaften Feld (Seite „Pfade und Benennung“) */
+  /** zum ersten fehlerhaften Feld auf der Seite, deren Entwurf den Fehler hat */
   const zumFehler = () => {
-    oeffnen('pfade');
+    const s = seiten.find((x) => x.entwurf?.fehler?.());
+    if (s) oeffnen(s.id);
     requestAnimationFrame(() => {
-      const feld = document.querySelector<HTMLElement>('.einst-inhalt [aria-invalid="true"]');
+      const feld = document.querySelector<HTMLElement>('.einst-inhalt [aria-invalid="true"], .einst-inhalt .einst-kuerzel-neu input');
       feld?.scrollIntoView?.({ block: 'center' });
       feld?.focus();
     });
@@ -298,7 +309,13 @@ export function EinstellungenDialog() {
                         )}
                       </span>
                       {/* die App nennen, wenn die Seite nicht schon so heißt (Seite „PERMIO“ der App PERMIO) */}
-                      <span className="einst-nav-text">{s.app && s.titel !== APP_NAMEN[s.app].name ? `${APP_NAMEN[s.app].name} · ${s.text}` : s.text}</span>
+                      <span className="einst-nav-text">
+                        {s.id === 'allgemein' && abweichungen
+                          ? `${abweichungen === 1 ? 'Eine Angabe' : `${abweichungen} Angaben`} zu klären`
+                          : s.app && s.titel !== APP_NAMEN[s.app].name
+                            ? `${APP_NAMEN[s.app].name} · ${s.text}`
+                            : s.text}
+                      </span>
                     </span>
                   </button>
                 );
@@ -308,7 +325,8 @@ export function EinstellungenDialog() {
           <section className="einst-inhalt" role="tabpanel" id={`${basis}-seite`} aria-labelledby={`${basis}-tab-${aktiv.id}`} key={aktiv.id}>
             {gesperrt && (
               <p className="meldung warnung" role="status">
-                {gesperrt} Ändern geht wieder, sobald es erreichbar ist.
+                {gesperrt}
+                {ort !== 'fehler' && ' Ändern geht wieder, sobald es erreichbar ist.'}
               </p>
             )}
             <Gesperrt.Provider value={gesperrt}>{aktiv.inhalt({ fokus })}</Gesperrt.Provider>
@@ -342,13 +360,25 @@ export function EinstellungenDialog() {
   );
 }
 
-/* ---------- Seite „Allgemein“: Speicherort, Büro ---------- */
+/* ---------- Seite „Allgemein“: Speicherort, Büro, Person, Vorgaben ---------- */
 
-interface Buero {
+/** Felder der Seite als Text; nur geänderte werden geschrieben */
+interface AllgemeinFelder {
   buero: string;
   mitarbeiter: string;
+  anschrift: string;
+  logo: string;
+  briefbogen: string;
+  fusszeile: string;
+  umsatzsteuer: string;
+  kuerzel: string;
+  name: string;
 }
-const bueroStore = create<{ gespeichert: Buero | null; entwurf: Buero | null }>(() => ({ gespeichert: null, entwurf: null }));
+const allgemeinStore = create<{ gespeichert: AllgemeinFelder | null; entwurf: Partial<AllgemeinFelder>; entscheidungen: Record<string, 'alt' | 'gemeinsam'> }>(() => ({
+  gespeichert: null,
+  entwurf: {},
+  entscheidungen: {},
+}));
 const mitarbeiterAus = (t: string) => [
   ...new Set(
     t
@@ -357,45 +387,169 @@ const mitarbeiterAus = (t: string) => [
       .filter(Boolean),
   ),
 ];
+/** Fußzeile: Spalten sind mit Tab getrennt, im Feld steht dafür „||“ (wie bisher in FABRIO) */
+const fussAlsText = (t: string) => t.replace(/\t/g, ' || ');
+const fussAusText = (t: string) => t.replace(/[^\S\n]*\|\|[^\S\n]*/g, '\t').trim();
+const prozentText = (n: number | undefined) => (n === undefined ? '' : String(n).replace('.', ','));
+/** Prozentsatz aus dem Feld; leer = Vorgabe (`undefined`), `null` = ungültig */
+function prozentAus(t: string): number | undefined | null {
+  const x = t.trim().replace(/\s*%$/, '');
+  if (!x) return undefined;
+  const n = /^\d{1,3}([.,]\d{1,2})?$/.test(x) ? Number(x.replace(',', '.')) : NaN;
+  return n >= 0 && n <= 100 ? n : null;
+}
 
-const bueroEntwurf: SeitenEntwurf = {
-  geaendert: () => {
-    const { gespeichert, entwurf } = bueroStore.getState();
-    return !!gespeichert && !!entwurf && (gespeichert.buero !== entwurf.buero.trim() || gespeichert.mitarbeiter !== mitarbeiterAus(entwurf.mitarbeiter).join(', '));
-  },
+const felderAus = (a: AllgemeineEinstellungen, b: Benutzer): AllgemeinFelder => ({
+  buero: a.buero ?? '',
+  mitarbeiter: (a.mitarbeiter ?? []).join(', '),
+  anschrift: a.bueroProfil?.anschrift ?? '',
+  logo: a.bueroProfil?.logo ?? '',
+  briefbogen: a.bueroProfil?.briefbogen ?? '',
+  fusszeile: fussAlsText(a.bueroProfil?.fusszeile ?? ''),
+  umsatzsteuer: prozentText(a.umsatzsteuer),
+  kuerzel: b.kuerzel,
+  name: b.name,
+});
+/** Schreibweise zum Vergleichen: „TP; AK“ und „TP, AK“ sind dasselbe */
+const normiert = (k: keyof AllgemeinFelder, t: string): string => {
+  if (k === 'mitarbeiter') return mitarbeiterAus(t).join(', ');
+  if (k === 'fusszeile') return fussAusText(t);
+  if (k === 'umsatzsteuer') return prozentAus(t) === null ? t : prozentText(prozentAus(t) ?? undefined);
+  return t.trim();
+};
+const allgemeinGeaendert = (): (keyof AllgemeinFelder)[] => {
+  const { gespeichert, entwurf } = allgemeinStore.getState();
+  if (!gespeichert) return [];
+  return (Object.keys(entwurf) as (keyof AllgemeinFelder)[]).filter((k) => normiert(k, entwurf[k] ?? '') !== normiert(k, gespeichert[k]));
+};
+const PROFIL = ['anschrift', 'logo', 'briefbogen', 'fusszeile'] as const;
+const UST_FEHLER = 'Prozentsatz von 0 bis 100 angeben, z. B. 19 oder 7,5.';
+
+const allgemeinEntwurf: SeitenEntwurf = {
+  geaendert: () => allgemeinGeaendert().length > 0 || Object.keys(allgemeinStore.getState().entscheidungen).length > 0,
+  fehler: () => (prozentAus(allgemeinStore.getState().entwurf.umsatzsteuer ?? '') === null ? `Umsatzsteuer: ${UST_FEHLER}` : null),
   uebernehmen: async () => {
-    const { entwurf } = bueroStore.getState();
-    if (!entwurf) return;
-    const a = await allgemeinAendern({ buero: entwurf.buero.trim(), mitarbeiter: mitarbeiterAus(entwurf.mitarbeiter) });
-    bueroStore.setState({ gespeichert: { buero: a.buero ?? '', mitarbeiter: (a.mitarbeiter ?? []).join(', ') }, entwurf: null });
-    konfigGeaendertMelden(['allgemein']);
+    const { entwurf, entscheidungen } = allgemeinStore.getState();
+    const neu = Object.fromEntries(allgemeinGeaendert().map((k) => [k, normiert(k, entwurf[k] ?? '')])) as Partial<AllgemeinFelder>;
+    // erst die Entscheidungen über alte Werte – was hier eingetragen wurde, geht vor
+    for (const [id, wahl] of Object.entries(entscheidungen)) await lokaleUebernahmeEntscheiden(id, wahl);
+    const patch: Partial<AllgemeineEinstellungen> = {};
+    if (neu.buero !== undefined) patch.buero = neu.buero;
+    if (neu.mitarbeiter !== undefined) patch.mitarbeiter = mitarbeiterAus(neu.mitarbeiter);
+    if (neu.umsatzsteuer !== undefined) patch.umsatzsteuer = prozentAus(neu.umsatzsteuer) ?? undefined;
+    const profil = PROFIL.filter((k) => neu[k] !== undefined);
+    if (profil.length) patch.bueroProfil = Object.fromEntries(profil.map((k) => [k, neu[k]]));
+    if (Object.keys(patch).length) await allgemeinAendern(patch);
+    if (neu.kuerzel !== undefined || neu.name !== undefined) await benutzerAendern({ ...(neu.kuerzel !== undefined && { kuerzel: neu.kuerzel }), ...(neu.name !== undefined && { name: neu.name }) });
+    allgemeinEntwurf.verwerfen();
   },
-  verwerfen: () => bueroStore.setState({ entwurf: null }),
+  verwerfen: () => allgemeinStore.setState({ entwurf: {}, entscheidungen: {} }),
 };
 
-function SeiteAllgemein() {
-  const { gespeichert, entwurf } = bueroStore();
-  const gesperrt = useEinstellungenGesperrt();
-  useEffect(() => {
-    let aktiv = true;
-    void allgemeinLaden().then(
-      (a) => aktiv && bueroStore.setState({ gespeichert: { buero: a.buero ?? '', mitarbeiter: (a.mitarbeiter ?? []).join(', ') } }),
-      (e) => log.warn('Gemeinsame Einstellungen nicht lesbar', e),
-    );
-    return () => {
-      aktiv = false;
-    };
-  }, []);
-  const wert = entwurf ?? gespeichert;
-  const setze = (patch: Partial<Buero>) => {
-    if (!wert) return;
-    bueroStore.setState({ entwurf: { ...wert, ...patch } });
+/** Einstellungen eines Bereichs nicht lesbar: sagen, statt Vorgaben als „eingestellt“ zu zeigen */
+function LeseFehler({ fehler, onErneut }: { fehler: string; onErneut: () => void }) {
+  return (
+    <div className="meldung fehler einst-lesefehler" role="alert">
+      <p>Einstellungen nicht lesbar: {fehler}</p>
+      <button type="button" className="small" onClick={onErneut}>
+        Erneut lesen
+      </button>
+    </div>
+  );
+}
+
+/** alte Angaben, die von den gemeinsamen abweichen: Der Nutzer wählt, gültig mit „Übernehmen“ */
+function UebernahmeFragen({ gesperrt }: { gesperrt: string | null }) {
+  const offen = useLokaleAbweichungen();
+  const { entscheidungen } = allgemeinStore();
+  const waehlen = (id: string, wahl: 'alt' | 'gemeinsam') => {
+    allgemeinStore.setState((s) => ({ entscheidungen: { ...s.entscheidungen, [id]: wahl } }));
     einstellungenEntwurfMelden();
   };
+  return offen.map((a) => (
+    <div key={a.id} className="meldung warnung einst-abweichung" role="group" aria-label={a.titel}>
+      <p>
+        <strong>{a.titel}</strong>: Bisher war {a.herkunft} <code>{a.alt}</code> eingestellt, gemeinsam gilt <code>{a.gemeinsam}</code>. Welche Angabe soll gelten?
+      </p>
+      <div className="button-row">
+        <button type="button" disabled={!!gesperrt} aria-pressed={entscheidungen[a.id] === 'alt'} onClick={() => waehlen(a.id, 'alt')}>
+          Bisherige Angabe
+        </button>
+        <button type="button" disabled={!!gesperrt} aria-pressed={entscheidungen[a.id] === 'gemeinsam'} onClick={() => waehlen(a.id, 'gemeinsam')}>
+          Gemeinsame behalten
+        </button>
+      </div>
+    </div>
+  ));
+}
+
+function SeiteAllgemein() {
+  const { gespeichert, entwurf } = allgemeinStore();
+  const gesperrt = useEinstellungenGesperrt();
+  const allgemein = useAllgemein();
+  const benutzer = useBenutzer();
+  const ustId = useId();
+  const listeId = useId();
+  const lesbar = allgemein.geladen && benutzer.geladen;
+  useEffect(() => {
+    if (!lesbar) return;
+    allgemeinStore.setState({ gespeichert: felderAus(allgemein.wert, benutzer.wert) });
+    einstellungenEntwurfMelden();
+  }, [lesbar, allgemein.wert, benutzer.wert]);
+  const wert = (k: keyof AllgemeinFelder) => entwurf[k] ?? gespeichert?.[k] ?? '';
+  const setze = (k: keyof AllgemeinFelder, v: string) => {
+    if (!gespeichert) return;
+    allgemeinStore.setState((s) => ({ entwurf: { ...s.entwurf, [k]: v } }));
+    einstellungenEntwurfMelden();
+  };
+  // bis die Einstellungen gelesen sind nur lesbar, nicht gesperrt (Erstfokus)
+  const feld = (k: keyof AllgemeinFelder) => ({
+    value: wert(k),
+    readOnly: !gespeichert,
+    disabled: !!gesperrt,
+    title: gesperrt ?? undefined,
+    onChange: (e: { target: { value: string } }) => setze(k, e.target.value),
+  });
+  const datei = (k: 'logo' | 'briefbogen', bezeichnung: string, hinweis: string, filterName: string, extensions: string[]) => (
+    <label className="field">
+      <span className="field-label">{bezeichnung}</span>
+      <span className="einst-datei">
+        <input {...feld(k)} spellCheck={false} />
+        {isTauri() && (
+          <button
+            type="button"
+            disabled={!!gesperrt || !gespeichert}
+            aria-label={`${bezeichnung} wählen`}
+            onClick={async (e) => {
+              e.preventDefault();
+              const d = await openFileWithPath({ filterName, extensions });
+              if (d?.pfad) setze(k, d.pfad);
+            }}
+          >
+            Datei wählen …
+          </button>
+        )}
+      </span>
+      <span className="field-hint">{hinweis}</span>
+    </label>
+  );
+  const ustFalsch = prozentAus(wert('umsatzsteuer')) === null;
+  const lesefehler = allgemein.fehler ?? benutzer.fehler;
+  const kuerzelListe = mitarbeiterAus(wert('mitarbeiter'));
   return (
     <>
       <h3>Allgemein</h3>
-      <p className="einst-einleitung">Gilt für alle Apps und Arkly.</p>
+      <p className="einst-einleitung">Gilt für alle Apps und Arkly. Was nur eine App betrifft, steht in ihr auf einer eigenen Seite (ATLAS, PERMIO, FABRIO).</p>
+      {lesefehler && (
+        <LeseFehler
+          fehler={lesefehler}
+          onErneut={() => {
+            void konfigBereichNeuLesen('allgemein');
+            void konfigBereichNeuLesen('benutzer');
+          }}
+        />
+      )}
+      <UebernahmeFragen gesperrt={gesperrt} />
       <section className="einst-gruppe" aria-labelledby="einst-speicherort">
         <h4 id="einst-speicherort">Speicherort der Einstellungen</h4>
         <SpeicherortZeile />
@@ -405,15 +559,64 @@ function SeiteAllgemein() {
         <h4 id="einst-buero">Büro</h4>
         <label className="field">
           <span className="field-label">Name des Büros</span>
-          {/* Erstfokus (docs/design.md): das erste Feld – bis die Einstellungen gelesen sind nur lesbar, nicht gesperrt */}
-          <input value={wert?.buero ?? ''} readOnly={!wert} disabled={!!gesperrt} data-startfokus="" title={gesperrt ?? undefined} onChange={(e) => setze({ buero: e.target.value })} />
+          {/* Erstfokus (docs/design.md): das erste Feld */}
+          <input {...feld('buero')} data-startfokus="" />
           <span className="field-hint">Im Kopf der Ausdrucke und Excel-Dateien; leer = ohne.</span>
         </label>
         <label className="field">
           <span className="field-label">Kürzel der Mitarbeiter</span>
-          <input value={wert?.mitarbeiter ?? ''} readOnly={!wert} disabled={!!gesperrt} title={gesperrt ?? undefined} onChange={(e) => setze({ mitarbeiter: e.target.value })} />
+          <input {...feld('mitarbeiter')} />
           <span className="field-hint">Durch Komma getrennt; Vorschläge für „Bearbeitung“ in den Stammdaten.</span>
         </label>
+        <label className="field">
+          <span className="field-label">Anschrift und Kontakt</span>
+          <textarea {...feld('anschrift')} rows={3} />
+          <span className="field-hint">Ohne den Namen; auf Deckblättern und Leistungsverzeichnissen.</span>
+        </label>
+        {datei('logo', 'Logo', 'PNG oder JPG, vollständiger Pfad – für alle Rechner erreichbar ablegen.', 'Bild', ['png', 'jpg', 'jpeg'])}
+        {datei('briefbogen', 'Briefbogen', 'PDF, vollständiger Pfad; die erste Seite wird Hintergrund.', 'PDF', ['pdf'])}
+        <label className="field">
+          <span className="field-label">Fußzeile</span>
+          <textarea {...feld('fusszeile')} rows={3} />
+          <span className="field-hint">Spalten mit || trennen; gilt ohne Briefbogen.</span>
+        </label>
+      </section>
+      <section className="einst-gruppe" aria-labelledby="einst-person">
+        <h4 id="einst-person">Dieser Arbeitsplatz</h4>
+        <label className="field">
+          <span className="field-label">Ihr Kürzel</span>
+          <input {...feld('kuerzel')} className="einst-kurz" list={kuerzelListe.length ? listeId : undefined} />
+          <span className="field-hint">Nur auf diesem Rechner; Vorschlag, wo die Apps nach Ihnen fragen.</span>
+        </label>
+        <datalist id={listeId}>
+          {kuerzelListe.map((k) => (
+            <option key={k} value={k} />
+          ))}
+        </datalist>
+        <label className="field">
+          <span className="field-label">Ihr Name</span>
+          <input {...feld('name')} />
+        </label>
+      </section>
+      <section className="einst-gruppe" aria-labelledby="einst-vorgaben">
+        <h4 id="einst-vorgaben">Vorgaben für Neues</h4>
+        <label className="field">
+          <span className="field-label">Umsatzsteuer in %</span>
+          <input
+            {...feld('umsatzsteuer')}
+            className={`einst-kurz${ustFalsch ? ' feld-fehler' : ''}`}
+            inputMode="decimal"
+            placeholder={String(VORGABE_UMSATZSTEUER)}
+            aria-invalid={ustFalsch || undefined}
+            aria-describedby={ustFalsch ? ustId : undefined}
+          />
+          <span className="field-hint">Für neue Kostenermittlungen, Leistungsverzeichnisse und Rechnungsprüfungen; Bestehendes behält seinen Satz.</span>
+        </label>
+        {ustFalsch && (
+          <p className="feld-meldung" id={ustId} role="alert">
+            {UST_FEHLER}
+          </p>
+        )}
       </section>
     </>
   );
@@ -421,13 +624,19 @@ function SeiteAllgemein() {
 
 /* ---------- Seite „Pfade und Benennung“ ---------- */
 
-/** Entwurf: Text je Einstellung (Listen je Zeile); null = Vorgabe wiederherstellen */
-const pfadStore = create<{ entwurf: Record<string, string | boolean | null>; gespeichert: PfadWerte | null; abweichungen: Abweichung[]; entschieden: Abweichung[] }>(() => ({
-  entwurf: {},
-  gespeichert: null,
-  abweichungen: [],
-  entschieden: [],
-}));
+/**
+ * Entwurf: Text je Einstellung (Listen je Zeile); null = Vorgabe wiederherstellen. `getippt`: Ordner im Feld einer Liste,
+ * noch nicht hinzugefügt – „Übernehmen“ nimmt ihn mit, statt ihn still zu verlieren.
+ */
+const pfadStore = create<{ entwurf: Record<string, string | boolean | null>; gespeichert: PfadWerte | null; abweichungen: Abweichung[]; entschieden: Abweichung[]; getippt: Record<string, string> }>(
+  () => ({
+    entwurf: {},
+    getippt: {},
+    gespeichert: null,
+    abweichungen: [],
+    entschieden: [],
+  }),
+);
 
 /** Wert als Text im Feld: Listen je Zeile */
 const alsText = (w: PfadWert) => (Array.isArray(w) ? w.join('\n') : String(w));
@@ -459,23 +668,45 @@ function aenderungen(): { e: PfadEinstellung; wert: PfadWert | undefined }[] {
   });
 }
 
+/** Ordner einer Liste, wie sie jetzt im Dialog steht */
+const ordnerJetzt = (id: string): string[] => {
+  const { entwurf, gespeichert } = pfadStore.getState();
+  return alsListe(alsText(wirksam(pfadEinstellung(id), gespeichert ?? {}, entwurf)));
+};
+/** warum sich ein getippter Ordner nicht in die Liste aufnehmen lässt */
+function ordnerFehler(getippt: string, ordner: string[]): string | null {
+  const p = getippt.trim();
+  if (!p) return null;
+  if (!istAbsolut(p)) return 'Vollständigen Ordner angeben – mit Laufwerk (Z:\\Projekte) oder als Netzwerkpfad (\\\\server\\Projekte).';
+  return ordner.some((x) => gleicherPfad(x, p)) ? 'Dieser Ordner steht schon in der Liste.' : null;
+}
+const getippteOrdner = () => Object.entries(pfadStore.getState().getippt).filter(([, t]) => t.trim());
+
 const pfadEntwurf: SeitenEntwurf = {
-  geaendert: () => aenderungen().length > 0 || pfadStore.getState().entschieden.length > 0,
+  geaendert: () => aenderungen().length > 0 || pfadStore.getState().entschieden.length > 0 || getippteOrdner().length > 0 || schemaEntwurf.geaendert(),
   fehler: () => {
     const { entwurf } = pfadStore.getState();
+    const getippt = getippteOrdner().find(([id, t]) => ordnerFehler(t, ordnerJetzt(id)));
+    if (getippt) return `„${pfadEinstellung(getippt[0]).bezeichnung}“: ${ordnerFehler(getippt[1], ordnerJetzt(getippt[0]))}`;
     const falsch = Object.entries(entwurf).find(([id, t]) => typeof t === 'string' && hatFehler(pfadPruefen(pfadEinstellung(id), t)));
-    return falsch ? `Bitte zuerst „${pfadEinstellung(falsch[0]).bezeichnung}“ berichtigen.` : null;
+    return falsch ? `Bitte zuerst „${pfadEinstellung(falsch[0]).bezeichnung}“ berichtigen.` : schemaEntwurf.fehler();
   },
   uebernehmen: async () => {
+    // zuerst: Bei einer Änderung an anderer Stelle bricht es ab, bevor etwas geschrieben ist
+    await schemaEntwurf.uebernehmen();
+    for (const [id, t] of getippteOrdner()) pfadStore.setState((s) => ({ entwurf: { ...s.entwurf, [id]: [...ordnerJetzt(id), t.trim()].join('\n') } }));
     for (const { e, wert } of aenderungen()) await pfadSpeichern(e.id, wert);
     for (const a of pfadStore.getState().entschieden) abweichungEntschieden(a);
-    pfadStore.setState({ entwurf: {}, entschieden: [] });
+    pfadStore.setState({ entwurf: {}, entschieden: [], getippt: {} });
   },
-  verwerfen: () => pfadStore.setState({ entwurf: {}, entschieden: [] }),
+  verwerfen: () => {
+    schemaEntwurf.verwerfen();
+    pfadStore.setState({ entwurf: {}, entschieden: [], getippt: {} });
+  },
 };
 
 const GEMEINSAM: EinstellungsSeite[] = [
-  { id: 'allgemein', titel: 'Allgemein', text: 'Speicherort der Einstellungen, Büro', symbol: 'zahnrad', inhalt: () => <SeiteAllgemein />, entwurf: bueroEntwurf },
+  { id: 'allgemein', titel: 'Allgemein', text: 'Speicherort, Büro, Arbeitsplatz', symbol: 'zahnrad', inhalt: () => <SeiteAllgemein />, entwurf: allgemeinEntwurf },
   { id: 'pfade', titel: 'Pfade und Benennung', text: 'Ordner, Datei- und Ordnernamen aller Apps', symbol: 'ordner', inhalt: ({ fokus }) => <SeitePfade fokus={fokus} />, entwurf: pfadEntwurf },
 ];
 
@@ -547,7 +778,7 @@ const satz = (t: string) => (/[.!?…]$/.test(t) ? t : `${t}.`);
 const appsText = (e: PfadEinstellung) => e.apps.map((a) => APP_NAMEN[a].name).join(', ');
 
 function SeitePfade({ fokus }: { fokus?: string }) {
-  const werte = usePfadWerte();
+  const { werte, fehler: lesefehler, neuLesen } = usePfadWerteStand();
   const { abweichungen } = pfadStore();
   const [app, setApp] = useState<AppKennung | ''>('');
   // Sprungziel: aus dem Aufruf bzw. nach „Alle Apps zeigen“ der Eintrag, von dem aus es kam
@@ -646,6 +877,7 @@ function SeitePfade({ fokus }: { fokus?: string }) {
         Alle Pfadvorgaben und Benennungsschemata der Apps an einer Stelle. Die erste Zeile jedes Eintrags sagt, wovon er abhängt; was von einem anderen Eintrag abhängt, steht eingerückt darunter.
         Platzhalter wie <code>{'{PROJEKT_KUERZEL}'}</code> setzen die Angaben des Projekts ein; die Vorschau zeigt den vollständigen Pfad mit Beispielwerten.
       </p>
+      {lesefehler && <LeseFehler fehler={lesefehler} onErneut={neuLesen} />}
       {abweichungen.map((a) => {
         // der alte Zielordner war ein vollständiger Pfad – er betrifft den Zielordner, ob im Antragsordner oder außerhalb
         const e = pfadEinstellung(a.id === 'plaene.permio.zielpfad' ? 'plaene.permio.zielordner' : a.id);
@@ -679,21 +911,21 @@ function SeitePfade({ fokus }: { fokus?: string }) {
           </select>
         </label>
       </div>
-      {!werte ? (
-        <p className="muted">Einstellungen werden gelesen …</p>
-      ) : (
-        PFAD_THEMEN.map((t) => {
-          const liste = PFAD_EINSTELLUNGEN.filter((e) => !e.abweichungVon && e.thema === t.id && zeigen.has(e) && (e.bezug.art !== 'eintrag' || los(e)));
-          if (!liste.length) return null;
-          return (
-            <section key={t.id} className="einst-gruppe" aria-labelledby={`einst-thema-${t.id}`}>
-              <h4 id={`einst-thema-${t.id}`}>{t.titel}</h4>
-              <p className="muted small-text einst-gruppe-text">{t.text}</p>
-              {liste.map((e) => knoten(e, werte))}
-            </section>
-          );
-        })
-      )}
+      {!werte
+        ? !lesefehler && <p className="muted">Einstellungen werden gelesen …</p>
+        : PFAD_THEMEN.map((t) => {
+            const liste = PFAD_EINSTELLUNGEN.filter((e) => !e.abweichungVon && e.thema === t.id && zeigen.has(e) && (e.bezug.art !== 'eintrag' || los(e)));
+            const mitSchema = t.id === 'plaene' && (!app || SCHEMA_APPS.includes(app));
+            if (!liste.length && !mitSchema) return null;
+            return (
+              <section key={t.id} className="einst-gruppe" aria-labelledby={`einst-thema-${t.id}`}>
+                <h4 id={`einst-thema-${t.id}`}>{t.titel}</h4>
+                <p className="muted small-text einst-gruppe-text">{t.text}</p>
+                {mitSchema && <NamensschemaEintrag dateischema={alsText(wirksam(pfadEinstellung('plaene.dateischema'), werte, entwurf))} gesperrt={gesperrt} onEntwurf={einstellungenEntwurfMelden} />}
+                {liste.map((e) => knoten(e, werte))}
+              </section>
+            );
+          })}
     </>
   );
 }
@@ -1022,13 +1254,10 @@ function TextEinstellung({
 }
 
 /**
- * Liste vollständiger Ordner (z. B. Stammordner der Projekte): Reihenfolge zählt – der erste gilt für Neues. Je Zeile
+ * Liste vollständiger Ordner (z. B. Stammordner der Projekte): Reihenfolge zählt – bei den Stammordnern entstehen im ersten neue Projekte. Je Zeile
  * „Nach oben“, „Nach unten“ und „Entfernen“ (Tastatur: Tab und Enter; der Fokus bleibt am verschobenen Ordner), darunter
  * ein Feld zum Eintragen und – in der Desktop-App – „Ordner wählen …“.
  */
-/** gleicher Ordner unter Windows: ohne Groß-/Kleinschreibung und abschließenden Trenner */
-const gleicherOrdner = (a: string, b: string) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
-
 function OrdnerListeFeld({
   e,
   feldId,
@@ -1044,8 +1273,14 @@ function OrdnerListeFeld({
   gesperrt: string | null;
   onListe: (liste: string[]) => void;
 }) {
-  const [neu, setNeu] = useState('');
-  const [fehler, setFehler] = useState<string | null>(null);
+  const neu = pfadStore((s) => s.getippt[e.id] ?? '');
+  const setNeu = (t: string) => {
+    pfadStore.setState((s) => ({ getippt: { ...s.getippt, [e.id]: t } }));
+    einstellungenEntwurfMelden();
+  };
+  const fehler = ordnerFehler(neu, ordner);
+  // nur bei den Stammordnern der Projekte entscheidet die Reihenfolge, wo Neues entsteht
+  const neueImErsten = e.id === 'projekt.stammordner';
   const listeRef = useRef<HTMLUListElement>(null);
   const fehlerId = `${feldId}-fehler`;
 
@@ -1067,18 +1302,17 @@ function OrdnerListeFeld({
     onListe(ordner.filter((_, n) => n !== i));
     requestAnimationFrame(() => {
       const zeilen = listeRef.current?.children;
-      const ziel = zeilen?.length ? zeilen[Math.min(i, zeilen.length - 1)].querySelector<HTMLButtonElement>('[data-knopf="entfernen"]') : document.getElementById(feldId);
+      const ziel = zeilen?.length ? zeilen[Math.min(i, zeilen.length - 1)].querySelector<HTMLButtonElement>('.entfernen-knopf') : document.getElementById(feldId);
       ziel?.focus();
     });
   };
   const hinzufuegen = (pfad: string) => {
     const p = pfad.trim();
     if (!p) return;
-    if (!istAbsolut(p)) return setFehler('Vollständigen Ordner angeben – mit Laufwerk (Z:\\Projekte) oder als Netzwerkpfad (\\\\server\\Projekte).');
-    if (ordner.some((x) => gleicherOrdner(x, p))) return setFehler('Dieser Ordner steht schon in der Liste.');
+    // nicht aufnehmbar: bleibt mit der Meldung im Feld stehen
+    if (ordnerFehler(p, ordner)) return setNeu(p);
     onListe([...ordner, p]);
     setNeu('');
-    setFehler(null);
   };
 
   return (
@@ -1090,10 +1324,10 @@ function OrdnerListeFeld({
               <code title={p}>{p}</code>
               {/* ungültig aus älteren Daten: kennzeichnen, damit klar ist, was „Übernehmen“ sperrt */}
               {!istAbsolut(p) && <span className="feld-meldung">nicht vollständig – entfernen</span>}
-              {i === 0 && <span className="einst-ordner-erster small-text">neue Projekte</span>}
+              {i === 0 && neueImErsten && <span className="einst-ordner-erster small-text">neue Projekte</span>}
               <button
                 type="button"
-                className="icon"
+                className="icon small"
                 data-knopf="hoch"
                 disabled={!!gesperrt || i === 0}
                 title={gesperrt ?? 'Nach oben'}
@@ -1104,7 +1338,7 @@ function OrdnerListeFeld({
               </button>
               <button
                 type="button"
-                className="icon"
+                className="icon small"
                 data-knopf="runter"
                 disabled={!!gesperrt || i === ordner.length - 1}
                 title={gesperrt ?? 'Nach unten'}
@@ -1113,22 +1347,14 @@ function OrdnerListeFeld({
               >
                 <Symbol name="nachUnten" />
               </button>
-              <button
-                type="button"
-                className="icon"
-                data-knopf="entfernen"
-                disabled={!!gesperrt}
-                title={gesperrt ?? 'Aus der Liste entfernen (der Ordner selbst bleibt unverändert)'}
-                aria-label={`${p} entfernen`}
-                onClick={() => entfernen(i)}
-              >
-                <Symbol name="schliessen" />
-              </button>
+              <EntfernenKnopf was={p} aktion={() => entfernen(i)} gesperrt={gesperrt ?? undefined} hinweis="der Ordner selbst bleibt unverändert" />
             </li>
           ))}
         </ul>
       ) : (
-        <p className="muted small-text">{isTauri() ? 'Ordner eintragen oder mit „Ordner wählen …“ wählen' : 'Ordner eintragen'} – im ersten entstehen neue Projekte.</p>
+        <p className="muted small-text">{isTauri() ? 'Ordner eintragen oder mit „Ordner wählen …“ wählen' : 'Ordner eintragen'}
+          {neueImErsten && ' – im ersten entstehen neue Projekte'}.
+        </p>
       )}
       <div className="einst-feldzeile">
         <input
@@ -1142,10 +1368,7 @@ function OrdnerListeFeld({
           spellCheck={false}
           aria-invalid={!!fehler || undefined}
           aria-describedby={[hinweisId, fehler ? fehlerId : ''].filter(Boolean).join(' ')}
-          onChange={(ev) => {
-            setNeu(ev.target.value);
-            setFehler(null);
-          }}
+          onChange={(ev) => setNeu(ev.target.value)}
           onKeyDown={(ev) => {
             // Enter trägt den Ordner ein, statt den Dialog zu übernehmen
             if (ev.key !== 'Enter') return;

@@ -2,6 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { computeProject } from '@core/calc';
 import { rectPoints } from '@core/geometry';
 import type { Project } from '@core/model';
 import { createOutline, createProject, createRoom } from '@core/model';
@@ -64,6 +65,34 @@ describe('QUADRIO: Flächenliste mit Mehrfachauswahl (B7)', () => {
     klick(listenKnoepfe(host)[2], { shiftKey: true });
     expect(useEditor.getState().selectedIds).toEqual(ids);
     expect(host.querySelector('.qu-auswahl .karte-kopf h2')?.textContent).toContain('3 Flächen gewählt');
+  });
+});
+
+describe('QUADRIO: Geschoss umbenennen (F2)', () => {
+  const zeile = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.list-btn[aria-current]')!;
+  const taste = (el: Element, key: string) => act(() => void el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+
+  it.each(['Enter', 'Escape'])('%s: der Fokus kehrt auf die Zeile zurück', (key) => {
+    const host = render(haus().p);
+    act(() => zeile(host).focus());
+    taste(zeile(host), 'F2');
+    const feld = host.querySelector<HTMLInputElement>('.geschoss-umbenennen')!;
+    expect(document.activeElement).toBe(feld);
+    feld.value = 'Erdgeschoss';
+    taste(feld, key);
+    expect(host.querySelector('.geschoss-umbenennen')).toBeNull();
+    expect(document.activeElement).toBe(zeile(host));
+    expect(useEditor.getState().project.storeys[0].name).toBe(key === 'Enter' ? 'Erdgeschoss' : 'EG');
+  });
+
+  it('Gegenprobe: Klick woandershin übernimmt den Namen, ohne den Fokus zurückzuholen', () => {
+    const host = render(haus().p);
+    act(() => zeile(host).focus());
+    taste(zeile(host), 'F2');
+    const ziel = listenKnoepfe(host)[0];
+    act(() => ziel.focus());
+    expect(host.querySelector('.geschoss-umbenennen')).toBeNull();
+    expect(document.activeElement).toBe(ziel);
   });
 });
 
@@ -143,6 +172,22 @@ describe('QUADRIO: Prüfliste (B8)', () => {
     expect(pruefZeilen(p, [{ art: 'hinweis', regel: 'ohne-wohnung', storeyId: p.storeys[0].id, shapeIds: [ids[0]], text: 'Raum 1 ohne Wohnung' }])[0].text).toBe('Raum 1 ohne Wohnung');
   });
 
+  it('angerechnete Abzugsfläche ohne Wohnung in einem Raum mit Wohnung ist eine Warnung mit Wohnung und Abhilfe', () => {
+    const p = createProject('Haus');
+    const raum = { ...createRoom(rectPoints({ x: 0, y: 0 }, { x: 5, y: 4 }), '0.01', 'Wohnen'), wofl: { kategorie: 'voll' as const, wohnung: 'WE 01' } };
+    const abzug = { ...createRoom(rectPoints({ x: 1, y: 1 }, { x: 2, y: 2 }), '', 'Schacht'), subtract: true, wofl: { kategorie: 'voll' as const, wohnung: '' } };
+    p.storeys[0].shapes.push(raum, abzug);
+    const zeile = () => pruefZeilen(p, pruefeProjekt(p)).find((z) => z.text.startsWith('Abzugsfläche „Schacht“'))!;
+    expect(zeile()).toMatchObject({ art: 'warnung', shapeIds: [abzug.id, raum.id] });
+    expect(zeile().text).toContain('mindert die Wohnfläche von WE 01 nicht');
+    expect(computeProject(p).wohnungen.find((w) => w.wohnung === 'WE 01')!.wofl).toBeCloseTo(20, 6);
+    // Gegenprobe: andere Wohnung bleibt der allgemeine Hinweis, ohne eigene Anrechnung keine Meldung
+    p.storeys[0].shapes[1] = { ...abzug, wofl: { kategorie: 'voll', wohnung: 'WE 02' } };
+    expect(zeile().art).toBe('hinweis');
+    p.storeys[0].shapes[1] = { ...abzug, wofl: { kategorie: 'keine', wohnung: '' } };
+    expect(zeile()).toBeUndefined();
+  });
+
   it('„keine Wohnfläche“ kommt als eine Zeile mit allen Räumen an; der Projekt-Hinweis erscheint bei Wohnräumen ohne Anrechnung', () => {
     const p = createProject('Haus');
     p.storeys[0].shapes.push(createRoom(rectPoints({ x: 0, y: 0 }, { x: 4, y: 4 }), '0.01', 'Wohnen'), createRoom(rectPoints({ x: 5, y: 0 }, { x: 9, y: 4 }), '0.02', 'Schlafen'));
@@ -194,5 +239,45 @@ describe('QUADRIO: Nummern und Geschoss duplizieren (B7, B10)', () => {
     expect(unten.project.storeys[0].elevation).toBe(-3);
     const oben = duplicateStorey(p, p.storeys[0].id);
     expect(oben.project.storeys.map((s) => s.name)).toEqual(['EG', '1. OG']);
+  });
+});
+
+describe('QUADRIO: Wohnfläche und Raumumschließung in Eigenschaften und Raumtabelle', () => {
+  const auswaehlen = (el: HTMLSelectElement, wert: string) =>
+    act(() => {
+      el.value = wert;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  const raum = (id: string) => useEditor.getState().project.storeys[0].shapes.find((s) => s.id === id)! as ReturnType<typeof createRoom>;
+
+  it('„Nach Raumnamen vorschlagen“ rechnet Räume an und lässt Abzugsflächen unverändert', () => {
+    const { p, ids } = haus();
+    const pfeiler = { ...createRoom(rectPoints({ x: 1, y: 1 }, { x: 1.5, y: 1.5 }), '', 'Pfeiler'), subtract: true };
+    p.storeys[0].shapes.push(pfeiler);
+    const host = render(p);
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Nach Raumnamen vorschlagen')!.click());
+    expect(raum(ids[0]).wofl.kategorie).toBe('voll');
+    expect(raum(pfeiler.id).wofl.kategorie).toBe('keine');
+  });
+
+  it('Raumtabelle zeigt „S (auto)“ im S-Umriss, R lässt sich wählen und auf automatisch zurückstellen – wie in den Eigenschaften', () => {
+    const { p, ids } = haus();
+    p.storeys[0].shapes[0] = { ...createOutline(rectPoints({ x: 0, y: 0 }, { x: 12, y: 5 })), umschliessung: 'S' };
+    const host = render(p);
+    klick(listenKnoepfe(host)[0]);
+    const eigenschaft = () => [...host.querySelectorAll<HTMLElement>('.qu-auswahl .field')].find((f) => f.textContent?.startsWith('Raumumschließung'))!.querySelector('select')!;
+    expect(eigenschaft().selectedOptions[0].textContent).toBe('wie der BGF-Umriss (S)');
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.textContent === 'Raumtabelle …')!.click());
+    const wahl = () => document.querySelector<HTMLSelectElement>('.raumtabelle select[aria-label="Raumumschließung"]')!;
+    expect(wahl().selectedOptions[0].textContent).toBe('S (auto)');
+    auswaehlen(wahl(), 'R');
+    expect(raum(ids[0])).toMatchObject({ umschliessung: 'R', rsVonHand: true });
+    expect(eigenschaft().value).toBe('R');
+    auswaehlen(wahl(), 'aussen');
+    expect(raum(ids[0]).ausserhalbBgf).toBe(true);
+    auswaehlen(wahl(), 'auto');
+    expect(raum(ids[0]).rsVonHand).toBeUndefined();
+    expect(raum(ids[0]).ausserhalbBgf).toBeUndefined();
+    expect(wahl().selectedOptions[0].textContent).toBe('S (auto)');
   });
 });

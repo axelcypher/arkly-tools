@@ -6,7 +6,7 @@
  */
 
 import type { Ausnahme } from './ausnahmen';
-import { fehlendeMerkmale } from './bedingung';
+import { fehlendeMerkmale } from '@core/bedingung';
 import type { Abschnitt, Feld } from './forma/felder';
 import { abschnitte } from './forma/felder';
 import type { Einheit, FormularKontext, FormularProfil } from './profil';

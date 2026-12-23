@@ -8,8 +8,8 @@
  * Schreiben wird nur die Wertzelle geändert (siehe dokumente/xlsx.ts).
  */
 
-import type { Mappe } from './dokumente/xlsx';
-import { zellName } from './dokumente/xlsx';
+import type { Mappe } from '@core/dokumente/xlsx';
+import { zellName } from '@core/dokumente/xlsx';
 
 export type Angabe =
   | 'vorhaben'

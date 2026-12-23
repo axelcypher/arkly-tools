@@ -6,8 +6,8 @@ import { saveBinaryFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
 import { lvAlsExcel } from '../../format/excel';
 import { gewerteteBieter } from '../../lv/rechnen';
-import { heuteIso } from '../../lv/modell';
-import { datumDE } from '../../abrechnung/pruefung';
+import { heuteIso } from '@core/datum';
+import { datumDE } from '../../anzeige';
 import { vollerPfad } from '../../dateien';
 import { gewerkOrdner, useAva } from '../../store';
 
@@ -15,7 +15,7 @@ const log = logger('excel');
 
 const lvSchluessel = (lv: { gewerk: string; datei: { pfad: string } } | null) => (lv ? `${lv.gewerk}|${lv.datei.pfad}` : null);
 
-/** Excel-Export offen? – zwei Einstiege („LV ▾“ und „Datei → Exportieren“), ein Dialog (in App.tsx eingehängt), wie beim GAEB-Export */
+/** Excel-Export offen? – geöffnet über „Datei → Exportieren“, eingehängt in App.tsx, wie beim GAEB-Export */
 export const useExcelExport = create<{ fuer: string | null; oeffnen: () => void; schliessen: () => void }>((set) => ({
   fuer: null,
   oeffnen: () => set({ fuer: lvSchluessel(useAva.getState().lv) }),

@@ -54,7 +54,7 @@ export function PlanphaseDialog({
           <button type="button" onClick={onAbbrechen} disabled={laeuft}>
             Abbrechen
           </button>
-          <button type="submit" className="primary" disabled={laeuft || unveraendert}>
+          <button type="submit" className="primary" disabled={laeuft || unveraendert} title={unveraendert ? 'Erst eine andere Planungsphase wählen' : undefined}>
             Übernehmen
           </button>
         </div>

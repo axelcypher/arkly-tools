@@ -10,7 +10,7 @@ import { SpeicherDateien } from '../dateien';
 import { VORGABE } from '../einstellungen';
 import { projektLesen } from '../projekt';
 import type { Kontext } from './ablauf';
-import { datensatzNachtragen, kkLaden, mailEntwurf, rechnungErfassen, scanAblegen, TeilweiseErfasst } from './ablauf';
+import { datensatzNachtragen, deckblattDaten, kkLaden, mailEntwurf, rechnungErfassen, scanAblegen, TeilweiseErfasst, VersandNichtVermerkt } from './ablauf';
 import { neuePruefung, VORGABE_PRUEFUNG } from './pruefung';
 
 const P = '/server/Projekte/P99 Musterhaus';
@@ -81,6 +81,17 @@ describe('Rechnungsprüfung von der Erfassung bis zur Mail', () => {
   });
 });
 
+describe('Deckblatt einer Rechnung ohne Korrektur', () => {
+  const erfassung = { gewerk: 'G8', firma: 'Fenster Muster', art: 'AB', lfd: 2, rechnungsdatum: '2026-11-24', betrag: 1160 };
+
+  it('ältere Datensätze ohne Satz: der frühere eigene Wert der Rechnungsprüfung', async () => {
+    const { k } = await aufbau();
+    const { datensatz } = await rechnungErfassen(k, null, erfassung);
+    const { mwstProzent: _alt, ...ohne } = datensatz;
+    expect(deckblattDaten({ ...k, e: { ...k.e, pruefung: { ...k.e.pruefung, mwstProzent: 7 } } }, ohne).pruefung.mwstProzent).toBe(7);
+  });
+});
+
 describe('Rechnungsprüfung – Fehlerfälle ohne doppelte Einträge', () => {
   const erfassung = { gewerk: 'G8', firma: 'Fenster Muster', art: 'AB', lfd: 2, rechnungsdatum: '2025-11-24', freigabe: '2025-11-30', betrag: 1000 };
 
@@ -99,6 +110,36 @@ describe('Rechnungsprüfung – Fehlerfälle ohne doppelte Einträge', () => {
     expect(ava.rechnungen.map((r) => r.nr)).toEqual([3]);
     expect((await kkLaden(fs, P, kkPfad)).kk.rechnungsliste!.rechnungen.filter((r) => r.nr === 3)).toHaveLength(1);
     expect((await kkLaden(fs, P, kkPfad)).kk.rechnungsliste!.naechsteNr).toBe(4);
+  });
+
+  it('Kostenkontrolle geschrieben, aber nicht zurücklesbar: erfasst mit dem geschriebenen Stand', async () => {
+    const { fs, k } = await aufbau();
+    const kkPfad = (await projektLesen(fs, P, k.e)).kostenkontrolle!.pfad;
+    const { ersetzen, lies } = fs;
+    let geschrieben = false;
+    fs.ersetzen = async (...a) => {
+      await ersetzen.apply(fs, a);
+      geschrieben = true;
+    };
+    fs.lies = async (root, pfad) => {
+      if (geschrieben && pfad === kkPfad) throw new Error('Netzlaufwerk weg');
+      return lies.call(fs, root, pfad);
+    };
+    const r = await rechnungErfassen(k, kkPfad, erfassung);
+    expect(r.datensatz.nr).toBe(3);
+    expect(r.ava.rechnungen).toHaveLength(1);
+    expect(r.kk!.kk.rechnungsliste!.naechsteNr).toBe(4);
+  });
+
+  it('Mailentwurf geöffnet, „versendet“ nicht gespeichert: eigener Fehler, kein „nicht erstellt“', async () => {
+    const { fs, k } = await aufbau();
+    const s = await projektLesen(fs, P, k.e);
+    const r = await rechnungErfassen(k, s.kostenkontrolle!.pfad, erfassung);
+    const { ava } = await scanAblegen(k, r.datensatz, s.gewerke[1], { ordner: SCANS, datei: 'Scan_20261112_093000.pdf' });
+    const fehler = await mailEntwurf({ ...k, oap: 'Organisation/fehlt.oap' }, ava.rechnungen[0], ava, k.e.mail.vorlagen[0]).catch((e: unknown) => e);
+    expect(fs.mails).toHaveLength(1);
+    expect(fehler).toBeInstanceOf(VersandNichtVermerkt);
+    expect((fehler as Error).message).toContain('Der Mailentwurf ist geöffnet');
   });
 
   it('Kostenkontrolle inzwischen geändert: nichts eingetragen, Projektdatei unverändert', async () => {
@@ -129,8 +170,8 @@ describe('Rechnungsprüfung – Fehlerfälle ohne doppelte Einträge', () => {
     const s = await projektLesen(fs, P, k.e);
     const r = await rechnungErfassen(k, s.kostenkontrolle!.pfad, erfassung);
     const original = fs.scanUebernehmen.bind(fs);
-    fs.scanUebernehmen = async (_so, _sd, root, ziel, daten) => {
-      fs.setze(root, ziel, daten ?? new Uint8Array([1]));
+    fs.scanUebernehmen = async (so, sd, root, ziel, daten) => {
+      fs.setze(root, ziel, daten ?? (await fs.lies(so, sd))!.daten);
       throw new Error('Übernommen, aber der Scan ließ sich nicht aus dem Scanordner entfernen');
     };
     const ab = await scanAblegen(k, r.datensatz, s.gewerke[1], { ordner: SCANS, datei: 'Scan_20261112_093000.pdf' }, { name: 'AB2: Fenster/Muster?.pdf' });
@@ -142,6 +183,13 @@ describe('Rechnungsprüfung – Fehlerfälle ohne doppelte Einträge', () => {
       throw new Error('Netzlaufwerk weg');
     };
     await expect(scanAblegen(k, r.datensatz, s.gewerke[1], { ordner: SCANS, datei: 'Scan_20261112_093000.pdf' }, { name: 'Anders.pdf' })).rejects.toThrow('Netzlaufwerk weg');
+    // abgebrochen geschrieben: die Teildatei gilt nicht als Rechnung
+    fs.scanUebernehmen = async (so, sd, root, ziel) => {
+      fs.setze(root, ziel, (await fs.lies(so, sd))!.daten.slice(0, 20));
+      throw new Error('Datenträger voll');
+    };
+    await expect(scanAblegen(k, r.datensatz, s.gewerke[1], { ordner: SCANS, datei: 'Scan_20261112_093000.pdf' }, { name: 'Teil.pdf' })).rejects.toThrow('Datenträger voll');
+    expect(avaAus(projektdateiRoh((await fs.lies(P, k.oap))!.daten).ava).rechnungen[0].datei).toBe(ab.pfad);
     fs.scanUebernehmen = original;
   });
 

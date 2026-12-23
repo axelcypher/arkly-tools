@@ -2,6 +2,7 @@ import { KUERZEL_MUSTER, namensschemaAus } from './namensschema';
 import type {
   AntragKurz,
   Anschrift,
+  ArchivEintrag,
   Background,
   Bauherr,
   DateiArt,
@@ -35,7 +36,7 @@ import type {
   Versiegelung,
   WoflKategorie,
 } from './model';
-import { anschriftAusText, createProject, GEBIETSARTEN, KOSTEN_BEZUEGE, KOSTEN_STUFEN, newId } from './model';
+import { anschriftAusText, createProject, ERSATZ_GESCHOSS, GEBIETSARTEN, KOSTEN_BEZUEGE, KOSTEN_STUFEN, newId } from './model';
 import { NUTZUNGSGRUPPEN, WOFL_KATEGORIEN } from './norms';
 import type { Gaube, GaubenTyp } from './gaube';
 import type { Dach, DachTyp } from './roof';
@@ -43,7 +44,8 @@ import { DACH_TYPEN } from './roof';
 
 /** Reine JSON-Fassung (ohne mitgespeicherte Originaldateien – dafür das Projektarchiv, siehe archive.ts) */
 export function serializeProject(p: Project): string {
-  const { dateien: _, ...rest } = p;
+  const { dateien: _, archivEintraege: _eintraege, ...rest } = p;
+  void _eintraege;
   return JSON.stringify(mitErweiterungen(rest), null, 2);
 }
 
@@ -67,6 +69,7 @@ const BEKANNTE_ABSCHNITTE = new Set([
   'formulare',
   'namensschema',
   'erweiterungen',
+  'archivEintraege',
 ]);
 
 /** Unbekannte Abschnitte wieder auf die oberste Ebene (zum Schreiben); bekannte gehen vor */
@@ -122,7 +125,9 @@ export function parseProjectData(raw: unknown): Project {
     // Lageplan-Geschosse aus 0.7.0 gehören nicht zum Gebäude – ihre Flächen wandern in project.lageplan
     storeys: storeysRaw.filter(isObj).filter((s) => s.lageplan !== true).map(normalizeStorey),
   };
-  if (project.storeys.length === 0) project.storeys = base.storeys;
+  // ohne Geschoss in der Datei: dieselbe Kennung bei jedem Lesen – sonst gälte die Datei beim Speichern als fremdes
+  // Projekt; ob es dasselbe ist, entscheidet `gleichesProjekt` hier nach Name und Projektcode
+  if (project.storeys.length === 0) project.storeys = base.storeys.map((s) => ({ ...s, id: ERSATZ_GESCHOSS }));
   // Lageplan: eigener Projektteil, früher (0.7.0) Flächen in einem Lageplan-Geschoss
   const lpRoh = [
     ...(isObj(raw.lageplan) && Array.isArray(raw.lageplan.flaechen) ? raw.lageplan.flaechen : []),
@@ -171,6 +176,10 @@ export function parseProjectData(raw: unknown): Project {
   if (raw.formulare !== undefined && raw.formulare !== null) project.formulare = raw.formulare;
   const schema = namensschemaAus(raw.namensschema);
   if (schema) project.namensschema = schema;
+  if (Array.isArray(raw.archivEintraege)) {
+    const e = raw.archivEintraege.filter((x): x is ArchivEintrag => isObj(x) && typeof x.id === 'string' && !!x.id && x.daten instanceof Uint8Array);
+    if (e.length) project.archivEintraege = e;
+  }
   // was diese Fassung nicht kennt, bleibt erhalten (neuere Fassungen, andere Apps)
   const fremd = Object.entries(raw).filter(([k, v]) => !BEKANNTE_ABSCHNITTE.has(k) && v !== undefined);
   if (fremd.length) project.erweiterungen = Object.fromEntries(fremd);
@@ -306,6 +315,7 @@ function normalizeMassNutzung(m: Record<string, unknown>): MassNutzung {
   if (m.vollgeschosseZwingend === true) out.vollgeschosseZwingend = true;
   if (m.aufenthaltNichtVollgeschoss === true) out.aufenthaltNichtVollgeschoss = true;
   if (m.garagenGfFrei === true) out.garagenGfFrei = true;
+  if (m.garagenAbstand === 'frei' || m.garagenAbstand === 'zaehlt') out.garagenAbstand = m.garagenAbstand;
   if (typeof m.gemeinschaftsanlagen === 'number' && Number.isFinite(m.gemeinschaftsanlagen) && m.gemeinschaftsanlagen > 0) out.gemeinschaftsanlagen = m.gemeinschaftsanlagen;
   if (typeof m.gebietsart === 'string' && GEBIETSARTEN.some((g) => g.id === m.gebietsart)) out.gebietsart = m.gebietsart as Gebietsart;
   if (typeof m.stand === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.stand)) out.stand = m.stand;
@@ -377,11 +387,11 @@ function normalizeKosten(k: Record<string, unknown>): Kosten {
   return out;
 }
 
-const DATEI_ARTEN: DateiArt[] = ['ifc', 'dxf', 'pdf', 'vorlage', 'vorlage-grz', 'vorlage-kosten', 'qgis'];
-
+/** unbekannte Arten und Felder (neuere Fassungen, andere Apps) bleiben – sonst verlöre das Speichern die Datei */
 function normalizeDatei(d: Record<string, unknown>): ProjektDatei | null {
-  if (!(d.daten instanceof Uint8Array) || !DATEI_ARTEN.includes(d.art as DateiArt)) return null;
-  return { id: str(d.id, newId('df')), name: str(d.name, 'Datei'), art: d.art as DateiArt, datum: str(d.datum, ''), daten: d.daten };
+  if (!(d.daten instanceof Uint8Array) || typeof d.art !== 'string' || !d.art) return null;
+  const { pfad: _, ...rest } = d;
+  return { ...rest, id: str(d.id, newId('df')), name: str(d.name, 'Datei'), art: d.art as DateiArt, datum: str(d.datum, ''), daten: d.daten };
 }
 
 function normalizeStorey(s: Record<string, unknown>): Storey {

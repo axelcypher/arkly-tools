@@ -4,6 +4,7 @@
  * dem Export-Skript und legt die Pläne an ihren Zielen ab – nur neu, nie überschreibend.
  */
 
+import { base64ToBytes, bytesToBase64 } from '@core/base64';
 import type { SpeicherProjektordner } from '@core/platform/projektordner';
 
 /** Aufruf von qgis_process mit dem Export-Skript (siehe katasterexport.py) */
@@ -40,20 +41,13 @@ async function invoke<T>(befehl: string, args: Record<string, unknown> = {}): Pr
   return api.invoke<T>(befehl, args);
 }
 
-const zuBase64 = (b: Uint8Array) => {
-  let s = '';
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-};
-const ausBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-
 export const tauriQgis: QgisZugriff = {
   suchen: () => invoke<string[]>('qgis_suchen'),
   ausfuehren: (a) =>
-    invoke<QgisErgebnis>('qgis_ausfuehren', { programm: a.programm, skript: a.skript, auftrag: JSON.stringify(a.auftrag), vorlageBase64: zuBase64(a.vorlage), vorlageName: a.vorlageName }),
+    invoke<QgisErgebnis>('qgis_ausfuehren', { programm: a.programm, skript: a.skript, auftrag: JSON.stringify(a.auftrag), vorlageBase64: bytesToBase64(a.vorlage), vorlageName: a.vorlageName }),
   dateiLesen: async (pfad) => {
     const b64 = await invoke<string | null>('read_binary_file', { path: pfad });
-    return b64 == null ? null : ausBase64(b64);
+    return b64 == null ? null : base64ToBytes(b64);
   },
 };
 

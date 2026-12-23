@@ -27,7 +27,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
       return (
         <>
           {this.props.children}
-          <ZwischenstandHinweis />
+          <StartschutzHinweis />
         </>
       );
     const mitZwischenstand = startschutzApp() !== null;
@@ -36,7 +36,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
         <h2>Da ist etwas schiefgelaufen.</h2>
         <p>
           {this.state.ausgesetzt
-            ? 'Der Fehler trat kurz nach dem Laden des Zwischenstands auf. Nach dem Neuladen startet die App deshalb ohne ihn; er bleibt erhalten, bis du weiterarbeitest.'
+            ? 'Der Fehler trat kurz nach dem Laden des Zwischenstands auf. Nach dem Neuladen startet die App deshalb ohne ihn; er bleibt erhalten, bis Sie weiterarbeiten.'
             : mitZwischenstand
               ? 'Das Projekt ist automatisch zwischengespeichert. Nach dem Neuladen geht es an derselben Stelle weiter.'
               : 'Nach dem Neuladen geht es weiter.'}
@@ -64,13 +64,13 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
 }
 
 /** Hinweis, wenn der Zwischenstand beim Start ausgesetzt wurde */
-function ZwischenstandHinweis() {
+function StartschutzHinweis() {
   const ausgesetzt = useSyncExternalStore(startschutzAbonnieren, zwischenstandAusgesetzt);
   const [weg, setWeg] = useState(false);
   if (!ausgesetzt || weg) return null;
   return (
     <div className="zwischenstand-hinweis" role="status">
-      <span>Der letzte Zwischenstand wurde nicht geladen, weil die App danach abgestürzt oder hängen geblieben ist. Er bleibt erhalten, bis du weiterarbeitest.</span>
+      <span>Der letzte Zwischenstand wurde nicht geladen, weil die App danach abgestürzt oder hängen geblieben ist. Er bleibt erhalten, bis Sie weiterarbeiten.</span>
       <button
         onClick={() => {
           zwischenstandFreigeben();

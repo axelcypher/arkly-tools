@@ -19,7 +19,8 @@
         "minHeight": 680,
         "decorations": false,
         "shadow": true,
-        "label": "main"
+        "label": "main",
+        "dragDropEnabled": false
       }
     ],
     "security": {
@@ -49,7 +50,8 @@
         ]
       },
       "wix": {
-        "language": "de-DE"
+        "language": "de-DE",
+        "upgradeCode": "fe8e9620-b95b-5a49-9a38-9dffef5f707c"
       }
     }
   },

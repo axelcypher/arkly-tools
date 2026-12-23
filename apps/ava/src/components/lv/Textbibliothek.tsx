@@ -1,3 +1,6 @@
+import { zeigeHinweis } from '@core/ui/Hinweis';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { anzahl } from '@core/format';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { eingabeAbschliessen } from '@core/platform/eingabe';
 import { Modal } from '@core/ui/Dialog';
@@ -33,7 +36,8 @@ import {
   zuletztGruppeMerken,
 } from '../../lv/textbibliothek';
 import { useAva } from '../../store';
-import { datumKurz, Feld, TextEingabe, ZahlEingabe } from '../eingaben';
+import { Field, NumberField, TextField } from '@core/ui/fields';
+import { datumDE } from '../../anzeige';
 import { EINHEITEN } from './einheiten';
 import { Langtext } from './Langtext';
 import { GruppeDialog, GruppenWahl } from './VorlagenGruppe';
@@ -43,7 +47,7 @@ const kurztextFeld = () => document.querySelector<HTMLInputElement>('.ava-biblio
 const SCHREIBFEHLER = 'Die Vorlagetexte im gemeinsamen Konfigurationsordner ließen sich nicht schreiben.';
 
 /** „3 Vorlagen“ bzw. „1 Vorlage“ */
-const anzahlText = (n: number) => `${n} ${n === 1 ? 'Vorlage' : 'Vorlagen'}`;
+const anzahlText = (n: number) => anzahl(n, 'Vorlage', 'Vorlagen');
 
 /** „den Hinweis“ / „die Position“ – für Sätze über eine Vorlage */
 const artMitArtikel = (v: Pick<Vorlagetext, 'art'>) => (vorlagenArt(v) === 'hinweis' ? 'den Hinweis' : `die ${VORLAGEN_ART_NAME[vorlagenArt(v)]}`);
@@ -292,7 +296,7 @@ export function Textbibliothek({
     if (!neu) return;
     zuletztGruppeMerken(g);
     setLeereGruppen((l) => l.filter((x) => x !== g));
-    const zahl = (n: number, eins: string, mehr: string) => (n ? `${n} ${n === 1 ? eins : mehr}` : '');
+    const zahl = (n: number, eins: string, mehr: string) => (n ? anzahl(n, eins, mehr) : '');
     const teile = [
       zahl(neue.filter((x) => vorlagenArt(x) === 'position').length, 'Position', 'Positionen'),
       zahl(neue.filter((x) => vorlagenArt(x) === 'vorbemerkung').length, 'Vorbemerkung', 'Vorbemerkungen'),
@@ -300,10 +304,10 @@ export function Textbibliothek({
     ].filter(Boolean);
     const aufzaehlung = teile.length > 1 ? `${teile.slice(0, -1).join(', ')} und ${teile[teile.length - 1]}` : teile[0];
     if (neue.length) gruppeWaehlen(g);
-    await meldung(
-      'Vorlagetexte ergänzt',
-      neue.length ? `${aufzaehlung} aus „${lv.lv.kopf.bezeichnung}“ in die Gruppe „${g}“ übernommen.` : 'Alle Positionen, Vorbemerkungen und Hinweise dieses LV stehen schon in den Vorlagetexten.',
-    );
+    zeigeHinweis({
+      id: 'vorlagetexte',
+      text: neue.length ? `${aufzaehlung} aus „${lv.lv.kopf.bezeichnung}“ in die Gruppe „${g}“ übernommen.` : 'Alle Positionen, Vorbemerkungen und Hinweise dieses LV stehen schon in den Vorlagetexten.',
+    });
   };
 
   // ---------- Bedienung der Liste ----------
@@ -312,7 +316,7 @@ export function Textbibliothek({
     const eine = xs.length === 1 ? xs[0] : null;
     return [
       ...(onUebernehmen && eine ? ([{ text: einfuegenText(eine), aktion: () => uebernehmen(eine) }, { trenner: true }] satisfies MenuePunkt[]) : []),
-      { text: 'Duplizieren', tasten: 'Strg+D', deaktiviert: !eine, hinweis: eine ? undefined : 'Nur eine Vorlage', aktion: () => eine && void duplizieren(eine) },
+      { text: 'Duplizieren', tasten: 'Strg+D', deaktiviert: !eine, hinweis: eine ? undefined : 'Erst genau eine Vorlage wählen', aktion: () => eine && void duplizieren(eine) },
       { text: 'Verschieben nach …', aktion: () => setDialog({ art: 'verschieben', ids: xs.map((x) => x.id) }) },
       { trenner: true },
       { text: xs.length === 1 ? 'Entfernen' : `${anzahlText(xs.length)} entfernen`, tasten: 'Entf', gefahr: true, aktion: () => void entfernen(xs) },
@@ -403,6 +407,8 @@ export function Textbibliothek({
 
   /** Vorlagen per Ziehen in eine Gruppe verschieben */
   const ziehen = useRef<string[] | null>(null);
+  /** Gruppe unter den gezogenen Vorlagen */
+  const [zielGruppe, setZielGruppe] = useState<string | null>(null);
 
   /** Leere Liste: „Keine Treffer“ nur, wenn Suche oder Filter etwas wegnehmen, sonst sagen, wie Vorlagen entstehen */
   const leerText = () => {
@@ -491,16 +497,21 @@ export function Textbibliothek({
                 onClick={() => gruppeWaehlen(g.name)}
                 onDoubleClick={() => void gruppeNeuBenennen(g.name)}
                 onContextMenu={(e) => (gruppeWaehlen(g.name), zeigeMenue(e, gruppenPunkte(g.name), g.name || '(ohne Gruppe)'))}
-                onDragOver={(e) => ziehen.current && (e.preventDefault(), e.currentTarget.classList.add('ziel'))}
-                onDragLeave={(e) => e.currentTarget.classList.remove('ziel')}
+                data-ziehen={zielGruppe === g.name ? 'hinein' : undefined}
+                onDragOver={(e) => {
+                  if (!ziehen.current) return;
+                  e.preventDefault();
+                  setZielGruppe(g.name);
+                }}
+                onDragLeave={() => setZielGruppe(null)}
                 onDrop={(e) => {
                   e.preventDefault();
-                  e.currentTarget.classList.remove('ziel');
+                  setZielGruppe(null);
                   if (ziehen.current) void verschieben(ziehen.current, g.name);
                   ziehen.current = null;
                 }}
               >
-                <span className="ava-bib-gruppe-name">{g.name || '(ohne Gruppe)'}</span>
+                <span className="kuerzen">{g.name || '(ohne Gruppe)'}</span>
                 <span className="muted small-text num">{zaehlen(g.name)}</span>
               </li>
             ))}
@@ -537,8 +548,16 @@ export function Textbibliothek({
           tabIndex={0}
           onKeyDown={listenTasten}
         >
-          {liste === null && <li className="muted">Wird gelesen …</li>}
-          {liste && !treffer.length && <li className="muted">{leerText()}</li>}
+          {liste === null && (
+            <li role="none">
+              <Leerzustand klein>Wird gelesen …</Leerzustand>
+            </li>
+          )}
+          {liste && !treffer.length && (
+            <li role="none">
+              <Leerzustand klein>{leerText()}</Leerzustand>
+            </li>
+          )}
           {treffer.map((x) => (
             <li
               key={x.id}
@@ -552,7 +571,10 @@ export function Textbibliothek({
                 e.dataTransfer.effectAllowed = 'move';
                 e.dataTransfer.setData('text/plain', x.kurztext);
               }}
-              onDragEnd={() => (ziehen.current = null)}
+              onDragEnd={() => {
+                ziehen.current = null;
+                setZielGruppe(null);
+              }}
               onClick={(e) => waehlen(x.id, e)}
               onDoubleClick={() => (onUebernehmen ? uebernehmen(x) : kurztextFeld()?.focus())}
               onContextMenu={(e) => {
@@ -575,7 +597,7 @@ export function Textbibliothek({
             <VorlageEditor key={v.id} v={v} gruppen={gruppenNamen} aendern={(p) => aendern(v.id, p)} zurListe={() => document.getElementById('ava-vorlagen')?.focus()} />
           ) : markiert.length > 1 ? (
             <div className="ava-bib-mehrere">
-              <h3 className="ava-bib-titel">{anzahlText(markiert.length)} gewählt</h3>
+              <h4>{anzahlText(markiert.length)} gewählt</h4>
               <ul className="muted small-text">
                 {markiert.slice(0, 8).map((x) => (
                   <li key={x.id}>{x.kurztext || '(ohne Kurztext)'}</li>
@@ -584,28 +606,28 @@ export function Textbibliothek({
               </ul>
             </div>
           ) : (
-            <p className="muted">Eine Vorlage wählen – oder mit „Hinzufügen“ anlegen.</p>
+            <Leerzustand>Eine Vorlage wählen – oder mit „Hinzufügen“ anlegen.</Leerzustand>
           )}
         </div>
       </div>
       <div className="dialog-buttons ava-bib-knoepfe">
-        <button disabled={!v} onClick={() => v && void duplizieren(v)} title={v ? 'Kopie dieser Vorlage anlegen (Strg+D)' : 'Nur mit genau einer gewählten Vorlage'}>
+        <button disabled={!v} onClick={() => v && void duplizieren(v)} title={v ? 'Kopie dieser Vorlage anlegen (Strg+D)' : 'Erst genau eine Vorlage wählen'}>
           Duplizieren
         </button>
         <button
           disabled={!markiert.length}
           onClick={() => setDialog({ art: 'verschieben', ids: markiert.map((x) => x.id) })}
-          title="In eine andere oder neue Gruppe verschieben (auch per Ziehen auf eine Gruppe)"
+          title={markiert.length ? 'In eine andere oder neue Gruppe verschieben (auch per Ziehen auf eine Gruppe)' : 'Erst Vorlagen wählen'}
         >
           Verschieben nach …
         </button>
-        <button className="danger" disabled={!markiert.length} onClick={() => void entfernen(markiert)} title="Aus den Vorlagetexten des Büros entfernen (Entf)">
+        <button className="danger" disabled={!markiert.length} onClick={() => void entfernen(markiert)} title={markiert.length ? 'Aus den Vorlagetexten des Büros entfernen (Entf)' : 'Erst Vorlagen wählen'}>
           {markiert.length > 1 ? `${anzahlText(markiert.length)} entfernen` : 'Entfernen'}
         </button>
         <span className="tb-spacer" />
         <button onClick={schliessen}>Schließen</button>
         {onUebernehmen && (
-          <button className="primary" disabled={!v} onClick={() => v && uebernehmen(v)}>
+          <button className="primary" disabled={!v} title={v ? undefined : 'Erst genau eine Vorlage wählen'} onClick={() => v && uebernehmen(v)}>
             {v ? einfuegenText(v) : 'Einfügen'}
           </button>
         )}
@@ -658,7 +680,7 @@ function VorlageEditor({ v, gruppen, aendern, zurListe }: { v: Vorlagetext; grup
   return (
     <div className="ava-bib-editor">
       <div className="feldraster buendig fuellend ava-feld-reihe">
-        <Feld label="Art">
+        <Field label="Art">
           <select value={a} onChange={(e) => void artWechseln(e.target.value as VorlagenArt)}>
             {ALLE_ARTEN.map((x) => (
               <option key={x} value={x}>
@@ -666,31 +688,31 @@ function VorlageEditor({ v, gruppen, aendern, zurListe }: { v: Vorlagetext; grup
               </option>
             ))}
           </select>
-        </Feld>
+        </Field>
         <div className="field">
           <span className="field-label">Gruppe</span>
           <GruppenWahl gruppen={gruppen} wert={v.gruppe} onChange={(gruppe) => aendern({ gruppe })} beimVerlassen />
         </div>
       </div>
-      <Feld label={a === 'position' ? 'Kurztext' : 'Überschrift'}>
-        <TextEingabe wert={v.kurztext} onChange={(kurztext) => aendern({ kurztext })} feld="vorlage-kurztext" placeholder={a === 'position' ? 'Kurztext der Position' : 'Überschrift'} />
-      </Feld>
+      <Field label={a === 'position' ? 'Kurztext' : 'Überschrift'}>
+        <TextField value={v.kurztext} onChange={(kurztext) => aendern({ kurztext })} feld="vorlage-kurztext" placeholder={a === 'position' ? 'Kurztext der Position' : 'Überschrift'} />
+      </Field>
       {a === 'position' && (
         <div className="feldraster buendig fuellend ava-feld-reihe">
-          <Feld label="Einheit">
-            <TextEingabe wert={v.einheit} onChange={(einheit) => aendern({ einheit })} liste="ava-vorlage-einheiten" />
+          <Field label="Einheit">
+            <TextField value={v.einheit ?? ''} onChange={(einheit) => aendern({ einheit })} list="ava-vorlage-einheiten" />
             <datalist id="ava-vorlage-einheiten">
               {EINHEITEN.map((e) => (
                 <option key={e} value={e} />
               ))}
             </datalist>
-          </Feld>
-          <Feld label="Kostengruppe (DIN 276)">
-            <TextEingabe wert={v.kostengruppe} onChange={(kostengruppe) => aendern({ kostengruppe })} />
-          </Feld>
-          <Feld label="Richtpreis (EP netto, €)" hinweis="Vorgabe für den Kostenansatz">
-            <ZahlEingabe wert={v.richtpreis ?? null} stellen={2} onChange={(richtpreis) => aendern({ richtpreis: richtpreis ?? undefined })} />
-          </Feld>
+          </Field>
+          <Field label="Kostengruppe (DIN 276)">
+            <TextField value={v.kostengruppe ?? ''} onChange={(kostengruppe) => aendern({ kostengruppe })} />
+          </Field>
+          <Field label="Richtpreis, EP netto [€]" hint="Vorgabe für den Kostenansatz">
+            <NumberField allowEmpty value={v.richtpreis} digits={2} onChange={(richtpreis) => aendern({ richtpreis: richtpreis ?? undefined })} />
+          </Field>
         </div>
       )}
       {/* zweites Esc im Langtext verlässt nur das Feld (zurück zur Liste), der Dialog bleibt offen */}
@@ -706,7 +728,7 @@ function VorlageEditor({ v, gruppen, aendern, zurListe }: { v: Vorlagetext; grup
         <span className="field-label">{a === 'position' ? 'Langtext' : 'Text'}</span>
         <Langtext wert={v.langtext} onChange={(langtext) => aendern({ langtext })} zurueck="zur Liste" />
       </div>
-      {v.geaendert && <p className="muted small-text">Zuletzt geändert am {datumKurz(v.geaendert)}</p>}
+      {v.geaendert && <p className="muted small-text">Zuletzt geändert am {datumDE(v.geaendert)}</p>}
     </div>
   );
 }

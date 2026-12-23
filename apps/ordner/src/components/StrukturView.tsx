@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { anzahl } from '@core/format';
+import { heuteIso } from '@core/datum';
 import { openTextFile, saveTextFile } from '@core/platform/files';
 import { logger } from '@core/platform/log';
 import { Field, TextField } from '@core/ui/fields';
@@ -27,7 +29,7 @@ const musterWerte = (nummer: string) => {
     jahr: d.getFullYear(),
     jj: String(d.getFullYear() % 100).padStart(2, '0'),
     bearbeiter: 'TP',
-    datum: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+    datum: heuteIso(d),
   };
 };
 
@@ -61,7 +63,8 @@ export function StrukturView() {
   const setText = (t: string) => setEntwurf(t === stand ? null : { text: t, basis });
   const [meldung, setMeldung] = useState<{ art: 'ok' | 'fehler'; text: string } | null>(null);
 
-  const set = (patch: Partial<Struktur>) => setStruktur({ ...struktur, ...patch });
+  // immer auf den aktuellen Stand, nicht den der Darstellung: nach einer Rückfrage kann er neuer sein (anderer Rechner)
+  const set = (patch: Partial<Struktur>) => setStruktur({ ...useOrdner.getState().struktur, ...patch });
   // Meldungen zur Ordnerliste (doppelte Zeilen, falsche LPh, entfernte Zeichen) – vor dem Übernehmen sichtbar
   const gelesen = useMemo(() => ordnerAusTextMitMeldungen(text), [text]);
   const geaendert = text !== stand;
@@ -86,7 +89,7 @@ export function StrukturView() {
     if (geaendert) {
       const a = await fragen({
         titel: 'Geänderte Ordnerliste übernehmen?',
-        text: `Der Text ist noch nicht übernommen${gelesen.meldungen.length ? ` (${gelesen.meldungen.length} ${gelesen.meldungen.length === 1 ? 'Meldung' : 'Meldungen'})` : ''}. „Übernehmen“ ersetzt die Ordnerliste – vorher gesichert, mit „Rückgängig“; „Verwerfen“ zeigt wieder die bisherige.`,
+        text: `Der Text ist noch nicht übernommen${gelesen.meldungen.length ? ` (${anzahl(gelesen.meldungen.length, 'Meldung', 'Meldungen')})` : ''}. „Übernehmen“ ersetzt die Ordnerliste – vorher gesichert, mit „Rückgängig“; „Verwerfen“ zeigt wieder die bisherige.`,
         knoepfe: [
           { id: 'abbrechen', label: 'Abbrechen' },
           // „Verwerfen“ ohne Hervorhebung (wie „Nicht speichern“): Vorgabe für Enter und Fokus bleibt „Übernehmen“
@@ -94,6 +97,9 @@ export function StrukturView() {
           { id: 'uebernehmen', label: 'Übernehmen', art: 'primary' },
         ],
       });
+      // während der Rückfrage kam die Struktur neu herein: erst der Hinweis „inzwischen geändert“ in der Textansicht
+      if (a === 'uebernehmen' && ordnerAlsText(useOrdner.getState().struktur.ordner) !== stand)
+        return setMeldung({ art: 'fehler', text: 'Nicht übernommen: Die Ordnerliste wurde inzwischen auf einem anderen Rechner geändert. Bitte den Text prüfen und dann übernehmen oder verwerfen.' });
       if (a === 'uebernehmen' && !(await ordnerUebernehmen())) return;
       if (a === 'verwerfen') textVerwerfen();
       if (a !== 'uebernehmen' && a !== 'verwerfen') return;
@@ -103,26 +109,39 @@ export function StrukturView() {
 
   /**
    * Bürostruktur ersetzen (Vorgabe, Laden, Sicherung): erst die Rückfrage mit Vorschau der Änderung, dann sichern,
-   * ersetzen und „Rückgängig“ anbieten.
+   * ersetzen und „Rückgängig“ anbieten. true = ersetzt (nicht abgebrochen, nicht gescheitert, nicht schon gleich).
+   * Ändert sich die Struktur während der Rückfrage (anderer Rechner), fragt sie mit dem neuen Unterschied erneut.
    */
-  const ersetzen = async (neu: Struktur, titel: string, grund: string) => {
-    if (!strukturFehler && strukturAlsJson(neu) === strukturAlsJson(struktur)) return setMeldung({ art: 'ok', text: 'Keine Änderung – die Struktur entspricht schon dieser Fassung.' });
-    const was = strukturFehler
-      ? 'Die bisherige, nicht lesbare Struktur wird ersetzt'
-      : unterschiedText(strukturUnterschied(struktur, neu)) || 'Ordner und Schemata bleiben, Einzelheiten der Presets ändern sich';
-    const ok = await bestaetigen(
-      titel,
-      `${was}. Die Bürostruktur gilt für alle, die diesen Konfigurationsordner nutzen. Vorher wird der bisherige Stand gesichert${strukturFehler ? '' : '; „Rückgängig“ stellt ihn wieder her'}.`,
-      'Ersetzen',
-      true,
-    );
-    if (!ok) return;
+  const ersetzen = async (neuAus: (jetzt: Struktur) => Struktur, titel: string, grund: string): Promise<boolean> => {
+    for (let erneut = false; ; erneut = true) {
+      const { struktur, strukturFehler } = useOrdner.getState();
+      const neu = neuAus(struktur);
+      if (!strukturFehler && strukturAlsJson(neu) === strukturAlsJson(struktur)) {
+        setMeldung({ art: 'ok', text: 'Keine Änderung – die Struktur entspricht schon dieser Fassung.' });
+        return false;
+      }
+      const was = strukturFehler
+        ? 'Die bisherige, nicht lesbare Struktur wird ersetzt'
+        : unterschiedText(strukturUnterschied(struktur, neu)) || 'Ordner und Schemata bleiben, Einzelheiten der Presets ändern sich';
+      const ok = await bestaetigen(
+        titel,
+        `${erneut ? 'Die Struktur wurde inzwischen auf einem anderen Rechner geändert. ' : ''}${was}. Die Bürostruktur gilt für alle, die diesen Konfigurationsordner nutzen. Vorher wird der bisherige Stand gesichert${strukturFehler ? '' : '; „Rückgängig“ stellt ihn wieder her'}.`,
+        'Ersetzen',
+        true,
+      );
+      if (!ok) return false;
+      const s = useOrdner.getState();
+      // nach Inhalt: Ändert ein anderer Rechner nur den Vorlagenordner, ist das Objekt neu, die Struktur aber dieselbe
+      if (s.strukturFehler === strukturFehler && strukturAlsJson(s.struktur) === strukturAlsJson(struktur)) break;
+    }
     try {
-      await strukturErsetzen(neu, grund);
+      await strukturErsetzen(neuAus, grund);
       setMeldung(null);
       setSicherungen(null);
+      return true;
     } catch (e) {
       setMeldung({ art: 'fehler', text: e instanceof Error ? e.message : String(e) });
+      return false;
     }
   };
   const sicherungenZeigen = async () => {
@@ -141,7 +160,7 @@ export function StrukturView() {
     } catch (e) {
       return setMeldung({ art: 'fehler', text: `Die Sicherung ${x.name} lässt sich nicht lesen: ${e instanceof Error ? e.message : String(e)}` });
     }
-    void ersetzen(s, `Sicherung ${x.name} wiederherstellen?`, `Sicherung ${x.name} wiederhergestellt.`);
+    void ersetzen(() => s, `Sicherung ${x.name} wiederherstellen?`, `Sicherung ${x.name} wiederhergestellt.`);
   };
 
   const laden = async () => {
@@ -149,12 +168,12 @@ export function StrukturView() {
     if (!f) return;
     try {
       const s = strukturAusJson(f.text);
-      await ersetzen(
-        s,
+      const ersetzt = await ersetzen(
+        () => s,
         `Struktur „${s.name}“ aus ${f.name} laden?`,
-        `Struktur „${s.name}“ aus ${f.name} geladen (${s.ordner.length} Ordner, ${s.presets.length} ${s.presets.length === 1 ? 'Preset' : 'Presets'}).`,
+        `Struktur „${s.name}“ aus ${f.name} geladen (${s.ordner.length} Ordner, ${anzahl(s.presets.length, 'Preset', 'Presets')}).`,
       );
-      log.info(`Struktur geladen: ${s.name}`, { ordner: s.ordner.length, presets: s.presets.length });
+      if (ersetzt) log.info(`Struktur geladen: ${s.name}`, { ordner: s.ordner.length, presets: s.presets.length });
     } catch (e) {
       setMeldung({ art: 'fehler', text: e instanceof Error ? e.message : String(e) });
     }
@@ -233,7 +252,7 @@ export function StrukturView() {
                 title="Ordner und Namensschemata auf die neutrale Vorgabe zurücksetzen – Presets, Bausteine und Dateinamen der Vorlagen bleiben (mit Rückfrage)"
                 onClick={() =>
                   void ersetzen(
-                    { ...STANDARD, vorlagenname: struktur.vorlagenname, presets: struktur.presets, ...(struktur.bausteine ? { bausteine: struktur.bausteine } : {}) },
+                    (jetzt) => ({ ...STANDARD, vorlagenname: jetzt.vorlagenname, presets: jetzt.presets, ...(jetzt.bausteine ? { bausteine: jetzt.bausteine } : {}) }),
                     'Vorgabe wiederherstellen?',
                     'Neutrale Vorgabe wiederhergestellt; die Vorlagen-Presets bleiben.',
                   )
@@ -300,8 +319,12 @@ export function StrukturView() {
           ordner={struktur.ordner}
           onChange={(ordner) => set({ ordner })}
           bausteine={struktur.bausteine ?? []}
+          aktuell={() => {
+            const s = useOrdner.getState();
+            return { ordner: s.struktur.ordner, bausteine: s.struktur.bausteine ?? [], gesperrt: !!s.strukturFehler };
+          }}
           onBausteine={(b) => {
-            const { bausteine: _alt, ...rest } = struktur;
+            const { bausteine: _alt, ...rest } = useOrdner.getState().struktur;
             setStruktur(b.length ? { ...rest, bausteine: b } : rest);
           }}
           aktionen={ordnerAktionen}
@@ -333,10 +356,10 @@ export function StrukturView() {
             </div>
           )}
           <div className="button-row">
-            <button className="primary" disabled={!geaendert || gesperrt} title={grund} onClick={() => void ordnerUebernehmen()}>
+            <button className="primary" disabled={!geaendert || gesperrt} title={grund ?? (geaendert ? undefined : 'Erst die Ordnerliste ändern')} onClick={() => void ordnerUebernehmen()}>
               Ordnerliste übernehmen
             </button>
-            <button disabled={!geaendert || gesperrt} title={grund} onClick={textVerwerfen}>
+            <button disabled={!geaendert || gesperrt} title={grund ?? (geaendert ? undefined : 'Erst die Ordnerliste ändern')} onClick={textVerwerfen}>
               Verwerfen
             </button>
             {geaendert && <span className="muted small-text">noch nicht übernommen</span>}
@@ -346,5 +369,3 @@ export function StrukturView() {
     </Flaeche>
   );
 }
-
-/** Einstellungen: die gemeinsamen Einstellungen aller Apps */

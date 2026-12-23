@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import type { AblageOrdner } from '../ablage';
 import { dateiArt } from '../ablage';
 import type { Bereitschaft } from '../antrag';
@@ -16,9 +17,9 @@ import {
   standBezug,
   standFestgehaltenText,
 } from '../antrag';
-import { aktiveFassung, antragSperre, antragsOrdner, artVonFassung, dokumentZu, namensschemaVon, projektCodes, reihenfolgeBueroVon, useAntrag, wechselLaeuft, zeilenFassung } from '../antragStore';
+import { SPERR_HANDLUNG, aktiveFassung, antragSperre, antragsOrdner, artVonFassung, dokumentZu, namensschemaVon, projektCodes, reihenfolgeBueroVon, useAntrag, wechselLaeuft, zeilenFassung } from '../antragStore';
 import { umbenennen } from '../dateiAktionen';
-import { oeffnePfad, verbinde } from '../dateisystem';
+import { oeffnePfad } from '../dateisystem';
 import { dateiArtVon, useFormulare } from '../store';
 import { dateiMenue, SYMBOL } from './AblageBaum';
 import { StatusPunkt } from './Antrag';
@@ -26,9 +27,13 @@ import { PLAN_ZUSTAND_KURZ, PLAN_ZUSTAND_TEXT } from '../plansatz';
 import { zeitKurz, zeitLang } from '../zeit';
 import type { MenuePunkt } from '@core/ui/Menue';
 import { useMenueOffen, zeigeMenue, zeigeMenueAn } from '@core/ui/Menue';
+import { Balken } from '@core/ui/Balken';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import type { SymbolName } from '@core/ui/Symbol';
 import { Symbol } from '@core/ui/Symbol';
 import { useEffect, useRef, useState } from 'react';
 import { UnterlagenVorschau } from './UnterlagenVorschau';
+import { verbinde } from '@core/platform/pfade';
 
 /** Alle Formulare des Projekts (ohne Archivordner) auf einmal als PDF exportieren – mit Fortschritt */
 export function SammelExportKnopf({ mitText = false }: { mitText?: boolean }) {
@@ -38,11 +43,11 @@ export function SammelExportKnopf({ mitText = false }: { mitText?: boolean }) {
     <button
       className={mitText ? 'small' : 'icon'}
       disabled={!!laeuft || !anzahl}
-      aria-label="Alle Formulare als PDF exportieren"
+      aria-label={mitText ? undefined : 'Alle Formulare als PDF exportieren'}
       title="Alle Formulare des Projekts als PDF exportieren – Name und Ziel wie beim einzelnen Export (Formulare in _archiv bzw. archiv ausgenommen)"
       onClick={() => void useAntrag.getState().alleExportieren()}
     >
-      <Symbol name="export" />
+      <Symbol name="formular" />
       {mitText && (laeuft ? ` Export ${laeuft.fertig} von ${laeuft.gesamt} …` : ' Alle Formulare exportieren')}
       {!mitText && laeuft && (
         <span className="fo-sammel-zahl">
@@ -53,8 +58,8 @@ export function SammelExportKnopf({ mitText = false }: { mitText?: boolean }) {
   );
 }
 
-/** Zeichen des Zustands einer Datei im Antragsordner */
-const ZEICHEN: Record<Bereitschaft, string> = { bereit: '✓', offen: '○', name: '!', geaendert: '↻' };
+/** Symbol des Zustands einer Datei im Antragsordner (offen: leerer Kreis – der Knopf selbst ist rund) */
+const ZEICHEN: Record<Bereitschaft, SymbolName | null> = { bereit: 'haken', offen: null, name: 'warnung', geaendert: 'neuLaden' };
 
 /**
  * Projektordner, Ansicht „Antrag“: nur die Dokumente im Ordner der aktiven Antragsfassung (z. B. TÖB/BAUA 2) mit
@@ -155,7 +160,7 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
   };
   // Quick-Add: eine Datei ohne Dokument im Antragsumfang als neues aufnehmen bzw. mit einem fehlenden verknüpfen – für
   // die Fassung der Liste beim Öffnen des Menüs; eingereicht bzw. gerade geöffnet: gesperrt, mit Grund
-  const sperrHinweis = gesperrt ? { hinweis: 'Antrag eingereicht' } : wechsel ? { hinweis: 'Antrag wird geöffnet' } : {};
+  const sperrHinweis = gesperrt ? { hinweis: SPERR_HANDLUNG } : wechsel ? { hinweis: 'Antrag wird geöffnet' } : {};
   // verknüpfen lässt sich ein Dokument ohne Datei (ein Plansatz sammelt seine Pläne selbst)
   const ohneDatei = fehlend.filter((x) => !x.plansatz);
   const verknuepfenMitFehlendem = async (pfad: string, eintrag: { id: string; titel: string }, ansicht: string) => {
@@ -163,7 +168,7 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
     // Rückmeldung wie beim Aufnehmen – nur, wenn die Verknüpfung jetzt so im Store steht
     const st = useAntrag.getState().projektdatei;
     if (info.geschrieben && useFormulare.getState().projekt === projekt && st?.ansicht === ansicht && st.umfang?.find((u) => u.id === eintrag.id)?.dateien?.[ansicht] === pfad)
-      useFormulare.getState().setMeldung({ art: 'info', text: `„${pfad}“ mit „${eintrag.titel}“ verknüpft.` });
+      useFormulare.getState().setMeldung({ art: 'ok', text: `„${pfad}“ mit „${eintrag.titel}“ verknüpft.` });
   };
   const aufnehmenMenue = (pfad: string): MenuePunkt[] => {
     const ansicht = zeilenFassung(useAntrag.getState(), projekt);
@@ -198,7 +203,7 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
       // Befehl mit wechselndem Text, kein Umschalter: ohne Haken (der stünde im Menü für „an“)
       text: zustand === 'bereit' || zustand === 'geaendert' ? 'Nicht mehr bereit' : 'Als bereit markieren',
       deaktiviert: gesperrt || wechsel,
-      ...(gesperrt ? { hinweis: 'Antrag eingereicht' } : wechsel ? { hinweis: 'Antrag wird geöffnet' } : fehler ? { hinweis: 'Namensformat passt nicht' } : {}),
+      ...(gesperrt ? { hinweis: SPERR_HANDLUNG } : wechsel ? { hinweis: 'Antrag wird geöffnet' } : fehler ? { hinweis: 'Namensformat passt nicht' } : {}),
       aktion: bereitAktion(pfad),
     },
     // nur, wenn der Vorschlag etwas ändert (fehlt bloß die Bezeichnung, ist er der Name selbst)
@@ -218,7 +223,7 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
 
   return (
     <div className="fo-antrag-ablage">
-      <p className="nav-ablage-name" title={verbinde(basis, ordner)}>
+      <p className="nav-ablage-name kuerzen" title={verbinde(basis, ordner)}>
         {ordner}
       </p>
       {lesefehler && (
@@ -243,11 +248,9 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
               {bereit} von {liste.length}
             </strong>{' '}
             bereit
-            {umfangDa && fehlend.length + fehlendePlaene.length > 0 && ` · ${fehlend.length + fehlendePlaene.length} ${fehlend.length + fehlendePlaene.length === 1 ? 'fehlt' : 'fehlen'}`}
+            {umfangDa && fehlend.length + fehlendePlaene.length > 0 && ` · ${anzahl(fehlend.length + fehlendePlaene.length, 'fehlt', 'fehlen')}`}
           </span>
-          <span className="fo-bereit-balken" aria-hidden>
-            <span style={{ width: `${liste.length ? (bereit / liste.length) * 100 : 0}%` }} />
-          </span>
+          <Balken wert={liste.length ? bereit / liste.length : 0} name="Bereite Dokumente" />
           {vollstaendig && <span className="fo-bereit-fertig">Alles bereit</span>}
         </div>
       )}
@@ -272,7 +275,7 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
           {/* bis zu drei Namen; mehr lassen sich aufklappen (alle auch im Tooltip der Summe) */}
           {(entfernt.length > 3 && !alleEntfernt ? entfernt.slice(0, 2) : entfernt).map((x) => (
             <li key={x.pfad}>
-              <span className="fo-seit entfernt" title={`entfernt ${bezug}`}>
+              <span className="marke warnung" title={`entfernt ${bezug}`}>
                 entfernt
               </span>{' '}
               <span className="fo-stand-name">{x.pfad}</span>
@@ -280,7 +283,7 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
           ))}
           {entfernt.length > 3 && (
             <li>
-              <button className="pk-nav-mehr" aria-expanded={alleEntfernt} onClick={() => setAlleEntfernt(!alleEntfernt)}>
+              <button className="link small-text" aria-expanded={alleEntfernt} onClick={() => setAlleEntfernt(!alleEntfernt)}>
                 {entfernt.length - 2} weitere – {alleEntfernt ? 'verbergen' : 'zeigen'}
               </button>
             </li>
@@ -294,10 +297,10 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
         <SammelExportKnopf mitText />
       </div>
       {vorschau !== undefined && <UnterlagenVorschau ablage={ablage} start={vorschau ?? undefined} onClose={() => setVorschau(undefined)} />}
-      {!lesefehler && !liste.length && <p className="nav-leer">Im Ordner {ordner} liegen noch keine Dokumente.</p>}
-      <ul className="fo-baum fo-bereit-liste">
+      {!lesefehler && !liste.length && <Leerzustand klein>Im Ordner {ordner} liegen noch keine Dokumente.</Leerzustand>}
+      <ul className="list fo-bereit-liste">
         {liste.map(({ d, fehler, zustand, dok, seit }) => (
-          <li key={d.pfad} className={`fo-bereit-zeile ${zustand}${seit ? ` seit-${seit}` : ''}`}>
+          <li key={d.pfad} className={`fo-bereit-zeile ${zustand}${seit ? ` seit-${seit}` : ''}${offenPfad === `${ordner}/${d.pfad}` ? ' active' : ''}`}>
             <button
               className="fo-bereit-knopf"
               aria-pressed={zustand === 'bereit'}
@@ -316,29 +319,30 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
               disabled={!!fehler || gesperrt || wechsel}
               onClick={() => void bereitUmschalten(d.pfad, { fassung: listeFassung })}
             >
-              {ZEICHEN[zustand]}
+              {ZEICHEN[zustand] && <Symbol name={ZEICHEN[zustand]} />}
             </button>
             <button
-              className={`fo-baum-zeile${offenPfad === `${ordner}/${d.pfad}` ? ' aktiv' : ''}`}
+              className="list-btn"
+              aria-current={offenPfad === `${ordner}/${d.pfad}` || undefined}
               title={`${d.pfad}${dok ? ` – ${dok.eintrag.titel}` : umfangDa ? ' – nicht im Antragsumfang' : ''}${fehler ? `\n${fehler}` : ''}\n${zeitLang(d.geaendert)}`}
               onClick={() => dateiArtVon(d.pfad) && void useFormulare.getState().dateiAnsehen(basis, `${ordner}/${d.pfad}`)}
               onDoubleClick={() => void oeffnePfad(verbinde(basis, `${ordner}/${d.pfad}`)).catch(() => undefined)}
               onContextMenu={(e) => zeigeMenue(e, menue(d.pfad, zustand, fehler, d.geaendert, umfangDa && !dok), d.pfad)}
             >
-              <span className={`fo-baum-symbol ${dateiArt(d.pfad)}`}>
+              <span className={`fo-typ ${dateiArt(d.pfad)}`}>
                 <Symbol name={SYMBOL[dateiArt(d.pfad)]} />
               </span>
-              <span className="fo-baum-name">
+              <span className="fo-bereit-name">
                 {d.pfad}
                 {(dok || fehler || umfangDa) && <span className="fo-bereit-unter">{fehler ? (fehler.startsWith(SCHEMA_VERALTET) ? 'Namensschema der Projektdatei veraltet – in ATLAS abgleichen' : 'Namensformat passt nicht') : dok ? dok.eintrag.titel : 'nicht im Antragsumfang'}</span>}
                 {/* kurz – der Bezug („seit der Einreichung“ bzw. „seit dem Festhalten“) steht in der Zeile darüber, voll im Tooltip */}
                 {seit && (
-                  <span className={`fo-seit ${seit}`} title={`${seit === 'neu' ? 'neu' : 'geändert'} ${bezug}`}>
+                  <span className="marke warnung fo-seit" title={`${seit === 'neu' ? 'neu' : 'geändert'} ${bezug}`}>
                     {seit === 'neu' ? 'neu' : 'geändert'}
                   </span>
                 )}
               </span>
-              {d.geaendert ? <span className="fo-baum-zeit">{zeitKurz(d.geaendert)}</span> : null}
+              {d.geaendert ? <span className="nav-zeit">{zeitKurz(d.geaendert)}</span> : null}
             </button>
             {umfangDa && !dok && (
               <AufnehmenKnopf
@@ -362,17 +366,17 @@ export function AntragsAblage({ ablage }: { ablage: AblageOrdner }) {
       {umfangDa && !ohneListe && fehlend.length + fehlendePlaene.length > 0 && (
         <>
           <p className="fo-bereit-titel">Fehlt im Antragsordner</p>
-          <ul className="fo-baum fo-bereit-fehlt">
+          <ul className="fo-bereit-fehlt">
             {fehlend.map((x) => (
-              <li key={x.eintrag.id} className="fo-baum-zeile" title={`${x.eintrag.titel}: noch keine Datei im Ordner ${ordner}`}>
+              <li key={x.eintrag.id} title={`${x.eintrag.titel}: noch keine Datei im Ordner ${ordner}`}>
                 <StatusPunkt status={x.status === 'aktuell' ? 'offen' : x.status} />
-                <span className="fo-baum-name">{x.eintrag.titel}</span>
+                <span className="fo-bereit-name">{x.eintrag.titel}</span>
               </li>
             ))}
             {fehlendePlaene.map(({ dok, p }) => (
-              <li key={`${dok.eintrag.id}|${p.schluessel}`} className="fo-baum-zeile" title={`${dok.eintrag.titel}: ${p.schluessel} – ${PLAN_ZUSTAND_TEXT[p.zustand]}`}>
+              <li key={`${dok.eintrag.id}|${p.schluessel}`} title={`${dok.eintrag.titel}: ${p.schluessel} – ${PLAN_ZUSTAND_TEXT[p.zustand]}`}>
                 <StatusPunkt status={p.zustand === 'fehlt' ? 'unvollstaendig' : 'offen'} titel={PLAN_ZUSTAND_TEXT[p.zustand]} />
-                <span className="fo-baum-name">
+                <span className="fo-bereit-name">
                   {p.schluessel}
                   {p.bezeichnung ? ` ${p.bezeichnung}` : ''}
                   <span className="fo-bereit-unter">{PLAN_ZUSTAND_KURZ[p.zustand]}</span>

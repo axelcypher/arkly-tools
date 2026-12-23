@@ -8,12 +8,12 @@
  * Hinweis „Ungeklärt – hängt ab von: …“ – nie „Entfällt, weil … nicht festgelegt“.
  */
 
-import type { Bedingung, BedingungKontext, Quelle, Wahrheit } from './bedingung';
-import { auswerten, bedingungText, fehlendeMerkmale } from './bedingung';
+import type { Bedingung, BedingungKontext, Quelle, Wahrheit } from '@core/bedingung';
+import { auswerten, bedingungText, fehlendeMerkmale } from '@core/bedingung';
 import type { Abschnitt, Feld } from './forma/felder';
 import type { FormularProfil } from './profil';
 import { abschnittId, feldTitel, gruppeVon } from './profil';
-import { quelleText } from './recht';
+import { quelleText } from '@core/recht';
 
 export interface Entfall {
   /** woran die Bedingung hängt */

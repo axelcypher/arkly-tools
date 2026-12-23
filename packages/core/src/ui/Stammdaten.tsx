@@ -5,10 +5,12 @@ import { Field, NumberField, TextField } from './fields';
 import type { Pruefung } from './pruefen';
 import { alle, email, ordnername, plz } from './pruefen';
 import { Modal } from './Dialog';
+import { EntfernenKnopf } from './EntfernenKnopf';
 import { Symbol } from './Symbol';
 import { abfragbar, adresseSchluessel, geokodierungMoeglich, koordinatenFuerQgis, koordinatenVeraltet, mitKoordinaten, QUELLE } from '../platform/geokodierung';
 import { wirksamesNamensschema } from '../namensschema';
 import { bueroNamensschema } from '../platform/konfig';
+import { useAllgemein } from '../platform/konfigHooks';
 import { phasenOption, planphaseVon, planphaseVorschlag } from '../planphase';
 
 /**
@@ -68,7 +70,7 @@ export function StammdatenFelder({
   fehlerZeigen = false,
   nummerPruefen,
   ordnerName,
-  bearbeiterVorschlaege,
+  bearbeiterVorschlaege: eigeneVorschlaege,
   beteiligtVorschlaege,
   rollenSchnell = false,
   namensschema,
@@ -90,7 +92,7 @@ export function StammdatenFelder({
   nummerPruefen?: Pruefung;
   /** der Ordnername, der sich aus Nummer und Kurzname ergibt – steht direkt unter den beiden Feldern */
   ordnerName?: string;
-  /** Vorschläge für „Bearbeitung“ (Kürzel der Mitarbeiter aus den Einstellungen) */
+  /** Vorschläge für „Bearbeitung“ (fehlt = Kürzel der Mitarbeiter aus den gemeinsamen Einstellungen) */
   bearbeiterVorschlaege?: string[];
   /** Beteiligte früherer Projekte: Vorschläge für den Namen, Rolle und Kontakt werden ergänzt */
   beteiligtVorschlaege?: Beteiligter[];
@@ -100,6 +102,8 @@ export function StammdatenFelder({
   namensschema?: unknown;
 }) {
   const id = useId();
+  const mitarbeiter = useAllgemein().wert.mitarbeiter;
+  const bearbeiterVorschlaege = eigeneVorschlaege ?? mitarbeiter;
   const set = (patch: Partial<ProjectMeta>) => onChange({ ...meta, ...patch });
   const setAdresse = (patch: Partial<Anschrift>) => set({ adresse: { ...meta.adresse, ...patch } });
   const setBauherr = (patch: Partial<ProjectMeta['bauherr']>) => set({ bauherr: { ...meta.bauherr, ...patch } });
@@ -363,14 +367,7 @@ export function StammdatenFelder({
                       <TextField value={b.kontakt} label={`Kontakt ${i + 1}`} onChange={(v) => setBeteiligte(beteiligte.map((x, k) => (k === i ? { ...x, kontakt: v } : x)))} />
                     </td>
                     <td>
-                      <button
-                        className="small danger"
-                        title={`Beteiligten ${i + 1} entfernen`}
-                        aria-label={`Beteiligten ${i + 1} entfernen`}
-                        onClick={() => setBeteiligte(beteiligte.filter((_, k) => k !== i))}
-                      >
-                        ×
-                      </button>
+                      <EntfernenKnopf was={`Beteiligten ${i + 1}`} aktion={() => setBeteiligte(beteiligte.filter((_, k) => k !== i))} />
                     </td>
                   </tr>
                 ))}
@@ -584,7 +581,7 @@ export function PlanphaseWahl({
   if (kompakt)
     return (
       <span className="sd-phase-kopf">
-        <label htmlFor={id} className="small-text">
+        <label htmlFor={id} className="field-label">
           Planungsphase
         </label>
         {auswahl}
@@ -627,11 +624,10 @@ function KoordinatenZeile({ meta, onChange }: { meta: ProjectMeta; onChange: (m:
 
   const abfragen = async (erzwingen = false) => {
     const m = aktuell.current.meta;
-    const basis = erzwingen ? { ...m, koordinaten: undefined } : m;
     if (!abfragbar(m.adresse)) return;
     setLaeuft(true);
     setHinweis(null);
-    const r = await mitKoordinaten(basis);
+    const r = await mitKoordinaten(m, undefined, erzwingen);
     setLaeuft(false);
     // inzwischen weitergetippt: das Ergebnis gehört zu einer anderen Adresse
     const jetzt = aktuell.current.meta;

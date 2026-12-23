@@ -1,3 +1,7 @@
+import { zeigeHinweis } from '@core/ui/Hinweis';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
+import { anzahl } from '@core/format';
 import { useMemo, useState } from 'react';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
@@ -7,11 +11,14 @@ import type { Protokoll, Top } from '../../avaDaten';
 import { ABNAHME_HINWEIS, istAbnahme, protokollPdf } from '../../bauleitung/berichte';
 import { vorlageFuellen } from '../../abrechnung/mail';
 import { globaleAva, MAIL_PROTOKOLL_VARIABLEN } from '../../platzhalter';
-import { heuteIso, neueId } from '../../lv/modell';
+import { heuteIso } from '@core/datum';
+import { neueId } from '../../lv/modell';
 import { useAva } from '../../store';
-import { datumKurz, DatumEingabe, Feld, TextEingabe, ZahlEingabe } from '../eingaben';
-import { listenTaste } from '../tastatur';
-import { berichtAblegen, berichtKopf, mitPdfMailen, pdfZeigen, speichern } from './gemeinsam';
+import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
+import { datumDE } from '../../anzeige';
+import { ListenEintrag } from '@core/ui/ListenEintrag';
+import { listenTasten } from '../tastatur';
+import { berichtAblegenMitHinweis, berichtKopf, mitPdfMailen, pdfZeigen, speichern, verfasserNeu } from './gemeinsam';
 
 const ARTEN = ['Baubesprechung', 'Jour fixe', 'Baustellenbegehung', 'Abnahmebegehung', 'Planungsbesprechung'];
 
@@ -25,11 +32,11 @@ export function Protokolle() {
   const neu = async () => {
     const vorher = liste[0];
     const offen = vorher ? vorher.tops.filter((t) => !t.erledigt) : [];
-    const uebernehmen = offen.length > 0 && (await bestaetigen('Offene Punkte übernehmen?', `${offen.length} offene(r) Punkt(e) aus Protokoll Nr. ${vorher!.nr} übernehmen?`, 'Übernehmen'));
+    const uebernehmen = offen.length > 0 && (await bestaetigen('Offene Punkte übernehmen?', `${anzahl(offen.length, 'offenen Punkt', 'offene Punkte')} aus Protokoll Nr. ${vorher!.nr} übernehmen?`, 'Übernehmen'));
     const teilnehmer = vorher ? vorher.teilnehmer.map((t) => ({ ...t, anwesend: true })) : projekt.ava.beteiligte.map((b) => ({ name: b.name || b.firma || '', firma: b.firma, email: b.email, anwesend: true }));
     const neuId = neueId('p');
     const art = vorher?.art && !istAbnahme(vorher.art) ? vorher.art : ARTEN[0];
-    const verfasser = useAva.getState().einstellungen.deckblatt.bearbeiter || projekt.meta.bearbeiter;
+    const verfasser = verfasserNeu();
     // die Nummer auf dem frischen Stand der Projektdatei vergeben
     await speichern((a) => {
       const n: Protokoll = {
@@ -60,37 +67,17 @@ export function Protokolle() {
             </button>
           }
         >
-          <ul className="list ava-liste-zweizeilig" role="listbox" aria-label="Protokolle">
+          {!liste.length && <Leerzustand klein>Noch keine Protokolle.</Leerzustand>}
+          <ul className="list" aria-label="Protokolle" hidden={!liste.length} onKeyDown={listenTasten}>
             {liste.map((x) => (
-              <li
-                key={x.id}
-                role="option"
-                aria-selected={x.id === p?.id}
-                tabIndex={x.id === (p?.id ?? liste[0]?.id) ? 0 : -1}
-                className={x.id === p?.id ? 'active' : ''}
-                onClick={() => setId(x.id)}
-                onKeyDown={(e) =>
-                  listenTaste(
-                    e,
-                    liste,
-                    liste.findIndex((y) => y.id === p?.id),
-                    (y) => setId(y.id),
-                  )
-                }
-              >
-                <div>
-                  <strong>Nr. {x.nr}</strong> {x.art}
-                </div>
-                <span className="muted small-text">
-                  {datumKurz(x.datum)} · {x.tops.filter((t) => !t.erledigt).length} offen
-                </span>
-              </li>
+              <ListenEintrag key={x.id} aktiv={x.id === p?.id} onWahl={() => setId(x.id)} zusatz={`${datumDE(x.datum)} · ${x.tops.filter((y) => !y.erledigt).length} offen`}>
+                <strong>Nr. {x.nr}</strong> {x.art}
+              </ListenEintrag>
             ))}
-            {!liste.length && <li className="muted">Noch keine Protokolle.</li>}
           </ul>
         </Karte>
       </BreitenLeiste>
-      <Karte als="main" titel={p ? `Protokoll ${datumKurz(p.datum)}` : 'Protokoll'}>{p ? <ProtokollEditor key={p.id} p={p} /> : <p className="muted">Mit „Protokoll“ beginnen.</p>}</Karte>
+      <Karte als="main" titel={p ? `Protokoll ${datumDE(p.datum)}` : 'Protokoll'}>{p ? <ProtokollEditor key={p.id} p={p} /> : <Leerzustand>Mit „Protokoll“ beginnen.</Leerzustand>}</Karte>
     </>
   );
 }
@@ -101,7 +88,6 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
   const projekt = useAva((s) => s.projekt)!;
   const e = useAva((s) => s.einstellungen);
   const [neuerTop, setNeuerTop] = useState<string | null>(null);
-  const [mailHinweis, setMailHinweis] = useState('');
   /** Änderung auf dem frischen Stand des Protokolls (zwei schnelle Eingaben überschreiben sich nicht) */
   const setze = (patch: Partial<Protokoll> | ((x: Protokoll) => Partial<Protokoll>)) =>
     void speichern((a) => ({ ...a, protokolle: a.protokolle.map((x) => (x.id === p.id ? { ...x, ...(typeof patch === 'function' ? patch(x) : patch) } : x)) }));
@@ -115,14 +101,13 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
       const daten = await protokollPdf(berichtKopf(), p);
       if (ziel === 'zeigen') return pdfZeigen(name, daten);
       if (ziel === 'ablegen') {
-        await meldung('Abgelegt', await berichtAblegen(name, daten, 'Protokolle'));
+        await berichtAblegenMitHinweis(name, daten, 'Protokolle');
         return;
       }
       const v = e.mail.vorlagen.find((x) => x.id === 'protokoll') ?? e.mail.vorlagen[0];
       const an = p.teilnehmer.map((t) => t.email).filter((x): x is string => !!x);
-      setMailHinweis('');
       if (!an.length && !(await bestaetigen('Keine E-Mail-Adressen', 'Kein Teilnehmer hat eine E-Mail-Adresse. Den Mailentwurf trotzdem ohne Empfänger erstellen?', 'Ohne Empfänger erstellen'))) return;
-      const werte = { ...globaleAva(projekt.meta, projekt.name, e.deckblatt.bearbeiter, undefined, projekt.namensschema), Nr: String(p.nr), Protokolldatum: datumKurz(p.datum), Teilnehmer: an.join('; ') };
+      const werte = { ...globaleAva(projekt.meta, projekt.name, e.deckblatt.bearbeiter, undefined, projekt.namensschema), Nr: String(p.nr), Protokolldatum: datumDE(p.datum), Teilnehmer: an.join('; ') };
       const ok = await mitPdfMailen({
         an,
         betreff: vorlageFuellen(v?.betreff ?? 'Protokoll Nr. {Nr} vom {Protokolldatum}', werte, MAIL_PROTOKOLL_VARIABLEN),
@@ -130,7 +115,7 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
         name,
         pdf: daten,
       });
-      if (ok) setMailHinweis(an.length ? `Mailentwurf an ${an.length} Teilnehmer geöffnet` : 'Mailentwurf ohne Empfänger geöffnet');
+      if (ok) zeigeHinweis({ id: 'mail', text: an.length ? `Mailentwurf an ${an.length} Teilnehmer geöffnet – bitte im Mailprogramm prüfen und senden.` : 'Mailentwurf ohne Empfänger geöffnet.' });
     } catch (x) {
       await meldung('PDF nicht erzeugt', String(x instanceof Error ? x.message : x), x);
     }
@@ -139,49 +124,49 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
   return (
     <div className="ava-bericht">
       <div className="feldraster">
-        <Feld label="Art">
-          <TextEingabe wert={p.art} onChange={(art) => setze({ art })} liste="ava-protokollarten" />
+        <Field label="Art">
+          <TextField value={p.art} onChange={(art) => setze({ art })} list="ava-protokollarten" />
           <datalist id="ava-protokollarten">
             {ARTEN.map((a) => (
               <option key={a} value={a} />
             ))}
           </datalist>
-        </Feld>
-        <Feld label="Nr.">
-          <ZahlEingabe wert={p.nr} leerErlaubt={false} stellen={0} onChange={(n) => n && n > 0 && setze({ nr: Math.round(n) })} />
-        </Feld>
-        <Feld label="Datum">
-          <DatumEingabe wert={p.datum} onChange={(d) => d && setze({ datum: d })} />
-        </Feld>
-        <Feld label="Beginn">
+        </Field>
+        <Field label="Nr.">
+          <NumberField value={p.nr}  digits={0} onChange={(n) => n && n > 0 && setze({ nr: Math.round(n) })} />
+        </Field>
+        <Field label="Datum">
+          <DatumField value={p.datum} onChange={(d) => d && setze({ datum: d })} />
+        </Field>
+        <Field label="Beginn">
           <input type="time" value={p.beginn ?? ''} onChange={(x) => setze({ beginn: x.target.value || undefined })} />
-        </Feld>
-        <Feld label="Ende">
+        </Field>
+        <Field label="Ende">
           <input type="time" value={p.ende ?? ''} onChange={(x) => setze({ ende: x.target.value || undefined })} />
-        </Feld>
-        <Feld label="Ort">
-          <TextEingabe wert={p.ort} onChange={(ort) => setze({ ort })} />
-        </Feld>
-        <Feld label="Verfasser">
-          <TextEingabe wert={p.verfasser} onChange={(verfasser) => setze({ verfasser })} />
-        </Feld>
-        <Feld label="Nächster Termin">
-          <TextEingabe wert={p.naechsterTermin} onChange={(naechsterTermin) => setze({ naechsterTermin })} />
-        </Feld>
+        </Field>
+        <Field label="Ort">
+          <TextField value={p.ort ?? ''} onChange={(ort) => setze({ ort })} />
+        </Field>
+        <Field label="Verfasser">
+          <TextField value={p.verfasser ?? ''} onChange={(verfasser) => setze({ verfasser })} />
+        </Field>
+        <Field label="Nächster Termin">
+          <TextField value={p.naechsterTermin ?? ''} onChange={(naechsterTermin) => setze({ naechsterTermin })} />
+        </Field>
       </div>
       {istAbnahme(p.art) && (
         <div className="ava-abnahme">
           <p className="small-text">{ABNAHME_HINWEIS}</p>
           <div className="feldraster">
-            <Feld label="Vorbehalt bekannter Mängel" breit>
-              <TextEingabe mehrzeilig zeilen={3} wert={p.vorbehaltMaengel} onChange={(vorbehaltMaengel) => setze({ vorbehaltMaengel })} placeholder="Mängel, die bei der Abnahme vorbehalten werden" />
-            </Feld>
+            <Field label="Vorbehalt bekannter Mängel" breite="breit">
+              <TextField mehrzeilig zeilen={3} value={p.vorbehaltMaengel ?? ''} onChange={(vorbehaltMaengel) => setze({ vorbehaltMaengel })} placeholder="Mängel, die bei der Abnahme vorbehalten werden" />
+            </Field>
           </div>
           <div className="button-row">
             <button
               className="small"
               disabled={!offeneMaengel.length}
-              title={offeneMaengel.length ? 'Offene und angezeigte Mängel aus der Mängelliste anhängen' : 'Keine offenen Mängel in der Mängelliste'}
+              title={offeneMaengel.length ? 'Offene und angezeigte Mängel aus der Mängelliste anhängen' : 'Erst offene Mängel in der Mängelliste erfassen'}
               onClick={() =>
                 setze((x) => ({
                   vorbehaltMaengel: [x.vorbehaltMaengel?.trim(), ...offeneMaengel.map((m) => `Nr. ${m.nr}${m.ort ? ` (${m.ort})` : ''}: ${m.beschreibung}`)].filter(Boolean).join('\n'),
@@ -213,21 +198,19 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
             return (
               <tr key={i}>
                 <td>
-                  <TextEingabe wert={t.name} onChange={(name) => teilnehmer(i, { name })} label={`Name Teilnehmer ${i + 1}`} />
+                  <TextField value={t.name} onChange={(name) => teilnehmer(i, { name })} label={`Name Teilnehmer ${i + 1}`} />
                 </td>
                 <td>
-                  <TextEingabe wert={t.firma} onChange={(firma) => teilnehmer(i, { firma })} label={`Firma oder Funktion ${wer}`} />
+                  <TextField value={t.firma ?? ''} onChange={(firma) => teilnehmer(i, { firma })} label={`Firma oder Funktion ${wer}`} />
                 </td>
                 <td>
-                  <TextEingabe wert={t.email} onChange={(email) => teilnehmer(i, { email })} label={`E-Mail ${wer}`} />
+                  <TextField value={t.email ?? ''} onChange={(email) => teilnehmer(i, { email })} label={`E-Mail ${wer}`} />
                 </td>
                 <td>
                   <input type="checkbox" checked={t.anwesend} aria-label={`${wer} anwesend`} onChange={(x) => teilnehmer(i, { anwesend: x.target.checked })} />
                 </td>
                 <td>
-                  <button className="small icon" title="Teilnehmer entfernen" aria-label={`${wer} entfernen`} onClick={() => setze((x) => ({ teilnehmer: x.teilnehmer.filter((_, j) => j !== i) }))}>
-                    <Symbol name="schliessen" />
-                  </button>
+                  <EntfernenKnopf was={wer} aktion={() => setze((x) => ({ teilnehmer: x.teilnehmer.filter((_, j) => j !== i) }))} />
                 </td>
               </tr>
             );
@@ -235,15 +218,15 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
           {!p.teilnehmer.length && (
             <tr>
               <td colSpan={5} className="muted">
-                Noch keine Teilnehmer – „Teilnehmer“ oder aus den Beteiligten wählen.
+                Noch keine Teilnehmer – „Teilnehmer hinzufügen“ oder aus den Beteiligten wählen.
               </td>
             </tr>
           )}
         </tbody>
       </table>
       <div className="button-row">
-        <button title="Teilnehmer hinzufügen" className="small" onClick={() => setze((x) => ({ teilnehmer: [...x.teilnehmer, { name: '', anwesend: true }] }))}>
-          <Symbol name="plus" /> Teilnehmer
+        <button className="small" onClick={() => setze((x) => ({ teilnehmer: [...x.teilnehmer, { name: '', anwesend: true }] }))}>
+          <Symbol name="plus" /> Teilnehmer hinzufügen
         </button>
         {projekt.ava.beteiligte.length > 0 && (
           <select
@@ -268,20 +251,18 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
         {p.tops.map((t) => (
           <div key={t.id} className={`ava-top${t.erledigt ? ' ava-top-erledigt' : ''}`}>
             <div className="ava-top-zeile">
-              <TextEingabe className="ava-top-nr" wert={t.nr} onChange={(nr) => top(t.id, { nr })} label={`Nummer TOP ${t.nr}`} />
-              <TextEingabe wert={t.titel} onChange={(titel) => top(t.id, { titel })} placeholder="Thema" className="ava-top-titel" label={`Thema TOP ${t.nr}`} autoFocus={t.id === neuerTop} />
+              <TextField className="ava-top-nr" value={t.nr} onChange={(nr) => top(t.id, { nr })} label={`Nummer TOP ${t.nr}`} />
+              <TextField value={t.titel} onChange={(titel) => top(t.id, { titel })} placeholder="Thema" className="ava-top-titel" label={`Thema TOP ${t.nr}`} autoFocus={t.id === neuerTop} />
               <span className="ava-top-angaben">
-                <TextEingabe className="ava-top-zustaendig" wert={t.zustaendig} onChange={(zustaendig) => top(t.id, { zustaendig })} placeholder="zuständig" liste="ava-zustaendig" label={`Zuständig TOP ${t.nr}`} />
-                <DatumEingabe wert={t.frist} onChange={(frist) => top(t.id, { frist })} title="Frist" label={`Frist TOP ${t.nr}`} />
+                <TextField className="ava-top-zustaendig" value={t.zustaendig ?? ''} onChange={(zustaendig) => top(t.id, { zustaendig })} placeholder="zuständig" list="ava-zustaendig" label={`Zuständig TOP ${t.nr}`} />
+                <DatumField value={t.frist} onChange={(frist) => top(t.id, { frist })} title="Frist" label={`Frist TOP ${t.nr}`} />
                 <label className="toggle">
                   <input type="checkbox" checked={!!t.erledigt} onChange={(x) => top(t.id, { erledigt: x.target.checked })} /> erledigt
                 </label>
-                <button className="small icon" title="Punkt entfernen" aria-label={`TOP ${t.nr} entfernen`} onClick={() => setze((x) => ({ tops: x.tops.filter((y) => y.id !== t.id) }))}>
-                  <Symbol name="schliessen" />
-                </button>
+                <EntfernenKnopf was={`TOP ${t.nr}`} aktion={() => setze((x) => ({ tops: x.tops.filter((y) => y.id !== t.id) }))} />
               </span>
             </div>
-            <TextEingabe mehrzeilig zeilen={2} wert={t.text} onChange={(text) => top(t.id, { text })} placeholder="Besprochen, vereinbart …" label={`Text TOP ${t.nr}`} />
+            <TextField mehrzeilig zeilen={2} value={t.text} onChange={(text) => top(t.id, { text })} placeholder="Besprochen, vereinbart …" label={`Text TOP ${t.nr}`} />
             {t.aus && <span className="muted small-text">aus Protokoll Nr. {t.aus}</span>}
           </div>
         ))}
@@ -293,19 +274,18 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
       </div>
       <div className="button-row">
         <button
-          title="Besprechungspunkt hinzufügen"
           onClick={() => {
             const id = neueId('t');
             setNeuerTop(id);
             setze((x) => ({ tops: [...x.tops, { id, nr: `${x.tops.length + 1}.`, titel: '', text: '' }] }));
           }}
         >
-          <Symbol name="plus" /> Punkt
+          <Symbol name="plus" /> Punkt hinzufügen
         </button>
       </div>
-      <Feld label="Verteiler" breit>
-        <TextEingabe wert={p.verteiler} onChange={(verteiler) => setze({ verteiler })} />
-      </Feld>
+      <Field label="Verteiler" breite="breit">
+        <TextField value={p.verteiler ?? ''} onChange={(verteiler) => setze({ verteiler })} />
+      </Field>
       <div className="button-row">
         <button onClick={() => void pdf('zeigen')}>PDF ansehen / drucken</button>
         <button className="primary" onClick={() => void pdf('ablegen')}>
@@ -314,11 +294,6 @@ function ProtokollEditor({ p }: { p: Protokoll }) {
         <button onClick={() => void pdf('mail')} title="Mailentwurf an alle Teilnehmer mit E-Mail, Protokoll als PDF im Anhang">
           An die Teilnehmer mailen …
         </button>
-        {mailHinweis && (
-          <span className="ava-ok small-text" role="status">
-            {mailHinweis}
-          </span>
-        )}
         <span className="tb-spacer" />
         <button
           className="danger"

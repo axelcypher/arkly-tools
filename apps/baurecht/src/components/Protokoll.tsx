@@ -1,19 +1,19 @@
 import { appMitWas } from '@core/appNamen';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { offenText } from '@core/baurecht/kurz';
+import { inhaltKennung } from '@core/baurecht/projekt';
 import { MERKMAL_TITEL } from '@core/baurecht/fakten';
 import { VORGABE_MERKMALE } from '@core/bedingung';
 import type { Ampel, FaktWert, ParagrafErgebnis } from '@core/baurecht/typen';
 import { EBENEN, einheitName, FAKT_GRUPPEN, faktName, normVoll, wertAnzeige } from '@core/baurecht/typen';
-import { druckenAls } from '@core/platform/projektDatei';
+import { Druckansicht } from '@core/ui/Druckansicht';
 import { DruckKopf } from '@core/ui/DruckKopf';
-import { useEscSchliessen } from '@core/ui/Dialog';
 import { FOKUSSIERBAR } from '@core/ui/dialoge';
 import { benutzer } from '../benutzer';
 import type { Pruefstand } from '../pruefung';
-import { aktuelleLage, anUngespeichertem, OHNE_LAGEBEZUG, verwendeteFassungen } from '../pruefung';
+import { aktuelleLage, anUngespeichertem, gleicheFassungen, OHNE_LAGEBEZUG, verwendeteFassungen } from '../pruefung';
 import { istGeaendert, offeneBestaetigungen, offeneFestlegungen, PLANUNGSRECHT, useBaurecht } from '../store';
-import { AMPEL_TEXT, aufzaehlen, datum, nb, uhrzeit } from './Ampel';
+import { AMPEL_TEXT, aufzaehlen, datum, EBENE_TEXT, nb, uhrzeit } from './Ampel';
 import { rueckfrageOffen } from './Angaben';
 import { frageGestellt, RUECKFRAGEN } from '@core/baurecht/fragen';
 
@@ -152,7 +152,7 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
     fokusNachMeldung.current = false;
     const knopf = meldung.current?.querySelector<HTMLElement>('button');
     if (knopf) knopf.focus();
-    else fenster.current?.querySelector<HTMLElement>('.br-drucken')?.focus();
+    else fenster.current?.querySelector<HTMLElement>('.druck-knoepfe .primary')?.focus();
   }, [abgelegt]);
   // jedes Speichern, solange das Protokoll offen ist (auch Strg+S): das Ergebnis in der Live-Region des Dialogs – die
   // Meldung im Kopf liegt hinter dem modalen Protokoll
@@ -175,14 +175,19 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
     // verschwand der fokussierte Knopf („Jetzt speichern“), bleibt der Fokus im Protokoll
     setTimeout(() => {
       const a = document.activeElement;
-      if ((!a || a === document.body || !a.isConnected || !fenster.current?.contains(a)) && !document.querySelector('.modal')) fenster.current?.querySelector<HTMLElement>('.br-drucken')?.focus();
+      if ((!a || a === document.body || !a.isConnected || !fenster.current?.contains(a)) && !document.querySelector('.modal'))
+        fenster.current?.querySelector<HTMLElement>('.druck-knoepfe .primary')?.focus();
     }, 0);
   }, [gespeichertMeldung]);
-  const fenster = useRef<HTMLDivElement>(null);
+  // das Blatt (Druckansicht aus dem Kern) – gefunden über die Meldung darin
+  const fenster = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    fenster.current = meldung.current?.closest<HTMLElement>('.report') ?? null;
+  }, []);
   // Höhe der klebenden Aktionsleiste als CSS-Variable – der feste Tabellenkopf klebt darunter
   useEffect(() => {
     const d = fenster.current;
-    const leiste = d?.querySelector<HTMLElement>('.br-protokoll-aktionen');
+    const leiste = d?.querySelector<HTMLElement>('.report-actions');
     if (!d || !leiste) return;
     const setzen = () => d.style.setProperty('--br-aktionen-h', `${leiste.offsetHeight}px`);
     setzen();
@@ -191,7 +196,19 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
     ro.observe(leiste);
     return () => ro.disconnect();
   }, []);
-  useEscSchliessen(onClose);
+  // Strg+S speichert auch im offenen Protokoll: „Prüfung abschließen“ braucht den gespeicherten Stand (die Kürzel der App
+  // ruhen hinter der Druckansicht)
+  const speichernRef = useRef(onSpeichern);
+  speichernRef.current = onSpeichern;
+  useEffect(() => {
+    const taste = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      if (!e.repeat && !document.querySelector('.modal')) void speichernRef.current?.();
+    };
+    window.addEventListener('keydown', taste, true);
+    return () => window.removeEventListener('keydown', taste, true);
+  }, []);
   // Fokus: Startfokus (data-startfokus an „Jetzt speichern“ bzw. „Drucken / PDF“), Tab-Falle und Rückgabe beim
   // Schließen führt der gemeinsame Unterbau (ui/dialoge.ts – die Druckvorschau `.report-backdrop > .report` zählt dort
   // als Dialog; fokussierte das Protokoll selbst, merkte er sich die Stelle davor nicht). Hier nur der Fall, den der
@@ -214,7 +231,7 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
     document.addEventListener('keydown', taste, true);
     // der Hintergrund ist nicht bedienbar (auch nicht die Sprungmarken über dem Overlay); später geöffnete Dialoge
     // (Meldungen beim Speichern) bleiben bedienbar
-    const hinter = d?.closest('.report-backdrop');
+    const hinter = d?.parentElement;
     const geschwister = hinter?.parentElement ? [...hinter.parentElement.children].filter((k): k is HTMLElement => k !== hinter && k instanceof HTMLElement && !k.inert) : [];
     for (const k of geschwister) k.inert = true;
     return () => {
@@ -263,11 +280,14 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
   // derselbe Stand ist schon abgeschlossen (gleiche Ampeln, Regelpaket, Stichtag): keine zweite, gleiche Ablage
   const zuletzt = protokolle[protokolle.length - 1];
   // … und dieselben Fassungen (eine neue Fassung bei gleichen Ampeln ist ein neuer Stand)
-  const fassungenJetzt = verwendeteFassungen(a);
-  const gleicheFassungen = !!zuletzt && Object.keys(fassungenJetzt).length === Object.keys(zuletzt.fassungen).length && Object.entries(fassungenJetzt).every(([k, v]) => zuletzt.fassungen[k] === v);
+  const fassungenGleich = !!zuletzt && gleicheFassungen(verwendeteFassungen(a), zuletzt.fassungen);
+  // … und dieselben Angaben, Merkmale und Festlegungen, auch wenn sie keine Ampel ändern (ältere Protokolle ohne Prüfsumme
+  // lassen sich nicht vergleichen – dann ist ein erneutes Abschließen möglich)
+  const inhalt = inhaltKennung(a.fakten, merkmale, Object.fromEntries(vonHand.map((p) => [p.id, p.festlegung!])));
   const schonAbgeschlossen =
     !!zuletzt &&
-    gleicheFassungen &&
+    zuletzt.inhalt === inhalt &&
+    fassungenGleich &&
     zuletzt.paket === paket.version &&
     zuletzt.einreichung === pruefstand.einreichung &&
     a.paragrafen.every((p) => zuletzt.ampeln[p.id] === p.ampel) &&
@@ -369,6 +389,7 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
       zaehler: a.zaehler,
       ampeln,
       offen: offen.length + ueberholt.length + ohneRegel.length,
+      inhalt,
     });
     // sichtbar und angesagt, Fokus auf die Meldung (der Knopf ist danach gesperrt – sonst fiele der Fokus auf die Seite)
     fokusNachMeldung.current = true;
@@ -386,14 +407,18 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
     ),
   ];
   return (
-    <div className="report-backdrop br-protokoll-hintergrund">
-      <div className="report br-protokoll" role="dialog" aria-modal="true" aria-label={titel} ref={fenster} tabIndex={-1}>
-        {nichtGespeichert > 0 && <style>{ungespeichertDruck(ungespeichertText)}</style>}
-        <div className="report-actions no-print br-protokoll-aktionen">
-          <label className="toggle">
-            <input type="checkbox" checked={nurRelevant} onChange={(e) => setNurRelevant(e.target.checked)} /> ohne „entfällt“
-          </label>
-          <span className="tb-spacer" />
+    <Druckansicht
+      titel={titel}
+      onClose={onClose}
+      className="br-protokoll"
+      dateiname={{ datei, projektName: project.name, zusatz: `Baurecht ${antrag}` }}
+      optionen={
+        <label className="toggle">
+          <input type="checkbox" checked={nurRelevant} onChange={(e) => setNurRelevant(e.target.checked)} /> ohne „entfällt“
+        </label>
+      }
+      aktionen={
+        <>
           {/* steht die Meldung „abgelegt“ darunter, sagt sie den Grund – der Sperrtext nicht noch einmal */}
           {sperre && !abgelegt?.speichern && (
             <span className="br-sperre" id="br-sperre-grund">
@@ -430,442 +455,440 @@ export function Protokoll({ stand: pruefstand, onClose, onSpeichern }: { stand: 
           >
             Prüfung abschließen
           </button>
-          <button type="button" onClick={onClose}>
-            Schließen
-          </button>
-          <button type="button" className="primary br-drucken" data-startfokus="" onClick={() => druckenAls({ datei, projektName: project.name, zusatz: `Baurecht ${antrag}` })}>
-            Drucken / PDF …
-          </button>
-        </div>
-        {/* Meldung nach dem Abschließen: der Text in einer stehenden Live-Region, der Knopf daneben (nicht mitgelesen) */}
-        <div ref={meldung} tabIndex={-1} className={abgelegt ? 'meldung no-print br-abgelegt' : 'no-print'}>
-          <span role="status" id="br-abgelegt-text">
-            {abgelegt?.text ?? ''}
-          </span>
-          {onSpeichern && abgelegt?.speichern && (
-            <>
-              {' '}
-              <button
-                type="button"
-                className="small"
-                aria-disabled={speichertJetzt || undefined}
-                onClick={async () => {
-                  if (speichertJetzt) return;
-                  setSpeichertJetzt(true);
-                  fokusNachMeldung.current = true;
-                  const ok = await onSpeichern();
-                  setSpeichertJetzt(false);
-                  fokusNachMeldung.current = true;
-                  if (!ok) setTimeout(() => (fokusNachMeldung.current = false), 0);
-                  setAbgelegt(
-                    ok
-                      ? { text: 'Gespeichert – die abgeschlossene Prüfung steht in der Projektdatei.', speichern: false }
-                      : { text: 'Nicht gespeichert – die Prüfung ist abgelegt, steht aber noch nicht in der Datei.', speichern: true },
-                  );
-                }}
-              >
-                Jetzt speichern
-              </button>
-            </>
-          )}
-        </div>
-        {nichtGespeichert > 0 && (
-          <p className="meldung warnung br-entwurf-hinweis no-print" role="status">
-            {ungespeichertText.charAt(0).toUpperCase() + ungespeichertText.slice(1)} {nichtGespeichert === 1 ? 'ist' : 'sind'} noch nicht gespeichert – unten als „noch nicht gespeichert“
-            gekennzeichnet. Abschließen lässt sich die Prüfung erst nach dem Speichern.
-          </p>
+        </>
+      }
+    >
+      {nichtGespeichert > 0 && <style>{ungespeichertDruck(ungespeichertText)}</style>}
+      {/* Meldung nach dem Abschließen: der Text in einer stehenden Live-Region, der Knopf daneben (nicht mitgelesen) */}
+      <div ref={meldung} tabIndex={-1} className={abgelegt ? 'meldung no-print br-abgelegt' : 'no-print'}>
+        <span role="status" id="br-abgelegt-text">
+          {abgelegt?.text ?? ''}
+        </span>
+        {onSpeichern && abgelegt?.speichern && (
+          <>
+            {' '}
+            <button
+              type="button"
+              className="small"
+              aria-disabled={speichertJetzt || undefined}
+              onClick={async () => {
+                if (speichertJetzt) return;
+                setSpeichertJetzt(true);
+                fokusNachMeldung.current = true;
+                const ok = await onSpeichern();
+                setSpeichertJetzt(false);
+                fokusNachMeldung.current = true;
+                if (!ok) setTimeout(() => (fokusNachMeldung.current = false), 0);
+                setAbgelegt(
+                  ok
+                    ? { text: 'Gespeichert – die abgeschlossene Prüfung steht in der Projektdatei.', speichern: false }
+                    : { text: 'Nicht gespeichert – die Prüfung ist abgelegt, steht aber noch nicht in der Datei.', speichern: true },
+                );
+              }}
+            >
+              Jetzt speichern
+            </button>
+          </>
         )}
-        <DruckKopf titel={titel} project={project} stand={new Date()} />
-        <h2>Grundlagen</h2>
-        <table className="report-table narrow">
+      </div>
+      {nichtGespeichert > 0 && (
+        <p className="meldung warnung br-entwurf-hinweis no-print" role="status">
+          {ungespeichertText.charAt(0).toUpperCase() + ungespeichertText.slice(1)} {nichtGespeichert === 1 ? 'ist' : 'sind'} noch nicht gespeichert – unten als „noch nicht gespeichert“ gekennzeichnet.
+          Abschließen lässt sich die Prüfung erst nach dem Speichern.
+        </p>
+      )}
+      <DruckKopf titel={titel} project={project} stand={new Date()} />
+      <h2>Grundlagen</h2>
+      <table className="report-table narrow">
+        <tbody>
+          <tr>
+            <td>Geplante Einreichung (Stichtag)</td>
+            <td className="strong">{datum(pruefstand.einreichung)}</td>
+          </tr>
+          <tr>
+            <td>Regelmodule</td>
+            <td>
+              {/* Gemeinde zuerst – wie im Kopf */}
+              {[...pruefstand.module]
+                .reverse()
+                .map((m) => `${m.name} (Stand ${stand(m.version)})`)
+                .join(' · ')}{' '}
+              – Regelpaket {paket.version}
+            </td>
+          </tr>
+          {pruefstand.fehlend.length > 0 && (
+            <tr>
+              <td>Ohne Modul</td>
+              <td>{pruefstand.fehlend.map((e) => EBENE_TEXT[e]).join(', ')} – von Hand zu prüfen</td>
+            </tr>
+          )}
+          <tr>
+            <td>Antragsmerkmale</td>
+            {/* Reihenfolge und Namen wie in der Leiste */}
+            <td>
+              {VORGABE_MERKMALE.filter((m) => merkmale[m.name])
+                .map((m) =>
+                  m.werte.includes(merkmale[m.name])
+                    ? `${MERKMAL_TITEL[m.name] ?? m.name}: ${merkmale[m.name]}${merkmalVermerk(m.name)}`
+                    : `${MERKMAL_TITEL[m.name] ?? m.name}: „${merkmale[m.name]}“ – passt nicht zur Liste, nicht gewertet`,
+                )
+                .join(' · ') || '–'}
+            </td>
+          </tr>
+          <tr>
+            <td>Ergebnis</td>
+            <td className="strong">
+              {a.zaehler.rot} gilt · {a.zaehler.gelb} prüfen · {a.zaehler.gruen} entfällt
+              {nurRelevant && a.zaehler.gruen > 0 && <span className="br-leise"> – Vorschriften mit „entfällt“ ({a.zaehler.gruen}) sind in diesem Ausdruck nicht aufgeführt</span>}
+              {anOffenem > 0 && (
+                <span className="br-entwurf-text">
+                  {' '}
+                  – {anOffenem === 1 ? 'ein Paragraf hängt' : `${anOffenem} Paragrafen hängen`} an{' '}
+                  {offeneB === PLANUNGSRECHT ? 'der noch nicht gespeicherten Bestätigung des Planungsrechts' : 'noch nicht gespeicherten Bestätigungen'}
+                </span>
+              )}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      {/* echte Widersprüche und der Vorbehalt beim Planungsrecht getrennt – das Planungsrecht widerspricht nichts */}
+      {pruefstand.widersprueche.some((w) => w !== pruefstand.planungsrechtHinweis) && (
+        <p className="report-note">Widerspruch: {nb(pruefstand.widersprueche.filter((w) => w !== pruefstand.planungsrechtHinweis).join('; '))}</p>
+      )}
+      {pruefstand.planungsrechtHinweis && <p className="report-note">Nicht gesichert: {pruefstand.planungsrechtHinweis}.</p>}
+
+      <h2>Festlegungen von Hand ({vonHand.length})</h2>
+      {vonHand.length ? (
+        <table className="report-table">
+          <thead>
+            <tr>
+              <th style={{ width: '22%' }}>Paragraf</th>
+              <th style={{ width: '13%' }}>Festlegung</th>
+              {/* Begründungen gibt es nur noch aus älteren Dateien – die Spalte nur, wenn eine da ist */}
+              {festlegungMitGrund && <th>Begründung</th>}
+              <th style={{ width: '13%' }}>von, am</th>
+              <th style={{ width: '18%' }}>Stand</th>
+            </tr>
+          </thead>
           <tbody>
-            <tr>
-              <td>Geplante Einreichung (Stichtag)</td>
-              <td className="strong">{datum(pruefstand.einreichung)}</td>
-            </tr>
-            <tr>
-              <td>Regelmodule</td>
-              <td>
-                {/* Gemeinde zuerst – wie im Kopf */}
-                {[...pruefstand.module]
-                  .reverse()
-                  .map((m) => `${m.name} (Stand ${stand(m.version)})`)
-                  .join(' · ')}{' '}
-                – Regelpaket {paket.version}
-              </td>
-            </tr>
-            {pruefstand.fehlend.length > 0 && (
-              <tr>
-                <td>Ohne Modul</td>
-                <td>{pruefstand.fehlend.join(', ')} – von Hand zu prüfen</td>
+            {vonHand.map((p) => (
+              <tr key={p.id}>
+                <td className="strong">{a.text.paragraf?.(p.id) ?? p.id}</td>
+                <td>
+                  {AMPEL_TEXT[p.festlegung!.ampel]} <span className="report-meta">(automatisch: {AMPEL_TEXT[p.automatisch]})</span>
+                </td>
+                {festlegungMitGrund && <td>{p.festlegung!.grund ?? '–'}</td>}
+                <td>
+                  {p.festlegung!.von}, {datum(p.festlegung!.am)}
+                </td>
+                <td className={!festlegungNeu.has(p.id) && !p.ueberholt && !p.unwirksam ? '' : 'br-entwurf-text'}>{festlegungStand(p)}</td>
               </tr>
-            )}
-            <tr>
-              <td>Antragsmerkmale</td>
-              {/* Reihenfolge und Namen wie in der Leiste */}
-              <td>
-                {VORGABE_MERKMALE.filter((m) => merkmale[m.name])
-                  .map((m) =>
-                    m.werte.includes(merkmale[m.name])
-                      ? `${MERKMAL_TITEL[m.name] ?? m.name}: ${merkmale[m.name]}${merkmalVermerk(m.name)}`
-                      : `${MERKMAL_TITEL[m.name] ?? m.name}: „${merkmale[m.name]}“ – passt nicht zur Liste, nicht gewertet`,
-                  )
-                  .join(' · ') || '–'}
-              </td>
-            </tr>
-            <tr>
-              <td>Ergebnis</td>
-              <td className="strong">
-                {a.zaehler.rot} gilt · {a.zaehler.gelb} prüfen · {a.zaehler.gruen} entfällt
-                {nurRelevant && a.zaehler.gruen > 0 && <span className="br-leise"> – Vorschriften mit „entfällt“ ({a.zaehler.gruen}) sind in diesem Ausdruck nicht aufgeführt</span>}
-                {anOffenem > 0 && (
-                  <span className="br-entwurf-text">
-                    {' '}
-                    – {anOffenem === 1 ? 'ein Paragraf hängt' : `${anOffenem} Paragrafen hängen`} an{' '}
-                    {offeneB === PLANUNGSRECHT ? 'der noch nicht gespeicherten Bestätigung des Planungsrechts' : 'noch nicht gespeicherten Bestätigungen'}
-                  </span>
-                )}
-              </td>
-            </tr>
+            ))}
           </tbody>
         </table>
-        {/* echte Widersprüche und der Vorbehalt beim Planungsrecht getrennt – das Planungsrecht widerspricht nichts */}
-        {pruefstand.widersprueche.some((w) => w !== pruefstand.planungsrechtHinweis) && (
-          <p className="report-note">Widerspruch: {nb(pruefstand.widersprueche.filter((w) => w !== pruefstand.planungsrechtHinweis).join('; '))}</p>
-        )}
-        {pruefstand.planungsrechtHinweis && <p className="report-note">Nicht gesichert: {pruefstand.planungsrechtHinweis}.</p>}
+      ) : (
+        <p>Keine.</p>
+      )}
+      <h2>Gesicherte Angaben ({gesichert.length})</h2>
+      {gesichert.length ? (
+        <table className="report-table">
+          <thead>
+            <tr>
+              <th style={{ width: '24%' }}>Angabe</th>
+              <th style={{ width: '12%' }}>Wert</th>
+              <th style={{ width: '20%' }}>Herkunft</th>
+              {gesichertMitGrund && <th>gestützt auf</th>}
+              <th style={{ width: '18%' }}>gesichert von, am</th>
+            </tr>
+          </thead>
+          <tbody>
+            {gesichert.map(([id, f]) => (
+              <tr key={id}>
+                <td className="strong">{faktName(a.faktDefs[id], id)}</td>
+                <td>{wertAnzeige(f.wert, a.faktDefs[id])}</td>
+                <td>{f.herkunft === 'manuell' ? 'von Hand angegeben' : herkunftText(f)}</td>
+                {gesichertMitGrund && <td>{f.bestaetigt!.grund || '–'}</td>}
+                <td>
+                  {f.bestaetigt!.von}, {datum(f.bestaetigt!.am)}
+                  {ungespeichert.has(id) && <span className="br-entwurf-text"> – noch nicht gespeichert</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p>Keine.</p>
+      )}
 
-        <h2>Festlegungen von Hand ({vonHand.length})</h2>
-        {vonHand.length ? (
+      <h2>Weitere Angaben von Hand ({weitereVonHand.length})</h2>
+      {weitereVonHand.length ? (
+        <table className="report-table">
+          <thead>
+            <tr>
+              <th style={{ width: '34%' }}>Angabe</th>
+              <th style={{ width: '16%' }}>Wert</th>
+              <th>eingetragen von, am</th>
+            </tr>
+          </thead>
+          <tbody>
+            {weitereVonHand.map(([id, f]) => (
+              <tr key={id}>
+                <td className="strong">{faktName(a.faktDefs[id], id)}</td>
+                <td>
+                  {wertAnzeige(f.wert, a.faktDefs[id])}
+                  {/* nur noch Hinweis (frühere Lage, ohne Koordinaten): gekennzeichnet, nicht wie eine geltende Angabe */}
+                  {f.sicherheit === 'hinweis' && <span className="br-entwurf-text"> – nur Hinweis{lageVermerk(eigeneFakten[id], f)}</span>}
+                </td>
+                <td>
+                  {/^von Hand \((.+)\)$/.exec(f.quelle ?? '')?.[1] ?? '–'}
+                  {f.stand ? `, ${datum(f.stand)}` : ''}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p>Keine.</p>
+      )}
+      {entfallen.size > 0 && (
+        <>
+          <h2>Wegen „nein“ in der Vorfrage entfallen ({[...entfallen.values()].reduce((n, l) => n + l.length, 0)})</h2>
           <table className="report-table">
             <thead>
               <tr>
-                <th style={{ width: '22%' }}>Paragraf</th>
-                <th style={{ width: '13%' }}>Festlegung</th>
-                {/* Begründungen gibt es nur noch aus älteren Dateien – die Spalte nur, wenn eine da ist */}
-                {festlegungMitGrund && <th>Begründung</th>}
-                <th style={{ width: '13%' }}>von, am</th>
-                <th style={{ width: '18%' }}>Stand</th>
+                <th style={{ width: '30%' }}>Vorfrage</th>
+                <th style={{ width: '30%' }}>beantwortet von, am</th>
+                <th>entfallene Einzelfragen (gelten als „nein“ bzw. „außerhalb“)</th>
               </tr>
             </thead>
             <tbody>
-              {vonHand.map((p) => (
-                <tr key={p.id}>
-                  <td className="strong">{a.text.paragraf?.(p.id) ?? p.id}</td>
-                  <td>
-                    {AMPEL_TEXT[p.festlegung!.ampel]} <span className="report-meta">(automatisch: {AMPEL_TEXT[p.automatisch]})</span>
-                  </td>
-                  {festlegungMitGrund && <td>{p.festlegung!.grund ?? '–'}</td>}
-                  <td>
-                    {p.festlegung!.von}, {datum(p.festlegung!.am)}
-                  </td>
-                  <td className={!festlegungNeu.has(p.id) && !p.ueberholt && !p.unwirksam ? '' : 'br-entwurf-text'}>{festlegungStand(p)}</td>
-                </tr>
-              ))}
+              {[...entfallen].map(([v, ids]) => {
+                const f = a.fakten[v];
+                const wer = /^von Hand \((.+)\)$/.exec(f?.quelle ?? '')?.[1];
+                const woher = f?.ausVorfrage
+                  ? `folgt aus „${faktName(a.faktDefs[f.ausVorfrage], f.ausVorfrage)}“: nein`
+                  : f?.herkunft === 'manuell'
+                    ? `von Hand${wer ? ` (${wer})` : ''}${f.stand ? `, ${datum(f.stand)}` : ''}${f.bestaetigt?.grund ? ` – Beleg: ${f.bestaetigt.grund}` : ''}`
+                    : f
+                      ? herkunftText(f)
+                      : '–';
+                return (
+                  <tr key={v}>
+                    <td className="strong">{faktName(a.faktDefs[v], v)}</td>
+                    <td>
+                      {woher}
+                      {ungespeichert.has(v) && <span className="br-entwurf-text"> – noch nicht gespeichert</span>}
+                    </td>
+                    <td>{ids.map((id) => faktName(a.faktDefs[id], id)).join(', ')}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
-        ) : (
-          <p>Keine.</p>
-        )}
-        <h2>Gesicherte Angaben ({gesichert.length})</h2>
-        {gesichert.length ? (
+        </>
+      )}
+      {ergibtSich.length > 0 && (
+        <>
+          <h2>Ergibt sich aus anderen Angaben ({ergibtSich.length})</h2>
           <table className="report-table">
             <thead>
               <tr>
-                <th style={{ width: '24%' }}>Angabe</th>
-                <th style={{ width: '12%' }}>Wert</th>
-                <th style={{ width: '20%' }}>Herkunft</th>
-                {gesichertMitGrund && <th>gestützt auf</th>}
-                <th style={{ width: '18%' }}>gesichert von, am</th>
+                <th style={{ width: '30%' }}>Angabe</th>
+                <th style={{ width: '14%' }}>Wert</th>
+                <th>Grund</th>
               </tr>
             </thead>
             <tbody>
-              {gesichert.map(([id, f]) => (
+              {ergibtSich.map(([id, f]) => (
                 <tr key={id}>
                   <td className="strong">{faktName(a.faktDefs[id], id)}</td>
                   <td>{wertAnzeige(f.wert, a.faktDefs[id])}</td>
-                  <td>{f.herkunft === 'manuell' ? 'von Hand angegeben' : herkunftText(f)}</td>
-                  {gesichertMitGrund && <td>{f.bestaetigt!.grund || '–'}</td>}
-                  <td>
-                    {f.bestaetigt!.von}, {datum(f.bestaetigt!.am)}
-                    {ungespeichert.has(id) && <span className="br-entwurf-text"> – noch nicht gespeichert</span>}
-                  </td>
+                  <td>{f.ausFolge}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        ) : (
-          <p>Keine.</p>
-        )}
+        </>
+      )}
+      {/* gespeicherte Antworten auf Fragen, die gerade nicht gestellt werden (z. B. nach einem Ortswechsel) */}
+      {nichtGestellt.length > 0 && (
+        <p className="br-leise">
+          Antworten auf derzeit nicht gestellte Fragen (ohne Wirkung): {nichtGestellt.map(([id, f]) => `${faktName(a.faktDefs[id], id)}: ${wertAnzeige(f.wert, a.faktDefs[id])}`).join(' · ')}
+        </p>
+      )}
 
-        <h2>Weitere Angaben von Hand ({weitereVonHand.length})</h2>
-        {weitereVonHand.length ? (
-          <table className="report-table">
+      <h2>Offene Punkte ({offen.length + ueberholt.length + ohneRegel.length})</h2>
+      {offen.length + ueberholt.length + ohneRegel.length ? (
+        <>
+          <table className="report-table br-protokoll-offen">
             <thead>
               <tr>
-                <th style={{ width: '34%' }}>Angabe</th>
-                <th style={{ width: '16%' }}>Wert</th>
-                <th>eingetragen von, am</th>
+                <th style={{ width: '32%' }}>Was fehlt bzw. zu klären ist</th>
+                <th className="num" style={{ width: '9%' }}>
+                  Anzahl
+                </th>
+                <th>Paragrafen</th>
               </tr>
             </thead>
             <tbody>
-              {weitereVonHand.map(([id, f]) => (
-                <tr key={id}>
-                  <td className="strong">{faktName(a.faktDefs[id], id)}</td>
-                  <td>
-                    {wertAnzeige(f.wert, a.faktDefs[id])}
-                    {/* nur noch Hinweis (frühere Lage, ohne Koordinaten): gekennzeichnet, nicht wie eine geltende Angabe */}
-                    {f.sicherheit === 'hinweis' && <span className="br-entwurf-text"> – nur Hinweis{lageVermerk(eigeneFakten[id], f)}</span>}
-                  </td>
-                  <td>
-                    {/^von Hand \((.+)\)$/.exec(f.quelle ?? '')?.[1] ?? '–'}
-                    {f.stand ? `, ${datum(f.stand)}` : ''}
-                  </td>
+              {ohneRegel.length > 0 && (
+                <tr>
+                  <td className="strong">Keine Regeldatei – von Hand beurteilen</td>
+                  <td className="num">{ohneRegel.length}</td>
+                  <td>{nb(ohneRegel.map((n) => normVoll(n.def)).join(' · '))}</td>
                 </tr>
+              )}
+              {zeilen.map(({ k, ps, gruppe }, i) => (
+                <Fragment key={k}>
+                  {mitZwischen && gruppe !== zeilen[i - 1]?.gruppe && (
+                    <tr className="br-protokoll-zwischen">
+                      <th colSpan={3}>{gruppe}</th>
+                    </tr>
+                  )}
+                  <tr>
+                    {/* die Spalte heißt schon „Was fehlt“ – ohne den Vorsatz je Zeile */}
+                    <td className="strong">{nb(k.replace(/^Es fehlt: /, ''))}</td>
+                    <td className="num">{ps.length}</td>
+                    <td>{nachNorm(ps, a.normen)}</td>
+                  </tr>
+                </Fragment>
               ))}
+              {weitereZeilen.length > 0 && (
+                <tr>
+                  <td className="strong">Weitere (je ein Paragraf)</td>
+                  <td className="num">{weitereZeilen.length}</td>
+                  <td>siehe Tabelle „Weitere offene Punkte“</td>
+                </tr>
+              )}
             </tbody>
           </table>
-        ) : (
-          <p>Keine.</p>
-        )}
-        {entfallen.size > 0 && (
-          <>
-            <h2>Wegen „nein“ in der Vorfrage entfallen ({[...entfallen.values()].reduce((n, l) => n + l.length, 0)})</h2>
-            <table className="report-table">
-              <thead>
-                <tr>
-                  <th style={{ width: '30%' }}>Vorfrage</th>
-                  <th style={{ width: '30%' }}>beantwortet von, am</th>
-                  <th>entfallene Einzelfragen (gelten als „nein“ bzw. „außerhalb“)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...entfallen].map(([v, ids]) => {
-                  const f = a.fakten[v];
-                  const wer = /^von Hand \((.+)\)$/.exec(f?.quelle ?? '')?.[1];
-                  const woher = f?.ausVorfrage
-                    ? `folgt aus „${faktName(a.faktDefs[f.ausVorfrage], f.ausVorfrage)}“: nein`
-                    : f?.herkunft === 'manuell'
-                      ? `von Hand${wer ? ` (${wer})` : ''}${f.stand ? `, ${datum(f.stand)}` : ''}${f.bestaetigt?.grund ? ` – Beleg: ${f.bestaetigt.grund}` : ''}`
-                      : f
-                        ? herkunftText(f)
-                        : '–';
-                  return (
-                    <tr key={v}>
-                      <td className="strong">{faktName(a.faktDefs[v], v)}</td>
-                      <td>
-                        {woher}
-                        {ungespeichert.has(v) && <span className="br-entwurf-text"> – noch nicht gespeichert</span>}
-                      </td>
-                      <td>{ids.map((id) => faktName(a.faktDefs[id], id)).join(', ')}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </>
-        )}
-        {ergibtSich.length > 0 && (
-          <>
-            <h2>Ergibt sich aus anderen Angaben ({ergibtSich.length})</h2>
-            <table className="report-table">
-              <thead>
-                <tr>
-                  <th style={{ width: '30%' }}>Angabe</th>
-                  <th style={{ width: '14%' }}>Wert</th>
-                  <th>Grund</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ergibtSich.map(([id, f]) => (
-                  <tr key={id}>
-                    <td className="strong">{faktName(a.faktDefs[id], id)}</td>
-                    <td>{wertAnzeige(f.wert, a.faktDefs[id])}</td>
-                    <td>{f.ausFolge}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
-        {/* gespeicherte Antworten auf Fragen, die gerade nicht gestellt werden (z. B. nach einem Ortswechsel) */}
-        {nichtGestellt.length > 0 && (
-          <p className="br-leise">
-            Antworten auf derzeit nicht gestellte Fragen (ohne Wirkung): {nichtGestellt.map(([id, f]) => `${faktName(a.faktDefs[id], id)}: ${wertAnzeige(f.wert, a.faktDefs[id])}`).join(' · ')}
-          </p>
-        )}
-
-        <h2>Offene Punkte ({offen.length + ueberholt.length + ohneRegel.length})</h2>
-        {offen.length + ueberholt.length + ohneRegel.length ? (
-          <>
-            <table className="report-table br-protokoll-offen">
-              <thead>
-                <tr>
-                  <th style={{ width: '32%' }}>Was fehlt bzw. zu klären ist</th>
-                  <th style={{ width: '9%' }}>Anzahl</th>
-                  <th>Paragrafen</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ohneRegel.length > 0 && (
+          <p className="report-note">Ein Paragraf kann unter mehreren fehlenden Angaben stehen – gezählt wie unter „Klärt am meisten“.</p>
+          {weitereZeilen.length > 0 && (
+            <>
+              <h3>Weitere offene Punkte (je ein Paragraf)</h3>
+              <table className="report-table br-protokoll-weitere">
+                <thead>
                   <tr>
-                    <td className="strong">Keine Regeldatei – von Hand beurteilen</td>
-                    <td>{ohneRegel.length}</td>
-                    <td>{nb(ohneRegel.map((n) => normVoll(n.def)).join(' · '))}</td>
+                    <th style={{ width: '16%' }}>Norm</th>
+                    <th style={{ width: '24%' }}>Paragraf</th>
+                    <th>Was fehlt bzw. zu klären ist</th>
                   </tr>
-                )}
-                {zeilen.map(({ k, ps, gruppe }, i) => (
-                  <Fragment key={k}>
-                    {mitZwischen && gruppe !== zeilen[i - 1]?.gruppe && (
-                      <tr className="br-protokoll-zwischen">
-                        <th colSpan={3}>{gruppe}</th>
-                      </tr>
-                    )}
-                    <tr>
-                      {/* die Spalte heißt schon „Was fehlt“ – ohne den Vorsatz je Zeile */}
-                      <td className="strong">{nb(k.replace(/^Es fehlt: /, ''))}</td>
-                      <td>{ps.length}</td>
-                      <td>{nachNorm(ps, a.normen)}</td>
+                </thead>
+                <tbody>
+                  {weitereZeilen.map((z) => (
+                    <tr key={`${z.sort}|${z.nr}`}>
+                      <td>{z.norm}</td>
+                      {/* kurze Nummern („§ 248“, „Art. 14“) bleiben zusammen, Titel brechen um */}
+                      <td className={z.nr.length <= 8 ? 'br-nr-kurz' : undefined}>{nb(z.nr)}</td>
+                      <td>{nb(z.gruende.join(' · '))}</td>
                     </tr>
-                  </Fragment>
-                ))}
-                {weitereZeilen.length > 0 && (
-                  <tr>
-                    <td className="strong">Weitere (je ein Paragraf)</td>
-                    <td>{weitereZeilen.length}</td>
-                    <td>siehe Tabelle „Weitere offene Punkte“</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-            <p className="report-note">Ein Paragraf kann unter mehreren fehlenden Angaben stehen – gezählt wie unter „Klärt am meisten“.</p>
-            {weitereZeilen.length > 0 && (
-              <>
-                <h3>Weitere offene Punkte (je ein Paragraf)</h3>
-                <table className="report-table br-protokoll-weitere">
-                  <thead>
-                    <tr>
-                      <th style={{ width: '16%' }}>Norm</th>
-                      <th style={{ width: '24%' }}>Paragraf</th>
-                      <th>Was fehlt bzw. zu klären ist</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {weitereZeilen.map((z) => (
-                      <tr key={`${z.sort}|${z.nr}`}>
-                        <td>{z.norm}</td>
-                        {/* kurze Nummern („§ 248“, „Art. 14“) bleiben zusammen, Titel brechen um */}
-                        <td className={z.nr.length <= 8 ? 'br-nr-kurz' : undefined}>{nb(z.nr)}</td>
-                        <td>{nb(z.gruende.join(' · '))}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
-            )}
-          </>
-        ) : (
-          <p>Keine – alle Vorschriften sind eingeordnet.</p>
-        )}
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </>
+      ) : (
+        <p>Keine – alle Vorschriften sind eingeordnet.</p>
+      )}
 
-        {EBENEN.map((e) => {
-          const normen = a.normen.filter((n) => n.ebene === e.id);
-          if (!normen.length) return null;
-          return (
-            <section key={e.id} className="br-protokoll-ebene">
-              <h2>Vorschriften – {e.titel}</h2>
-              {normen.map((n) => {
-                const ps = n.paragrafen.filter((p) => !nurRelevant || p.ampel !== 'gruen');
-                if (!ps.length && nurRelevant) return null;
-                return (
-                  <div key={n.id} className="br-protokoll-norm">
-                    <h3>
-                      {nb(normVoll(n.def))}{' '}
-                      <span className="report-meta">
-                        {n.fassung ? `– ${n.fassung.text}, abgerufen ${datum(n.fassung.abgerufen)}` : n.def.quelle.art === 'verweis' ? '– nur Fundstelle' : '– Text nicht abgerufen'}
-                      </span>
-                    </h3>
-                    <table className="report-table">
-                      <thead>
-                        <tr>
-                          <th style={{ width: '9%' }}>Einheit</th>
-                          <th style={{ width: '24%' }}>Titel</th>
-                          <th style={{ width: '13%' }}>Ampel</th>
-                          <th>Begründung</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {ps.map((p) => {
-                          const e = einheitName(p.paragraf, p.titel);
-                          return (
-                            <tr key={p.id} className={`br-zeile-${p.ampel}`}>
-                              <td>{e.nr}</td>
-                              <td>{e.titel}</td>
-                              <td className="strong">{ampelText(p)}</td>
-                              <td>
-                                {p.festlegung
-                                  ? `${p.festlegung.grund ? `${p.festlegung.grund} ` : 'Von Hand festgelegt '}(${p.festlegung.von}, ${datum(p.festlegung.am)}; automatisch: ${AMPEL_TEXT[p.automatisch]})`
-                                  : p.gruende.join(' ')}
-                                {(p.ueberholt || p.unwirksam) && <div className="report-meta">{p.ueberholt ? `überholt, weil ${p.ueberholt}` : `noch nicht wirksam, weil ${p.unwirksam}`}</div>}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                        {n.ohneRegel && (
-                          <tr>
-                            <td colSpan={4}>Keine Regeldatei – von Hand beurteilen.</td>
+      {EBENEN.map((e) => {
+        const normen = a.normen.filter((n) => n.ebene === e.id);
+        if (!normen.length) return null;
+        return (
+          <section key={e.id} className="br-protokoll-ebene">
+            <h2>Vorschriften – {e.titel}</h2>
+            {normen.map((n) => {
+              const ps = n.paragrafen.filter((p) => !nurRelevant || p.ampel !== 'gruen');
+              if (!ps.length && nurRelevant) return null;
+              return (
+                <div key={n.id} className="br-protokoll-norm">
+                  <h3>
+                    {nb(normVoll(n.def))}{' '}
+                    <span className="report-meta">
+                      {n.fassung ? `– ${n.fassung.text}, abgerufen ${datum(n.fassung.abgerufen)}` : n.def.quelle.art === 'verweis' ? '– nur Fundstelle' : '– Text nicht abgerufen'}
+                    </span>
+                  </h3>
+                  <table className="report-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '9%' }}>Einheit</th>
+                        <th style={{ width: '24%' }}>Titel</th>
+                        <th style={{ width: '13%' }}>Ampel</th>
+                        <th>Begründung</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ps.map((p) => {
+                        const e = einheitName(p.paragraf, p.titel);
+                        return (
+                          <tr key={p.id} className={`br-zeile-${p.ampel}`}>
+                            <td>{e.nr}</td>
+                            <td>{e.titel}</td>
+                            <td className="strong">{ampelText(p)}</td>
+                            <td>
+                              {p.festlegung
+                                ? `${p.festlegung.grund ? `${p.festlegung.grund} ` : 'Von Hand festgelegt '}(${p.festlegung.von}, ${datum(p.festlegung.am)}; automatisch: ${AMPEL_TEXT[p.automatisch]})`
+                                : p.gruende.join(' ')}
+                              {(p.ueberholt || p.unwirksam) && <div className="report-meta">{p.ueberholt ? `überholt, weil ${p.ueberholt}` : `noch nicht wirksam, weil ${p.unwirksam}`}</div>}
+                            </td>
                           </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                );
-              })}
-            </section>
-          );
-        })}
+                        );
+                      })}
+                      {n.ohneRegel && (
+                        <tr>
+                          <td colSpan={4}>Keine Regeldatei – von Hand beurteilen.</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
 
-        {geo.length > 0 && (
-          <>
-            <h2>Quellen der Geodaten</h2>
-            <ul>
-              {geo.map((g) => (
-                <li key={g}>{g}</li>
-              ))}
-            </ul>
-          </>
-        )}
-        {a.hinweise.length > 0 && (
-          <>
-            <h2>Hinweise und Auskünfte</h2>
-            <ul>
-              {a.hinweise.map((h, i) => (
-                <li key={i}>
-                  <strong>{h.titel}</strong>
-                  {h.titel.includes(h.modul) ? '' : ` (${h.modul})`}: {nb(h.text)}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {protokolle.length > 0 && (
-          <>
-            <h2>Abgeschlossene Prüfungen</h2>
-            <ul>
-              {protokolle.map((p) => (
-                <li key={p.am}>
-                  {datum(p.am)}, {uhrzeit(p.am)} ({p.von}){ungespeichertAbgelegt.has(p.am) ? ' – noch nicht in der Datei gespeichert' : ''}: {p.zaehler.rot} gilt · {p.zaehler.gelb} prüfen ·{' '}
-                  {p.zaehler.gruen} entfällt – Regelpaket {p.paket}, Einreichung {datum(p.einreichung)}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        <p className="report-note">
-          Arbeitshilfe – ersetzt keine fachliche Prüfung. Die rechtliche Einordnung bleibt bei den Entwurfsverfassenden (§ 54 BauO NRW). Gesetzestexte aus den amtlichen Quellen zum Abrufdatum;
-          Geodaten sind nicht rechtsverbindlich.
-        </p>
-      </div>
-    </div>
+      {geo.length > 0 && (
+        <>
+          <h2>Quellen der Geodaten</h2>
+          <ul>
+            {geo.map((g) => (
+              <li key={g}>{g}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {a.hinweise.length > 0 && (
+        <>
+          <h2>Hinweise und Auskünfte</h2>
+          <ul>
+            {a.hinweise.map((h, i) => (
+              <li key={i}>
+                <strong>{h.titel}</strong>
+                {h.titel.includes(h.modul) ? '' : ` (${h.modul})`}: {nb(h.text)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {protokolle.length > 0 && (
+        <>
+          <h2>Abgeschlossene Prüfungen</h2>
+          <ul>
+            {protokolle.map((p) => (
+              <li key={p.am}>
+                {datum(p.am)}, {uhrzeit(p.am)} ({p.von}){ungespeichertAbgelegt.has(p.am) ? ' – noch nicht in der Datei gespeichert' : ''}: {p.zaehler.rot} gilt · {p.zaehler.gelb} prüfen ·{' '}
+                {p.zaehler.gruen} entfällt – Regelpaket {p.paket}, Einreichung {datum(p.einreichung)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="report-note">
+        Arbeitshilfe – ersetzt keine fachliche Prüfung. Die rechtliche Einordnung bleibt bei den Entwurfsverfassenden (§ 54 BauO NRW). Gesetzestexte aus den amtlichen Quellen zum Abrufdatum; Geodaten
+        sind nicht rechtsverbindlich.
+      </p>
+    </Druckansicht>
   );
 }

@@ -4,10 +4,11 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VORGABE_EXPORT } from './antrag';
 import { useAntrag } from './antragStore';
-import { VORGABE_MERKMALE } from './bedingung';
+import { VORGABE_MERKMALE } from '@core/bedingung';
 import type { FormularProfil } from './profil';
 import { SicherungEinstellungen } from './components/SicherungEinstellungen';
-import { useFormulare } from './store';
+import { formulareKonfigNeuLaden, mitFeld } from './formulareKonfig';
+import { bueroAendern, useFormulare } from './store';
 
 const datei = vi.hoisted(() => ({ gespeichert: null as string | null, zuOeffnen: null as string | null }));
 vi.mock('@core/platform/files', async (original) => ({
@@ -24,8 +25,9 @@ vi.mock('@core/platform/files', async (original) => ({
 let root: ReturnType<typeof createRoot> | null = null;
 const PROFIL: FormularProfil = { abschnitte: { '0:Panel1': { titel: 'Bauherrschaft', bedingung: { art: 'gruppe', op: 'oder', teile: [{ art: 'merkmal', merkmal: 'Gebäudeklasse', werte: ['3'] }] } } }, zaehlt: {} };
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  await formulareKonfigNeuLaden();
   datei.gespeichert = datei.zuOeffnen = null;
   useFormulare.setState({ ds: null, projektordner: ['C:/FORMA'], ablageordner: [], profile: {}, meldung: null });
   useAntrag.setState({ einstellungen: { ...VORGABE_EXPORT }, merkmalDefinitionen: VORGABE_MERKMALE, ueberschreibungen: {}, projektdatei: null });
@@ -56,7 +58,8 @@ describe('Einstellungen › Sichern & Übertragen', () => {
   it('exportieren und auf einem anderen Rechner einspielen – Ordnerpfade bleiben, wenn nicht angehakt', async () => {
     // Rechner A: Gliederung, Antragsmerkmale und Ordner eingestellt
     useFormulare.getState().profilSetzen('nw019999|2026A', PROFIL);
-    useAntrag.getState().setMerkmalDefinitionen([{ name: 'Gebäudeklasse', werte: ['1', '2', '3', '4', '5'] }, { name: 'Denkmal', werte: ['ja', 'nein'] }]);
+    await act(async () => void (await bueroAendern(mitFeld('merkmale', [{ name: 'Gebäudeklasse', werte: ['1', '2', '3', '4', '5'] }, { name: 'Denkmal', werte: ['ja', 'nein'] }]), 'Antragsmerkmale')));
+    await act(async () => void (await bueroAendern(mitFeld('projektordner', ['C:/FORMA']), 'Ordner')));
     await zeigen();
     expect(document.querySelector('[aria-label="Enthaltene Einstellungen"]')!.textContent).toContain('1 Formular');
     await klick(knopf('Exportieren'));
@@ -67,8 +70,9 @@ describe('Einstellungen › Sichern & Übertragen', () => {
 
     // Rechner B: nichts eingestellt, eigener FORMA-Ordner
     localStorage.clear();
-    useFormulare.setState({ profile: {}, projektordner: ['D:/FORMA'] });
-    useAntrag.getState().setMerkmalDefinitionen(null);
+    localStorage.setItem('arch-tools:konfig:formulare', JSON.stringify({ projektordner: ['D:/FORMA'] }));
+    await act(async () => void (await formulareKonfigNeuLaden()));
+    expect(useFormulare.getState()).toMatchObject({ profile: {}, projektordner: ['D:/FORMA'] });
     datei.zuOeffnen = text;
     await zeigen();
     await klick(knopf('Datei wählen'));
@@ -78,7 +82,8 @@ describe('Einstellungen › Sichern & Übertragen', () => {
     expect(haken).toEqual([
       ['Gliederung der Formulare (Titel, Gruppen, Bedingungen)', true],
       ['Antragsmerkmale', true],
-      ['Ordner, angezeigte Pfade, Projektdatei, Ansicht', false],
+      ['Ordner, angezeigte Pfade, Vorgaben je Rolle, gewählte Projektdateien', false],
+      ['Ansicht (Zoom, Gliederung, ausgeblendete Karten …)', false],
     ]);
     await klick(knopf('Importieren'));
     expect(useFormulare.getState().profile).toEqual({ 'nw019999|2026A': PROFIL });

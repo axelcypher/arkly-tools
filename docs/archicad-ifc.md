@@ -6,7 +6,7 @@ Graphisoft und lassen sich außerhalb von Archicad nicht lesen. Der verlässlich
 
 | Archicad | IFC | QUADRIO |
 |---|---|---|
-| Geschosse | `IfcBuildingStorey` (Name, Höhe) | Geschosse mit Fußbodenhöhe; Geschosshöhe = Abstand zum nächsten Geschoss |
+| Geschosse | `IfcBuildingStorey` (Name, Höhe) | Geschosse mit Fußbodenhöhe; Geschosshöhe = Abstand zum nächsten Geschoss darüber (siehe unten) |
 | Zonen | `IfcSpace` (Nummer = Name, Zonenname = LongName) | Räume mit Nummer und Bezeichnung, Nutzungsgruppe per Stichwort vorbelegt |
 | Nettofläche der Zone | `Qto_SpaceBaseQuantities.NetFloorArea` | Putzabzug je Raum (z. B. 3 % bei Rohbaumaßen) |
 | Zonenkörper unter Dachschrägen | 3D-Geometrie der Zone | WoFlV-Faktor aus lichten Höhen (≥ 2 m / 1–2 m / < 1 m), exakt aus den Deckenflächen |
@@ -72,6 +72,9 @@ Lageplan-Flächen zugeordnet (Projekte aus älteren Importen über Nummer/Name b
 
 Weitere Regeln:
 
+- **Lageplan-Angaben bleiben:** Grundstücksgrenze, hinterlegter Plan und alle übrigen Angaben am Lageplan stammen nicht aus
+  der IFC und bleiben beim Abgleich erhalten. Eine Fläche, die von Hand geändert oder einer Variante zugeordnet wurde und in der IFC fehlt,
+  bleibt ebenfalls; der Bericht nennt sie.
 - **Von Hand Gelöschtes bleibt gelöscht:** Das Projekt merkt sich die GlobalIds und BGF-Umrisse des letzten Imports.
   Was dort steht, im Projekt aber fehlt, wird nicht wieder angelegt (auch nach Teil-Importen, z. B. ohne Räume).
   Ein von Hand neu gezeichneter Umriss an der Stelle eines gelöschten ersetzt diesen – die IFC-Fassung kommt nicht
@@ -106,8 +109,16 @@ Beim **Dachgeschoss** reicht der Umriss bis dorthin, wo die Dachhaut die Fußbod
 (höchstens bis zum Umriss des Geschosses darunter), nicht nur bis zu Drempel- oder Innenwänden – siehe
 [Dachform und Gauben](dach-und-gauben.md).
 
-Geschosshöhen ergeben sich aus der Kote des nächsten *höher* liegenden Geschosses; Geschosse auf
-gleicher Kote (z. B. „Lageplan“ neben „UG“) zählen dabei nicht.
+Geschosshöhen ergeben sich aus der Kote des nächsten Geschosses *darüber*. Darüber liegt nur, was mindestens 1,50 m höher
+ist und mindestens die Hälfte des unteren Grundrisses überdeckt. Liegt ein Fußboden weniger als 1,50 m höher, entscheiden die
+Bauteile (Wände, Stützen, Fenster, Türen, Räume) des unteren Geschosses: Enden sie dort, ist es ein Kriechkeller und seine Höhe
+reicht bis zu diesem Fußboden – auch wenn er größer ist als das EG. Reichen sie weiter, ist es ein Podest, das die Höhe nicht
+bestimmt; nur wenn der Fußboden den Grundriss ganz überdeckt, endet das Geschoss trotzdem dort. Ein Anbau daneben, ein Podest
+oder eine Galerie bestimmt die Höhe also nicht – ohne ein Geschoss darüber zählt die Oberkante der Wände. Überdeckt ein Geschoss
+nur einen Teil des Grundrisses oder reichen die Bauteile über einen so nahen Fußboden hinaus, nennt der Importbericht die
+angesetzte Höhe zum Prüfen; beim Aktualisieren nur, wenn sie ins Projekt kam (nicht bei einer Höhe von Hand). Reichen die Wände
+über den angesetzten Fußboden hinaus, steht auch die Höhe bis zu ihrer Oberkante dabei. Die 1,50 m und die
+Hälfte sind Festlegungen des Tools. Geschosse auf gleicher Kote (z. B. „Lageplan“ neben „UG“) zählen nicht.
 
 ## Lageplan-Geschoss
 

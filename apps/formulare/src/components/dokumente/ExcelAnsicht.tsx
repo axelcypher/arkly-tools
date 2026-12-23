@@ -1,14 +1,17 @@
+import { anzahl } from '@core/format';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Aenderungen, Stil, Zelle } from '../../dokumente/xlsx';
-import { alsZahl, formatieren, spaltenName, xlsxAendern, xlsxLesen, zellName } from '../../dokumente/xlsx';
+import type { Aenderungen, Stil, Zelle } from '@core/dokumente/xlsx';
+import { alsZahl, formatieren, spaltenName, xlsxAendern, xlsxLesen, zellName } from '@core/dokumente/xlsx';
 import type { OffeneDatei } from '../../store';
 import { dateiSchluessel, useFormulare } from '../../store';
-import { DateiKopf, useSpeichernTaste } from './DateiAnsicht';
+import { DateiKopf, schonGespeichert, useSpeichernTaste } from './DateiAnsicht';
+import { Ungespeichert } from '../Ungespeichert';
 
 /** höchstens so viele Zeilen/Spalten anzeigen (große Tabellen bleiben bedienbar) */
 const MAX_ZEILEN = 1500;
 const MAX_SPALTEN = 120;
+const TASTEN = 'Pfeiltasten und Tab wechseln die Zelle, Esc verlässt das Blatt.';
 /** Excel-Breite (Zeichen) → Pixel */
 const px = (zeichen: number) => Math.round(zeichen * 7 + 5);
 
@@ -51,10 +54,17 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
   const [blattNr, setBlattNr] = useState(0);
   const [auswahl, setAuswahl] = useState('A1');
   const [bearbeiten, setBearbeiten] = useState<string | null>(null);
+  /** getippt wird im Feld über dem Blatt, nicht in der Zelle */
+  const [inLeiste, setInLeiste] = useState(false);
   const [eingabe, setEingabe] = useState('');
   const aenderungen: Aenderungen = useMemo(() => entwurf ?? new Map(), [entwurf]);
   const tabelle = useRef<HTMLDivElement>(null);
+  const reiter = useRef<HTMLElement>(null);
+  /** Fokus ist mit Absicht aus dem Blatt gegangen (Tab, Klick auf einen Knopf): nicht zurückholen */
+  const fokusLassen = useRef(false);
   const bearbeitbar = !datei.inOffice;
+  /** wird gerade gespeichert – die Ansicht nimmt solange keine Eingaben an (danach baut sie sich aus der neuen Fassung auf) */
+  const speichert = useFormulare((s) => s.dateiSpeichert.includes(dateiSchluessel(datei)));
 
   const blatt = mappe?.blaetter[blattNr];
   const geaendertAnzahl = [...aenderungen.values()].reduce((n, m) => n + m.size, 0);
@@ -67,29 +77,47 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
     [aenderungen, blattNr, blatt],
   );
 
-  const setzen = (r: string, wert: string) => {
-    const original = blatt?.zellen.get(r)?.eingabe ?? '';
-    const neu: Aenderungen = new Map([...aenderungen].map(([k, v]) => [k, new Map(v)]));
-    const m = neu.get(blattNr) ?? new Map<string, string>();
-    if (wert === original) m.delete(r);
-    else m.set(r, wert);
-    neu.set(blattNr, m);
-    setDateiEntwurf([...neu.values()].some((x) => x.size) ? neu : null);
-  };
+  /** Zelle eintragen; liefert alle Änderungen danach. Unverändertes setzt keinen neuen Entwurf (auch das `blur` nach dem Übernehmen) */
+  const setzen = useCallback(
+    (r: string, wert: string): Aenderungen => {
+      const bisher = (useFormulare.getState().dateiEntwuerfe[dateiSchluessel(datei)] as Aenderungen | undefined) ?? new Map<number, Map<string, string>>();
+      const original = blatt?.zellen.get(r)?.eingabe ?? '';
+      if ((bisher.get(blattNr)?.get(r) ?? original) === wert) return bisher;
+      const neu: Aenderungen = new Map([...bisher].map(([k, v]) => [k, new Map(v)]));
+      const m = neu.get(blattNr) ?? new Map<string, string>();
+      if (wert === original) m.delete(r);
+      else m.set(r, wert);
+      if (m.size) neu.set(blattNr, m);
+      else neu.delete(blattNr);
+      setDateiEntwurf(neu.size ? neu : null, datei);
+      return neu;
+    },
+    [datei, blatt, blattNr, setDateiEntwurf],
+  );
 
   const speichern = useCallback(async () => {
-    if (!geaendertAnzahl) return;
+    // die Zelle, in der gerade getippt wird (Strg+S ohne Enter), gehört dazu
+    const alle = bearbeiten ? setzen(bearbeiten, eingabe) : aenderungen;
+    if (bearbeiten) setBearbeiten(null);
+    if (![...alle.values()].some((m) => m.size)) return schonGespeichert();
     try {
-      await dateiSpeichern(xlsxAendern(datei.bytes, aenderungen));
+      await dateiSpeichern(xlsxAendern(datei.bytes, alle), datei);
     } catch (e) {
       setFehler(e instanceof Error ? e.message : String(e));
     }
-  }, [aenderungen, datei.bytes, dateiSpeichern, geaendertAnzahl]);
+  }, [aenderungen, bearbeiten, datei, dateiSpeichern, eingabe, setzen]);
   useSpeichernTaste(() => void speichern(), bearbeitbar);
 
+  // Ansicht fällt weg, während in einer Zelle getippt wird (ein zuvor angeklicktes Dokument ist fertig gelesen): die Eingabe gehört in den Entwurf
+  const getippt = useRef<() => void>(() => undefined);
+  getippt.current = () => bearbeiten && setzen(bearbeiten, eingabe);
+  useEffect(() => () => getippt.current(), []);
+
   useEffect(() => {
-    if (!bearbeiten) tabelle.current?.querySelector<HTMLElement>(`[data-zelle="${auswahl}"]`)?.focus({ preventScroll: false });
-  }, [auswahl, bearbeiten, blattNr]);
+    if (bearbeiten || speichert) return;
+    if (fokusLassen.current) fokusLassen.current = false;
+    else tabelle.current?.querySelector<HTMLElement>(`[data-zelle="${auswahl}"]`)?.focus({ preventScroll: false });
+  }, [auswahl, bearbeiten, blattNr, speichert]);
 
   if (!mappe || !blatt) {
     return (
@@ -118,8 +146,9 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
     return n !== null ? formatieren(n, mappe.stile[z?.stil ?? 0]?.zahlformat ?? 'General') : neu;
   };
 
-  const starten = (r: string, anfang?: string) => {
+  const starten = (r: string, anfang?: string, leiste = false) => {
     if (!bearbeitbar) return;
+    setInLeiste(leiste);
     setAuswahl(r);
     setBearbeiten(r);
     setEingabe(anfang ?? eingabeVon(r));
@@ -128,6 +157,12 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
     if (bearbeiten) setzen(bearbeiten, eingabe);
     setBearbeiten(null);
     if (weiter) bewegen(weiter.dz, weiter.ds);
+  };
+  /** Verlassen des Eingabefelds: übernehmen; ging der Fokus an ein anderes Element, bleibt er dort */
+  const verlassen = (ziel: EventTarget | null) => {
+    if (!bearbeiten) return;
+    fokusLassen.current = !!ziel;
+    uebernehmen();
   };
   const bewegen = (dz: number, ds: number) => {
     const m = /^([A-Z]+)(\d+)$/.exec(auswahl)!;
@@ -141,6 +176,10 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
     if (pfeile[e.key]) {
       e.preventDefault();
       bewegen(...pfeile[e.key]);
+    } else if (e.key === 'Escape') {
+      // Tab bleibt im Blatt (wie in Excel) – Esc führt hinaus, auf den Reiter des Blatts
+      e.preventDefault();
+      reiter.current?.querySelector<HTMLElement>('[aria-current]')?.focus();
     } else if (e.key === 'F2') {
       e.preventDefault();
       starten(auswahl);
@@ -157,29 +196,36 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
     <div className="dok">
       <DateiKopf
         datei={datei}
-        geaendert={geaendertAnzahl > 0}
+        // auch eine Zelle, in der gerade getippt wird, lässt sich speichern
+        geaendert={geaendertAnzahl > 0 || (!!bearbeiten && eingabe !== eingabeVon(bearbeiten))}
         bearbeitbar={bearbeitbar}
-        hinweis={datei.inOffice ? 'Nur ansehen: Die Mappe ist gerade in Excel geöffnet.' : fehler || (geaendertAnzahl ? `${geaendertAnzahl} Zelle(n) geändert – Formeln rechnet Excel beim nächsten Öffnen neu.` : undefined)}
-        onSpeichern={() => void speichern()}
-        onVerwerfen={() => setDateiEntwurf(null)}
+        beschaeftigt={speichert}
+        hinweis={
+          speichert
+            ? 'Wird gespeichert …'
+            : fehler && !datei.inOffice
+              ? fehler
+              : `${datei.inOffice ? 'Nur ansehen: Die Mappe ist gerade in Excel geöffnet. ' : geaendertAnzahl ? `${anzahl(geaendertAnzahl, 'Zelle', 'Zellen')} geändert – Formeln rechnet Excel beim nächsten Öffnen neu. ` : ''}${TASTEN}`
+        }
+        onVerwerfen={() => setDateiEntwurf(null, datei)}
       />
-      <div className="xl-leiste">
+      <div className="xl-leiste" inert={speichert}>
         <span className="xl-adresse">{auswahl}</span>
         <input
           className="xl-eingabe"
           aria-label="Inhalt der Zelle"
           readOnly={!bearbeitbar}
           value={bearbeiten ? eingabe : eingabeVon(auswahl)}
-          onFocus={() => !bearbeiten && starten(auswahl)}
+          onFocus={() => !bearbeiten && starten(auswahl, undefined, true)}
           onChange={(e) => setEingabe(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') uebernehmen({ dz: 1, ds: 0 });
             else if (e.key === 'Escape') setBearbeiten(null);
           }}
-          onBlur={() => bearbeiten && uebernehmen()}
+          onBlur={(e) => verlassen(e.relatedTarget)}
         />
       </div>
-      <div className="dok-flaeche xl-flaeche" ref={tabelle} onKeyDown={tasten}>
+      <div className="dok-flaeche xl-flaeche papier-hell" ref={tabelle} onKeyDown={tasten} inert={speichert} aria-busy={speichert}>
         <table className="xl-tabelle">
           <colgroup>
             <col style={{ width: 44 }} />
@@ -228,7 +274,7 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
                         }}
                         onDoubleClick={() => starten(r)}
                       >
-                        {bearbeiten === r ? (
+                        {bearbeiten === r && !inLeiste ? (
                           <input
                             className="xl-zellen-eingabe"
                             autoFocus
@@ -247,10 +293,11 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
                                 setBearbeiten(null);
                               }
                             }}
-                            onBlur={() => uebernehmen()}
+                            onBlur={(e) => verlassen(e.relatedTarget)}
                           />
                         ) : (
-                          anzeigeVon(zelle, r)
+                          // im Feld über dem Blatt getippt: die Zelle zeigt es mit
+                          bearbeiten === r ? eingabe : anzeigeVon(zelle, r)
                         )}
                       </td>
                     );
@@ -262,11 +309,12 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
         </table>
         {(blatt.zeilen > MAX_ZEILEN || blatt.spalten > MAX_SPALTEN) && <p className="muted small-text">Das Blatt ist größer als die Vorschau – für alles Weitere „Mit Programm öffnen“.</p>}
       </div>
-      <nav className="xl-blaetter" aria-label="Tabellenblätter">
+      <nav className="xl-blaetter" ref={reiter} aria-label="Tabellenblätter">
         {mappe.blaetter.map((b, i) => (
           <button
             key={b.teil}
             className={i === blattNr ? 'aktiv' : ''}
+            aria-current={i === blattNr || undefined}
             onClick={() => {
               setBlattNr(i);
               setAuswahl('A1');
@@ -274,7 +322,7 @@ export function ExcelAnsicht({ datei }: { datei: OffeneDatei }) {
             }}
           >
             {b.name}
-            {aenderungen.get(i)?.size ? <span className="fo-ungespeichert"> ●</span> : null}
+            {aenderungen.get(i)?.size ? <Ungespeichert /> : null}
           </button>
         ))}
       </nav>

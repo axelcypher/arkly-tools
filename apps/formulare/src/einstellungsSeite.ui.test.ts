@@ -9,7 +9,9 @@ vi.mock('@core/ui/Einstellungen', async (original) => ({
   useEinstellungenGesperrt: () => 'Das Netzlaufwerk mit den Einstellungen ist nicht erreichbar.',
 }));
 
-const { PermioSeite } = await import('./components/Einstellungen');
+const { PermioSeite, FORMULARPROJEKTE } = await import('./components/Einstellungen');
+const { useFormulare } = await import('./store');
+const { PFAD_EINSTELLUNGEN } = await import('@core/einstellungen/eintraege');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot> | null = null;
@@ -40,7 +42,25 @@ describe('Seite PERMIO im Notbetrieb', () => {
     expect(host.querySelector('table.es-katalog')!.classList.contains('felder')).toBe(true);
     // Feldraster aus core (Beschriftung über dem Feld, Spalten nach Platz)
     expect(host.querySelectorAll('.feldraster.es-raster').length).toBeGreaterThanOrEqual(2);
-    // Text des Optionsfelds „Fester Ordner im Projekt“: Titel und Pfad untereinander (eigene Regel, außerhalb des Rasters)
-    expect(host.querySelector('.radio-row .es-radio-text strong')!.textContent).toBe('Fester Ordner im Projekt');
+    // Ziel des Exports: Auswahlkarten aus core
+    expect([...host.querySelectorAll('[role="radiogroup"][aria-label="Ziel des Exports"] .auswahlkarte-titel')].map((t) => t.textContent)).toEqual([
+      'Aktive Antragsfassung',
+      'Fester Ordner im Projekt',
+    ]);
+  });
+
+  it('Formularprojekte: Ordner nur zur Ansicht – eingestellt werden sie zentral auf „Pfade und Benennung“', async () => {
+    useFormulare.setState({ projektordner: ['C:/FORMA', 'D:/FORMA2'] });
+    const host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(createElement(PermioSeite)));
+    const karte = host.querySelector<HTMLElement>('#permio-formularprojekte')!;
+    expect([...karte.querySelectorAll('li')].map((l) => l.textContent)).toEqual(['C:/FORMA', 'D:/FORMA2']);
+    expect(karte.querySelectorAll('input, textarea')).toHaveLength(0);
+    expect(karte.textContent).toContain('Pfade und Benennung');
+    // der Verweis springt auf einen Eintrag, den es dort gibt, mit derselben Ablage wie bisher
+    const eintrag = PFAD_EINSTELLUNGEN.find((e) => e.id === FORMULARPROJEKTE)!;
+    expect(eintrag).toMatchObject({ art: 'liste', apps: ['formulare'] });
   });
 });

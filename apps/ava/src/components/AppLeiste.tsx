@@ -1,20 +1,20 @@
-import { einstellungenPunkt } from '@core/ui/Einstellungen';
-import { MenueKnopf, type MenuePunkt } from '@core/ui/Menue';
+import { dateiTeil, speichernTeil, statusTeil, verlaufTeil } from '@core/ui/dateiMenue';
+import type { MenuePunkt } from '@core/ui/Menue';
 import { meldung } from '@core/ui/Rueckfrage';
-import { Symbol } from '@core/ui/Symbol';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
+import { naechsterSchritt, naechsteWiederholung } from '@core/verlauf';
 import { alleGewerke } from '../abrechnung/aggregat';
 import { gewerkZweistellig } from '../abrechnung/gewerk';
 import { gewerkOrdner, useAva } from '../store';
-import { lvSpeichernMitMeldung, lvWechseln, useLvUngespeichert } from '../App';
+import { lvAusGaeb, lvDialog, lvNeuAnlegen, lvSpeichernMitMeldung, lvWechseln, useLvUngespeichert } from '../lvBefehle';
 import type { LvDatei } from '../projekt';
 import { useGaebExport } from './lv/Gaeb';
 import { useExcelExport } from './lv/ExcelExport';
 
 /**
  * Werkzeugleiste der App unter der Titelleiste – wie in allen Apps (docs/design.md „Kopf- und Werkzeugleisten“): links
- * „Datei“ (Projekt öffnen, LV öffnen, Aktualisieren, Exportieren, Einstellungen) und „Speichern“ für das offene LV,
- * dahinter die Laufanzeige. Steht auch während der Projektwahl (Punkte ohne Projekt gesperrt, mit Grund).
+ * „Datei“ (Projekt öffnen, LV neu anlegen und öffnen, Exportieren, Drucken, Einstellungen) und „Speichern“ für das
+ * offene LV samt Rückgängig/Wiederholen, dahinter die Laufanzeige. Steht auch während der Projektwahl (Punkte ohne Projekt gesperrt, mit Grund).
  * `projektwahlOffen`: die Projektwahl liegt über der App – dort öffnet „LV öffnen“ nichts Sichtbares und ist gesperrt.
  */
 export function AppLeiste({ onProjekte, projektwahlOffen = false }: { onProjekte: () => void; projektwahlOffen?: boolean }) {
@@ -47,99 +47,87 @@ export function AppLeiste({ onProjekte, projektwahlOffen = false }: { onProjekte
       .filter((x): x is NonNullable<typeof x> => !!x?.lvs.length)
       .map((x) => ({ text: `${gewerkZweistellig(x.kennung)} ${x.name}`.trim(), unter: x.lvs.map((l) => dateiPunkt(x.kennung, l)) }));
   };
-  const ohneProjekt = projekt ? undefined : 'Erst ein Projekt öffnen';
-  const laeuft = busy ? 'läuft gerade' : undefined;
+  const ohneProjekt = !projekt ? 'Erst Projekt öffnen' : projektwahlOffen ? 'Erst die Projektwahl schließen' : null;
+  const ohneLv = ohneProjekt ?? (lv ? null : 'Erst ein LV öffnen');
+  const imGewerk = ohneProjekt ?? (gewerk ? null : 'Erst ein Gewerk wählen');
+  /** Grund, warum ein Punkt gesperrt ist – ein laufender Vorgang geht vor */
+  const sperre = (grund: string | null | undefined) => {
+    const g = busy ? 'Vorgang läuft' : grund;
+    return g ? { deaktiviert: true, hinweis: g } : {};
+  };
 
-  const dateiPunkte = (): MenuePunkt[] => [
-    {
-      text: 'Projekt öffnen …',
-      symbol: 'ordnerOffen',
-      tasten: 'Strg+O',
-      deaktiviert: !!busy,
-      hinweis: laeuft,
-      titel: 'Anderes Projekt wählen (fragt bei ungespeicherten Änderungen nach)',
-      aktion: onProjekte,
-    },
-    (() => {
-      const unter = lvPunkte();
-      return {
-        text: 'LV öffnen',
-        symbol: 'datei',
-        deaktiviert: !unter.length || projektwahlOffen,
-        hinweis: ohneProjekt ?? (projektwahlOffen ? 'Erst die Projektwahl schließen' : unter.length ? undefined : gewerk ? 'Kein LV im Gewerk' : 'Keine LV-Dateien'),
-        titel: gewerk ? `LV-Dateien von ${gewerkZweistellig(gewerk)}` : 'LV-Dateien je Gewerk',
-        unter,
-      } satisfies MenuePunkt;
-    })(),
-    {
-      text: 'Aktualisieren',
-      deaktiviert: !projekt,
-      hinweis: ohneProjekt,
-      symbol: 'neuLaden',
-      titel: 'Ordner, Kostenkontrolle und Projektdatei neu einlesen (geschieht auch automatisch, wenn das Fenster wieder in den Vordergrund kommt)',
-      aktion: () => void useAva.getState().neuLaden(),
-    },
-    { trenner: true },
-    // jede Ausgabe in eine Datei steht hier, auch wenn sie zugleich im LV-Menü steht (design.md „Doppelte Einstiege vermeiden“)
-    {
-      text: 'Exportieren',
-      symbol: 'export',
-      // wie ATLAS und RECTIO: gesperrt ist der Punkt selbst, der Grund steht gleich daneben
-      deaktiviert: !lv,
-      hinweis: ohneProjekt ?? (lv ? undefined : 'Erst ein LV öffnen'),
-      unter: [
-        {
-          text: 'GAEB …',
-          symbol: 'export',
-          titel: 'Das offene LV als GAEB DA XML oder GAEB 90 für die Bieter bzw. andere AVA-Software (X81–X86, D81–D86)',
-          aktion: () => useGaebExport.getState().oeffnen(),
-        },
-        {
-          text: 'Excel …',
-          symbol: 'export',
-          titel: 'Das offene LV mit Preisen und Preisspiegel als Excel-Mappe (.xlsx)',
-          aktion: () => useExcelExport.getState().oeffnen(),
-        },
-      ],
-    },
-    { trenner: true },
-    einstellungenPunkt(),
-  ];
+  const lvUntermenue = (): MenuePunkt => {
+    const unter = lvPunkte();
+    return {
+      text: 'LV öffnen',
+      symbol: 'datei',
+      titel: gewerk ? `LV-Dateien von ${gewerkZweistellig(gewerk)}` : 'LV-Dateien je Gewerk',
+      unter,
+      ...sperre(ohneProjekt ?? (unter.length ? null : gewerk ? 'Erst ein LV anlegen' : 'Erst im Gewerk ein LV anlegen')),
+    };
+  };
 
   return (
     <Werkzeugleiste
       name="Werkzeugleiste"
       teile={[
-        { id: 'datei', inhalt: <MenueKnopf punkte={dateiPunkte}>Datei</MenueKnopf> },
-        {
-          id: 'speichern',
-          gruppe: true,
-          inhalt: (
-            // ungespeicherte Änderungen als Punkt in der Ecke – ändert die Breite der Leiste nicht
-            <button
-              className={geaendert ? 'ungespeichert' : undefined}
-              aria-label={geaendert ? 'Speichern – ungespeicherte Änderungen' : 'Speichern'}
-              onClick={() => void lvSpeichernMitMeldung()}
-              disabled={!lv}
-              title={!lv ? 'Erst ein LV öffnen – alles andere speichert FABRIO beim Verlassen des Felds' : `LV speichern (Strg+S)${geaendert ? ' – ungespeicherte Änderungen' : ''}`}
-            >
-              <Symbol name="speichern" /> Speichern
-            </button>
-          ),
-        },
-        ...(busy
+        dateiTeil(() => ({
+          oeffnen: { aktion: onProjekte, titel: 'Anderes Projekt wählen (fragt bei ungespeicherten Änderungen nach)' },
+          zusatz: [
+            {
+              text: 'Aktualisieren',
+              symbol: 'neuLaden',
+              titel: 'Ordner, Kostenkontrolle und Projektdatei neu einlesen (geschieht auch automatisch, wenn das Fenster wieder in den Vordergrund kommt)',
+              aktion: () => void useAva.getState().neuLaden(),
+              ...sperre(projekt ? null : ohneProjekt),
+            },
+          ],
+          eigene: [
+            { text: 'Neues LV …', symbol: 'plus', titel: 'Neues, leeres LV im gewählten Gewerk anlegen', aktion: () => void lvNeuAnlegen(gewerk!), ...sperre(imGewerk) },
+            {
+              text: 'Neues LV aus GAEB-Datei …',
+              symbol: 'einfuegen',
+              titel: 'LV aus einer GAEB-Datei (GAEB DA XML X81–X86 oder GAEB 90 D81–D86) als neue LV-Datei im gewählten Gewerk anlegen',
+              aktion: () => void lvAusGaeb(gewerk!),
+              ...sperre(imGewerk),
+            },
+            lvUntermenue(),
+          ],
+          // jede Ausgabe in eine Datei steht hier und nur hier (design.md „Doppelte Einstiege vermeiden“)
+          exportieren: {
+            text: 'Exportieren',
+            symbol: 'export',
+            ...sperre(ohneLv),
+            unter: [
+              { text: 'PDF …', symbol: 'formular', titel: 'Langtext-LV, Kurztext-LV oder Blankett als PDF – mit Deckblatt, Seitenzahlen und Summen', aktion: () => lvDialog('druck') },
+              { text: 'GAEB …', symbol: 'export', titel: 'Das offene LV als GAEB DA XML oder GAEB 90 für die Bieter bzw. andere AVA-Software (X81–X86, D81–D86)', aktion: () => useGaebExport.getState().oeffnen() },
+              { text: 'Excel …', symbol: 'tabelle', titel: 'Das offene LV mit Preisen und Preisspiegel als Excel-Mappe (.xlsx)', aktion: () => useExcelExport.getState().oeffnen() },
+            ],
+          },
+          drucken: { aktion: () => lvDialog('druck'), gesperrt: ohneLv, titel: 'Das offene LV als PDF ansehen und drucken – Langtext-LV, Kurztext-LV oder Blankett' },
+          beschaeftigt: !!busy,
+        })),
+        speichernTeil({
+          geaendert,
+          aktion: () => void lvSpeichernMitMeldung(),
+          gesperrt: !lv && 'Erst ein LV öffnen – alles andere speichert FABRIO beim Verlassen des Felds',
+          gegenstand: 'LV',
+          // auch ohne Desktop-App schreibt FABRIO in den Projektordner (Demo), nie als Download
+          herunterladen: false,
+        }),
+        ...(lv
           ? [
-              {
-                id: 'busy',
-                kuerzbar: true,
-                inhalt: (
-                  <span className="busy" title={busy}>
-                    {busy}
-                  </span>
-                ),
-              },
+              verlaufTeil({
+                zurueck: () => useAva.getState().lvRueckgaengig(),
+                vor: () => useAva.getState().lvWiederholen(),
+                kannZurueck: lv.past.length > 0,
+                kannVor: lv.future.length > 0,
+                zurueckName: naechsterSchritt(lv) ?? undefined,
+                vorName: naechsteWiederholung(lv) ?? undefined,
+              }),
             ]
           : []),
+        ...statusTeil(busy),
       ]}
     />
   );

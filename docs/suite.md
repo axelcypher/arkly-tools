@@ -24,14 +24,13 @@ Werkzeuge in **einem Programm und einem Fenster**. Sie kann nichts weiter, als z
 - **Herauslösen** (nur Desktop): „In eigenem Fenster öffnen“ im Kontextmenü des Tabs öffnet die App in einem
   **eigenen Fenster** (z. B. auf dem zweiten Bildschirm) – mit eigenen Fensterknöpfen. **„Andocken“** in dessen Titelleiste holt sie als Tab zurück. Die App
   startet dabei neu:
-  QUADRIO, TERRIO, NUMIO und RECTIO stellen ungespeicherte Eingaben aus ihrem
+  QUADRIO, TERRIO, NUMIO, RECTIO und LEXIO stellen ungespeicherte Eingaben aus ihrem
   Zwischenstand wieder her; PERMIO behält nicht gespeicherte Eingaben als Entwurf und zeigt sie beim erneuten
   Öffnen des Formulars wieder – nur ungespeicherte Bearbeitungen von PDF-, Excel- und Word-Dokumenten in der
   Dateiansicht gehen verloren. Bei ungespeicherten Änderungen fragt der Rahmen vor dem Herauslösen und das Fenster vor
   dem Andocken, was mit ihnen geschieht; bei ATLAS und FABRIO, die sie verlieren würden, mit *Speichern*. ATLAS meldet
-  als ungespeichert, was beim Beenden verloren ginge: offene Eingaben im Assistenten (geänderte Angaben beim
-  Ergänzen, unter „Anlegen“ bzw. „Ergänzen“ abgewählte Einträge – nicht den Entwurf eines neuen Projekts, der
-  gespeichert bleibt), den nicht übernommenen Text der Ordnerliste und Änderungen an der Struktur, die wegen eines
+  als ungespeichert, was beim Beenden verloren ginge: geänderte Angaben im Abgleich, im Assistenten bzw. Abgleich
+  abgewählte Einträge (nicht den Entwurf eines neuen Projekts, der gespeichert bleibt), noch nicht abgelegte Mails und von Hand geänderte Mailnamen, den nicht übernommenen Text der Ordnerliste und Änderungen an der Struktur, die wegen eines
   Konflikts mit einem anderen Rechner oder eines gescheiterten Schreibens nicht gespeichert sind. *Speichern* schreibt
   die Struktur erneut und übernimmt den Text der Ordnerliste (gesichert, mit „Rückgängig“), wenn er gültig ist und vom
   aktuellen Stand ausgeht; den Projektordner anlegen, die Projektdatei schreiben oder einen Konflikt entscheiden tut es
@@ -59,7 +58,7 @@ Werkzeuge in **einem Programm und einem Fenster**. Sie kann nichts weiter, als z
   allen Tabs und Fenstern: Was die Apps zwischengespeichert haben (ATLAS: Struktur, Mails, Kataster; FABRIO:
   Einstellungen; QUADRIO: Raumkatalog; Büroname im Kopf der Ausdrucke), lesen sie neu (`konfigNeuLesen`) – ebenso, wenn
   das Netzlaufwerk wegfällt oder wieder da ist. Ist das Netzlaufwerk nicht erreichbar, zeigt die Kopfleiste
-  „⚠ Einstellungen nur lesbar“ (Notbetrieb mit der lokalen Kopie); ein Klick öffnet die Einstellungen auf „Allgemein“.
+  „Einstellungen nur lesbar“ mit Warnsymbol (Notbetrieb mit der lokalen Kopie); ein Klick öffnet die Einstellungen auf „Allgemein“.
 
 - **Einstellungen …** (im Menü „Einstellungen und Hilfe“ der Kopfleiste, Strg+,): der zentrale Einstellungsdialog
   aller Apps, siehe unten. Ist ein App-Tab aktiv, öffnet ihn die App auf ihrer Seite (Nachricht
@@ -72,7 +71,8 @@ Konfigurationsordner) und Projektdateien sind dieselben.
 ## Technik
 
 - **Ein Programm:** Die Tauri-Hülle (`apps/suite/src-tauri/src/lib.rs`) registriert die Befehle aller Apps – die
-  gemeinsamen (`packages/core/tauri/commands.rs`), die von PERMIO (`apps/formulare/src-tauri/src/befehle.rs`),
+  gemeinsamen (`packages/core/tauri/commands.rs`; das Makro `gemeinsame_befehle!` hält ihre Liste für alle Hüllen an
+  einer Stelle), die von PERMIO (`apps/formulare/src-tauri/src/befehle.rs`),
   die von FABRIO (`apps/ava/src-tauri/src/befehle.rs`) und die von LEXIO (`apps/baurecht/src-tauri/src/netz.rs`:
   Abruf der Gesetzestexte und Geodienste über die Host-Liste, Ablage), jeweils per `include!`. Neue Befehle einer App gehören deshalb auch in die Liste der Rahmen-App.
 - **Web-Builds eingebettet:** `npm run build:alle` (in `apps/suite`) baut alle Apps und kopiert ihre `dist/` nach
@@ -126,7 +126,7 @@ Konfigurationsordner) und Projektdateien sind dieselben.
   Fenster während des Speicherns zugeht oder der Tab neu lädt; Beenden bleibt danach möglich. Was ein Umzug aus Änderungen macht, steht je App in
   `BEIM_UMZUG` (`rahmen.ts`), die Rückfrage in `ui/umzug.ts`: zuerst die Folge („Beim Herauslösen startet die App
   neu.“), dann ein kurzer Satz. Apps, die die Änderungen verlieren, nennen ihren Satz `ungespeichert` und bieten
-  *Speichern* an; können sie gerade nicht speichern (LEXIO ohne Projektdatei), kommt „Änderungen an ‚…‘ verwerfen?“
+  *Speichern* an; können sie gerade nicht speichern (`kannSpeichern: false`), kommt „Änderungen an ‚…‘ verwerfen?“
   mit „Verwerfen und …“ als Gefahrknopf. Die übrigen fragen „<App> herauslösen?“ bzw. „… andocken?“ mit
   „Ungespeicherte Änderungen bleiben als Zwischenstand erhalten.“ (PERMIO mit eigenem Text zu Entwurf und Dokumenten).
   Ob eine App speichern kann, meldet die Titelleiste mit dem Status (`kannSpeichern: false`, wenn sie keine
@@ -154,7 +154,10 @@ Konfigurationsordner) und Projektdateien sind dieselben.
   unverändert liegt – die Uhr des Netzlaufwerks zählt nicht). Auch das ganze Ersetzen eines Bereichs läuft darüber.
   Lokale Kopie der Netzwerkinstallation: `%APPDATA%\arch-tools\netz-kopie\` mit `.herkunft.json` (Netzordner und
   gespiegelte Bereiche; eine Kopie anderer Herkunft gilt im Notbetrieb nicht). Meldet ein getrenntes Laufwerk eine
-  Datei als „nicht vorhanden“, prüft die App die Erreichbarkeit, bevor sie Vorgaben annimmt.
+  Datei als „nicht vorhanden“, prüft die App die Erreichbarkeit, bevor sie Vorgaben annimmt. Ist der Zeiger selbst
+  nicht lesbar, sind die Einstellungen gesperrt; im Dialog „Speicherort“ legt „Neu festlegen“ ihn neu an (der alte bleibt
+  als `konfig.json.defekt-…`, die Einstellungen am Ziel bleiben unverändert). Beim Wechsel ziehen nur die
+  Einstellungsdateien um, nicht der Ordner `baurecht\` von LEXIO.
 - **Grenzen:** Alle Rechner einer Netzwerkinstallation sollten auf dem aktuellen Stand sein – ältere Fassungen
   schreiben ohne Sperre und ohne Vergleich. Hängt eine Netzfreigabe beim Lesen einer einzelnen Datei (statt
   getrennt zu sein), wartet die App bis zum Zeitlimit des Betriebssystems.
@@ -188,15 +191,10 @@ am Tab bzw. in der Titelleiste ● erscheint.
    Rückfrage.
 6. **Herauslösen mit Änderungen:** FABRIO als Tab im LV ändern, „In eigenem Fenster öffnen“ (Kontextmenü des Tabs).
    Erwartet: Frage mit *Speichern* und „Beim Herauslösen startet die App neu. Das LV hat ungespeicherte Änderungen.“; bei RECTIO nur „RECTIO herauslösen?“ mit
-   „… Ungespeicherte Änderungen bleiben als Zwischenstand erhalten.“ Gegenprobe ohne Speichermöglichkeit: LEXIO ohne
-   Projektdatei herauslösen, ändern, „Andocken“. Erwartet: „Änderungen an ‚LEXIO – …‘ verwerfen?“ mit „Beim Andocken
-   startet die App neu, die Änderungen gehen verloren.“ und *Verwerfen und andocken* (Gefahr); *Abbrechen* lässt das
-   Fenster stehen. Bei ATLAS mit geänderten Stammdaten im Assistenten (Ergänzen): Frage mit *Speichern*;
+   „… Ungespeicherte Änderungen bleiben als Zwischenstand erhalten.“ LEXIO verhält
+   sich seit dem eigenen Zwischenstand wie RECTIO. Bei ATLAS mit geänderten Stammdaten im Abgleich: Frage mit *Speichern*;
    *Speichern* legt nichts an, ATLAS bleibt als Tab und meldet „Nicht alles gespeichert“. Mit geändertem Text der
    Ordnerliste (Struktur, Textansicht) übernimmt *Speichern* ihn, danach wird herausgelöst.
-   Ohne Speichermöglichkeit im Hauptfenster: LEXIO ohne Projektdatei als Tab öffnen, ändern, Tab ×. Erwartet:
-   „Änderungen an ‚LEXIO – …‘ verwerfen?“ mit „Die Änderungen gehen beim Schließen verloren.“ und *Verwerfen und
-   schließen* (Gefahr); danach LEXIO erneut öffnen, ändern und Alt+F4 im Hauptfenster: *Verwerfen und beenden*.
 7. **Update mit Änderungen:** Liegt ein Update vor, in einem Tab und einem herausgelösten Fenster ändern, Update-Knopf
    → „Jetzt installieren“. Erwartet: erst die Fragen je App, *Abbrechen* bricht das Update ab; erst nach den Fragen
    wird geladen und neu gestartet.
@@ -269,8 +267,11 @@ der Inhalt. Änderungen gelten erst mit **Übernehmen**, für alle Seiten zuglei
 fragen bei Änderungen „Änderungen an ‚Einstellungen‘ verwerfen?“. Im Notbetrieb (Netzlaufwerk nicht erreichbar) sind
 Felder und „Übernehmen“ gesperrt.
 
-- **Allgemein:** Speicherort der Einstellungen (Einzelplatz/Netzwerk; der Wechsel wirkt sofort), Name des Büros,
-  Kürzel der Mitarbeiter. Das Farbschema bleibt im Menü der Titelleiste.
+- **Allgemein:** Speicherort der Einstellungen (Einzelplatz/Netzwerk; der Wechsel wirkt sofort, siehe „Speicherort“),
+  *Büro* (Name, Kürzel der Mitarbeiter, Anschrift, Logo, Briefbogen, Fußzeile), *Dieser Arbeitsplatz* (Ihr Kürzel und
+  Name – nur auf diesem Rechner) und *Vorgaben für Neues* (Umsatzsteuer, Vorgabe 19 %; Bestehendes behält seinen Satz).
+  Weichen alte Angaben ab (FABRIO: Deckblatt und LV-Druck; je Rechner hinterlegte Excel-Vorlagen), fragt die Seite,
+  welche gelten soll. Das Farbschema bleibt im Menü der Titelleiste.
 - **Pfade und Benennung:** alle Pfadvorgaben und Benennungsschemata, nach Thema gegliedert und mit den Apps
   gekennzeichnet, die sie nutzen; ein Filter „App“ zeigt nur die einer App. Je Eintrag: Feld (Listen je Zeile),
   Platzhalter-Chips (am Eintrag mit dem Fokus), Vorschau mit erfundenen Beispielwerten (BS9, „EFH Musterweg“, heute),
@@ -286,21 +287,23 @@ Felder und „Übernehmen“ gesperrt.
 | Projekt             | Name des Projektordners                             | alle mit Projekten      | `{PROJEKT_KUERZEL} {PROJEKT_KURZNAME}`                        | projektordner › struktur.ordnername (+ allgemein › ordnerSchema) |
 | Projekt             | Projektdatei (.oap) in neuen Projekten              | alle mit Projektdatei   | `03 Berechnungen/Flächen/{PROJEKT_KUERZEL} {PROJEKT_KURZNAME}.oap` | allgemein › oapPfad                           |
 | Ablage              | Fotoordner                                          | RECTIO, FABRIO, ATLAS   | `09 Fotos`                                                    | allgemein › fotoordner                             |
-| Ablage              | Antragsordner                                       | PERMIO                  | `TÖB`                                                         | allgemein › pfade                                  |
+| Ablage              | Antragsordner                                       | PERMIO, ATLAS           | `TÖB`                                                         | allgemein › pfade                                  |
 | Ablage              | PERMIO sucht Berechnungen außerdem in               | PERMIO                  | `Planung/Berechnungen` (dazu immer die Berechnungsordner der Rechen-Apps) | allgemein › pfade                       |
 | Ablage              | Ablageordner der Katasterpläne                      | ATLAS                   | `Kataster`                                                    | kataster › zielpfad                                |
 | Ablage              | Gewerke, LV-Unterordner, Aufträge, Mailverkehr, Archiv, Bauleitung, weitere Mailordner, Kostenkontrolle | FABRIO | wie bisher (`Gewerke`, leer, `Auftrag`, `Korrespondenz`, `Archiv`/`_archiv`, `Bauleitung`, `Korrespondenz`, `Kostenkontrolle`) | ava › ablage.* |
+| Pläne und Dokumente | Kürzel und Plannummern (Namensschema: Planphasen, Antragsarten, Stellen im Dateinamen, Index ab LPh) | alle Apps | eingebaut (BP, EP, GP, AP …; BAUA, BAUVA …) | allgemein › namensschema |
 | Pläne und Dokumente | Dateinamen der Pläne                                | ATLAS                   | `{PROJEKT_KUERZEL}_{PHASE}_{Plannummer}_{Index}_{Titel}`      | projektordner › struktur.dateischema               |
-| Pläne und Dokumente | Dateinamen exportierter Antragsdokumente (PDF)      | PERMIO                  | `{PROJEKT_KUERZEL} {Art} {DATUM} {Nr} {Name}`                 | allgemein › pfade                                  |
+| Ablage              | Dateinamen exportierter Antragsdokumente (PDF)      | PERMIO                  | `{PROJEKT_KUERZEL} {Art} {DATUM} {Nr} {Name}`                 | allgemein › pfade                                  |
 | Ablage              | Fester Zielordner exportierter Antragsdokumente (im Antragsordner) | PERMIO   | `{Antrag}` (zusammen mit dem Antragsordner `TÖB/{Antrag}`) | allgemein › pfade                                  |
-| Pläne und Dokumente | Dateinamen der Katasterpläne                        | ATLAS                   | `{PROJEKT_KUERZEL} {Art} {DATUM} {Name}`                      | kataster › dateiname                               |
-| Pläne und Dokumente | Muster der Rechnungsdateien                         | FABRIO                  | wie bisher (das erste für neue Dateien)                       | ava › rechnungen.muster                            |
+| Ablage              | Dateinamen der Katasterpläne                        | ATLAS                   | `{PROJEKT_KUERZEL} {Art} {DATUM} {Name}`                      | kataster › dateiname                               |
+| Ablage              | Muster der Rechnungsdateien                         | FABRIO                  | wie bisher (das erste für neue Dateien)                       | ava › rechnungen.muster                            |
 | Export              | Berechnungsordner (gemeinsam), darin Unterordner je App | QUADRIO, TERRIO, NUMIO | `03 Berechnungen`; Unterordner `Flächen`, `Nachweise`, `Kosten` | allgemein › pfade                                  |
 | Export              | Dateiname Excel-Export, Dateiname PDF-Export (gemeinsam, je App abweichend möglich) | QUADRIO, TERRIO, NUMIO | `{PROJEKT_KUERZEL} {DATUM} {Inhalt}`; abweichend leer | allgemein › pfade                                  |
 | Export              | PDF beim direkten Export mitspeichern               | QUADRIO, TERRIO, NUMIO  | ja                                                            | allgemein › pfade                                  |
 | Vorlagen            | Dateinamen der Vorlagen im Projekt                  | ATLAS                   | `{PROJEKT_KUERZEL} {Name}`                                    | projektordner › struktur.vorlagenname              |
+| Vorlagen            | Vorlagenordner                                      | ATLAS, PERMIO           | (keiner)                                                      | projektordner › vorlagenordner                     |
 | Vorlagen            | Leere Formulare                                     | PERMIO                  | (keiner)                                                      | allgemein › pfade                                  |
-| Vorlagen            | Name neuer LV-Dateien                               | FABRIO                  | `{PROJEKT_KUERZEL} {DATUM} LV {Gewerk}`                       | ava › lv.dateiname                                 |
+| Ablage              | Name neuer LV-Dateien                               | FABRIO                  | `{PROJEKT_KUERZEL} {DATUM} LV {Gewerk}`                       | ava › lv.dateiname                                 |
 
 **Baum:** Jeder Eintrag sagt, wovon er abhängt – so, wie die Apps den Pfad tatsächlich auflösen (Abgleich in den Tests
 `einstellungen/baum.test.ts` und `bezug.test.ts` in FABRIO, PERMIO und ATLAS). Was von einem Eintrag abhängt, steht
@@ -344,6 +347,14 @@ Exporte. Platzhalter der Suchordner setzt PERMIO mit den Angaben des jeweiligen 
 „Export“ (Berechnungsordner, Dateinamen, „PDF mitspeichern“) nutzt der direkte Export von QUADRIO, TERRIO und NUMIO
 (Knopf „Exportieren“, siehe „Prüfschritte auf Windows: Direktexport und PDF aus Excel“).
 
+**Namensschema und Dateischema** sind zweierlei: „Kürzel und Plannummern“ sagt, woran die Apps Pläne und Antragsordner
+*erkennen*; „Dateinamen der Pläne“, wie ATLAS sie in den Planordnern der Struktur *benennt*. Ordnen beide die Teile
+verschieden, weist die Seite darauf hin.
+
+**Excel-Vorlagen** von QUADRIO, TERRIO und NUMIO für Projekte ohne eigene Vorlage liegen im Bereich `excel-vorlagen`
+(je App ein Eintrag, Datei als Base64) und gelten für das ganze Büro; gewählt werden sie im Excel-Dialog der App. Eine
+andere Vorlage des Büros wird dort nur nach Rückfrage ersetzt oder entfernt.
+
 **Ohne Verlust übernommen:** Die Werte bleiben unter ihren bisherigen Schlüsseln, die Apps lesen sie dort weiter
 („Vorgabe wiederherstellen“ schreibt die Vorgabe dort ausdrücklich hinein). Neue Einstellungen liegen in `allgemein.json`
 unter `pfade`. Die Export-Einstellungen von PERMIO standen bis 0.58 nur je Rechner im Browser-Speicher
@@ -353,7 +364,12 @@ einer Netzwerkinstallation mit eigenem altem Wert), wird nichts still überschri
 fragt, welcher Wert gelten soll. Jeder alte Wert wird je Rechner nur einmal übernommen bzw. entschieden – ein späteres
 „Vorgabe wiederherstellen“ bleibt bestehen. Ein eigener alter Berechnungsordner von PERMIO wird zusätzlicher Suchordner.
 In die Struktur von ATLAS schreibt der
-Dialog nur, wenn ATLAS sie angelegt hat und sie lesbar ist.
+Dialog nur, wenn ATLAS sie angelegt hat und sie lesbar ist. Nach denselben Regeln ziehen das Büroprofil (aus
+`ava.json`, einmal für alle Rechner) und die Excel-Vorlagen (aus dem Browser-Speicher, je Rechner) um; die alten
+Einträge bleiben stehen.
+
+**Lesefehler:** Ist ein Bereich nicht lesbar, gilt der zuletzt gelesene Stand; die Seite sagt es und bietet „Erneut
+lesen“ an. Ein Export bricht dann ab, statt am Vorgabeort zu landen.
 
 **In den App-Dialogen** stehen die Werte nur noch zur Ansicht, mit dem Verweis „Pfade und Benennung …“: ATLAS
 (Einrichtung › Struktur „Namen“, Einstellungen: Projektdatei und Fotoordner bzw. „Speicherort und Büro …“, Vorlagen:
@@ -372,7 +388,18 @@ titel, text, symbol, app, inhalt, entwurf? })` hängt eine Seite einer App an (h
 sortiert); mit `entwurf` (geändert?, Fehler, übernehmen, verwerfen) gilt sie für „Übernehmen“ mit,
 `einstellungenEntwurfMelden()` meldet Änderungen, `useEinstellungenGesperrt()` liefert den Grund einer Sperre,
 `einstellungenStartseite(id)` macht sie zur Startseite der App. Apps, die Werte zwischenspeichern, lesen nach einer
-Änderung neu (`konfigBeobachten(bereich, f)`; `konfigGeaendertMelden` meldet allen Fenstern und Tabs).
+Änderung neu (`konfigBeobachten(bereich, f)`). Jedes Schreiben meldet sich selbst, wenn sich der Inhalt geändert hat;
+`konfigGeaendertMelden` braucht nur, wer mit `still` schreibt. Von anderen Rechnern kommt nichts an – beobachtete
+Bereiche werden deshalb beim Zurückkehren ins Fenster nachgelesen.
+
+- Im Render: `useAllgemein()`, `useBenutzer()`, `useKonfigBereich(bereich, aus)` (`platform/konfigHooks.ts`) mit
+  `{ wert, geladen, fehler }`; synchron `bueroName()`, `bueroProfil()`, `bueroNamensschema()`, `umsatzsteuerVorgabe()`,
+  `benutzer()`. Listen mit `allgemeinAendern((aktuell) => …)` vom frisch gelesenen Stand aus ändern.
+- Je Rechner in `%APPDATA%\arch-tools`: Bereiche `benutzer` (Kürzel, Name) und `rechner` (Pfad zu QGIS).
+- Was am Bildschirm hängt (Breiten, Filter, Farbschema): `platform/lokal.ts` (`useLokal`, `lokalLesen` …), Schlüssel
+  `arch-tools:<app>:<name>`; vorhandene Schlüssel bleiben. Büro- und Fachangaben gehören nicht dorthin.
+- Alte Werte umziehen: `lokaleUebernahmeAnmelden({ id, titel, bereich, feld, alt, … })` und beim Start
+  `lokaleUebernahmenAusfuehren()` (`einstellungen/lokaleUebernahme.ts`).
 
 **Prüfschritte unter Windows** (Desktop, nach dem Update):
 

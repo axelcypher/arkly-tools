@@ -6,7 +6,7 @@ import { demoLaden } from './demo';
 import { aendereElement, finde } from './lv/modell';
 import type { Position } from './lv/modell';
 import { lvGeaendert, useAva } from './store';
-import { LV_UNGESPEICHERT, lvSpeichernMitMeldung, lvWeiter } from './App';
+import { LV_UNGESPEICHERT, lvSpeichernMitMeldung, lvWeiter } from './lvBefehle';
 import { Navigation } from './components/Navigation';
 import { AppLeiste } from './components/AppLeiste';
 import { musterLv } from './__fixtures__/muster';
@@ -67,16 +67,16 @@ const lvOeffnen = async () => {
 describe('Navigation (Tastatur)', () => {
   it('Einträge sind Knöpfe; der aktive trägt aria-current, ein Klick wechselt die Ansicht', async () => {
     await zeige(createElement(Navigation, { onStammdaten: () => {} }));
-    const knoepfe = [...host.querySelectorAll<HTMLButtonElement>('.ava-nav-knopf')];
+    const knoepfe = [...host.querySelectorAll<HTMLButtonElement>('.ava-nav .list-btn')];
     expect(knoepfe.length).toBeGreaterThan(5);
-    const aktiv = knoepfe.filter((b) => b.getAttribute('aria-current') === 'page');
+    const aktiv = knoepfe.filter((b) => b.getAttribute('aria-current') === 'true');
     expect(aktiv.map((b) => b.textContent)).toEqual(['Kostenübersicht']);
     // Gegenprobe: nach dem Klick auf „Rechnungen“ ist dieser Eintrag aktiv
     const rechnungen = knoepfe.find((b) => b.textContent === 'Rechnungen')!;
     await act(async () => rechnungen.click());
     await warte(() => useAva.getState().ansicht.art === 'rechnungen');
     expect(useAva.getState().ansicht.art).toBe('rechnungen');
-    expect(host.querySelector('.ava-nav-knopf[aria-current="page"]')?.textContent).toBe('Rechnungen');
+    expect(host.querySelector('.ava-nav [aria-current="true"]')?.textContent).toBe('Rechnungen');
   });
 });
 
@@ -89,26 +89,29 @@ describe('Datei (Werkzeugleiste oben links, wie in allen Apps)', () => {
     return [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')];
   };
 
-  it('„Datei“ steht als Textmenü in der Werkzeugleiste (nicht mehr im Fuß der Navigation): Projekt öffnen, LV öffnen, Aktualisieren, Exportieren, Einstellungen', async () => {
+  it('„Datei“ steht als Textmenü in der Werkzeugleiste (nicht mehr im Fuß der Navigation): Öffnen, Aktualisieren, neue LV, LV öffnen, Exportieren, Drucken, Einstellungen', async () => {
     await zeige(createElement('div', null, createElement(AppLeiste, { onProjekte: () => {} }), createElement(Navigation, { onStammdaten: () => {} }), createElement(MenueHost)));
     expect(host.querySelector('.ava-nav-karte button[aria-haspopup="menu"]')).toBeNull();
     expect(host.querySelector('.werkzeugleiste [data-eintrag="datei"]')).not.toBeNull();
     const punkte = await dateiOeffnen();
     expect(punkte.map((p) => p.querySelector('.menue-text')?.textContent?.trim() ?? p.textContent?.trim())).toEqual([
-      'Projekt öffnen …',
-      'LV öffnen',
+      'Öffnen …',
       'Aktualisieren',
+      'Neues LV …',
+      'Neues LV aus GAEB-Datei …',
+      'LV öffnen',
       'Exportieren',
+      'Drucken …',
       'Einstellungen …',
     ]);
     expect(document.querySelector('[role="menu"] [role="separator"]')).not.toBeNull();
     // ohne Gewerk: je Gewerk mit LV-Dateien ein Untermenü
-    expect(punkte[1].getAttribute('aria-disabled')).not.toBe('true');
-    await act(async () => punkte[1].click());
+    expect(punkte[4].getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => punkte[4].click());
     await warte(() => document.querySelectorAll('[role="menu"]').length > 1);
     expect([...[...document.querySelectorAll('[role="menu"]')].at(-1)!.querySelectorAll('[role^="menuitem"]')].map((p) => p.textContent?.trim())).toEqual(['G08 Fenster']);
     // ohne offenes LV ist „Exportieren“ selbst gesperrt, der Grund steht daneben (wie ATLAS und RECTIO)
-    const exportieren = punkte[3];
+    const exportieren = punkte[5];
     expect(exportieren.getAttribute('aria-disabled')).toBe('true');
     expect(exportieren.textContent).toContain('Erst ein LV öffnen');
   });
@@ -120,9 +123,9 @@ describe('Datei (Werkzeugleiste oben links, wie in allen Apps)', () => {
     act(() => root?.unmount());
     await zeige(createElement('div', null, createElement(AppLeiste, { onProjekte: () => {} }), createElement(GaebExportHost), createElement(MenueHost)));
     const punkte = await dateiOeffnen();
-    expect(punkte[3].getAttribute('aria-disabled')).not.toBe('true');
-    expect(punkte[3].getAttribute('aria-haspopup')).toBeTruthy();
-    await act(async () => punkte[3].click());
+    expect(punkte[5].getAttribute('aria-disabled')).not.toBe('true');
+    expect(punkte[5].getAttribute('aria-haspopup')).toBeTruthy();
+    await act(async () => punkte[5].click());
     await warte(() => document.querySelectorAll('[role="menu"]').length > 1);
     const gaeb = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')].find((p) => p.textContent?.trim().startsWith('GAEB …'))!;
     await act(async () => gaeb.click());
@@ -138,18 +141,6 @@ describe('Datei (Werkzeugleiste oben links, wie in allen Apps)', () => {
     await act(async () => useAva.getState().lvOeffnen('G8', datei));
     await warte(() => useAva.getState().lv);
     expect(gaebDialog()).toBeFalsy();
-  });
-
-  it('„LV ▾ → GAEB-Export …“ öffnet denselben Dialog über den Host', async () => {
-    await zeige(createElement('div', null, createElement(GewerkAnsicht, { gewerk: 'G8', tab: 'lv' }), createElement(GaebExportHost), createElement(MenueHost)));
-    await warte(() => useAva.getState().lv && host.querySelector('.ava-lv-zeilen'));
-    const lvKnopf = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim().startsWith('LV') && b.closest('.ava-lv-wahl'))!;
-    await act(async () => lvKnopf.click());
-    await warte(() => document.querySelector('[role="menu"]'));
-    const punkt = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')].find((p) => p.textContent?.includes('GAEB-Export …'))!;
-    await act(async () => punkt.click());
-    await warte(() => gaebDialog());
-    expect(gaebDialog()).toBeTruthy();
   });
 });
 
@@ -188,12 +179,12 @@ describe('LV-Editor', () => {
     await lvOeffnen();
     const suche = host.querySelector<HTMLInputElement>('input[aria-label="LV durchsuchen"]')!;
     act(() => tippe(suche, 'gibtesnicht'));
-    expect(host.querySelector('.ava-leer-zelle')?.textContent).toContain('Keine Treffer für „gibtesnicht“');
+    expect(host.querySelector('.ava-lv-zeilen tr.leer')?.textContent).toContain('Keine Treffer für „gibtesnicht“');
     // Leerzeile ist tr.leer: nicht wählbar, ohne Tönung und Zeiger (core .waehlbar)
-    expect(host.querySelector('.ava-leer-zelle')?.closest('tr')?.classList.contains('leer')).toBe(true);
+    expect(host.querySelector('.ava-lv-zeilen tr.leer')?.getAttribute('aria-selected')).not.toBe('true');
     // Gegenprobe: Treffer – keine Meldung, Abschnitt 02 bleibt als Zusammenhang sichtbar
     act(() => tippe(suche, 'Fenstertür'));
-    expect(host.querySelector('.ava-leer-zelle')).toBeNull();
+    expect(host.querySelector('.ava-lv-zeilen tr.leer')).toBeNull();
     const ozs = [...host.querySelectorAll('.ava-lv-zeilen tbody tr td.ava-oz')].map((td) => td.textContent);
     expect(ozs).toEqual(['02', '02.0030']);
     const leeren = () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Suche leeren');
@@ -312,14 +303,14 @@ describe('Speichern (Werkzeugleiste) und Menü „LV“ (gemeinsame Bausteine)',
     expect(useAva.getState().ansicht).toEqual({ art: 'gewerk', gewerk: 'G8', tab: 'lv' });
   });
 
-  it('„Projekt öffnen …“ ruft die Projektwahl; „Speichern“ ohne LV gesperrt mit Grund', async () => {
+  it('„Öffnen …“ ruft die Projektwahl; „Speichern“ ohne LV gesperrt mit Grund', async () => {
     let projekte = 0;
     act(() => useAva.getState().lvSchliessen());
     await zeige(createElement('div', null, createElement(AppLeiste, { onProjekte: () => projekte++ }), createElement(MenueHost)));
     const speichern = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Speichern')!;
     expect(speichern.disabled).toBe(true);
     expect(speichern.title).toContain('Erst ein LV öffnen');
-    await dateiWaehle('Projekt öffnen …');
+    await dateiWaehle('Öffnen …');
     expect(projekte).toBe(1);
   });
 
@@ -341,18 +332,23 @@ describe('Speichern (Werkzeugleiste) und Menü „LV“ (gemeinsame Bausteine)',
     expect(useAva.getState().ansicht).toEqual({ art: 'gewerk', gewerk: 'G8', tab: 'angebote' });
   });
 
-  it('bei offener Projektwahl ist „LV öffnen“ gesperrt, bei laufender Arbeit „Projekt öffnen …“ – jeweils mit Grund', async () => {
+  it('bei offener Projektwahl ist „LV öffnen“ gesperrt, bei laufender Arbeit „Öffnen …“ – jeweils mit Grund', async () => {
     act(() => useAva.getState().setAnsicht({ art: 'gewerk', gewerk: 'G8', tab: 'lv' }));
     await zeige(createElement('div', null, createElement(AppLeiste, { onProjekte: () => {}, projektwahlOffen: true }), createElement(MenueHost)));
-    act(() => useAva.getState().setBusy('Projekt wird gelesen …'));
     const knopf = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Datei')!;
     await act(async () => knopf.click());
     await warte(() => document.querySelector('[role="menu"]'));
     const punkt = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')].find((p) => p.textContent?.includes(text))!;
     expect(punkt('LV öffnen').getAttribute('aria-disabled')).toBe('true');
     expect(punkt('LV öffnen').textContent).toContain('Erst die Projektwahl schließen');
-    expect(punkt('Projekt öffnen').getAttribute('aria-disabled')).toBe('true');
-    expect(punkt('Projekt öffnen').textContent).toContain('läuft gerade');
+    expect(punkt('Öffnen …').getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => void document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    await warte(() => !document.querySelector('[role="menu"]'));
+    act(() => useAva.getState().setBusy('Projekt wird gelesen …'));
+    await act(async () => knopf.click());
+    await warte(() => document.querySelector('[role="menu"]'));
+    expect(punkt('Öffnen …').getAttribute('aria-disabled')).toBe('true');
+    expect(punkt('Öffnen …').textContent).toContain('läuft');
     act(() => useAva.getState().setBusy(null));
   });
 
@@ -377,7 +373,7 @@ describe('Speichern (Werkzeugleiste) und Menü „LV“ (gemeinsame Bausteine)',
     expect(knopf().getAttribute('aria-label')).toBe('Speichern');
   });
 
-  it('Menü „LV“ (mit „Neues LV“ zusammengelegt): öffnet mit Namen und allen LV-Befehlen, Esc schließt und gibt den Fokus an den Knopf zurück', async () => {
+  it('Menü „LV“: öffnet mit Namen und den Befehlen zum offenen LV (Anlegen und Ausgeben stehen im Menü „Datei“), Esc schließt und gibt den Fokus an den Knopf zurück', async () => {
     await zeige(createElement('div', null, createElement(GewerkAnsicht, { gewerk: 'G8', tab: 'lv' }), createElement(MenueHost)));
     await warte(() => useAva.getState().lv && host.querySelector('.ava-lv-zeilen'));
     const knopf = [...host.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')].find((b) => b.textContent?.trim() === 'LV')!;
@@ -388,14 +384,9 @@ describe('Speichern (Werkzeugleiste) und Menü „LV“ (gemeinsame Bausteine)',
     expect(knopf.getAttribute('aria-expanded')).toBe('true');
     expect(menue.getAttribute('aria-label')).toBe('LV');
     expect([...menue.querySelectorAll('[role="menuitem"]')].map((p) => p.textContent?.trim())).toEqual([
-      'Neues leeres LV …',
-      'Neues LV aus GAEB-Datei …',
-      'Vorlagetexte …',
       'LV-Eigenschaften …',
       'Neu nummerieren …',
-      'Als PDF / Drucken …',
-      'GAEB-Export …',
-      'Excel-Export …',
+      'Vorlagetexte …',
     ]);
     // nur noch ein Menü zum LV
     expect([...host.querySelectorAll('button[aria-haspopup="menu"]')].filter((b) => /^Neues LV/.test(b.textContent?.trim() ?? ''))).toHaveLength(0);

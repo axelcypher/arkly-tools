@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { anzahl } from '@core/format';
 import { logger } from '@core/platform/log';
 import { bestaetigen } from '@core/ui/Rueckfrage';
 import { useOrdner } from '../store';
@@ -24,11 +25,12 @@ export function StrukturSperre() {
     const presets = struktur.presets;
     const ok = await bestaetigen(
       'Angezeigte Struktur übernehmen?',
-      `„${struktur.name}“ (${struktur.ordner.length} Ordner, ${presets.length} ${presets.length === 1 ? 'Preset' : 'Presets'}) ersetzt die nicht lesbare Struktur. Die Bürostruktur gilt für alle, die diesen Konfigurationsordner nutzen. Der bisherige Inhalt wird vorher gesichert (unter „Einrichtung“ → „Struktur“ → „Sicherungen“); danach lässt sich wieder bearbeiten.`,
+      `„${struktur.name}“ (${struktur.ordner.length} Ordner, ${anzahl(presets.length, 'Preset', 'Presets')}) ersetzt die nicht lesbare Struktur. Die Bürostruktur gilt für alle, die diesen Konfigurationsordner nutzen. Der bisherige Inhalt wird vorher gesichert (unter „Einrichtung → Struktur → Sicherungen“); danach lässt sich wieder bearbeiten.`,
       'Übernehmen',
       true,
     );
-    if (!ok) return;
+    // während der Rückfrage wieder lesbar geworden (anderswo repariert oder ersetzt): dessen Fassung nicht überschreiben
+    if (!ok || !useOrdner.getState().strukturFehler) return;
     try {
       await useOrdner.getState().strukturErsetzen(struktur, 'Angezeigte Struktur übernommen.');
       log.info('Nicht lesbare Struktur durch die angezeigte ersetzt (vorher gesichert)');
@@ -39,7 +41,7 @@ export function StrukturSperre() {
   };
   return (
     <>
-      <div className="warning po-struktur-fehler" role="alert">
+      <div className="meldung warnung po-struktur-fehler" role="alert">
         <p>{strukturFehler}</p>
         <div className="button-row">
           <button className="small" onClick={() => void uebernehmen()}>

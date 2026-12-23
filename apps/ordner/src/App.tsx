@@ -3,11 +3,16 @@ import { APP_NAMEN } from '@core/appNamen';
 import { LogDialog } from '@core/ui/LogDialog';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { TitleBar } from '@core/ui/TitleBar';
+import { dateiTeil, speichernTeil, type DateiMenueOptionen } from '@core/ui/dateiMenue';
+import { gespeichertMelden } from '@core/ui/gespeichertMelden';
+import { useProjektApp } from '@core/ui/useProjektApp';
 import { MenueKnopf, type MenuePunkt } from '@core/ui/Menue';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
-import { einstellungenOeffnen, einstellungenPunkt } from '@core/ui/Einstellungen';
+import { einstellungenOeffnen } from '@core/ui/Einstellungen';
 import { zuletztMerken } from '@core/platform/konfig';
+import { eingabeAbschliessen } from '@core/platform/eingabe';
 import { logger } from '@core/platform/log';
+import { schliessenSchutz } from '@core/platform/schliessenSchutz';
 import { Flaeche } from '@core/ui/Karte';
 import { ProjektEinstieg } from '@core/ui/ProjektWahl';
 import { Symbol } from '@core/ui/Symbol';
@@ -28,7 +33,7 @@ import type { GeladenerOrdner } from './projekt';
 import { hatDateisystem, tauriDateisystem, waehleOrdner, waehleOrdnerImBrowser } from './dateisystem';
 import { useOrdner } from './store';
 import { ordnerAlsText } from './struktur';
-import { ABGLEICH_ANGABEN, ASSISTENT_ANGABEN, ORDNERSTRUKTUR, satzUngespeichert } from './ungespeichert';
+import { ABGLEICH_ANGABEN, ASSISTENT_ANGABEN, MAIL_ANGABEN, ORDNERSTRUKTUR, satzUngespeichert } from './ungespeichert';
 
 const log = logger('atlas');
 
@@ -80,17 +85,27 @@ export function App() {
   /** was im Assistenten bzw. im Abgleich noch nicht angelegt ist (melden die beiden) – vor einem Neustart fragen */
   const neuOffen = useRef<string | null>(null);
   const abgleichOffen = useRef<string | null>(null);
+  /** in „Mails“ noch nicht Abgelegtes bzw. Umbenanntes – geht mit dem Projektwechsel verloren */
+  const mailsOffen = useRef<string | null>(null);
+  const [mailsOffenText, setMailsOffenText] = useState<string | null>(null);
+  /** „Mails“ wurde für dieses Projekt schon geöffnet: danach bleibt die Ansicht eingehängt (vorher liest sie nichts) */
+  const [mailsBei, setMailsBei] = useState<string | null>(null);
   /** dasselbe als Zustand – für die Meldung „ungespeicherte Änderungen“ an Titelleiste und Rahmen */
   const [neuOffenText, setNeuOffenText] = useState<string | null>(null);
   const [abgleichOffenText, setAbgleichOffenText] = useState<string | null>(null);
-  /** `neustart` ohne offene Eingaben sofort, sonst erst nach Rückfrage (Verwerfen/Abbrechen) – `was`: Assistent bzw. Abgleich */
-  const nachRueckfrage = (was: 'neu' | 'abgleich', neustart: () => void) => {
-    const offen = was === 'neu' ? neuOffen.current : abgleichOffen.current;
-    if (!offen) return neustart();
+  /** `neustart` ohne offene Eingaben sofort, sonst erst nach Rückfrage (Verwerfen/Abbrechen) – `was`: Assistent bzw. Wechsel des Projekts (Abgleich, Mails) */
+  const nachRueckfrage = (was: 'neu' | 'projekt', neustart: () => void) => {
+    const mails = was === 'projekt' ? mailsOffen.current : null;
+    const angaben = was === 'neu' ? neuOffen.current : abgleichOffen.current;
+    if (!angaben && !mails) return neustart();
+    const offen = [...(angaben ? [mails ? `im Abgleich ${angaben}` : angaben] : []), ...(mails ? [`unter „Mails“ ${mails}`] : [])].join('; ');
     // design.md: Titel als Frage, darunter eine kurze Aussage; Gefahr-Knopf, Erstfokus und Enter nicht auf ihm
-    void bestaetigen(was === 'neu' ? 'Assistent neu beginnen?' : 'Abgleich verwerfen?', `Noch nicht übernommen: ${offen}.`, was === 'neu' ? 'Verwerfen und neu beginnen' : 'Verwerfen', true).then(
-      (ok) => ok && neustart(),
-    );
+    void bestaetigen(
+      was === 'neu' ? 'Assistent neu beginnen?' : !mails ? 'Abgleich verwerfen?' : angaben ? 'Abgleich und Mails verwerfen?' : 'Mails verwerfen?',
+      `Noch nicht übernommen: ${offen}.`,
+      was === 'neu' ? 'Verwerfen und neu beginnen' : 'Verwerfen',
+      true,
+    ).then((ok) => ok && neustart());
   };
 
   /** Projekt öffnen (vollständiger Pfad) und zur Ansicht `ziel` – ein offener Abgleich des bisherigen fragt vorher */
@@ -109,7 +124,7 @@ export function App() {
       }
       return setAnsicht(ziel);
     }
-    nachRueckfrage('abgleich', () => {
+    nachRueckfrage('projekt', () => {
       setStartFehler(null);
       setLiest('Projektordner wird gelesen …');
       const nr = ++lesung.current;
@@ -144,7 +159,7 @@ export function App() {
     }
     const o = await waehleOrdnerImBrowser();
     if (o)
-      nachRueckfrage('abgleich', () => {
+      nachRueckfrage('projekt', () => {
         setProjekt({ pfad: '', name: o.name, eintraege: o.eintraege, lies: o.lies });
         setAbgleichNr((n) => n + 1);
         setAnsicht(ziel);
@@ -176,17 +191,22 @@ export function App() {
    * offene Eingaben im Assistenten (nicht der Entwurf eines neuen Projekts: der liegt im lokalen Speicher und übersteht
    * auch ein Beenden), der nicht übernommene Text der Ordnerliste (Struktur, Textansicht) und eigene Änderungen an der
    * Struktur, die wegen eines Konflikts mit einem anderen Rechner oder eines gescheiterten Schreibens (z. B. Laufwerk
-   * nicht erreichbar) nicht gespeichert sind. Alles Übrige speichert ATLAS
-   * sofort (Einstellungen, Vorlagen, Kataster) oder es entsteht neu aus dem Projektordner (Prüfen, Mails).
+   * nicht erreichbar) nicht gespeichert sind, dazu bereitgestellte Mails und von Hand geänderte Mailnamen. Alles Übrige
+   * speichert ATLAS sofort (Einstellungen, Vorlagen, Kataster) oder es entsteht neu aus dem Projektordner (Prüfen).
    */
   const strukturEntwurf = useOrdner((s) => s.ordnerEntwurf !== null);
   const strukturKonflikt = useOrdner((s) => s.konflikt !== null);
   // das Schreiben der Struktur ist gescheitert (z. B. Netzlaufwerk weg): bis zum nächsten gelungenen Schreiben offen
   const schreibenGescheitert = useOrdner((s) => s.strukturNichtGeschrieben !== null);
   const strukturUngespeichert = strukturEntwurf || strukturKonflikt || schreibenGescheitert;
-  const dirty = !!neuOffenText || !!abgleichOffenText || strukturUngespeichert;
+  const dirty = !!neuOffenText || !!abgleichOffenText || !!mailsOffenText || strukturUngespeichert;
   // Satz für die Rückfragen (Titelleiste, Rahmen): was ungespeichert ist, in Nutzersprache – „Das Projekt …“ träfe nicht zu
-  const ungespeichert = satzUngespeichert([...(strukturUngespeichert ? [ORDNERSTRUKTUR] : []), ...(neuOffenText ? [ASSISTENT_ANGABEN] : []), ...(abgleichOffenText ? [ABGLEICH_ANGABEN] : [])]);
+  const ungespeichert = satzUngespeichert([
+    ...(strukturUngespeichert ? [ORDNERSTRUKTUR] : []),
+    ...(neuOffenText ? [ASSISTENT_ANGABEN] : []),
+    ...(abgleichOffenText ? [ABGLEICH_ANGABEN] : []),
+    ...(mailsOffenText ? [MAIL_ANGABEN] : []),
+  ]);
 
   /**
    * Speichern auf Anfrage (Rückfrage der Titelleiste bzw. des Rahmens, Knopf „Speichern“): gespeichert wird nur, was
@@ -198,6 +218,7 @@ export function App() {
    * Beenden, Herauslösen, Andocken bzw. Update unterbleiben, und eine Meldung in ATLAS sagt, was noch offen ist.
    */
   const speichernAufAnfrage = async (): Promise<boolean> => {
+    eingabeAbschliessen();
     const offen: string[] = [];
     const s = useOrdner.getState();
     // im Konflikt bzw. bei unlesbarer Struktur nicht übernehmen: das hieße, die Entscheidung still vorwegzunehmen
@@ -205,7 +226,7 @@ export function App() {
     if (s.ordnerEntwurf && !s.konflikt) {
       if (s.strukturFehler) offen.push('der Text der Ordnerliste – die Struktur ist nicht lesbar und deshalb gesperrt');
       else if (s.ordnerEntwurf.basis !== ordnerAlsText(s.struktur.ordner))
-        offen.push('der Text der Ordnerliste – er geht von einem älteren Stand aus; bitte unter „Einrichtung“ → „Struktur“ prüfen und übernehmen oder verwerfen');
+        offen.push('der Text der Ordnerliste – er geht von einem älteren Stand aus; bitte unter „Einrichtung → Struktur“ prüfen und übernehmen oder verwerfen');
       else {
         try {
           const grund = await s.ordnerEntwurfUebernehmen();
@@ -227,10 +248,16 @@ export function App() {
     if (neuOffen.current) offen.push(`im Assistenten ${neuOffen.current} – „Speichern“ hieße, den Projektordner anzulegen; das geschieht nur im Assistenten selbst`);
     if (abgleichOffen.current)
       offen.push(`im Abgleich ${abgleichOffen.current} – „Speichern“ hieße, Ordner anzulegen und die Projektdatei zu schreiben; das geschieht nur im Abgleich selbst („Abgleichen“)`);
+    if (mailsOffen.current) offen.push(`unter „Mails“ ${mailsOffen.current} – abgelegt bzw. umbenannt wird nur dort auf Klick`);
     if (!offen.length) return true;
     // nicht abwarten: die Rückfrage, die das Speichern angefordert hat, soll sofort „nicht gespeichert“ erfahren
     void meldung('Nicht alles gespeichert', `Noch offen: ${offen.join('; ')}. Bitte dort abschließen oder die Änderungen bewusst verwerfen („Nicht speichern“).`);
     return false;
+  };
+
+  /** Knopf „Speichern“ und Strg+S: gelungen sagt es ein Hinweis, sonst die Meldung, was noch offen ist */
+  const speichernVonHand = async () => {
+    if (await speichernAufAnfrage()) gespeichertMelden();
   };
 
   useEffect(
@@ -244,10 +271,6 @@ export function App() {
     [], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  useEffect(() => {
-    document.title = APP_NAMEN.ordner.name;
-  }, []);
-
   // Seite „ATLAS“ im zentralen Einstellungsdialog
   useEffect(() => atlasSeiteAnmelden(), []);
   // gemeinsame Einstellungen aus dem Konfigurationsordner
@@ -260,13 +283,6 @@ export function App() {
     if (ansicht === 'struktur' || ansicht === 'vorlagen') void useOrdner.getState().neuLesen();
   }, [ansicht]);
 
-  // Anstehendes Schreiben der Einstellungen beim Schließen nicht verlieren
-  useEffect(() => {
-    const jetzt = () => void useOrdner.getState().speichernJetzt();
-    window.addEventListener('beforeunload', jetzt);
-    return () => window.removeEventListener('beforeunload', jetzt);
-  }, []);
-
   // Vorlagenordner beim Start und bei jedem Wechsel der Ansicht frisch einlesen – Vorlagen ändern sich nebenher
   useEffect(() => {
     void useOrdner.getState().ladeVorlagen();
@@ -277,6 +293,10 @@ export function App() {
     if (ansicht === 'browser' && !warBrowser.current && projekt) projektNeuLesen();
     warBrowser.current = ansicht === 'browser';
   }, [ansicht]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const projektSchluessel = projekt ? `${projekt.pfad}-${projekt.name}` : null;
+  // „Mails“ zum ersten Mal für dieses Projekt geöffnet: ab jetzt eingehängt, bis ein anderes Projekt gewählt ist
+  if (ansicht === 'mails' && projektSchluessel && mailsBei !== projektSchluessel) setMailsBei(projektSchluessel);
 
   // Menü „Einrichtung“: die aktive Ansicht ist gewählt; „Struktur“ nennt die geladene Struktur des Büros
   const einrichtungAktiv = ANSICHTEN.find((a) => a.einrichtung && a.id === ansicht);
@@ -298,23 +318,36 @@ export function App() {
       setAnsicht('neu');
     });
 
-  // „Datei → Exportieren“: die Ausgaben in eine Datei – in ATLAS der Bericht aus „Ordner prüfen“ als CSV
-  // eigenes Untermenü statt exportUntermenue aus core: ATLAS bietet weder Excel noch PDF, nur den Prüfbericht als CSV
-  const dateiPunkte = (): MenuePunkt[] => [
-    { text: 'Neues Projekt', symbol: 'plus', titel: 'Assistent für ein neues Projekt: Stammdaten, Umfang, Vorlagen, Anlegen', aktion: () => setAnsicht('neu') },
-    { text: 'Projekt öffnen', symbol: 'ordnerOffen', titel: 'Zur Projektübersicht', aktion: () => setAnsicht('start') },
-    { text: desktop ? 'Anderen Ordner öffnen …' : 'Projektordner einlesen …', titel: 'Einen Projektordner an beliebiger Stelle öffnen', aktion: () => void andererOrdner() },
-    { trenner: true },
-    {
+  // wie in den anderen Apps: das aktive Projekt; im Assistenten das neue
+  const name = ansicht === 'neu' ? 'Neues Projekt' : (projekt?.name ?? '');
+  const offen = useProjektApp({
+    app: APP_NAMEN.ordner.name,
+    name,
+    geaendert: dirty,
+    // beim Verlassen der Seite auch ein verzögertes Schreiben der Struktur anstoßen
+    schutz: (istGeaendert) =>
+      schliessenSchutz(() => {
+        void useOrdner.getState().speichernJetzt();
+        return istGeaendert();
+      }),
+    kuerzel: { neu: () => setAnsicht('neu'), oeffnen: () => setAnsicht('start'), speichern: () => void speichernVonHand() },
+  });
+
+  const datei = (): DateiMenueOptionen => ({
+    neu: { titel: 'Assistent für ein neues Projekt: Stammdaten, Umfang, Vorlagen, Anlegen', aktion: () => setAnsicht('neu') },
+    oeffnen: { titel: 'Zur Projektübersicht', aktion: () => setAnsicht('start') },
+    zusatz: [
+      { text: desktop ? 'Anderen Ordner öffnen …' : 'Projektordner einlesen …', symbol: 'ordner', titel: 'Einen Projektordner an beliebiger Stelle öffnen', aktion: () => void andererOrdner() },
+    ],
+    // eigenes Untermenü statt exportUntermenue: ATLAS gibt nur den Bericht aus „Ordner prüfen“ aus, als CSV
+    exportieren: {
       text: 'Exportieren',
       symbol: 'export',
       unter: [{ text: 'CSV …', symbol: 'export', titel: csv?.titel, aktion: () => csv?.aktion() }],
       deaktiviert: !csv,
-      hinweis: csv ? undefined : 'Erst einen Ordner prüfen',
+      hinweis: csv ? undefined : 'Erst Ordner prüfen',
     },
-    { trenner: true },
-    einstellungenPunkt(),
-  ];
+  });
 
   /** Knöpfe der Ansichten des aktiven Projekts – ohne Projekt gesperrt, mit Grund */
   const projektKnoepfe = ANSICHTEN.filter((a) => a.projekt).map((a) => (
@@ -323,7 +356,7 @@ export function App() {
       className={ansicht === a.id ? 'active' : ''}
       aria-pressed={ansicht === a.id}
       aria-disabled={!projekt || undefined}
-      title={projekt ? a.title : `${a.label}: erst ein Projekt öffnen`}
+      title={projekt ? a.title : `${a.label}: Erst Projekt öffnen`}
       onClick={() => projekt && setAnsicht(a.id)}
     >
       {a.label}
@@ -334,9 +367,8 @@ export function App() {
     <div className="app">
       <TitleBar
         app={APP_NAMEN.ordner.name}
-        // wie in den anderen Apps: das aktive Projekt; im Assistenten das neue
-        name={ansicht === 'neu' ? 'Neues Projekt' : (projekt?.name ?? '')}
-        dirty={dirty}
+        name={name}
+        dirty={offen}
         ungespeichert={ungespeichert}
         onSpeichern={speichernAufAnfrage}
         onOpenLog={() => setLogOpen(true)}
@@ -345,10 +377,11 @@ export function App() {
         onProjekte={() => setAnsicht('start')}
       />
       <Werkzeugleiste
-        name="Ansichten"
+        name="Werkzeugleiste"
         teile={[
-          // „Datei“ (docs/design.md, „Kopf- und Werkzeugleisten“): Neu, Öffnen, „Exportieren“ (jede Ausgabe in eine Datei) und „Einstellungen …“
-          { id: 'datei', gruppe: true, inhalt: <MenueKnopf punkte={dateiPunkte}>Datei</MenueKnopf> },
+          dateiTeil(datei),
+          // gespeichert wird in den gemeinsamen Einstellungen, auch im Browser – nie als Download
+          speichernTeil({ geaendert: offen, aktion: () => void speichernVonHand(), gegenstand: 'Ordnerstruktur', herunterladen: false }),
           {
             id: 'neu',
             inhalt: (
@@ -382,7 +415,7 @@ export function App() {
         ]}
       />
       {strukturFehler && ansicht !== 'struktur' && ansicht !== 'vorlagen' && (
-        <div className="warning po-konflikt" role="alert">
+        <div className="meldung warnung bericht po-konflikt" role="alert">
           Die Bürostruktur ist nicht lesbar – bis zur Klärung gilt die Standardstruktur von ATLAS; neue Projekte entstehen nach ihr.
           <button className="small" onClick={() => setAnsicht('struktur')}>
             Zur Struktur
@@ -390,7 +423,7 @@ export function App() {
         </div>
       )}
       {konflikt && (
-        <div className="warning po-konflikt" role="alert">
+        <div className="meldung warnung bericht po-konflikt" role="alert">
           Die Struktur wurde inzwischen von einem anderen Rechner geändert – neu laden? Ihre Änderungen sind noch nicht gespeichert.
           <button className="small" disabled={konfliktLaeuft} onClick={() => void useOrdner.getState().konfliktLoesen('neu-laden')}>
             Neu laden
@@ -398,7 +431,7 @@ export function App() {
           <button
             className="small"
             disabled={konfliktLaeuft}
-            title="Ihre Fassung speichern – die des anderen Rechners kommt vorher in die Sicherungen (unter „Einrichtung“ → „Struktur“)"
+            title="Ihre Fassung speichern – die des anderen Rechners kommt vorher in die Sicherungen (unter „Einrichtung → Struktur“)"
             onClick={() =>
               void useOrdner
                 .getState()
@@ -413,7 +446,7 @@ export function App() {
         </div>
       )}
       {/* jede Ansicht bringt ihre Fläche mit Karten mit; das <main> ist darin die Hauptkarte */}
-      {/* Startseite, Assistent und Abgleich bleiben beim Wechsel der Ansicht eingehängt (nur ausgeblendet): Liste, Schritt und Eingaben bleiben erhalten */}
+      {/* Startseite, Assistent, Abgleich und (einmal geöffnet) Mails bleiben beim Wechsel der Ansicht eingehängt (nur ausgeblendet): Liste, Schritt und Eingaben bleiben erhalten */}
       <div className="po-assistent-huelle" data-ansicht="start" hidden={ansicht !== 'start'}>
         {desktop && allgemein.projekte.length > 0 ? (
           <Flaeche>
@@ -489,7 +522,20 @@ export function App() {
       )}
       {ansicht === 'vorlagen' && <VorlagenView />}
       {ansicht === 'kataster' && <KatasterEinstellungen />}
-      {ansicht === 'mails' && projekt && <MailView key={`${projekt.pfad}-${projekt.name}`} projekt={projekt} onGeaendert={projektNeuLesen} />}
+      {projekt && mailsBei === projektSchluessel && (
+        <div className="po-assistent-huelle" data-ansicht="mails" hidden={ansicht !== 'mails'}>
+          <MailView
+            key={projektSchluessel}
+            projekt={projekt}
+            sichtbar={ansicht === 'mails'}
+            onGeaendert={projektNeuLesen}
+            onOffen={(was) => {
+              mailsOffen.current = was;
+              setMailsOffenText(was);
+            }}
+          />
+        </div>
+      )}
       {ansicht === 'struktur' && <StrukturView />}
       {logOpen && <LogDialog onClose={() => setLogOpen(false)} />}
     </div>

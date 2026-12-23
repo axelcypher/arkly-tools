@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
+import { anzahl } from '@core/format';
 import { vorschauUrl } from '../bilder';
 import { entzerrung } from '../geo/ebene';
 import type { Foto } from '../model';
 import { fotosHinzufuegen } from '../projekt';
 import { bestaetigen } from '@core/ui/Rueckfrage';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Symbol } from '@core/ui/Symbol';
 import { FlaechenSpalte, Karte } from '@core/ui/Karte';
+import { BenannteListe } from './BenannteListe';
 import { ebeneHinzufuegen, mitEbene, mitFoto, useEntz } from '../store';
 
 /** Linke Leiste: Fotos des Projekts und Ebenen des gewählten Fotos */
@@ -20,12 +23,11 @@ export function FotoLeiste() {
         titel="Fotos"
         hoehe="inhalt"
         aktionen={
-          <button className="small" onClick={() => void fotosHinzufuegen()} title="Fotos hinzufügen (JPEG, PNG, WebP)">
-            <Symbol name="plus" /> Foto …
+          <button className="small" onClick={() => void fotosHinzufuegen()} title="JPEG, PNG oder WebP">
+            <Symbol name="plus" /> Fotos hinzufügen …
           </button>
         }
       >
-        {!fotos.length && <p className="muted small-text">Noch kein Foto.</p>}
         <ul className="list ef-fotos">
           {fotos.map((f) => (
             <FotoEintrag key={f.id} foto={f} aktiv={f.id === fotoId} />
@@ -50,157 +52,76 @@ function FotoEintrag({ foto, aktiv }: { foto: Foto; aktiv: boolean }) {
     if (!(await bestaetigen(`Foto „${foto.name}“ entfernen?`, 'Das Foto wird mit allen Ebenen und Messungen entfernt.', 'Entfernen', true))) return;
     const s = useEntz.getState();
     const rest = s.doc.fotos.filter((f) => f.id !== foto.id);
-    s.aendern((d) => ({ fotos: d.fotos.filter((f) => f.id !== foto.id) }));
+    s.aendern((d) => ({ fotos: d.fotos.filter((f) => f.id !== foto.id) }), { aktion: 'Foto entfernt' });
     if (s.fotoId === foto.id) s.waehleFoto(rest[0]?.id ?? null);
   };
   return (
-    <li
-      className={aktiv ? 'active' : ''}
-      tabIndex={0}
-      aria-current={aktiv ? 'true' : undefined}
-      onClick={() => !aktiv && useEntz.getState().waehleFoto(foto.id)}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          if (!aktiv) useEntz.getState().waehleFoto(foto.id);
-        } else if (e.key === 'Delete') void loeschen();
-      }}
-      title={`${foto.name} (${foto.breite} × ${foto.hoehe} px)`}
-    >
-      {url ? <img className="ef-vorschau" src={url} alt="" /> : <span className="ef-vorschau" />}
-      <span className="grow-text">
-        {foto.name}
-        <br />
-        <span className="muted small-text">
-          {foto.ebenen.length} {foto.ebenen.length === 1 ? 'Ebene' : 'Ebenen'}
-        </span>
-      </span>
+    <li className={aktiv ? 'active' : undefined}>
       <button
-        className="icon small danger ef-entfernen"
-        title={`Foto „${foto.name}“ entfernen`}
-        aria-label={`Foto ${foto.name} entfernen`}
-        onClick={(e) => {
-          e.stopPropagation();
-          void loeschen();
+        type="button"
+        className="list-btn"
+        aria-current={aktiv || undefined}
+        onClick={() => !aktiv && useEntz.getState().waehleFoto(foto.id)}
+        onKeyDown={(e) => {
+          if (e.key === 'Delete') void loeschen();
         }}
+        title={`${foto.name} (${foto.breite} × ${foto.hoehe} px)`}
       >
-        <Symbol name="muell" />
+        {url ? <img className="ef-vorschau" src={url} alt="" /> : <span className="ef-vorschau" />}
+        <span className="list-btn-text">
+          <span className="kuerzen">{foto.name}</span>
+          <span className="kuerzen muted small-text">{anzahl(foto.ebenen.length, 'Ebene', 'Ebenen')}</span>
+        </span>
       </button>
+      <EntfernenKnopf was={`Foto „${foto.name}“`} aktion={() => void loeschen()} />
     </li>
   );
 }
 
 function EbenenListe({ foto }: { foto: Foto }) {
   const ebeneId = useEntz((s) => s.ebeneId);
-  const [umbenennen, setUmbenennen] = useState<string | null>(null);
   const status = useMemo(() => new Map(foto.ebenen.map((e) => [e.id, entzerrung(foto, e).ok])), [foto]);
   const loeschen = async (id: string, name: string) => {
     if (foto.ebenen.length <= 1) return;
     if (!(await bestaetigen(`Ebene „${name}“ entfernen?`, 'Die Ebene wird mit ihren Messungen entfernt.', 'Entfernen', true))) return;
     const s = useEntz.getState();
     const rest = foto.ebenen.filter((e) => e.id !== id);
-    s.aendern(mitFoto(foto.id, (f) => ({ ...f, ebenen: rest })));
+    s.aendern(
+      mitFoto(foto.id, (f) => ({ ...f, ebenen: rest })),
+      { aktion: 'Ebene entfernt' },
+    );
     if (s.ebeneId === id) s.waehleEbene(rest[0].id);
   };
   return (
     <Karte
       titel="Ebenen"
       aktionen={
-        <button className="small" onClick={() => ebeneHinzufuegen(foto.id)} title="Ebene hinzufügen – weitere Ebene in diesem Foto, z. B. die zweite Fassadenseite an einer Gebäudeecke">
-          <Symbol name="plus" /> Ebene
+        <button className="small" onClick={() => ebeneHinzufuegen(foto.id)} title="Weitere Ebene in diesem Foto, z. B. die zweite Fassadenseite an einer Gebäudeecke">
+          <Symbol name="plus" /> Ebene hinzufügen
         </button>
       }
     >
-      <ul className="list">
-        {foto.ebenen.map((e) => (
-          <li
-            key={e.id}
-            className={e.id === ebeneId ? 'active' : ''}
-            tabIndex={0}
-            aria-current={e.id === ebeneId ? 'true' : undefined}
-            onClick={() => useEntz.getState().waehleEbene(e.id)}
-            onDoubleClick={() => setUmbenennen(e.id)}
-            onKeyDown={(x) => {
-              if (x.target !== x.currentTarget) return;
-              if (x.key === 'Enter' || x.key === ' ') {
-                x.preventDefault();
-                useEntz.getState().waehleEbene(e.id);
-              } else if (x.key === 'F2') {
-                x.preventDefault();
-                setUmbenennen(e.id);
-              } else if (x.key === 'Delete' && foto.ebenen.length > 1) void loeschen(e.id, e.name);
-            }}
-          >
-            <span
-              className={`ef-status-punkt ${status.get(e.id) ? 'ok' : ''}`}
-              role="img"
-              aria-label={status.get(e.id) ? 'entzerrbar' : 'Referenz unvollständig'}
-              title={status.get(e.id) ? 'entzerrbar' : 'Referenz unvollständig'}
-            />
-            {umbenennen === e.id ? (
-              <span className="grow-text" onClick={(x) => x.stopPropagation()}>
-                <input
-                  autoFocus
-                  aria-label="Name der Ebene"
-                  defaultValue={e.name}
-                  onBlur={(x) => {
-                    setUmbenennen(null);
-                    const name = x.target.value.trim();
-                    if (name && name !== e.name) useEntz.getState().aendern(mitEbene(foto.id, e.id, (y) => ({ ...y, name })));
-                  }}
-                  onKeyDown={(x) => {
-                    if (x.key === 'Enter') x.currentTarget.blur();
-                    if (x.key === 'Escape') {
-                      x.currentTarget.value = e.name;
-                      x.currentTarget.blur();
-                    }
-                  }}
-                />
-              </span>
-            ) : (
-              <span className="grow-text" title="Doppelklick oder F2 zum Umbenennen">
-                {e.name}
-                {e.messungen.length > 0 && (
-                  <span className="muted small-text">
-                    {' '}
-                    · {e.messungen.length} {e.messungen.length === 1 ? 'Messung' : 'Messungen'}
-                  </span>
-                )}
-              </span>
-            )}
-            {umbenennen !== e.id && (
-              <button
-                className="icon small ef-entfernen"
-                title={`Ebene „${e.name}“ umbenennen (F2)`}
-                aria-label={`Ebene ${e.name} umbenennen`}
-                onClick={(x) => {
-                  x.stopPropagation();
-                  setUmbenennen(e.id);
-                }}
-              >
-                <Symbol name="stift" />
-              </button>
-            )}
-            {foto.ebenen.length > 1 && (
-              <button
-                className="icon small danger ef-entfernen"
-                title={`Ebene „${e.name}“ entfernen`}
-                aria-label={`Ebene ${e.name} entfernen`}
-                onClick={(x) => {
-                  x.stopPropagation();
-                  void loeschen(e.id, e.name);
-                }}
-              >
-                <Symbol name="muell" />
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      <p className="muted small-text">
-        Jede Ebene ist eine ebene Fläche im Foto (Fassade, Wand, Boden, abfotografierter Plan) mit eigener Referenz und eigenen Messungen.
-      </p>
+      <BenannteListe
+        art="Ebene"
+        zeilen={foto.ebenen.map((e) => {
+          const text = status.get(e.id) ? 'entzerrbar' : 'Referenz unvollständig';
+          return {
+            id: e.id,
+            name: e.name,
+            aktiv: e.id === ebeneId,
+            onWahl: () => useEntz.getState().waehleEbene(e.id),
+            onName: (name) =>
+              useEntz.getState().aendern(
+                mitEbene(foto.id, e.id, (y) => ({ ...y, name })),
+                { aktion: 'Ebene umbenannt' },
+              ),
+            onEntfernen: foto.ebenen.length > 1 ? () => void loeschen(e.id, e.name) : undefined,
+            vorne: <span className={`statuspunkt ${status.get(e.id) ? 'ok' : 'offen'}`} role="img" aria-label={text} title={text} />,
+            zusatz: e.messungen.length > 0 && anzahl(e.messungen.length, 'Messung', 'Messungen'),
+          };
+        })}
+      />
+      <p className="muted small-text">Jede Ebene ist eine ebene Fläche im Foto (Fassade, Wand, Boden, abfotografierter Plan) mit eigener Referenz und eigenen Messungen.</p>
     </Karte>
   );
 }

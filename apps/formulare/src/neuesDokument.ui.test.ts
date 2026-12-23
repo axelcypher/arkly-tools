@@ -70,7 +70,8 @@ afterEach(() => {
 });
 
 const warte = () => act(async () => new Promise((r) => setTimeout(r, 0)));
-const knopf = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
+/** Knopf oder Zeile eines Baums (Kern-Baum: role="treeitem") */
+const knopf = (text: string) => [...document.querySelectorAll('button, [role="treeitem"]')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
 const klick = async (el: HTMLElement) => {
   act(() => el.click());
   await warte();
@@ -102,7 +103,7 @@ describe('Neues Dokument aus Vorlage', () => {
     expect(zeilen[0].textContent).toContain('Word');
     await klick(zeilen[0] as HTMLElement);
     for (let i = 0; i < 4; i++) await warte();
-    const name = host.querySelector<HTMLInputElement>('.ex-feld input')!;
+    const name = host.querySelector<HTMLInputElement>('.field input')!;
     expect(name.value).toBe('Erläuterung');
     eingabe(name, 'Erläuterung Stellplätze');
     await warte();
@@ -130,7 +131,7 @@ describe('Neues Dokument aus Vorlage', () => {
     expect(warnung.textContent).toContain('„BS9 Erläuterung.docx“ gibt es dort schon');
     expect(warnung.textContent).toContain('BS9 Erläuterung (2).docx');
     // ohne Öffnen
-    await klick(host.querySelector<HTMLInputElement>('.ex-hinweis input')!);
+    await klick(host.querySelector<HTMLInputElement>('.toggle input')!);
     await klick(knopf('Anlegen'));
     for (let i = 0; i < 4; i++) await warte();
     expect(ds.dateien.has(`${PROJEKTORDNER}/TÖB/BAUA/BS9 Erläuterung (2).docx`)).toBe(true);

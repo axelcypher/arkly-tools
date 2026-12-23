@@ -133,6 +133,19 @@ describe('GAEB X89 (Rechnung lesen)', () => {
     expect(neu[0].ansatz).toBe('5');
   });
 
+  it('nur Mengen, kumuliert: Menge 0 nimmt bisher Abgerechnetes zurück; einzeln gelesen entsteht keine Zeile', () => {
+    const a = aufmass();
+    const vorher = mengenJeOz(a, (s) => s === 1).get(ozSchluessel(p1))!;
+    expect(vorher).toBeGreaterThan(0);
+    const g = gaebAufmassLesen(x89('0', false));
+    const r = aufmassAusGaeb(lv, a, g, 2, { kumuliert: true });
+    expect(r.positionen).toBe(1);
+    expect(mengenJeOz(r.aufmass, (s) => s >= 1).get(ozSchluessel(p1))).toBeCloseTo(0, 6);
+    expect(aufmassAusGaeb(lv, a, g, 2).zeilen).toBe(0);
+    // bisher nichts abgerechnet: nichts zurückzunehmen
+    expect(aufmassAusGaeb(lv, { ...a, zeilen: [] }, g, 2, { kumuliert: true }).zeilen).toBe(0);
+  });
+
   it('andere Phase: verständlicher Fehler', () => {
     expect(() => gaebAufmassLesen(new TextEncoder().encode('<GAEB xmlns="http://www.gaeb.de/GAEB_DA_XML/DA83/3.3"><Award><DP>83</DP><BoQ/></Award></GAEB>'))).toThrow(/Phase 83/);
   });

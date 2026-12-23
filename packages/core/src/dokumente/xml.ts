@@ -19,15 +19,22 @@ export interface XmlElement {
 
 const ENTITAETEN: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
+/** Zeichen zu einer Nummer („&#228;“); eine ungültige Nummer ergibt `sonst`, statt die ganze Datei unlesbar zu machen */
+export const zeichenAus = (nr: number, sonst = '\ufffd'): string => (Number.isInteger(nr) && nr >= 0 && nr <= 0x10ffff ? String.fromCodePoint(nr) : sonst);
+
 export function entschluesseln(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e: string) => {
-    if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1)));
+    if (e[0] === '#') return zeichenAus(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1)), m);
     return ENTITAETEN[e.toLowerCase()] ?? m;
   });
 }
 
-/** Text für XML (Inhalt oder Attribut) */
-export const verschluesseln = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** in XML 1.0 verbotene Zeichen (auch als „&#x1;“): Excel und Word melden eine Datei damit als beschädigt */
+// eslint-disable-next-line no-control-regex
+const VERBOTEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g;
+
+/** Text für XML (Inhalt oder Attribut); Steuerzeichen, die XML nicht kennt (aus eingefügtem Text), entfallen */
+export const verschluesseln = (s: string) => s.replace(VERBOTEN, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const ATTR = /([^\s=/>]+)\s*=\s*("([^"]*)"|'([^']*)')/g;
 

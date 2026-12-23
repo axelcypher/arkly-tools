@@ -45,6 +45,17 @@ describe('Gesetzestexte laden', () => {
     expect(u.n()).toBe(1);
   });
 
+  it('Texte, die sich nicht ablegen ließen, gelten trotzdem und werden gemeldet; ein neuer Lauf ohne Fehler räumt die Meldung auf', async () => {
+    let ablegbar = false;
+    vi.spyOn(Rechtsstand.prototype, 'fuer').mockImplementation(async () => ({ fassung: null, ...(ablegbar ? {} : { ablageFehler: 'Ordner schreibgeschützt' }) }) as never);
+    await texteLaden(module(), '2026-12-01');
+    expect(useBaurecht.getState().ablageFehler).toEqual({ anzahl: kennungen().length, grund: 'Ordner schreibgeschützt' });
+    expect(Object.keys(useBaurecht.getState().texte)).toHaveLength(kennungen().length);
+    ablegbar = true;
+    await texteLaden(module(), '2026-12-01');
+    expect(useBaurecht.getState().ablageFehler).toBeNull();
+  });
+
   // langsame Quellen (Desktop-App): je Text 100 ms, vier Abrufe parallel – der Fortschritt bleibt sichtbar
   const langsam = () =>
     vi

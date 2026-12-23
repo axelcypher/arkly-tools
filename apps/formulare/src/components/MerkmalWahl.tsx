@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { useAntrag } from '../antragStore';
-import { MERKMAL_ERKLAERUNG, VORGABE_MERKMALE } from '../bedingung';
+import { MERKMAL_ERKLAERUNG, VORGABE_MERKMALE } from '@core/bedingung';
 import { merkmalFestlegen, useMerkmalWerte } from '../merkmalWerte';
 import type { OffenesFormular } from '../store';
 import { useGesetz } from './GesetzModal';
@@ -29,7 +29,7 @@ export function MerkmalWahl({ offen, namen }: { offen: Pick<OffenesFormular, 'pr
               {e?.quelle && (
                 <button
                   type="button"
-                  className="fo-klein fo-merkmal-quelle"
+                  className="small fo-merkmal-quelle"
                   title="Gesetzestext öffnen"
                   aria-label={`Gesetzestext zu ${name} öffnen`}
                   onClick={() => useGesetz.getState().oeffnen([e.quelle!])}

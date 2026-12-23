@@ -10,6 +10,9 @@ import type { Kasten } from './felder';
 /** Papierbreite der FORMA-Seiten (alle bekannten Formulare sind 700 Pixel breit) */
 export const PAPIERBREITE = 700;
 
+/** Weiß des Vordrucks: solche Flächen werden nicht gemalt (das Papier ist schon weiß) */
+export const PAPIERWEISS = '#ffffff';
+
 /**
  * Farben auf Papier. Systemfarben werden so gewählt, wie sie gedruckt erscheinen: Fensterhintergründe weiß,
  * Fenstertext schwarz.

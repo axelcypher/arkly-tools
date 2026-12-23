@@ -293,7 +293,7 @@ export const REGELN: Regel[] = [
     text: [
       'Was ein Vollgeschoss ist, regelt die Landesbauordnung (siehe BauO NRW). Die **Geschossfläche** ist nach Außenmaßen in allen Vollgeschossen zu ermitteln; Balkone, Loggien und Terrassen bleiben unberücksichtigt – TERRIO rechnet deshalb nur Umrisse mit Raumumschließung R.',
       'Vor 1990 (BauNVO 1962, 1968/1977) sind zusätzlich die Flächen von Aufenthaltsräumen in anderen Geschossen samt der zu ihnen gehörenden Treppenräume und Umfassungswände mitzurechnen (§ 20 Abs. 2). TERRIO erweitert diese Räume um den Wandzuschlag (Standard 0,25 m) und begrenzt sie auf den Geschossgrundriss; ein Treppenraum zählt nur, wenn im selben Geschoss ein Aufenthaltsraum liegt.',
-      'Nebenanlagen nach § 14 bleiben bei der Geschossfläche unberücksichtigt (§ 20 Abs. 4 BauNVO 1990, § 20 Abs. 3 der früheren Fassungen): Gebäudeteile, die als „Nebenanlage“ gekennzeichnet sind, zählen nicht zur GF. Garagen als Gebäudeteile: nach BauNVO 1962 und 1968/1977 nicht, soweit sie nicht auf die Grundfläche angerechnet werden (§ 21a Abs. 4 Nr. 2 BauNVO 1968/1977); nach 1968/1977 und 1990 ganz nicht, wenn der Bebauungsplan es nach § 21a Abs. 4 Nr. 3 festsetzt.',
+      'Nebenanlagen nach § 14 bleiben bei der Geschossfläche unberücksichtigt (§ 20 Abs. 4 BauNVO 1990, § 20 Abs. 3 der früheren Fassungen): Gebäudeteile, die als „Nebenanlage“ gekennzeichnet sind, zählen nicht zur GF. Garagen als Gebäudeteile: nach BauNVO 1962 und 1968/1977 nicht, soweit sie nicht auf die Grundfläche angerechnet werden (§ 21a Abs. 4 Nr. 2 BauNVO 1968/1977); nach 1968/1977 und 1990 ganz nicht, wenn der Bebauungsplan es nach § 21a Abs. 4 Nr. 3 festsetzt. Außerdem zählen sie nicht, soweit sie in den Abstandsflächen zulässig sind (Abs. 4, heute § 6 Abs. 8 BauO NRW; Abs. 3 der Fassung 1968/1977, dort wegen § 21a Abs. 3 strittig und mit der Bauaufsicht zu klären): TERRIO rechnet Garagen neben dem Haus – 1968/1977 nur den angerechneten Teil – ohne und mit, bis unter „Garagen neben dem Haus“ festgelegt ist, ob sie zählen. Eine Garage oder „Nebenanlage“ unter dem OG ist Teil des Hauptgebäudes und zählt mit; steht sie daneben auf einer Tiefgarage oder einem Keller, deren Decke über Gelände liegt, gilt eine Spanne. Für die Baumasse gilt dasselbe (§ 21 Abs. 3).',
     ],
     zitate: [
       { text: '(1) Als Vollgeschosse gelten Geschosse, die nach landesrechtlichen Vorschriften Vollgeschosse sind oder auf ihre Zahl angerechnet werden.', quelle: '§ 20 Abs. 1 BauNVO' },
@@ -315,7 +315,7 @@ export const REGELN: Regel[] = [
     kurz: 'Vor 1990: überdachte Stellplätze und Garagen bis 0,1 der Grundstücksfläche nicht auf die zulässige Grundfläche angerechnet; ab 1990 GRZ II.',
     text: [
       'TERRIO rechnet nach BauNVO 1968/1977 (§ 21a Abs. 3) und nach BauNVO 1962 außerhalb von Kern-, Gewerbe- und Industriegebieten (§ 19 Abs. 5 Satz 2) Garagen bis 0,1 der Grundstücksfläche anrechnungsfrei („bis 0,1 frei“); darüber hinaus zählen sie zur Grundfläche. In MK, GE und GI nach BauNVO 1962 ist die Garage „prüfen“: anrechnungsfrei nur, wenn sie ohne Anrechnung zugelassen wurde, und nur eingeschossig (§ 19 Abs. 5 Satz 1). Ab 1990 gehen Garagen in die GRZ II ein.',
-      'Geschossfläche: Nach § 21a Abs. 4 Nr. 2 BauNVO 1968/1977 bleiben Garagen, die nach Abs. 3 nicht angerechnet werden, auch bei der Geschossfläche unberücksichtigt; Garagen in Vollgeschossen nur, wenn der Bebauungsplan es festsetzt oder als Ausnahme vorsieht (Abs. 4 Nr. 3, ebenso BauNVO 1990).',
+      'Geschossfläche und Baumasse: Nach § 21a Abs. 4 Nr. 2 BauNVO 1968/1977 bleiben Garagen, die nach Abs. 3 nicht angerechnet werden, auch bei Geschossfläche und Baumasse unberücksichtigt; Garagen in Vollgeschossen nur, wenn der Bebauungsplan es festsetzt oder als Ausnahme vorsieht (Abs. 4 Nr. 3, ebenso BauNVO 1990). Nach BauNVO 1990 bleiben außerdem Garagen außer Betracht, deren Grundflächen die zulässige Grundfläche unter den Voraussetzungen des Abs. 3 überschreiten (Abs. 4 Nr. 2); das ist nicht gerechnet, sondern von Hand festzulegen.',
     ],
     zitate: [
       {
@@ -545,7 +545,7 @@ export const REGELN: Regel[] = [
     text: [
       'Für „Deckenoberkante im Mittel über der Geländeoberfläche“ wird das Gelände alle 0,5 m in 0,4 m Abstand vor den Außenwänden des jeweiligen Geschosses abgegriffen und gemittelt. Quelle: die festgelegte Höhe (Eingabe), sonst das **Geländemodell** aus der IFC (Gelände, Geländeelemente, Bauteile des Lageplan-Geschosses), sonst Lageplan-Flächen mit Höhe.',
       'Am Hang ergibt sich so für ein talseitig freiliegendes Untergeschoss ein anderes Mittel als für das Erdgeschoss. Nach BauO NW 1962/1970 („vollständig über der Geländeoberfläche“) zählt der höchste Geländepunkt am Geschoss. Die 3D-Ansicht zeigt Gelände und Bezugsebenen.',
-      'Decken mindestens die Hälfte der Probenpunkte keine Höhenangabe ab, nimmt das Tool ±0,00 an und weist darauf hin.',
+      'Liegt für weniger als die Hälfte der Probenpunkte eine Höhenangabe vor, nimmt das Tool ±0,00 an und weist darauf hin.',
     ],
     quellen: [BAUO2018],
     stichworte: ['Geländeoberfläche', 'Gelände', 'Hang', 'Mittel', 'Geländemodell', 'Lageplan', '3D'],
@@ -602,15 +602,15 @@ export interface Treffer {
 }
 
 /**
- * Volltextsuche über Titel, Kurztext, Stichworte, Text und Zitate. Jedes Suchwort muss vorkommen;
- * Treffer in Titel und Stichworten wiegen schwerer.
- */
-/**
  * Regelsätze, die nur ihre eigenen Regeln zeigen – auch bei der Suche. In TERRIO führt „Terrasse“ sonst zur
  * WoFlV von QUADRIO statt zu § 19 BauNVO.
  */
 const NUR_EIGENE_REGELN: RegelApp[] = ['grz'];
 
+/**
+ * Volltextsuche über Titel, Kurztext, Stichworte, Text und Zitate. Jedes Suchwort muss vorkommen;
+ * Treffer in Titel und Stichworten wiegen schwerer.
+ */
 export function suche(q: string, o: { app?: RegelApp; themen?: string[] } = {}): Treffer[] {
   const worte = normalisiere(q).split(' ').filter(Boolean);
   const out: Treffer[] = [];

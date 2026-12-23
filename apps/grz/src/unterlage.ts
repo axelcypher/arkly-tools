@@ -1,4 +1,5 @@
 import type { RasterBackground } from '@core/model';
+import { pdfOeffnen, pdfSchliessen, pdfSeiteAlsBild } from '@core/platform/pdfjs';
 
 /**
  * Unterlage des Lageplans (G-22): amtlicher Lageplan als Bild (PNG/JPG) oder PDF-Seite, als Rasterbild im Projekt
@@ -63,24 +64,12 @@ function alsDataUrl(datei: Blob): Promise<string> {
 }
 
 async function pdfSeite(daten: ArrayBuffer): Promise<{ dataUrl: string; w: number; h: number }> {
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
-  const task = pdfjs.getDocument({ data: new Uint8Array(daten) });
+  const doc = await pdfOeffnen(daten);
   try {
-    const doc = await task.promise;
-    const page = await doc.getPage(1);
-    const base = page.getViewport({ scale: 1 });
-    const vp = page.getViewport({ scale: Math.min(300 / 72, PDF_MAX / Math.max(base.width, base.height)) });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(vp.width);
-    canvas.height = Math.round(vp.height);
-    await page.render({ canvas, viewport: vp, background: '#ffffff' }).promise;
-    const out = { dataUrl: canvas.toDataURL('image/png'), w: canvas.width, h: canvas.height };
-    canvas.width = 0;
-    canvas.height = 0;
-    return out;
+    const { dataUrl, breite, hoehe } = await pdfSeiteAlsBild(doc, 1, { maxPixel: PDF_MAX });
+    return { dataUrl, w: breite, h: hoehe };
   } finally {
-    void task.destroy();
+    void pdfSchliessen(doc);
   }
 }
 

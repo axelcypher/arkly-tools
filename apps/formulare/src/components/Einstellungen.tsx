@@ -1,15 +1,14 @@
 import { useEffect, useMemo } from 'react';
 import { einstellungenStartseite, einstellungsSeiteAnmelden, PfadeVerweis, useEinstellungenGesperrt } from '@core/ui/Einstellungen';
-import { dateiname } from '@core/platform/files';
 import { projektdateiPfad } from '@core/projektdatei';
 import { Symbol } from '@core/ui/Symbol';
 import { inRolle, adressName, adressOrt } from '../adressbuch';
-import { waehleOrdner } from '../dateisystem';
+import { formulareKonfigBereit, konfigSperrgrund, useFormulareKonfig } from '../formulareKonfig';
 import { PERMIO_ENTWURF, entwurfSetzen, useEntwurfWert } from '../einstellungsEntwurf';
 import { OAP_ANGABEN } from '../oap';
 import { IN_PROJEKTKARTE } from '../projektdaten';
 import { useFormulare } from '../store';
-import { anzahl } from '../text';
+import { anzahl } from '@core/format';
 import { hatVorgabe } from '../vorgabe';
 import { VORGABEN } from '../vorgaben';
 import { AdressKarte, adressbuchOeffnen } from './AdressbuchDialog';
@@ -22,11 +21,17 @@ import { SicherungEinstellungen } from './SicherungEinstellungen';
  * Entwurf (`einstellungsEntwurf.ts`) und gilt mit „Übernehmen“; im Notbetrieb ist die ganze Seite gesperrt. Pfade und
  * Namensmuster stehen auf „Pfade und Benennung“ (Verweise), das Adressbuch ist ein eigener Dialog.
  *
+ * Die Ordner der Formularprojekte gehören dazu (`FORMULARPROJEKTE`). „Angezeigte Pfade“ bleiben hier: ein Anzeigefilter
+ * mit Platzhaltern, kein Ablageort (docs/design.md, „Einstellungen“, Ausnahmen).
+ *
  * Sprungziele für `einstellungenOeffnen('formulare', ziel)`: formularprojekte, pfade, rollen, formulare, antrag,
  * projektdatei, sicherung.
  */
 
 export const PERMIO_SEITE = 'formulare';
+
+/** Eintrag „Formularprojekte“ auf der Seite „Pfade und Benennung“ */
+export const FORMULARPROJEKTE = 'projekt.permio.formularprojekte';
 
 /** Seite beim Start von PERMIO anmelden – „Datei → Einstellungen …“ öffnet dann auf ihr */
 export function permioSeiteAnmelden(): () => void {
@@ -34,7 +39,7 @@ export function permioSeiteAnmelden(): () => void {
     id: PERMIO_SEITE,
     app: 'formulare',
     titel: 'PERMIO',
-    text: 'Formularprojekte, Vorgaben, Antrag und Export',
+    text: 'Vorgaben, Antrag und Export',
     symbol: 'formular',
     inhalt: ({ fokus }) => <PermioSeite fokus={fokus} />,
     entwurf: PERMIO_ENTWURF,
@@ -44,7 +49,11 @@ export function permioSeiteAnmelden(): () => void {
 }
 
 export function PermioSeite({ fokus }: { fokus?: string }) {
-  const gesperrt = useEinstellungenGesperrt();
+  const notbetrieb = useEinstellungenGesperrt();
+  // noch nicht gelesen: Die Seite zeigte Vorgaben – ein Entwurf daraus ersetzte Listen des Büros
+  const nichtGelesen = useFormulareKonfig((k) => (k.geladen ? null : konfigSperrgrund(k)));
+  const gesperrt = notbetrieb ?? nichtGelesen;
+  useEffect(() => void formulareKonfigBereit(), []);
   useEffect(() => {
     if (!fokus) return;
     const ziel = document.getElementById(`permio-${fokus}`);
@@ -54,9 +63,12 @@ export function PermioSeite({ fokus }: { fokus?: string }) {
   return (
     <>
       <h3>PERMIO</h3>
-      <p className="einst-einleitung">
-        Formularprojekte, Vorgaben für neue Projekte, Antrag und Export. Ordner im Projekt und Dateinamen stehen auf „Pfade und Benennung“, die Adressen im Adressbuch.
-      </p>
+      <p className="einst-einleitung">Vorgaben für neue Projekte, Antrag und Export. Ordner und Dateinamen stehen auf „Pfade und Benennung“, die Adressen im Adressbuch.</p>
+      {!notbetrieb && nichtGelesen && (
+        <p className="meldung warnung" role="status">
+          {nichtGelesen}.
+        </p>
+      )}
       {/* im Notbetrieb sperrt das fieldset alle Felder und Knöpfe der Seite auf einmal */}
       <fieldset className="es-seite" disabled={!!gesperrt} title={gesperrt ?? undefined}>
         <legend className="unsichtbar">Einstellungen von PERMIO</legend>
@@ -71,28 +83,8 @@ export function PermioSeite({ fokus }: { fokus?: string }) {
   );
 }
 
-function OrdnerListe({ ordner, onEntfernen }: { ordner: string[]; onEntfernen: (p: string) => void }) {
-  if (!ordner.length) return <p className="muted small-text">Mit „Ordner hinzufügen …“ einen Ordner mit Formularprojekten wählen.</p>;
-  return (
-    <ul className="es-liste">
-      {ordner.map((p) => (
-        <li key={p} title={p}>
-          <Symbol name="ordner" />
-          <span className="es-liste-text">
-            <strong>{dateiname(p) || p}</strong>
-            <span className="muted small-text">{p}</span>
-          </span>
-          <button type="button" className="icon" title="Aus der Liste entfernen (der Ordner selbst bleibt unverändert)" aria-label={`${p} entfernen`} onClick={() => onEntfernen(p)}>
-            <Symbol name="schliessen" />
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function Ordner() {
-  const projektordner = useEntwurfWert('projektordner');
+  const projektordner = useFormulare((s) => s.projektordner);
   const vorgabe = useEntwurfWert('vorgabeAuswahl');
   const ablageFehler = useFormulare((s) => s.ablageFehler);
   return (
@@ -102,26 +94,19 @@ function Ordner() {
         titel="Formularprojekte"
         text="Ordner, in denen die Formularprojekte liegen (je Projekt ein Unterordner mit Kürzel, z. B. „BS5“, mit den Formularen und den Projektdaten). Es können mehrere sein."
       >
-        <OrdnerListe
-          ordner={projektordner}
-          onEntfernen={(p) =>
-            entwurfSetzen(
-              'projektordner',
-              projektordner.filter((x) => x !== p),
-            )
-          }
-        />
-        <button
-          type="button"
-          // Erstfokus der Seite (docs/design.md, „Einstellungen“): ihr erstes Feld
-          data-startfokus=""
-          onClick={async () => {
-            const p = await waehleOrdner('Ordner mit Formularprojekten wählen');
-            if (p && !projektordner.includes(p)) entwurfSetzen('projektordner', [...projektordner, p]);
-          }}
-        >
-          <Symbol name="plus" /> Ordner hinzufügen …
-        </button>
+        {projektordner.length ? (
+          <ul className="es-liste" aria-label="Ordner mit Formularprojekten">
+            {projektordner.map((p) => (
+              <li key={p}>
+                <Symbol name="ordner" />
+                <code className="es-liste-text">{p}</code>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted small-text">Noch kein Ordner eingestellt.</p>
+        )}
+        <PfadeVerweis fokus={FORMULARPROJEKTE} text="Formularprojekte …" erklaerung="Eingestellt auf der Seite „Pfade und Benennung“." />
       </Karte>
       <Karte
         titel="Stammordner der Projekte"
@@ -144,7 +129,8 @@ function Ordner() {
           </>
         }
       >
-        <textarea rows={5} value={vorgabe.join('\n')} onChange={(e) => entwurfSetzen('vorgabeAuswahl', e.target.value.split('\n'))} aria-label="Angezeigte Pfade (Vorgabe)" />
+        {/* Erstfokus der Seite (docs/design.md, „Einstellungen“): ihr erstes Feld */}
+        <textarea data-startfokus="" rows={5} value={vorgabe.join('\n')} onChange={(e) => entwurfSetzen('vorgabeAuswahl', e.target.value.split('\n'))} aria-label="Angezeigte Pfade (Vorgabe)" />
       </Karte>
     </>
   );

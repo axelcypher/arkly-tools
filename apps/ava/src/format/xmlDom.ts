@@ -5,6 +5,8 @@
  * die Einrückung ihrer Nachbarn (zwei Leerzeichen je Ebene, CRLF wie im Original).
  */
 
+import { xmlSauber } from './xmlText';
+
 export interface XText {
   typ: 'text';
   /** Quelltext, wie er in der Datei steht (Entitäten nicht aufgelöst) */
@@ -45,7 +47,7 @@ export function entschluesseln(s: string): string {
 }
 
 /** Attributwert verschlüsseln – wie das Originalprogramm (' als &apos;, Zeilenumbrüche bleiben roh) */
-export const attrVerschluesseln = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+export const attrVerschluesseln = (s: string) => xmlSauber(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
 const ATTR = /([^\s=/>]+)\s*=\s*("([^"]*)"|'([^']*)')/g;
 

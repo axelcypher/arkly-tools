@@ -15,6 +15,9 @@ const KG_FELDER: Feld[] = [
   { name: 'von', text: 'Summe netto, untere Grenze der Bandbreite', einheit: '€' },
   { name: 'mittel', text: 'Summe netto, Mittelwert', einheit: '€' },
   { name: 'bis', text: 'Summe netto, obere Grenze der Bandbreite', einheit: '€' },
+  { name: 'von_genau', text: 'wie von, auf Cent – für Summenformeln', einheit: '€' },
+  { name: 'mittel_genau', text: 'wie mittel, auf Cent – für Summenformeln', einheit: '€' },
+  { name: 'bis_genau', text: 'wie bis, auf Cent – für Summenformeln', einheit: '€' },
 ];
 
 export const NUMIO_SCHEMA: PlatzhalterSchema = {
@@ -32,7 +35,7 @@ export const NUMIO_SCHEMA: PlatzhalterSchema = {
         { schluessel: 'stufe.lph', text: 'Leistungsphase der Stufe, z. B. „LPh 2“' },
         { schluessel: 'stufe.hinweis', text: 'bei Kostenvoranschlag, Kostenanschlag und Kostenfeststellung: Hinweis auf die Fortschreibung mit Kennwerten, sonst leer' },
         { schluessel: 'preisstand', text: 'Kostenstand (Preisstand) der Ermittlung' },
-        { schluessel: 'katalog', text: 'Herkunft der Kennwerte in einer Zeile' },
+        { schluessel: 'katalog', text: 'Herkunft der Kennwerte in einer Zeile, bei mehreren Katalogen alle' },
         { schluessel: 'katalog.name', text: 'Name der Kennwertsammlung' },
         { schluessel: 'katalog.quelle', text: 'Quelle der Kennwertsammlung' },
         { schluessel: 'katalog.stand', text: 'Stand der Kennwertsammlung' },
@@ -88,7 +91,7 @@ export const NUMIO_SCHEMA: PlatzhalterSchema = {
             ['KG 300', '{{kg300}}', 'KG 530', '{{kg530}}'],
           ],
           ergebnis: [
-            ['Kostenschätzung (LPh 2), Stand 1.7.2026', null, null, null],
+            ['Kostenschätzung (LPh 2), Stand 01.07.2026', null, null, null],
             ['Gesamt brutto', 1862031, 2152139, 2450729],
             ['KG 300', 1069200, 'KG 530', 52800],
           ],
@@ -205,6 +208,9 @@ export const NUMIO_SCHEMA: PlatzhalterSchema = {
         { name: 'kosten', text: 'Kosten netto, Mittel (auch bei ausgeschalteten Positionen berechnet)', einheit: '€' },
         { name: 'kosten_von', text: 'Kosten netto, untere Grenze', einheit: '€' },
         { name: 'kosten_bis', text: 'Kosten netto, obere Grenze', einheit: '€' },
+        { name: 'kosten_genau', text: 'wie kosten, auf Cent – für Summenformeln', einheit: '€' },
+        { name: 'kosten_von_genau', text: 'wie kosten_von, auf Cent – für Summenformeln', einheit: '€' },
+        { name: 'kosten_bis_genau', text: 'wie kosten_bis, auf Cent – für Summenformeln', einheit: '€' },
         { name: 'aktiv', text: '„ja“, wenn die Position gerechnet wird' },
         { name: 'quelle', text: 'Herkunft des Kennwerts' },
         { name: 'bemerkung', text: 'Bemerkung' },
@@ -282,8 +288,8 @@ export const NUMIO_SCHEMA: PlatzhalterSchema = {
           titel: 'Kostenkontrolle',
           vorlage: [['{{stand.datum}}', '{{stand.stufe}}', '{{stand.brutto}}']],
           ergebnis: [
-            ['1.3.2026', 'Kostenrahmen', 2152139],
-            ['1.7.2026', 'Kostenschätzung', 2152139],
+            ['01.03.2026', 'Kostenrahmen', 2152139],
+            ['01.07.2026', 'Kostenschätzung', 2152139],
           ],
         },
       ],

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Nutzungsgruppe, Project, RoomShape, Storey, WoflKategorie } from '@core/model';
 import { istKellergeschoss } from '@core/model';
 import { gruppeAusNutzungsart, NUTZUNGSGRUPPEN, WOFL_KATEGORIEN } from '@core/norms';
-import { konfigLesen, konfigNeuLesen } from '@core/platform/konfig';
+import { konfigBeobachten, konfigLesen, konfigNeuLesen } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
 
 /**
@@ -173,7 +173,7 @@ export const useKatalog = create<{ katalog: KatalogEintrag[]; nutzungsarten: Nut
   eigen: false,
 }));
 
-/** Katalog und Nutzungsarten aus dem Konfigurationsordner laden (einmal beim Start) */
+/** Katalog und Nutzungsarten aus dem Konfigurationsordner laden (beim Start und nach jeder Änderung) */
 export async function katalogLaden(): Promise<void> {
   try {
     const [k, n] = await Promise.all([konfigLesen('raumkatalog'), konfigLesen('nutzungsarten')]);
@@ -187,3 +187,5 @@ export async function katalogLaden(): Promise<void> {
 
 // Speicherort der Einstellungen gewechselt bzw. Netzlaufwerk weg oder wieder da: Katalog des Büros neu lesen
 konfigNeuLesen(() => void katalogLaden());
+// in den Einstellungen bzw. in einem anderen Fenster geändert
+for (const bereich of ['raumkatalog', 'nutzungsarten']) konfigBeobachten(bereich, () => void katalogLaden());

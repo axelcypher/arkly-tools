@@ -1,3 +1,5 @@
+import { anzahl } from '@core/format';
+import { heuteIso } from '@core/datum';
 import { phaseQuelle, projektPlanphase, type Planphase } from '@core/planphase';
 import type { Namensschema } from '@core/namensschema';
 import { APP_NAMEN } from '@core/appNamen';
@@ -8,7 +10,7 @@ import { projektdateiPfad, projektdateiWaehlen, VORGABE_OAP_PFAD } from '@core/p
 import type { Dateisystem, Eintrag } from './dateisystem';
 import { DATUM_MUSTER, nameAus } from './nummer';
 import type { ProjektdateiAenderung, Stammdaten } from './stammdaten';
-import { alsProject, bereinigt, isoDatum, platzhalter, projektdateiAenderung } from './stammdaten';
+import { alsProject, bereinigt, platzhalter, projektdateiAenderung } from './stammdaten';
 import type { Struktur, VorlagenEintrag } from './struktur';
 import type { VorlagenPreset } from './struktur';
 import { aktivePresets, normPfad, ordnerGilt, regelGilt, sichererName } from './struktur';
@@ -110,7 +112,7 @@ export const kurzeWerte = (s: Stammdaten, date: Date, jahr = date.getFullYear(),
   jahr,
   jj: String(jahr % 100).padStart(2, '0'),
   bearbeiter: s.bearbeiter,
-  datum: isoDatum(date),
+  datum: heuteIso(date),
   // Planungsphase nach dem übergebenen Namensschema (sonst dem des Büros, sonst der Vorgabe); ohne Festlegung leer – Trenner daneben entfallen
   ...phasenWerte(projektPlanphase({ meta: { planphase: s.planphase }, namensschema })),
 });
@@ -221,7 +223,7 @@ export function presetPruefen(preset: VorlagenPreset, dateien: VorlagenDatei[], 
   );
   const dateienPfade = [...pfade].filter(([, ordner]) => !ordner).map(([pfad]) => pfad.toLowerCase());
   const weg = fremd.map((f) => `${f.toLowerCase()}/`);
-  const ausserhalb = dateienPfade.filter((d) => !d.includes('/') ? lose.some((l) => l.toLowerCase() === d) : weg.some((w) => d.startsWith(w))).length;
+  const ausserhalb = dateienPfade.filter((d) => (!d.includes('/') ? lose.some((l) => l.toLowerCase() === d) : weg.some((w) => d.startsWith(w)))).length;
   return { fremd, lose, dateien: dateienPfade.length, ausserhalb };
 }
 
@@ -235,7 +237,7 @@ export function nichtVorausgewaehlt(struktur: Struktur, vorlagen: Vorlage[], dat
   const out = new Map<string, PresetAbweichung>();
   const dateien = vorlagenDateien(vorlagen);
   if (!dateien.length) return out;
-  const werte = { nummer: 'X', kurzname: 'X', jahr: date.getFullYear(), bearbeiter: '', datum: isoDatum(date) };
+  const werte = { nummer: 'X', kurzname: 'X', jahr: date.getFullYear(), bearbeiter: '', datum: heuteIso(date) };
   for (const p of struktur.presets) {
     if (!p.standard || !p.eintraege.some((e) => !normPfad(e.quelle))) continue;
     const a = presetPruefen(p, dateien, struktur, werte);
@@ -338,8 +340,17 @@ export function planen(stamm: Stammdaten, struktur: Struktur, vorlagen: Vorlage[
     projektdatei = { pfad: schonDa.pfad, neu: false, teile: [] };
     warnungen.push(`Die vorhandene Projektdatei „${schonDa.pfad}“ bleibt unverändert – Stammdaten und Presets werden darin nicht gespeichert.`);
   } else {
-    const pfad = projektdateiPfad(optionen.oapPfad ?? VORGABE_OAP_PFAD, { nummer: s.nummer, kurzname: s.kurzname, vorhaben: s.bezeichnung, jahr: werte.jahr, datum: date, phase: phaseQuelle(projektPlanphase({ meta: { planphase: s.planphase }, namensschema })) });
-    datei(pfad, 'projektdatei', async () => writeArchive(alsProject(s, { struktur, presets: presetNamen, date, namensschema: optionen.namensschema }), { app: `${APP_NAMEN.ordner.name} ${__APP_VERSION__}`, date }));
+    const pfad = projektdateiPfad(optionen.oapPfad ?? VORGABE_OAP_PFAD, {
+      nummer: s.nummer,
+      kurzname: s.kurzname,
+      vorhaben: s.bezeichnung,
+      jahr: werte.jahr,
+      datum: date,
+      phase: phaseQuelle(projektPlanphase({ meta: { planphase: s.planphase }, namensschema })),
+    });
+    datei(pfad, 'projektdatei', async () =>
+      writeArchive(alsProject(s, { struktur, presets: presetNamen, date, namensschema: optionen.namensschema }), { app: `${APP_NAMEN.ordner.name} ${__APP_VERSION__}`, date }),
+    );
     projektdatei = { pfad, neu: true, teile: [] };
   }
 
@@ -370,8 +381,9 @@ export function planen(stamm: Stammdaten, struktur: Struktur, vorlagen: Vorlage[
       }
     }
   }
-  if (uebersprungen) hinweise.push(`${uebersprungen} ${uebersprungen === 1 ? 'Vorlage liegt' : 'Vorlagen liegen'} in Ordnern nicht beauftragter Leistungsphasen und ${uebersprungen === 1 ? 'wird' : 'werden'} nicht kopiert.`);
-  if (nachLph) hinweise.push(`${nachLph} ${nachLph === 1 ? 'Zuordnung gehört' : 'Zuordnungen gehören'} zu nicht beauftragten Leistungsphasen und ${nachLph === 1 ? 'entfällt' : 'entfallen'}.`);
+  if (uebersprungen)
+    hinweise.push(`${anzahl(uebersprungen, 'Vorlage liegt', 'Vorlagen liegen')} in Ordnern nicht beauftragter Leistungsphasen und ${uebersprungen === 1 ? 'wird' : 'werden'} nicht kopiert.`);
+  if (nachLph) hinweise.push(`${anzahl(nachLph, 'Zuordnung gehört', 'Zuordnungen gehören')} zu nicht beauftragten Leistungsphasen und ${nachLph === 1 ? 'entfällt' : 'entfallen'}.`);
 
   const liste = [...schritte.values()];
 
@@ -383,7 +395,7 @@ export function planen(stamm: Stammdaten, struktur: Struktur, vorlagen: Vorlage[
     if (lang.length) {
       const laengster = lang.reduce((a, b) => (b.length > a.length ? b : a));
       warnungen.push(
-        `${lang.length} ${lang.length === 1 ? 'Pfad wäre' : 'Pfade wären'} zu lang für Windows (Ordner ab ${WINDOWS_ORDNER_GRENZE}, Dateien ab ${WINDOWS_PFAD_GRENZE} Zeichen) – Windows legt solche Ordner nicht an, und der Dateimanager und andere Programme öffnen solche Dateien nicht. Ein kürzerer Kurzname, Ordnername oder Stammordner hilft. Längster (${laengster.length} Zeichen): ${laengster}`,
+        `${anzahl(lang.length, 'Pfad wäre', 'Pfade wären')} zu lang für Windows (Ordner ab ${WINDOWS_ORDNER_GRENZE}, Dateien ab ${WINDOWS_PFAD_GRENZE} Zeichen) – Windows legt solche Ordner nicht an, und der Dateimanager und andere Programme öffnen solche Dateien nicht. Ein kürzerer Kurzname, Ordnername oder Stammordner hilft. Längster (${laengster.length} Zeichen): ${laengster}`,
       );
     }
   }
@@ -399,7 +411,7 @@ export function planen(stamm: Stammdaten, struktur: Struktur, vorlagen: Vorlage[
       hinweise.push(`Das Jahr der Anlage ist nicht bekannt (die Projektdatei nennt keins) – für {JAHR} in neuen Namen gilt das laufende Jahr ${werte.jahr}.`);
   }
   const vorhanden = liste.filter((x) => x.vorhanden).length;
-  if (vorhanden) hinweise.push(`${vorhanden} ${vorhanden === 1 ? 'Eintrag ist' : 'Einträge sind'} schon vorhanden und ${vorhanden === 1 ? 'bleibt' : 'bleiben'} unverändert.`);
+  if (vorhanden) hinweise.push(`${anzahl(vorhanden, 'Eintrag ist', 'Einträge sind')} schon vorhanden und ${vorhanden === 1 ? 'bleibt' : 'bleiben'} unverändert.`);
 
   // als Baum: jeder Ordner vor seinem Inhalt, Dateien im Stamm zuletzt
   const schluessel = (x: Schritt) => (x.art === 'datei' && !x.pfad.includes('/') ? `￿${x.pfad}` : x.pfad);

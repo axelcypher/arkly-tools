@@ -166,7 +166,23 @@ describe('Rahmen-App auf dem Desktop', () => {
     expect(useRahmen.getState()).toMatchObject({ tabs: ['flaechenrechner'], fenster: ['ordner'] });
     expect(fenster.offen.get('app-ordner')?.opts).toMatchObject({ url: 'apps/ordner/index.html?rahmen=fenster&app=ordner', decorations: false });
     expect(sperren.frei).toEqual(['ordner']);
-    // kann die App gerade nicht speichern (LEXIO ohne Projektdatei): nur Verwerfen
+    // kann die App gerade nicht speichern (FABRIO): nur Verwerfen
+    act(() => useRahmen.getState().oeffnen('ava'));
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { typ: 'arch-tools:status', app: 'FABRIO', name: 'B1', dirty: true, kannSpeichern: false },
+          origin: window.location.origin,
+          source: frame(host, 'ava').contentWindow,
+        }),
+      ),
+    );
+    await herausloesen(host, 'FABRIO');
+    expect(dialog(host)?.textContent).toContain('Änderungen an ‚FABRIO – B1‘ verwerfen?');
+    expect([...dialog(host)!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Abbrechen', 'Verwerfen und herauslösen']);
+    await antwort(host, 'Abbrechen');
+    act(() => useRahmen.getState().schliessen('ava'));
+    // LEXIO behält einen Zwischenstand: auch ohne Speichermöglichkeit geht nichts verloren, kein „verwerfen?“
     act(() => useRahmen.getState().oeffnen('baurecht'));
     act(() =>
       window.dispatchEvent(
@@ -178,8 +194,8 @@ describe('Rahmen-App auf dem Desktop', () => {
       ),
     );
     await herausloesen(host, 'LEXIO');
-    expect(dialog(host)?.textContent).toContain('Änderungen an ‚LEXIO – B1‘ verwerfen?');
-    expect([...dialog(host)!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Abbrechen', 'Verwerfen und herauslösen']);
+    expect(dialog(host)?.textContent).toContain('LEXIO herauslösen?Beim Herauslösen startet die App neu. Ungespeicherte Änderungen bleiben als Zwischenstand erhalten.');
+    expect([...dialog(host)!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Abbrechen', 'Herauslösen']);
     await antwort(host, 'Abbrechen');
     act(() => useRahmen.getState().schliessen('baurecht'));
     // QUADRIO verliert nichts: nur Bestätigen, kein Speichern
@@ -449,5 +465,41 @@ describe('Rahmen-App auf dem Desktop', () => {
     const f = frame(host, 'ordner');
     act(() => window.dispatchEvent(new MessageEvent('message', { data: { typ: 'arch-tools:bereit', app: 'ordner' }, origin: window.location.origin, source: f.contentWindow })));
     expect(f.contentWindow!.postMessage).not.toHaveBeenCalled();
+  });
+
+  it('Herauslösen nimmt den aktuellen Stand: erst nach dem Öffnen des Menüs gemeldete Änderungen fragen nach', async () => {
+    const host = await render();
+    act(() => useRahmen.getState().oeffnen('ordner'));
+    act(() => tab(host, 'ATLAS').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 })));
+    statusTab(host, 'ordner', 'P1', true);
+    const punkt = [...document.querySelectorAll('.menue button')].find((b) => b.textContent?.includes('In eigenem Fenster öffnen')) as HTMLButtonElement;
+    await act(async () => punkt.click());
+    await act(async () => {});
+    expect(dialog(host)?.textContent).toContain('Änderungen an ‚ATLAS – P1‘ speichern?');
+    expect(useRahmen.getState().tabs).toEqual(['ordner']);
+    await antwort(host, 'Abbrechen');
+    expect(useRahmen.getState()).toMatchObject({ tabs: ['ordner'], fenster: [] });
+  });
+
+  it('lädt ein Tab neu, warten Aufträge an ihn bis zu seiner nächsten Bereit-Meldung', async () => {
+    const host = await render();
+    act(() => useRahmen.getState().oeffnen('ordner'));
+    act(() => useRahmen.getState().oeffnen('ava'));
+    const ziel = new EventTarget() as EventTarget & { postMessage: ReturnType<typeof vi.fn> };
+    ziel.postMessage = vi.fn();
+    const f = host.querySelector<HTMLIFrameElement>('iframe[src^="apps/ava/"]')!;
+    Object.defineProperty(f, 'contentWindow', { value: ziel, configurable: true });
+    const melden = (quelle: unknown, data: object) => act(() => window.dispatchEvent(new MessageEvent('message', { data, origin: window.location.origin, source: quelle as Window })));
+    const oeffnen = () => melden(frame(host, 'ordner').contentWindow, { typ: 'arch-tools:datei-oeffnen', an: 'ava', ordner: 'P:/Projekte/2026-014 EFH', datei: 'Fenster.aslv', app: 'ordner' });
+    const auftraege = () => ziel.postMessage.mock.calls.filter(([d]) => (d as { typ: string }).typ === 'arch-tools:datei-oeffnen').length;
+    melden(ziel, { typ: 'arch-tools:bereit', app: 'ava' });
+    oeffnen();
+    expect(auftraege()).toBe(1);
+    // das Dokument im Tab endet: der Auftrag ginge verloren
+    act(() => void ziel.dispatchEvent(new Event('pagehide')));
+    oeffnen();
+    expect(auftraege()).toBe(1);
+    melden(ziel, { typ: 'arch-tools:bereit', app: 'ava' });
+    expect(auftraege()).toBe(2);
   });
 });

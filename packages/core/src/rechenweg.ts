@@ -5,7 +5,7 @@ import type { OutlineShape, Project, Storey } from './model';
 import type { Gaube } from './gaube';
 import { gaubenLabel, gaubenMasse, gaubenMoeglich } from './gaube';
 import type { Dach } from './roof';
-import { autoFirstrichtung, DACH_TYPEN, isFrameRect, kreisabschnitt, roofFrame, roofStats } from './roof';
+import { autoFirstrichtung, DACH_TYPEN, isFrameRect, kreisabschnitt, roofFrame, roofStats, tonnenStich } from './roof';
 import { meshRoofStats } from './roofMesh';
 
 /**
@@ -196,7 +196,7 @@ function rechteckDach(d: Dach, L: number, B: number, label: string): Teil[] | nu
       ];
     }
     case 'tonne': {
-      const f = Math.max(1e-6, d.stich ?? 1.5);
+      const f = tonnenStich(d, B);
       return [box(`${label}: Kreisabschnitt`, 1, L, B, f, kreisabschnitt(B, f) / (B * f))];
     }
     case 'shed': {
@@ -406,7 +406,7 @@ function dachFormel(d: Dach, L: number, B: number): DachFormel | null {
       };
     }
     case 'tonne': {
-      const f = Math.max(1e-6, d.stich ?? 1.5);
+      const f = tonnenStich(d, B);
       const A = kreisabschnitt(B, f);
       return {
         formel: 'L × A',

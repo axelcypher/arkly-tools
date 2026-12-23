@@ -1,4 +1,5 @@
 import { isTauri } from './files';
+import { lokalLoeschen, lokalText, lokalTextSchreiben } from './lokal';
 
 /**
  * Anwendungsprotokoll zum Debuggen.
@@ -44,11 +45,7 @@ function tauriLog(): Promise<PluginLog | null> {
 }
 
 function readDebug(): boolean {
-  try {
-    return localStorage.getItem(DEBUG_KEY) === '1';
-  } catch {
-    return false;
-  }
+  return lokalText(DEBUG_KEY) === '1';
 }
 
 export function isDebugEnabled() {
@@ -57,12 +54,8 @@ export function isDebugEnabled() {
 
 export function setDebugEnabled(on: boolean) {
   debugEnabled = on;
-  try {
-    if (on) localStorage.setItem(DEBUG_KEY, '1');
-    else localStorage.removeItem(DEBUG_KEY);
-  } catch {
-    // ohne Speicher nur für diese Sitzung
-  }
+  if (on) lokalTextSchreiben(DEBUG_KEY, '1');
+  else lokalLoeschen(DEBUG_KEY);
   emit();
 }
 

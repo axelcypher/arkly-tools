@@ -12,24 +12,49 @@
 .grz-fest .grz-bplan-zeile > .field:first-child {
   flex: 0 0 34%;
 }
-.grz-fest .toggle.block,
-.lp-eigenschaften .toggle.block {
+/* Eingabekarte: gekürzte Auswahl mit Auslassungspunkten (voller Stand im Tooltip) */
+.grz-fest select {
+  text-overflow: ellipsis;
+}
+/* Hinweis bzw. Meldung zur Feldzeile darüber: rückt an sie heran */
+.grz-hinweis-zeile {
+  display: block;
+  margin: calc(-1 * var(--s1)) 0 var(--s3);
+}
+.grz-fest .feld-meldung {
+  margin: calc(-1 * var(--s1)) 0 var(--s2);
+}
+/* Abschnittstitel mit Hilfe „?“ dahinter bzw. mit Schalter rechts */
+.grz-h-hilfe {
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 2px 0 10px;
+  align-items: center;
+  gap: var(--s1);
 }
-.grz-fest .toggle input,
-.grz-tabelle .toggle input {
-  flex: none;
-  margin-top: 2px;
+.grz-h3-zeile {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2);
 }
+.grz-h3-zeile .toggle {
+  margin-right: 0;
+}
+
+/* Tabellen: gemeinsame Zahlentabelle .summary-table; hier nur, was TERRIO darüber hinaus braucht */
 /* Vollgeschoss-Tabelle: feste Spalten, bemessen an der Zellschrift (--fs-m: „−0,20“, „100 %“) bzw. am längsten
    Kopfwort („Geschoss“); die Einstufung nimmt den Rest. Köpfe höchstens zweizeilig („über / Gel.“), die Einheit steht
    im Tooltip – ein längeres Kopfwort braucht eine breitere Spalte. So passen die Zahlen auch, wenn die Nachweis-Karte
    auf 320 px nachgibt. */
 .grz-vg-tabelle {
   table-layout: fixed;
+}
+/* lange Geschossnamen („Erdgeschoss“) trennen statt in die Geländehöhe zu laufen */
+.grz-vg-tabelle td:first-child {
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+.grz-vg-marke {
+  margin-top: var(--s1);
 }
 .grz-vg-tabelle th:nth-child(1) {
   width: calc(4.3 * var(--fs-m));
@@ -43,79 +68,13 @@
 .grz-vg-tabelle th:nth-child(4) {
   width: calc(3.6 * var(--fs-m));
 }
-.grz-tabelle.grz-vg-tabelle th.num,
-.grz-vg-tabelle th {
-  white-space: normal;
-}
 /* Spanne des Geländes („−0,40 – 1,25“) darf umbrechen, statt in die Nachbarspalte zu laufen */
 .grz-vg-tabelle td .small-text {
   white-space: normal;
 }
-.grz-hinweis-zeile {
-  display: block;
-  margin: -4px 0 10px;
-}
-.grz-fest .feld-meldung {
-  margin: -4px 0 8px;
-}
-.grz-h3-zeile {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-.grz-h3-zeile .toggle {
-  margin-right: 0;
-}
-.grz-view input[type='date'] {
-  font: inherit;
-  padding: 4px 6px;
-}
-.grz-skizze {
-  /* helle Planfarben und Filter im dunklen Schema aus .canvas (base.css); hier nur Maße */
-  width: 100%;
-  height: 360px;
-  display: block;
-  background: var(--canvas);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  margin-bottom: 8px;
-}
-/* Tabellen: gemeinsame Zahlentabelle .summary-table; hier nur, was TERRIO darüber hinaus braucht */
-.grz-tabelle th {
-  text-align: left;
-}
-.grz-tabelle td {
-  vertical-align: top;
-}
-.grz-tabelle .num {
-  text-align: right;
-  white-space: nowrap;
-}
-.grz-tabelle tr.sum td {
-  font-weight: 600;
-  border-top-color: var(--text);
-}
-.grz-tabelle tr.nachbar td {
-  opacity: 0.55;
-}
-/* Auswahlfelder in Tabellen so breit wie ihr Inhalt, aber nie breiter als die Zelle */
-.grz-tabelle select {
-  width: auto;
-  max-width: 100%;
-}
-.grz-tabelle select.grz-wahl {
-  padding: 1px 2px;
-}
-.grz-vg-zeile td {
-  border-bottom: none;
-}
-/* Einstufung von Hand: kursiv und mit Warnrand, damit sie sich von „automatisch“ abhebt */
-.grz-tabelle select.grz-von-hand {
-  font-style: italic;
-  border-color: var(--warn-border);
-  background: var(--warn-bg);
-  color: var(--warn-text);
+/* Nachbar bzw. andere Variante: gedämpfte Schrift statt Deckkraft, die Felder bleiben bedienbar */
+.grz-tabelle tr.nachbar :is(td, select) {
+  color: var(--muted);
 }
 /* Auswahlen in den dichten Tabellen: einheitlich --fs-s, so breit wie die Spalte (lange Einträge gekürzt, voller Stand im
    Tooltip); Nutzung und Versiegelung stehen in der Flächentabelle untereinander, damit beide ganz lesbar bleiben */
@@ -133,21 +92,29 @@
 .grz-raum-tabelle select {
   margin: 2px 0;
 }
-/* Eingabekarte: gekürzte Auswahl mit Auslassungspunkten (voller Stand im Tooltip) */
-.grz-fest select {
-  text-overflow: ellipsis;
+/* lange Wörter der Begründung trennen, damit die Spalte „lichte Höhe“ auch in der schmalen Karte Platz hat */
+.grz-raum-tabelle .small-text {
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+/* Einstufung von Hand: kursiv und mit Warnrand, damit sie sich von „automatisch“ abhebt */
+.grz-tabelle select.grz-von-hand {
+  font-style: italic;
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }
 .grz-begruendung td {
-  padding-top: 0;
   font-size: var(--fs-xs);
   color: var(--muted);
 }
-.grz-begruendung summary {
-  cursor: pointer;
-}
 .grz-tabelle .toggle {
   display: flex;
-  margin-top: 2px;
+}
+/* Legende der Flächenbilanz: Farbmarke sichtbar (Inline-Element), Originalfarbe ohne Filter (docs/design.md, Planfarben) */
+.grz-bilanz .swatch {
+  display: inline-block;
+  vertical-align: middle;
 }
 /* Kennzahlen: Kacheln aus core (.metric-row, .metric.pruefung mit .metric-kopf und .marke, Zustand .fehler/.warnung,
    Einheit am Wert); hier nur der Hinweis auf offene Flächen und ein kleiner Abstand unter dem Wert */
@@ -158,100 +125,146 @@
   margin-top: 2px;
   color: var(--warn-text);
 }
-/* Zahl und Einheit nie trennen („100,00 m²“) */
-.nowrap,
-.num {
+/* Zahl und Einheit im Fließtext nie trennen („100,00 m²“); Zahlenspalten regelt .num (base.css) */
+.nowrap {
   white-space: nowrap;
-}
-.grz-hinweise li.bedienung {
-  color: var(--muted);
-}
-.pill {
-  display: inline-block;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-.pill.ok {
-  color: var(--ok-text);
-  background: var(--ok-bg);
-}
-.pill.warn {
-  color: var(--warn-text);
-  background: var(--warn-bg);
-}
-.pill.off {
-  color: var(--text);
-  background: var(--chip-bg);
-}
-.grz-hinweise {
-  padding-left: 18px;
-  margin: 0 0 8px;
-  font-size: var(--fs-s);
-}
-.grz-hinweise li {
-  margin-bottom: 4px;
 }
 
-/* Meldungen oben, darunter die Fläche (sie füllt den Rest und scrollt nie – die Karten scrollen) */
-.grz-main {
-  flex: 1;
-  min-height: 0;
+/* ---------- Mitte: Plan über Flächen ---------- */
+
+/* feste Teilung: der Plan behält seine Größe, wenn darunter Eigenschaften erscheinen */
+.flaechen-spalte > .grz-plan {
+  flex: 5 1 0;
+}
+.flaechen-spalte > .grz-flaechen {
+  flex: 3 1 0;
+}
+.lp-editor {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  overflow: auto;
-  background: var(--bg);
 }
-/* Legende der Flächenbilanz: Farbmarke sichtbar (Inline-Element), Originalfarbe ohne Filter (docs/design.md, Planfarben) */
-.grz-tabelle .swatch {
-  display: inline-block;
-  vertical-align: middle;
-}
-
-/* Meldungen über dem Inhalt: Gestalt und Farben aus .meldung (base.css), hier nur Lage und Liste */
-.grz-bericht {
-  margin: var(--spalt) var(--spalt) 0;
-}
-.grz-bericht-kopf {
+/* Nutzung neuer Flächen in der Werkzeugleiste (Werkzeuge.tsx) */
+.lp-nutzung {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--s2);
+  align-items: center;
+  gap: var(--s1);
 }
-.grz-bericht ul {
-  margin: var(--s1) 0 var(--s2);
-  padding-left: 18px;
-}
-.lp-editor .grz-skizze {
-  height: 420px;
-  touch-action: none;
-}
-.lp-polygon,
-.lp-rechteck {
-  cursor: crosshair;
-}
+/* Leisten über dem Plan: Unterlage | genaue Maße bzw. Flurstücke */
 .lp-tools {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
-  gap: 4px;
   align-items: center;
-  margin-bottom: 6px;
+  /* Abstand zwischen den Gruppen statt Trennstrich: bricht eine Gruppe um, steht kein Strich allein am Zeilenanfang */
+  gap: var(--s1) var(--s3);
+  padding: var(--s1) var(--karte-pad);
 }
-.lp-hint {
-  flex: 1 1 100%;
+/* Steuerhöhe wie in den Leisten aus core (dort zählt .lp-tools nicht mit); kleine und Symbolknöpfe behalten ihre */
+.lp-tools :is(button:not(.small, .icon), select, input:not([type='checkbox'], [type='radio'], [type='range'])) {
+  min-height: var(--ctl-h);
 }
+/* Fußzeile: Bedienhinweis, direkt danach „?“ – der Hinweis kürzt, der Knopf nie */
+.lp-hinweis-zeile {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+}
+.lp-hinweis-zeile > .lp-hint {
+  flex: 0 1 auto;
+}
+.lp-gruppe {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+.lp-nutzung select {
+  width: auto;
+  max-width: 150px;
+}
+.lp-deckkraft {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.lp-deckkraft input[type='range'] {
+  width: 80px;
+  padding: 0;
+}
+/* genaue Eingabe: kurze Felder in der Leiste */
+.lp-eingabe-feld {
+  width: 72px;
+}
+/* Plan mit Einblendungen (Leerzustand); Fokusrahmen außerhalb des Farbfilters, nur bei Tastaturfokus */
+.lp-plan {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--line-soft);
+}
+.lp-plan:has(.grz-skizze:focus-visible) {
+  outline: 2px solid var(--fokus);
+  outline-offset: -2px;
+}
+.grz-skizze {
+  /* helle Planfarben und Filter im dunklen Schema aus .canvas (base.css); hier nur Maße */
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: var(--canvas);
+  touch-action: none;
+}
+.lp-plan .grz-skizze:focus {
+  outline: none;
+}
+/* Bedienfeld oben links im Plan (oben rechts steht der Nordpfeil) */
+.lp-plan-steuerung {
+  position: absolute;
+  top: var(--s2);
+  left: var(--s2);
+  z-index: 3;
+}
+/* Griffe wie in QUADRIO; der Lageplan zeichnet in Metern, Strichstärken daher in Bildschirmpixeln */
+.grz-skizze .vertex-handle,
+.grz-skizze .mid-handle {
+  vector-effect: non-scaling-stroke;
+}
+.lp-masstext {
+  fill: var(--sel);
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: 0.25em;
+  font-variant-numeric: tabular-nums;
+}
+.lp-beschriftung {
+  fill: var(--text);
+  font-family: 'Segoe UI', Arial, sans-serif;
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-opacity: 0.85;
+  stroke-width: 0.25em;
+  stroke-linejoin: round;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Eigenschaften der gewählten Flächen über der Flächentabelle */
 .lp-eigenschaften {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--s2);
   align-items: flex-start;
-  margin-bottom: 8px;
-  padding: 8px 10px;
+  margin-bottom: var(--s2);
+  padding: var(--s2) var(--s3);
   border: 1px solid var(--border);
   border-left: 3px solid var(--sel);
   border-radius: var(--radius-s);
+}
+.lp-eigenschaften .field {
+  flex: 1 1 160px;
 }
 .lp-eigenschaften-titel,
 .lp-eigenschaften .lp-kanten,
@@ -263,37 +276,28 @@
   display: flex;
   justify-content: flex-end;
 }
-.lp-eigenschaften .field {
-  flex: 1 1 160px;
+.lp-kanten summary {
+  cursor: pointer;
+  margin: var(--s1) 0;
 }
-.grz-tabelle tr.selected td {
-  background: var(--accent-soft);
+.lp-kanten-liste {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: 0 var(--s2);
 }
-
-/* Griffe wie in QUADRIO; der Lageplan zeichnet in Metern, Strichstärken daher in Bildschirmpixeln */
-.grz-skizze .vertex-handle,
-.grz-skizze .mid-handle {
-  vector-effect: non-scaling-stroke;
-}
-
-/* ---------- Druckbarer Nachweis ---------- */
-
-.grz-report .report-table td {
-  vertical-align: top;
+.grz-teile {
+  margin: var(--s1) 0 0;
+  padding-left: var(--s4);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.grz-report .plan-svg {
-  max-height: 120mm;
-}
+/* ---------- Rechenweg (Nachweis-Karte und Ausdruck) ---------- */
 
-.grz-report-hinweise {
-  margin: 0;
-  padding-left: 18px;
-  font-size: var(--fs-s);
-}
 .grz-formeln {
-  margin: 0 0 8px;
-  padding-left: 18px;
+  margin: 0 0 var(--s2);
+  padding-left: var(--s4);
   font-size: var(--fs-s);
   font-variant-numeric: tabular-nums;
 }
@@ -301,41 +305,23 @@
   cursor: pointer;
   font-weight: 600;
   font-size: var(--fs-s);
-  margin: 10px 0 4px;
-}
-.grz-teile {
-  margin: 4px 0 0;
-  padding-left: 18px;
-  font-size: var(--fs-xs);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  margin: var(--s3) 0 var(--s1);
 }
 
-.grz-report-unterschrift {
-  display: flex;
-  gap: 48px;
-  margin-top: 36px;
-  font-size: var(--fs-xs);
-  color: var(--muted);
-}
+/* ---------- Druckbarer Nachweis ---------- */
 
-.grz-report-unterschrift div {
-  flex: 1;
-  max-width: 260px;
+.grz-report .report-table td {
+  vertical-align: top;
 }
-
-.grz-report-unterschrift span {
-  display: block;
-  border-bottom: 1px solid var(--text);
-  height: 28px;
-  margin-bottom: 4px;
+.grz-report .plan-svg {
+  max-height: 120mm;
+}
+.grz-report .legende-muster {
+  vertical-align: -1px;
+  margin-right: var(--s1);
 }
 
 @media print {
-  @page {
-    size: A4 portrait;
-  }
-
   .grz-report h2 {
     break-after: avoid;
   }
@@ -344,281 +330,4 @@
   .grz-report .report-table.narrow {
     break-inside: avoid;
   }
-}
-.grz-report .legende-muster {
-  vertical-align: -1px;
-  margin-right: 4px;
-}
-
-/* 3D-Ansicht */
-.grz-3d {
-  position: relative;
-  height: min(62vh, 640px);
-  min-height: 360px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  overflow: hidden;
-}
-
-.grz-3d-canvas {
-  position: absolute;
-  inset: 0;
-}
-
-.grz-3d-controls {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 2px 6px;
-  border-radius: var(--radius-xs);
-  background: var(--overlay-bg);
-}
-/* Bezug für die Breite der Tastenübersicht */
-.grz-plan .karte-rumpf {
-  container-type: inline-size;
-}
-
-.grz-3d-legende {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  display: flex;
-  gap: 12px;
-  padding: 4px 8px;
-  border-radius: var(--radius-xs);
-  background: var(--overlay-bg);
-}
-
-.grz-3d-legende i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 4px;
-  /* Farbfeld: Kleinstteil, darf unter --radius-xs bleiben */
-  border-radius: 2px;
-  vertical-align: -1px;
-}
-
-.lp-mehrere strong {
-  display: block;
-  margin-bottom: 6px;
-}
-.grz-3d-fehler {
-  padding: 24px;
-}
-
-/* Lageplan: Nutzung neuer Flächen, genaue Eingabe, Fang und Maße */
-.lp-nutzungen {
-  flex-wrap: wrap;
-}
-.lp-eingabe {
-  align-items: center;
-}
-.lp-eingabe-feld {
-  width: 72px;
-  font: inherit;
-  padding: 2px 5px;
-}
-.lp-mass {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.lp-masstext {
-  fill: var(--sel);
-  paint-order: stroke;
-  stroke: var(--panel);
-  stroke-width: 0.25em;
-  font-variant-numeric: tabular-nums;
-}
-.lp-kanten summary {
-  cursor: pointer;
-  margin: 4px 0;
-}
-.lp-kanten-liste {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
-  gap: 0 8px;
-}
-
-/* Lageplan: Beschriftung, Tastenübersicht, Unterlage */
-.lp-beschriftung {
-  fill: var(--text);
-  font-family: 'Segoe UI', Arial, sans-serif;
-  paint-order: stroke;
-  stroke: var(--panel);
-  stroke-opacity: 0.85;
-  stroke-width: 0.25em;
-  stroke-linejoin: round;
-  font-variant-numeric: tabular-nums;
-}
-.lp-tasten {
-  position: relative;
-}
-/* im Bedienfeld des Plans: die Liste richtet sich am Bedienfeld aus (links bündig), nicht am kleinen Knopf */
-.lp-plan-steuerung .lp-tasten {
-  position: static;
-}
-.lp-tasten summary {
-  cursor: pointer;
-  list-style: none;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--fs-m);
-  background: var(--panel);
-}
-.lp-tasten summary::-webkit-details-marker {
-  display: none;
-}
-.lp-tasten-liste {
-  position: absolute;
-  z-index: 20;
-  top: 28px;
-  right: 0;
-  left: auto;
-  /* nie breiter als die Lageplan-Karte (sie schneidet sonst ab) */
-  width: min(380px, calc(100cqi - 2 * var(--s3)));
-  padding: 8px 12px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  box-shadow: var(--schatten-schwebend);
-  font-size: var(--fs-s);
-}
-.lp-tasten-liste ul {
-  margin: 2px 0 6px;
-  padding-left: 16px;
-}
-.lp-legende {
-  margin: -4px 0 6px;
-}
-
-/* Pille der Anrechnung als Knopf (öffnet die Regel) */
-.pill-knopf {
-  border: none;
-  cursor: help;
-  font-family: inherit;
-}
-
-/* Lageplan-Leiste: Werkzeuge | Nutzung | Einpassen | Anzeige */
-.lp-gruppe {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-/* Abschnittstitel mit Hilfe „?“ dahinter */
-.grz-h-hilfe {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-}
-/* Gruppenabstand ohne Strich: bricht die Gruppe in schmalen Karten um, steht kein Trenner allein am Zeilenanfang */
-.lp-mit-trenner {
-  margin-left: var(--s3);
-}
-.lp-nutzung {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.lp-nutzung select {
-  width: auto;
-  max-width: 150px;
-}
-/* Nutzung/Versiegelung in der Flächentabelle: Tabelle bleibt ohne waagerechtes Scrollen */
-.grz-plan .grz-tabelle select {
-  max-width: 150px;
-}
-.lp-deckkraft {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.lp-deckkraft input[type='range'] {
-  width: 80px;
-  padding: 0;
-}
-.lp-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 2px 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: var(--fs-s);
-}
-.lp-chip.active {
-  border-color: var(--sel);
-}
-.lp-eingabe-feld:disabled {
-  opacity: 0.6;
-}
-/* Plan mit Einblendungen (Leerzustand); Fokusrahmen außerhalb des Farbfilters, nur bei Tastaturfokus */
-.lp-plan {
-  position: relative;
-  margin-bottom: 8px;
-  border-radius: var(--radius-s);
-}
-.lp-plan .grz-skizze {
-  margin-bottom: 0;
-}
-.lp-plan .grz-skizze:focus {
-  outline: none;
-}
-.lp-plan:has(.grz-skizze:focus-visible) {
-  outline: 2px solid var(--fokus);
-  outline-offset: 2px;
-}
-.lp-leer {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  max-width: min(420px, 90%);
-  padding: 12px 16px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  box-shadow: var(--schatten-schwebend);
-  font-size: var(--fs-s);
-  text-align: center;
-}
-.lp-leer p {
-  margin: 0 0 8px;
-}
-.lp-leer .button-row {
-  justify-content: center;
-  flex-wrap: wrap;
-}
-.grz-3d {
-  margin-bottom: 8px;
-}
-
-/* Ansicht-Schalter als Bedienfeld oben links im Plan (wie die Zeichenflächen in QUADRIO) */
-.lp-plan-steuerung {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 6px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  font-size: var(--fs-s);
-}
-.lp-plan-steuerung .toggle {
-  margin-right: 0;
-}
-.lp-plan-steuerung .lp-tasten-liste {
-  top: calc(100% + var(--s1));
-  left: 0;
-  right: auto;
 }

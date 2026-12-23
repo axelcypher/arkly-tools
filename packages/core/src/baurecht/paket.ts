@@ -8,6 +8,7 @@
  *   index.json                            (Paketversion, Formatversion, SHA-256 je Datei; signiert)
  */
 
+import { base64ToBytes } from '../base64';
 import type { Paragraf } from '../recht/index';
 import { sha256 } from '../recht/text';
 import { FAKTEN } from './fakten';
@@ -456,7 +457,7 @@ export async function paketIndex(dateien: Record<string, Uint8Array>, version: s
   return { paket: version, format: PAKET_FORMAT, erstellt: new Date().toISOString(), dateien: out, hosts: [...new Set(hosts)].sort() };
 }
 
-const b64 = (s: string) => Uint8Array.from(atob(s.replace(/\s+/g, '')), (c) => c.charCodeAt(0));
+const b64 = (s: string) => base64ToBytes(s.replace(/\s+/g, ''));
 
 /** Signatur (Ed25519, Base64) des Index prüfen – öffentlicher Schlüssel als Base64 (32 Byte roh) */
 export async function signaturPruefen(index: Uint8Array, signatur: string, oeffentlich: string): Promise<boolean> {

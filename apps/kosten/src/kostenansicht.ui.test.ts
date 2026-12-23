@@ -7,7 +7,7 @@ import { createProject } from '@core/model';
 import { MenueHost } from '@core/ui/Menue';
 import { App } from './App';
 import { KostenView } from './components/KostenView';
-import { KG_RISIKO } from './din276';
+import { KG_RISIKO } from '@core/din276';
 import { setKosten, useKosten } from './store';
 import { projekt, projektMitKosten } from './testdaten';
 
@@ -84,13 +84,13 @@ describe('Kostenansicht: Bedienung', () => {
   it('Gliederung legt nur fehlende Kostengruppen an und ist danach gesperrt', async () => {
     useKosten.getState().load(projekt());
     const host = ansicht();
-    await waehle(host, 'Hinzufügen', 'Gliederung 1. Ebene');
+    await waehle(host, 'Weitere …', 'Gliederung 1. Ebene');
     expect(kosten().positionen.map((p) => p.kg)).toEqual(['300', '400', '500', '700']);
-    expect(menuePunkt(host, 'Hinzufügen', 'Gliederung 1. Ebene').getAttribute('aria-disabled')).toBe('true');
+    expect(menuePunkt(host, 'Weitere …', 'Gliederung 1. Ebene').getAttribute('aria-disabled')).toBe('true');
     menueZu();
     // Gegenprobe: eine gelöschte Kostengruppe wird wieder angelegt, die übrigen nicht doppelt
     act(() => useKosten.getState().update((p) => setKosten(p, { positionen: kosten().positionen.filter((x) => x.kg !== '400') })));
-    const wieder = menuePunkt(host, 'Hinzufügen', 'Gliederung 1. Ebene');
+    const wieder = menuePunkt(host, 'Weitere …', 'Gliederung 1. Ebene');
     expect(wieder.getAttribute('aria-disabled')).toBeNull();
     act(() => wieder.click());
     expect(kosten().positionen.map((p) => p.kg)).toEqual(['300', '400', '500', '700']);
@@ -100,20 +100,20 @@ describe('Kostenansicht: Bedienung', () => {
     useKosten.getState().load(projektMitKosten());
     const host = render(App); // mit App: die Rückfrage braucht deren Dialogwurzel
     // 500 ist über 530/540 schon erfasst, 300/400/700 selbst: die 1. Ebene ist vollständig
-    expect(menuePunkt(host, 'Hinzufügen', 'Gliederung 1. Ebene').getAttribute('aria-disabled')).toBe('true');
+    expect(menuePunkt(host, 'Weitere …', 'Gliederung 1. Ebene').getAttribute('aria-disabled')).toBe('true');
     menueZu();
     const rueckfrage = async () => {
       for (let i = 0; i < 10 && !document.querySelector('.modal.rf'); i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
       return document.querySelector('.modal.rf')!;
     };
-    await waehle(host, 'Hinzufügen', 'Gliederung 2. Ebene');
+    await waehle(host, 'Weitere …', 'Gliederung 2. Ebene');
     const dialog = await rueckfrage();
     expect(dialog.textContent).toContain('KG 300, 400 ausschalten?');
     // Gegenprobe: Abbrechen ändert nichts
     await act(async () => knopf(dialog, 'Abbrechen').click());
     for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
     expect(kosten().positionen).toHaveLength(5);
-    await waehle(host, 'Hinzufügen', 'Gliederung 2. Ebene');
+    await waehle(host, 'Weitere …', 'Gliederung 2. Ebene');
     await act(async () => knopf(await rueckfrage(), 'Ausschalten und anlegen').click());
     for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
     const pos = kosten().positionen;
@@ -170,7 +170,7 @@ describe('Kostenansicht: Bedienung', () => {
   it('Kostenrisiko: eigene Gruppe, gesondert vor „Gesamt netto“', async () => {
     useKosten.getState().load(projektMitKosten());
     const host = ansicht();
-    await waehle(host, 'Hinzufügen', 'Kostenrisiko');
+    await waehle(host, 'Weitere …', 'Kostenrisiko');
     const r = kosten().positionen.find((p) => p.kg === KG_RISIKO)!;
     expect(r).toMatchObject({ bezug: 'prozent', basis: ['300', '400'], bezeichnung: 'Kostenrisiken' });
     eingabe(host.querySelector(`tr[data-pos="${r.id}"] input[aria-label="Mittel, Kostenrisiko"]`) as HTMLInputElement, '5');
@@ -201,5 +201,37 @@ describe('Kostenansicht: Bedienung', () => {
     const gewaehlt = karte(host, 'Kostenschätzung').querySelectorAll('tr.selected');
     expect(gewaehlt).toHaveLength(1);
     expect(gewaehlt[0].textContent).toContain('Variante A');
+  });
+});
+
+describe('Rückgängig nennt den Schritt', () => {
+  it('Felder, neue und gelöschte Position stehen mit Namen im Verlauf', async () => {
+    useKosten.getState().load(projektMitKosten());
+    const host = ansicht();
+    const letzte = () => useKosten.getState().pastAktionen.at(-1);
+    const mwst = [...host.querySelectorAll('label')].find((l) => l.textContent?.includes('Umsatzsteuer') && l.querySelector('input:not([type="checkbox"])'))!.querySelector('input')!;
+    eingabe(mwst, '7');
+    expect(kosten().mwst).toBe(7);
+    expect(letzte()).toBe('Umsatzsteuer ändern');
+    act(() => useKosten.getState().undo());
+    expect(kosten().mwst ?? 19).toBe(19);
+    const zahl = kosten().positionen.length;
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label$="entfernen"]')!.click());
+    expect(kosten().positionen).toHaveLength(zahl - 1);
+    expect(letzte()).toMatch(/entfernen$/);
+  });
+});
+
+describe('Umsatzsteuersatz mit Nachkommastellen', () => {
+  it('8,1 % steht in Feld, Übersicht und Ausdruck als „8,1“ (Gegenprobe: 19 ohne Nachkommastellen)', () => {
+    const p = projektMitKosten();
+    useKosten.getState().load({ ...p, kosten: { ...p.kosten!, mwst: 8.1 } });
+    const host = ansicht();
+    const feld = () => [...host.querySelectorAll('label')].find((l) => l.textContent?.includes('Umsatzsteuer') && l.querySelector('input:not([type="checkbox"])'))!.querySelector('input')!;
+    expect(feld().value).toBe('8,1');
+    expect(host.textContent).toContain('+ 8,1 % USt.');
+    expect(host.textContent).not.toContain('8.1');
+    act(() => useKosten.getState().load({ ...p, kosten: { ...p.kosten!, mwst: 19 } }));
+    expect(host.textContent).toContain('+ 19 % USt.');
   });
 });

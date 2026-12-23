@@ -985,6 +985,8 @@ describe('Prüfmodus', () => {
     const eintraege = (await fs.liste(basis, 12)).filter((e) => !e.pfad.endsWith('.oap'));
     const r = pruefe('2026-014 EFH Musterweg', eintraege, KLEIN, null);
     expect(r.befunde[0]).toMatchObject({ art: 'warnung', titel: 'Projektdatei (.oap) fehlt' });
+    // die Bezeichnung der Oberfläche: der Bereich heißt „Abgleich“
+    expect(r.befunde[0].text).toContain('Der „Abgleich“ legt sie an.');
     expect(r.fehlendeOrdner).toEqual(['02 Pläne/Ausführung', '08 Bauleitung']);
     const alt = leseProjektJson(JSON.stringify({ format: 'projektordner', nummer: '2026-014', kurzname: 'EFH Musterweg', leistungsphasen: [1, 2, 3, 4] }));
     expect(pruefe('2026-014 EFH Musterweg', eintraege, KLEIN, alt, { alteProjektJson: true }).befunde[0]).toMatchObject({ art: 'warnung', titel: 'Projektdatei (.oap) fehlt – Stammdaten aus der alten projekt.json' });

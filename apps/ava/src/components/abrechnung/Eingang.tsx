@@ -1,27 +1,33 @@
+import { pfadSpeichern } from '@core/einstellungen/pfade';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { datumZeit } from '@core/datum';
+import { dateigroesse } from '@core/format';
+import { zeigeHinweis } from '@core/ui/Hinweis';
 import { Karte } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
 import { useCallback, useEffect, useState } from 'react';
 import { bestaetigen, fehlerText, frageText, meldung } from '@core/ui/Rueckfrage';
+import { logger } from '@core/platform/log';
 import { ordnerWaehlen } from '@core/platform/projektordner';
 import type { OrdnerEintrag } from '@core/projektdatei';
-import { ablageNachtragen, mailEntwurf, rechnungsDateiname, scanAblegen, auftragsordner, TeilweiseAbgelegt } from '../../abrechnung/ablauf';
+import { ablageNachtragen, mailEntwurf, rechnungsDateiname, scanAblegen, auftragsordner, TeilweiseAbgelegt, VersandNichtVermerkt } from '../../abrechnung/ablauf';
+import { regexText } from '@core/namensschema';
 import { dateinameSicher } from '../../abrechnung/benennung';
 import { gewerkZweistellig } from '../../abrechnung/gewerk';
-import { euro } from '../../abrechnung/pruefung';
+import { datumDE, euro } from '../../anzeige';
 import type { AvaProjekt, RechnungsDatensatz } from '../../avaDaten';
+import { vollerPfad } from '../../dateien';
 import { gewerkOrdner, useAva, schreibend } from '../../store';
-import { datumKurz } from '../eingaben';
 import { PdfVorschau } from '../PdfVorschau';
 import { RechnungPruefen } from './RechnungPruefen';
-import { listenTaste } from '../tastatur';
+import { ListenEintrag } from '@core/ui/ListenEintrag';
+import { listenTasten } from '../tastatur';
 
-const regexText = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-const zeit = (ms: number) => (ms ? new Date(ms).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+const log = logger('rechnung');
 
 /**
  * Rechnungseingang: die frischen Scans aus dem Scanordner (neueste zuerst) mit Vorschau und die erfassten
- * Rechnungen, die noch keine Datei haben. „Zuordnen & ablegen“ benennt den Scan nach dem Muster und verschiebt
+ * Rechnungen, die noch keine Datei haben. „Zuordnen und ablegen“ benennt den Scan nach dem Muster und verschiebt
  * ihn in den Auftragsordner des Gewerks; danach lässt sich der Mailentwurf an den Zahler öffnen.
  */
 export function Eingang() {
@@ -37,13 +43,6 @@ export function Eingang() {
   const [deckblatt, setDeckblatt] = useState(e.rechnungen.deckblattVoranstellen);
   const [pruefen, setPruefen] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
-  /** kurze Rückmeldung (z. B. „Mailentwurf geöffnet“) */
-  const [hinweis, setHinweis] = useState<string | null>(null);
-  useEffect(() => {
-    if (!hinweis) return;
-    const t = setTimeout(() => setHinweis(null), 8000);
-    return () => clearTimeout(t);
-  }, [hinweis]);
   const ordner = e.scan.ordner.trim();
   const offene = projekt.ava.rechnungen.filter((r) => r.status === 'erfasst' && !r.datei);
   const abgelegte = projekt.ava.rechnungen.filter((r) => r.status === 'abgelegt' && r.datei);
@@ -91,6 +90,7 @@ export function Eingang() {
 
   const scan = gewaehlt ?? scans?.[0]?.pfad ?? null;
   const k = useAva.getState().kontext()!;
+  const scanOeffnen = (name: string) => void fs.oeffnen(vollerPfad(ordner, name)).catch((x) => meldung('Scan ließ sich nicht öffnen', name, x));
 
   /** neuen Stand der Projektdatei übernehmen, wenn noch dasselbe Projekt offen ist */
   const avaSetzen = (ava: AvaProjekt) => useAva.setState((s) => (s.projekt?.ordner === projekt.ordner ? { projekt: { ...s.projekt, ava } } : {}));
@@ -111,9 +111,22 @@ export function Eingang() {
       setGewaehlt(null);
       setDatensatz(null);
       await laden();
-      await useAva.getState().neuLaden();
+      // der Scan ist abgelegt: scheitert nur das Einlesen des Projekts, ist das kein „nicht abgelegt“
+      await useAva
+        .getState()
+        .neuLaden()
+        .catch((x) => log.warn('Projekt nach dem Ablegen nicht neu gelesen', x));
       const abgelegt = r.ava.rechnungen.find((x) => x.id === d.id)!;
-      if (await bestaetigen('Abgelegt', `${r.pfad}${r.warnung ? `\n\nHinweis: ${r.warnung}` : ''}\n\nMailentwurf an den Zahler öffnen?`, 'Mail öffnen')) await mail(abgelegt);
+      // abgelegt, aber der Scan liegt noch im Scanordner: bleibt als Warnung stehen – sonst wird er noch einmal erfasst
+      if (r.warnung)
+        zeigeHinweis({
+          id: 'scan-rest',
+          art: 'warnung',
+          text: `Rechnung abgelegt, aber der Scan „${scan}“ liegt noch im Scanordner – bitte dort von Hand löschen, sonst steht er weiter unter „Scans“. ${r.warnung}`,
+          pfad: ordner,
+          aktionen: [{ text: 'Scanordner öffnen', aktion: () => fs.oeffnen(ordner), schliesst: true }],
+        });
+      if (await bestaetigen('Abgelegt', `${r.pfad}\n\nMailentwurf an den Zahler öffnen?`, 'Mail öffnen')) await mail(abgelegt);
     } catch (x) {
       if (x instanceof TeilweiseAbgelegt) {
         if (await bestaetigen('Projektdatei nicht gespeichert', `${x.message}\n\nDie Ablage jetzt erneut in der Projektdatei eintragen?`, 'Erneut eintragen')) {
@@ -139,9 +152,9 @@ export function Eingang() {
     try {
       const ava = await schreibend(mailEntwurf(k, r, useAva.getState().projekt!.ava, vorlage));
       avaSetzen(ava);
-      setHinweis(`Mailentwurf für Nr. ${String(r.nr)} geöffnet – bitte im Mailprogramm prüfen und senden.`);
+      zeigeHinweis({ id: 'mail', text: `Mailentwurf für Nr. ${String(r.nr)} geöffnet – bitte im Mailprogramm prüfen und senden.` });
     } catch (x) {
-      await meldung('Mailentwurf nicht erstellt', x instanceof Error ? x.message : String(x), x);
+      await meldung(x instanceof VersandNichtVermerkt ? 'Versand nicht vermerkt' : 'Mailentwurf nicht erstellt', x instanceof Error ? x.message : String(x), x);
     }
   };
 
@@ -154,7 +167,7 @@ export function Eingang() {
             className="primary"
             onClick={async () => {
               const o = await ordnerWaehlen('Scanordner wählen');
-              if (o) await useAva.getState().einstellungenSetzen({ ...e, scan: { ...e.scan, ordner: o } }).catch((x) => meldung('Scanordner nicht gespeichert', fehlerText(x)));
+              if (o) await pfadSpeichern('ablage.fabrio.scanordner', o).catch((x) => meldung('Scanordner nicht gespeichert', fehlerText(x)));
             }}
           >
             Scanordner wählen …
@@ -183,30 +196,36 @@ export function Eingang() {
             {ordner}
           </div>
           {fehler && <div className="meldung fehler" role="alert">{fehler}</div>}
-          <ul className="list" role="listbox" aria-label="Scans">
-            {scans?.map((s, i) => (
-              <li
+          {scans && !scans.length && <Leerzustand klein>Keine Scans im Scanordner.</Leerzustand>}
+          <ul className="list" aria-label="Scans" hidden={!scans?.length} onKeyDown={listenTasten}>
+            {scans?.map((s) => (
+              <ListenEintrag
                 key={s.pfad}
-                role="option"
-                tabIndex={0}
-                aria-selected={s.pfad === scan}
-                className={s.pfad === scan ? 'active' : ''}
-                onClick={() => setGewaehlt(s.pfad)}
-                onKeyDown={(x) => listenTaste(x, scans, i, (y) => setGewaehlt(y.pfad))}
-                title="Doppelklick öffnet den Scan"
-                onDoubleClick={() => void fs.oeffnen(`${ordner.replace(/[\\/]+$/, '')}${ordner.includes('\\') ? '\\' : '/'}${s.pfad}`)}>
-                <div>{s.pfad}</div>
-                <span className="muted small-text">
-                  {zeit(s.geaendert ?? 0)} · {Math.round(s.groesse / 1024)} KB
-                </span>
-              </li>
+                aktiv={s.pfad === scan}
+                onWahl={() => setGewaehlt(s.pfad)}
+                onDoppelklick={() => scanOeffnen(s.pfad)}
+                title={`${s.pfad} – Doppelklick öffnet den Scan`}
+                zusatz={[s.geaendert ? datumZeit(s.geaendert) : '', dateigroesse(s.groesse)].filter(Boolean).join(' · ')}
+              >
+                {s.pfad}
+              </ListenEintrag>
             ))}
-            {scans && !scans.length && <li className="muted">Keine Scans im Scanordner.</li>}
           </ul>
         </Karte>
       </BreitenLeiste>
-      <Karte als="main" titel="Vorschau" vorschau>
-        {scan ? <PdfVorschau daten={vorschau} name={scan} laedt={vorschauLaedt} /> : <div className="muted">Kein Scan gewählt.</div>}
+      <Karte
+        als="main"
+        titel="Vorschau"
+        vorschau
+        aktionen={
+          scan ? (
+            <button className="small" onClick={() => scanOeffnen(scan)} title="Scan mit dem Standardprogramm öffnen">
+              Öffnen
+            </button>
+          ) : undefined
+        }
+      >
+        {scan ? <PdfVorschau daten={vorschau} name={scan} laedt={vorschauLaedt} /> : <Leerzustand>Links einen Scan wählen.</Leerzustand>}
       </Karte>
       <BreitenLeiste schluessel="ava:breite:zuordnen" vorgabe={340} seite="rechts" titel="Breite der Zuordnung">
         <Karte
@@ -219,36 +238,18 @@ export function Eingang() {
               Neue Rechnung prüfen …
             </button>
           </div>
-          {hinweis && (
-            <div className="ava-ok small-text" role="status">
-              {hinweis}
-            </div>
-          )}
           <h3>Erfasst, noch ohne Scan</h3>
-          <ul className="list" role="listbox" aria-label="Erfasste Rechnungen ohne Scan">
-            {offene.map((r, i) => (
-              <li
-                key={r.id}
-                role="option"
-                tabIndex={0}
-                aria-selected={r.id === d?.id}
-                className={r.id === d?.id ? 'active' : ''}
-                onClick={() => setDatensatz(r.id)}
-                onKeyDown={(x) => listenTaste(x, offene, i, (y) => setDatensatz(y.id))}
-              >
-                <div>
-                  <strong>Nr. {String(r.nr)}</strong> {gewerkZweistellig(r.gewerk)} {r.firma} {r.art} {r.lfd ?? ''}
-                </div>
-                <span className="muted small-text">
-                  {datumKurz(r.rechnungsdatum)} · {euro(r.betrag)}
-                </span>
-              </li>
+          {!offene.length && <Leerzustand klein>Keine – erst „Neue Rechnung prüfen“.</Leerzustand>}
+          <ul className="list" aria-label="Erfasste Rechnungen ohne Scan" hidden={!offene.length} onKeyDown={listenTasten}>
+            {offene.map((r) => (
+              <ListenEintrag key={r.id} aktiv={r.id === d?.id} onWahl={() => setDatensatz(r.id)} zusatz={`${datumDE(r.rechnungsdatum)} · ${euro(r.betrag)}`}>
+                <strong>Nr. {String(r.nr)}</strong> {gewerkZweistellig(r.gewerk)} {r.firma} {r.art} {r.lfd ?? ''}
+              </ListenEintrag>
             ))}
-            {!offene.length && <li className="muted">Keine – erst „Neue Rechnung prüfen“.</li>}
           </ul>
           {(!d || !scan) && offene.length > 0 && (
             <p className="ava-eingang-hinweis">
-              {!scan ? 'Links einen Scan wählen' : 'Oben die Rechnung wählen, zu der der Scan gehört'}, dann „Zuordnen & ablegen“.
+              {!scan ? 'Links einen Scan wählen' : 'Oben die Rechnung wählen, zu der der Scan gehört'}, dann „Zuordnen und ablegen“.
             </p>
           )}
           {d && scan && (
@@ -257,10 +258,10 @@ export function Eingang() {
               <div className="ava-dateiname">{rechnungsDateiname(k, d)}</div>
               <div className="muted small-text">in {auftragsordner(k, gewerkOrdner(projekt, d.gewerk), d.gewerk)}</div>
               <label className="toggle">
-                <input type="checkbox" checked={deckblatt} onChange={(x) => setDeckblatt(x.target.checked)} disabled={!/\.pdf$/i.test(scan)} /> Deckblatt digital voranstellen
+                <input type="checkbox" checked={deckblatt} onChange={(x) => setDeckblatt(x.target.checked)} disabled={!/\.pdf$/i.test(scan)} title={/\.pdf$/i.test(scan) ? undefined : 'Nur bei PDF-Scans'} /> Deckblatt digital voranstellen
               </label>
               <button className="primary" disabled={laeuft} onClick={() => void ablegen()}>
-                {laeuft ? 'Wird abgelegt …' : 'Zuordnen & ablegen …'}
+                {laeuft ? 'Wird abgelegt …' : 'Zuordnen und ablegen …'}
               </button>
             </div>
           )}

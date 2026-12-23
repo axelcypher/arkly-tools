@@ -85,7 +85,7 @@ zählt Ordner und Dateien und zeigt Größe und Namen der gewählten Datei; Rüc
 kopiert“) verschwinden nach einigen Sekunden.
 
 **Tastatur:** Der Ordnerbaum ist ein Baum mit einem Tab-Stopp: ↑/↓ wandern, → klappt auf bzw. geht in den Ordner, ←
-klappt zu bzw. geht zum übergeordneten, Pos1/Ende, Enter öffnet den Ordner rechts. In der Liste wandern ↑/↓, Enter
+klappt zu bzw. geht zum übergeordneten, Pos1/Ende, Buchstaben springen zum Namen, Enter öffnet den Ordner rechts. In der Liste wandern ↑/↓, Enter
 öffnet, die Rücktaste geht nach oben; ↓ im Suchfeld springt in die Treffer.
 
 **Öffnen:** Doppelklick bzw. Enter – wie im Dateimanager – öffnet einen Ordner im Browser, eine Datei so:
@@ -179,16 +179,19 @@ Zurückkommen im selben Schritt mit allen Eingaben vor – ebenso den Abgleich.
    danach einzelne wieder wählen); mit einem Ordner entfällt alles darin. Zu lange Pfade meldet der Schritt vorab
    (unter der Vorschau):
    Ordner ab 248 Zeichen (mit Stammordner) legt Windows gar nicht an, Dateien ab 260 Zeichen öffnen der Dateimanager
-   und andere Programme nicht. Der Knopf **„Projektordner anlegen“** bzw. „Projekt ergänzen“ steht wie „Weiter“
+   und andere Programme nicht. Der Knopf **„Projektordner anlegen“** bzw. „Abgleichen“ steht wie „Weiter“
    rechts unten in der Navigation, die beim Blättern sichtbar bleibt; ist er gesperrt, steht der Grund daneben (etwa „Erst den Stammordner für Projekte
    wählen.“). Unmittelbar vor dem Anlegen sieht der Assistent im Stammordner nach, ob es den Projektordner
    inzwischen gibt (ein Kollege hat dieselbe Nummer vergeben) – dann legt er nichts an und bietet an, das vorhandene
-   Projekt abzugleichen („Dieses Projekt abgleichen“). Abgleich ohne Leistungsphasen: Die Übersicht weist darauf hin, dass alle Ordner
+   Projekt abzugleichen („Dieses Projekt abgleichen“). Trägt in einem der Stammordner ein anders benannter Projektordner
+   dieselbe Nummer (anderer Kurzname), fragt er „Projektnummer … trotzdem verwenden?“. Abgleich ohne Leistungsphasen: Die Übersicht weist darauf hin, dass alle Ordner
    vorgeschlagen werden, und springt mit „Leistungsphasen wählen“ zum Umfang. Danach meldet das Tool, was angelegt
    bzw. ergänzt wurde, was schon da war und was fehlgeschlagen ist – ein Fehler hält die übrigen Schritte nicht auf.
+   Kamen geänderte Angaben beim Abgleich nicht in die Projektdatei (Schreiben gescheitert, Projektdatei abgewählt),
+   bleiben sie im Formular stehen und gelten weiter als ungespeichert, bis ein Abgleich sie speichert.
    Im Browser entsteht der Projektordner als ZIP-Datei zum Herunterladen (statt im Stammordner).
    Nach dem erfolgreichen Anlegen zeigt der Assistent eine **Abschlussseite** (ohne Zurück-Navigation) mit dem Ordnernamen, „Projekt öffnen“
-   (macht es zum aktiven Projekt), „Ordner öffnen“ und „Nächstes Projekt“ (beginnt wieder bei den Stammdaten) (kam der Auftrag aus einer anderen App, außerdem „In … öffnen“, siehe unten); das Formular ist dann schon für das nächste Projekt geleert – „Rückgängig“ (zehn Sekunden)
+   (macht es zum aktiven Projekt), „Ordner öffnen“ und „Nächstes Projekt“ (beginnt wieder bei den Stammdaten, mit der nächsten freien Nummer) (kam der Auftrag aus einer anderen App, außerdem „In … öffnen“, siehe unten); das Formular ist dann schon für das nächste Projekt geleert – „Rückgängig“ (zehn Sekunden)
    holt den Entwurf zurück. Schlägt ein Schritt fehl, bleibt der Entwurf stehen.
    „Leer beginnen“ und ein „Neues Projekt“-Auftrag aus einer anderen App beginnen den Assistenten neu. Gibt es dabei
    noch nicht Angelegtes, das verloren ginge – unter „Anlegen“ abgewählte Einträge –, fragt ATLAS vorher „Assistent neu
@@ -197,22 +200,22 @@ Zurückkommen im selben Schritt mit allen Eingaben vor – ebenso den Abgleich.
    verloren; er bleibt bis zum Anlegen gespeichert, auch beim Wechsel zur Startseite.
 
 **Ungespeicherte Änderungen beim Beenden:** Was beim Beenden verloren ginge, meldet ATLAS als ungespeichert (● in
-der Titelleiste bzw. am Tab der Rahmen-App Arkly): geänderte Angaben im Abgleich, abgewählte Einträge im Assistenten, den nicht übernommenen
+der Titelleiste bzw. am Tab der Rahmen-App Arkly): geänderte Angaben im Abgleich, abgewählte Einträge im Assistenten, unter „Mails“
+hineingezogene, noch nicht abgelegte Mails und von Hand geänderte, noch nicht umbenannte Namen, den nicht übernommenen
 Text der Ordnerliste (Struktur, Textansicht) und Änderungen an der Struktur, die wegen eines Konflikts mit einem
 anderen Rechner oder eines gescheiterten Schreibens („Einstellungen nicht gespeichert“, etwa bei getrenntem
 Netzlaufwerk) nicht gespeichert sind; ein gescheitertes Schreiben der allgemeinen Einstellungen zählt nicht dazu (es
 bleibt bei der Meldung unter „Einstellungen“). Beim Beenden, vor einem Update und in Arkly beim Schließen des Tabs,
 Herauslösen und Andocken kommt dann „Änderungen speichern?“; der Satz darunter nennt, was ungespeichert ist („Die
-Ordnerstruktur hat ungespeicherte Änderungen.“, „Die Angaben im Abgleich haben …“ bzw. beide in einem Satz).
+Ordnerstruktur hat ungespeicherte Änderungen.“, „Die Angaben im Abgleich haben …“, „Die Mails haben …“ bzw. mehrere in einem Satz).
 *Speichern* übernimmt nur, was ohne weitere Entscheidung geht: Es schreibt die Struktur erneut (ist das Laufwerk
 wieder da, ist sie danach gespeichert) und übernimmt den Text der Ordnerliste wie mit „Übernehmen“ (vorher gesichert,
 mit „Rückgängig“), wenn er gültig ist und vom aktuellen Stand ausgeht. Im Abgleich bzw. Assistenten hieße Speichern, den
-Projektordner anzulegen bzw. die Projektdatei zu schreiben, ein Konflikt verlangt „Neu laden“ oder „Meine Fassung
+Projektordner anzulegen bzw. die Projektdatei zu schreiben, unter „Mails“ Dateien abzulegen bzw. umzubenennen, ein Konflikt verlangt „Neu laden“ oder „Meine Fassung
 trotzdem speichern“ – das geschieht nicht still: Es gilt „nicht gespeichert“, die Aktion unterbleibt, und ATLAS
 meldet, was noch offen ist.
-*Nicht speichern* verwirft. Nicht gemeldet werden von Hand geänderte, noch nicht umbenannte Mailnamen und
-hineingezogene, noch nicht abgelegte Mails unter „Mails“ (die Mails selbst bleiben im Projektordner bzw. in Outlook;
-schon ein Wechsel der Ansicht verwirft diese Eingaben) und alles, was ATLAS sofort speichert.
+*Nicht speichern* verwirft (die Mails selbst bleiben im Projektordner bzw. in Outlook). Nicht gemeldet wird, was ATLAS
+sofort speichert.
 Änderungen an der Struktur schreibt ATLAS kurz verzögert (zusammengefasst); vor dem Schließen, Andocken, Herauslösen
 und einem Update schreibt es eine noch wartende Änderung sofort und wartet darauf, auch ohne Rückfrage. Ein früher
 gescheitertes Schreiben versucht es dabei erneut. Scheitert dieses letzte Schreiben (etwa bei getrenntem Netzlaufwerk),
@@ -281,17 +284,25 @@ derselbe Ort, nie auf dem Netzlaufwerk. Einstellungen früherer Fassungen (lokal
 liegen die Einstellungen im Speicher des Browsers.
 
 `projektordner.json` wird kurz nach der letzten Änderung geschrieben (nicht bei jedem Tastendruck) und nur, wenn
-die Datei seit dem Lesen unverändert ist. Hat ein anderer Rechner sie inzwischen geändert, überschreibt das Tool
+die Datei seit dem Lesen unverändert ist. **Speichern** in der Kopfleiste (Strg+S) schreibt sofort und übernimmt vorher den
+gültigen Text der Ordnerliste (gelungen meldet es der Hinweis „Gespeichert“); der Punkt am Knopf zeigt, dass etwas nicht gespeichert ist. Hat ein anderer Rechner sie inzwischen geändert, überschreibt das Tool
 sie nicht, sondern meldet „Die Struktur wurde inzwischen von einem anderen Rechner geändert – neu laden?“ mit
 „Neu laden“ (die eigene Fassung bleibt über „Rückgängig“ erreichbar) und „Meine Fassung trotzdem speichern“ – dabei
 kommt die Fassung des anderen Rechners vorher in die Sicherungen (siehe unten), mit Eintrag im Protokoll. Beim
-Wechsel in „Struktur“ und „Vorlagen“ und nach Änderungen in den zentralen Einstellungen liest die App die Datei frisch.
+Wechsel in „Struktur“ und „Vorlagen“ und nach Änderungen in den zentralen Einstellungen liest die App die Datei frisch
+– eine eigene, noch nicht geschriebene Änderung schreibt sie vorher; gelingt das nicht, bleibt die eigene Fassung stehen.
+Kommt eine fremde Fassung an, während eine Rückfrage offen ist (Ordner, Baustein oder Preset löschen, Struktur ersetzen),
+gilt die Antwort dem neuen Stand: Das Übrige der fremden Fassung bleibt; ist gerade das geändert, wonach gefragt wurde,
+ändert ATLAS nichts und meldet es bzw. fragt erneut.
+Fällt das Netzlaufwerk weg, bleibt eine noch nicht gespeicherte Änderung der Struktur mit der Meldung „Einstellungen nicht
+gespeichert“ stehen. Ist es wieder da, schreibt ATLAS sie; hat inzwischen ein anderer Rechner die Struktur geändert,
+kommt die Meldung oben.
 
 ### Namensschema
 
-In den Einstellungen aller Apps auf der Seite **ATLAS** steht das **Namensschema** des Büros (gilt mit „Übernehmen“) (Abschnitt „Namensschema: Kürzel und
-Plannummern“) – gemeinsam für alle Apps (`allgemein.json`, Eintrag `namensschema`;
-`packages/core/src/namensschema.ts`):
+In den Einstellungen aller Apps auf der Seite **Pfade und Benennung** steht das **Namensschema** des Büros (gilt mit
+„Übernehmen“; bis 0.44 auf der Seite ATLAS, die jetzt dorthin verweist) – gemeinsam für alle Apps
+(`allgemein.json`, Eintrag `namensschema`; `packages/core/src/namensschema.ts`):
 
 - **Aufbau des Dateinamens:** welche Stelle Projektcode, Phase bzw. Antragsart, Datum (JJMMTT) und Plannummer haben –
   Vorgabe „HVO GP 261111 GP-04 Grundriss OG.pdf“ (im Antragsordner steht die Antragsart statt der Phase, die
@@ -394,10 +405,9 @@ Die **Ordnerliste** wird mit der Maus bearbeitet – ein Baum wie im Dateimanage
   davon.
 - **Umbenennen:** Doppelklick oder F2 (bzw. das Feld rechts); Unterordner wandern mit.
 - **Verschieben:** ziehen und ablegen – auf einen Ordner: hinein, an den oberen bzw. unteren Rand: davor bzw.
-  dahinter, auf die Fläche am unteren Rand des Baums (beim Ziehen immer sichtbar): in den Stamm; auch mehrere auf
-  einmal. Tastatur: Alt+↑/↓ unter Geschwistern, Alt+→ wird Unterordner des Ordners darüber, Alt+← eine Ebene höher.
+  dahinter – am Rand eines obersten Ordners also in den Stamm; auch mehrere auf einmal. Tastatur: Alt+↑/↓ unter Geschwistern, Alt+→ wird Unterordner des Ordners darüber, Alt+← eine Ebene höher.
   Nicht möglich: in sich selbst, oder im Ziel gibt es schon einen Ordner gleichen Namens – solche Ziele werden beim
-  Ziehen nicht hervorgehoben, der Mauszeiger zeigt „nicht erlaubt“.
+  Ziehen nicht hervorgehoben, Loslassen ändert dort nichts.
 - **Kopieren und Einfügen:** Strg+C kopiert die markierten Ordner samt Unterordnern, Strg+V fügt sie in **alle**
   markierten Ordner ein. Gleichnamige Ordner werden zusammengeführt – mehrfaches Einfügen ändert nichts mehr.
   **Duplizieren** (Strg+D) legt eine Kopie direkt dahinter an („Rohbau 2“).
@@ -413,12 +423,13 @@ Die **Ordnerliste** wird mit der Maus bearbeitet – ein Baum wie im Dateimanage
 - **LPh-Vorschau:** eigener Modus (Knopf in der Werkzeugleiste, „Vorschau beenden“) – die Leistungsphasen eines
   Beispielprojekts wählen; Ordner, die dann nicht entstehen, sind blass und durchgestrichen („12 von 44 Ordnern
   entstehen“). Die Vorschau ändert nichts an der Struktur.
-- **Menüs:** Rechtsklick, der Knopf „Aktionen“ am Ende der Zeile (Symbol mit drei Punkten) oder Umschalt+F10 bzw. die Menütaste (für die Zeile mit der
-  Schreibmarke) zeigen alle Aktionen mit ihren Tastenkürzeln – im gemeinsamen Menü aller Apps. Es ist ganz per Tastatur
-  bedienbar: Pfeil auf/ab, Pos1/Ende, Enter; Esc oder Tab schließt, der Fokus kehrt in den Baum zurück (Tab geht von
+- **Menüs:** Rechtsklick, der Knopf „Aktionen“ am Ende der Zeile (Symbol mit drei Punkten) oder Umschalt+F10 bzw. die Menütaste (für die Zeile mit dem
+  Fokus) zeigen alle Aktionen mit ihren Tastenkürzeln – im gemeinsamen Menü aller Apps. Es ist ganz per Tastatur
+  bedienbar: Pfeil auf/ab, Pos1/Ende, Enter; Esc oder Tab schließt, der Fokus kehrt zur Zeile zurück (Tab geht von
   dort weiter). Kopieren, Einfügen, Duplizieren sowie Alle aufklappen/zuklappen stehen außerdem im Menü „Weitere“ der
-  Werkzeugleiste; was gerade nicht geht, bleibt dort blass erreichbar und nennt den Grund im Tooltip. Pfeiltasten, Pos1/Ende bewegen die
-  Auswahl.
+  Werkzeugleiste; was gerade nicht geht, bleibt dort blass erreichbar und nennt den Grund im Tooltip. Pfeiltasten, Pos1/Ende bewegen den
+  Fokus, die Leertaste wählt (mit Strg dazu), Umschalt+Pfeil wählt den Bereich, Buchstaben springen zum Namen – wie in
+  allen Bäumen.
 - **Meldungen** erscheinen am unteren Rand des Baums (Fehler als Warnung) und verschwinden nach einigen Sekunden.
 
 **Leistungsphasen werden vererbt:** Ein Unterordner entsteht nur, wenn auch sein übergeordneter Ordner entsteht –
@@ -584,7 +595,9 @@ Vorlagen und die Projektdatei.
 
 Ansicht **„Mails“** (auch Rechtsklick auf ein Projekt → „Mails prüfen“ und aus „Ordner prüfen“): Mails des aktiven
 Projekts richtig ablegen und benennen – ohne erneute Projektwahl. Nach dem Umbenennen bzw. Ablegen liest ATLAS das
-Projekt neu ein (Projektbrowser und „Ordner prüfen“ sehen die neuen Namen); die Liste hier bleibt dabei stehen. Das Schema:
+Projekt neu ein (Projektbrowser und „Ordner prüfen“ sehen die neuen Namen); die Liste hier bleibt dabei stehen. Ein Wechsel der Ansicht
+und „Neu einlesen“ behalten hineingezogene Mails und von Hand geänderte Namen; vor dem Wechsel zu einem anderen Projekt
+fragt ATLAS „Mails verwerfen?“. Das Schema:
 
 ```
 <Projektcode> von|an <Name> <JJMMTT> <Thema>.msg        z. B.  BSP von Muster 261110 Raumaufteilung.msg
@@ -692,11 +705,12 @@ QGIS 3.28; geprüft mit 3.34 LTR). Früher war das Teil von PERMIO; dessen Einst
 übernommen.
 
 - **„Katasterpläne“ (Menü „Einrichtung“):** die Vorlage (`.qgz`/`.qgs`, gilt für alle im Büro: gemeinsamer
-  Konfigurationsordner, Bereich `kataster`), der Pfad zu `qgis_process` (je Rechner; „Suchen“ findet die
+  Konfigurationsordner, Bereich `kataster`), der Pfad zu `qgis_process` (je Rechner, bei den übrigen Angaben zum Rechner; einen früher im Browser-Speicher
+  hinterlegten übernimmt ATLAS; „Suchen“ findet die
   üblichen Installationen, unter Windows `…\QGIS 3.x\bin\qgis_process-qgis-ltr.bat`), die Ablage (fester Ordner im
   Projektordner, Vorgabe `Kataster`, oder der Ordner des aktiven Antrags `<Antragsordner>/<Antrag>` – der Antragsordner
-  aus „Pfade und Benennung“, gemeinsam mit PERMIO, Vorgabe `TÖB` (eine Abweichung je Projekt, die nur PERMIO kennt,
-  gilt hier nicht); der Antrag aus der Projektdatei, `meta.antrag`,
+  aus „Pfade und Benennung“, gemeinsam mit PERMIO, Vorgabe `TÖB`; ein abweichender Antragsordner des
+  Projekts – Abschnitt `ablage` der Projektdatei, gepflegt in PERMIO – geht vor; der Antrag aus der Projektdatei, `meta.antrag`,
   gepflegt in PERMIO) mit Dateinamen
   (`{PROJEKT_KUERZEL} {Art} {DATUM} {Name}` – passt zum Namensformat des Antragsordners; alle globalen Platzhalter,
   lokal `{Art}` und `{Name}` des Plans, im festen Ordner `{Antrag}`; alte Namen wie `{Code}` gelten weiter) und die
@@ -704,7 +718,9 @@ QGIS 3.28; geprüft mit 3.34 LTR). Früher war das Teil von PERMIO; dessen Einst
   *Katasterplan A4* (Layout „Katasterauszug A4“, 1:1000), *Katasterplan A3* (Layout „Katasterauszug A3“, 1:500),
   *Schwarzplan* (DXF, Kartenthema „Schwarzplan“, 300 × 300 m) und *Katasterplan* (DXF, Kartenthema „Katasterplan“,
   150 × 150 m, je Objekt mit Beschriftungen). Layouts, Kartenobjekte und Kartenthemen stehen zur Auswahl, sobald die
-  Vorlage eingelesen ist; was nicht zur Vorlage passt, wird am Plan gemeldet.
+  Vorlage eingelesen ist; was nicht zur Vorlage passt, wird am Plan gemeldet. Gespeichert wird nur, was geändert wurde –
+  Änderungen anderer Rechner bleiben. Lässt sich etwas nicht lesen oder speichern, steht der Grund oben in der Ansicht, und
+  es gilt wieder der gespeicherte Stand; ohne lesbare Einstellungen wird nicht exportiert.
 - **PDF:** das Kartenobjekt des Layouts (Kennung oder das erste) wird auf die Koordinate der Projektadresse
   zentriert – im eingestellten Maßstab, oder mit Breite × Höhe auf genau diesen Ausschnitt (Maßstab ergibt sich).
   Mit Kartenthema folgt die Karte diesem Thema.
@@ -755,7 +771,8 @@ ergänzen) und liest Vorlagen- bzw. Projektordner über den Dateidialog (nur les
 Browser dabei nicht).
 
 Die Desktop-App greift nur auf Ordner zu, die im Dialog gewählt bzw. eingestellt wurden. Sie nutzt die gemeinsamen
-Befehle aller Apps ([packages/core/tauri/commands.rs](../packages/core/tauri/commands.rs)): Ordner und Dateien nur
+Befehle aller Apps ([packages/core/tauri/commands.rs](../packages/core/tauri/commands.rs), Schreiben und Sichern in
+[dateien.rs](../packages/core/tauri/dateien.rs)): Ordner und Dateien nur
 neu anlegen, ersetzen allein die Projektdatei – atomar, nur wenn sie seit dem Einlesen niemand geändert hat, und
 mit Sicherungskopie im App-Ordner (`%LOCALAPPDATA%\de.pendzialek.projektordner\Sicherungen`, die neuesten 200).
 Umbenennen kann sie nur Mails auf ausdrücklichen Klick (nie überschreibend). Löschen kann das Tool nichts.
@@ -786,6 +803,12 @@ unter `projektordner`:
   "projektordner": { "struktur": "Standard", "dateischema": "{PROJEKT_KUERZEL}_{PHASE}_{Plannummer}_{Index}_{Titel}", "presets": ["Jedes Projekt", "Bauantrag"] }
 }
 ```
+
+**Speichern in eine vorhandene Datei.** Jede App liest die `.oap` vorher ein und übernimmt, was die anderen Apps
+inzwischen geändert haben; hat sich die Datei zwischen Lesen und Schreiben geändert, beginnt sie von vorn. Ist die
+Datei nicht lesbar oder gehört sie zu einem anderen Projekt, fragt die App (Abbrechen | Ersetzen | Speichern unter …)
+und legt vor dem Ersetzen eine Sicherungskopie an – still überschrieben wird sie nie. Dateien im Archiv, die eine App
+nicht kennt, reicht sie unverändert durch.
 
 Abschnitte, die eine App nicht kennt (etwa die einer anderen App oder einer neueren Fassung), bleiben beim Lesen
 und Schreiben erhalten. Welche Projektdatei gilt, wenn es mehrere gibt (bis vier Ebenen tief): eine im Ordner der
@@ -854,11 +877,11 @@ Presets und Bausteine in der Struktur-Datei:
 | Stammordner der Projekte, Vorlagenordner | „Pfade und Benennung“ (Ordnerliste bzw. Ordner; bisherige Schlüssel `allgemein.projekte`, `projektordner.vorlagenordner`) |
 | Projektnummer, Name des Projektordners, Dateinamen der Pläne und der Vorlagen, Projektdatei, Fotoordner, Kataster-Ziel | „Pfade und Benennung“ (wie bisher) |
 | Speicherort, Büro, Mitarbeiter | „Allgemein“ |
-| Namensschema (Kürzel, Stellen, Indizes) | Seite ATLAS |
+| Namensschema (Kürzel, Stellen, Indizes) | „Pfade und Benennung“ (Seite ATLAS verweist darauf) |
 | Eigene Domains der Mailprüfung | Seite ATLAS (in „Mails“ Anzeige mit Verweis; der Vorschlag „Übernehmen“ wirkt dort sofort) |
 | Zielordner und Dateinamen je Vorlage, Katasterpläne | bleiben in Einrichtung › Vorlagen bzw. Einrichtung › Katasterpläne (Werkzeug, die Seite ATLAS verweist darauf) |
 
-Auf der Seite ATLAS gilt alles erst mit „Übernehmen“; im Notbetrieb ist sie gesperrt. Wo der Vorlagenordner gebraucht
+Auf der Seite ATLAS (eigene Domains) gilt alles erst mit „Übernehmen“; im Notbetrieb ist sie gesperrt. Wo der Vorlagenordner gebraucht
 wird (Vorlagen, Assistent), zeigt die Desktop-App ihn mit „Neu einlesen“ und dem Verweis „Vorlagenordner …“; im Browser
 wird er dort weiter über den Dateidialog gewählt (ohne gespeicherten Pfad). Siehe
 [suite.md](suite.md#einstellungen-aller-apps).

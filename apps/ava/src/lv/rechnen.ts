@@ -5,6 +5,7 @@
  * summiert und gehören nicht zur Angebotssumme.
  */
 
+import { zahlText } from '@core/format';
 import type { Lv, LvElement, Position } from './modell';
 import { zaehltInSumme } from './modell';
 
@@ -153,7 +154,7 @@ export interface Rang {
 export function abstandText(r: Rang): string {
   if (r.unvollstaendig) return 'nicht vergleichbar';
   if (r.rang <= 1) return '';
-  const z = r.abstand.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const z = zahlText(r.abstand, 1);
   return `${r.abstand > 0 ? '+' : ''}${z} %`;
 }
 

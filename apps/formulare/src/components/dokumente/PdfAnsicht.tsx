@@ -1,14 +1,16 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
-import { pdfFelder, pdfjs, pdfOeffnen, pdfSchliessen, textEntfernen, textGroesse, textVormerken } from '../../dokumente/pdf';
-import { frageText } from '../Rueckfrage';
+import { pdfjs, pdfOeffnen, pdfSchliessen } from '@core/platform/pdfjs';
+import { pdfFelder, textEntfernen, textGroesse, textVormerken } from '../../dokumente/pdf';
+import { frageText } from '@core/ui/Rueckfrage';
 import { Symbol } from '@core/ui/Symbol';
+import { ZoomWahl } from '@core/ui/ZoomWahl';
 import type { OffeneDatei } from '../../store';
 import { PDF_ENTWURF, pdfAnbindung, useFormulare } from '../../store';
 import { pdfSpeichern } from '../../dokumente/pdfSpeichern';
-import { anzahl } from '../../text';
-import { DateiKopf, useSpeichernTaste } from './DateiAnsicht';
+import { anzahl } from '@core/format';
+import { DateiKopf, schonGespeichert, useSpeichernTaste } from './DateiAnsicht';
 
 /** Verweise in der PDF: externe im Browser, interne werden ignoriert (kein Blättern über Links) */
 const verweise = {
@@ -141,7 +143,7 @@ function Seite({
   }, [doc, nr, massstab]);
   return (
     <div
-      className={`pdf-seite-rahmen${werkzeug ? ` werkzeug-${werkzeug}` : ''}`}
+      className={`pdf-seite-rahmen papier-hell${werkzeug ? ` werkzeug-${werkzeug}` : ''}`}
       onClickCapture={(e) => {
         if (!werkzeug || !ansicht.current) return;
         e.preventDefault();
@@ -172,7 +174,8 @@ function Seite({
  */
 export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
   const { dateiSpeichern } = useFormulare.getState();
-  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
+  /** eingelesenes Dokument mit der Fassung, zu der es gehört */
+  const [geladen, setGeladen] = useState<{ doc: PDFDocumentProxy; bytes: Uint8Array; runde: number } | null>(null);
   const [felder, setFelder] = useState(0);
   const [geaendert, setGeaendert] = useState(false);
   const [fehler, setFehler] = useState('');
@@ -184,27 +187,37 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
   const [vorgemerkt, setVorgemerkt] = useState<Vormerk[]>([]);
   /** wird gerade gespeichert – die Fläche nimmt dann keine Eingaben an (sie gingen mit dem Neuaufbau danach verloren) */
   const [speichert, setSpeichert] = useState(false);
+  /** das laufende Speichern – wer währenddessen „Speichern“ wählt (Rückfrage beim Verlassen), wartet darauf */
+  const laufend = useRef<Promise<boolean> | null>(null);
   const flaeche = useRef<HTMLDivElement>(null);
   const zaehler = useRef(0);
+  // Nach dem Speichern und nach „Verwerfen“ steht bis zum Ende des Einlesens noch das alte, schon geschlossene Dokument
+  // da: Was dort eingegeben würde, fehlte im neuen – bis dahin gibt es kein Dokument zum Bearbeiten, die Fläche ruht
+  const doc = geladen && geladen.bytes === datei.bytes && geladen.runde === runde ? geladen.doc : null;
+  const liest = !doc && !fehler;
 
   useEffect(() => {
     let d: PDFDocumentProxy | null = null;
     let aus = false;
+    setFehler('');
     pdfOeffnen(datei.bytes)
       .then(async (x) => {
         d = x;
         if (aus) return void pdfSchliessen(x);
         // pdf.js meldet Eingaben in Formularfeldern über diese Rückrufe (in den Typen als null deklariert)
         const speicher = x.annotationStorage as unknown as { onSetModified: (() => void) | null; onResetModified: (() => void) | null };
-        speicher.onSetModified = () => setGeaendert(true);
-        speicher.onResetModified = () => setGeaendert(false);
+        speicher.onSetModified = () => void (aus || setGeaendert(true));
+        speicher.onResetModified = () => void (aus || setGeaendert(false));
         const erste = await x.getPage(1);
+        const anzahlFelder = (await pdfFelder(x)).length;
+        // inzwischen überholt (noch einmal verworfen): das spätere Einlesen gilt
+        if (aus) return;
         setSeitenBreite(erste.getViewport({ scale: 1 }).width);
-        setFelder((await pdfFelder(x)).length);
+        setFelder(anzahlFelder);
         setVorgemerkt([]);
-        setDoc(x);
+        setGeladen({ doc: x, bytes: datei.bytes, runde });
       })
-      .catch((e: unknown) => setFehler(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => void (aus || setFehler(e instanceof Error ? e.message : String(e))));
     return () => {
       aus = true;
       if (d) void pdfSchliessen(d);
@@ -244,17 +257,19 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
   };
 
   const speichern = useCallback(async (): Promise<boolean> => {
+    if (laufend.current) return laufend.current;
     if (!doc || !geaendert) return true;
-    if (speichert) return false;
     setSpeichert(true);
     setWerkzeug(null);
+    laufend.current = pdfSpeichern(() => doc.saveDocument(), (neu) => dateiSpeichern(neu, datei), setGeaendert, setFehler);
     try {
-      return await pdfSpeichern(() => doc.saveDocument(), dateiSpeichern, setGeaendert, setFehler);
+      return await laufend.current;
     } finally {
+      laufend.current = null;
       setSpeichert(false);
     }
-  }, [doc, geaendert, speichert, dateiSpeichern]);
-  useSpeichernTaste(() => void speichern(), true);
+  }, [doc, geaendert, dateiSpeichern, datei]);
+  useSpeichernTaste(() => (geaendert || speichert ? void speichern() : schonGespeichert()), true);
 
   // Ungespeicherte Eingaben dem Store melden (● in der Titelleiste, Rückfrage beim Verlassen und Beenden); mit der
   // Ansicht verfallen sie – dann auch die Meldung
@@ -291,9 +306,8 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
         datei={datei}
         geaendert={geaendert}
         bearbeitbar
-        beschaeftigt={speichert}
-        hinweis={speichert ? 'Wird gespeichert …' : hinweis}
-        onSpeichern={() => void speichern()}
+        beschaeftigt={speichert || (liest && !!geladen)}
+        hinweis={speichert ? 'Wird gespeichert …' : liest && geladen ? 'PDF wird gelesen …' : hinweis}
         onVerwerfen={() => {
           setGeaendert(false);
           setWerkzeug(null);
@@ -307,23 +321,17 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
             <button className={werkzeug === 'kreuz' ? 'active' : ''} aria-pressed={werkzeug === 'kreuz'} disabled={!doc || speichert} title="Kreuz setzen (z. B. in ein Kästchen): Werkzeug wählen, dann auf die Stelle klicken" onClick={() => setWerkzeug(werkzeug === 'kreuz' ? null : 'kreuz')}>
               <Symbol name="kreuz" /> Kreuz
             </button>
-            <select value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="Zoom">
-              <option value={0}>Seitenbreite</option>
-              {ZOOM.map((z) => (
-                <option key={z} value={z}>
-                  {Math.round(z * 100)} %
-                </option>
-              ))}
-            </select>
+            <ZoomWahl zoom={zoom} onZoom={setZoom} stufen={ZOOM} ist={massstab} />
           </>
         }
       />
-      <div className="dok-flaeche pdf-flaeche" ref={flaeche} inert={speichert} aria-busy={speichert}>
-        {doc &&
-          Array.from({ length: doc.numPages }, (_, i) => (
+      <div className="dok-flaeche pdf-flaeche" ref={flaeche} inert={speichert || !doc} aria-busy={speichert || liest}>
+        {/* das alte Dokument bleibt beim Einlesen sichtbar (gesperrt) – so springt die Ansicht nicht */}
+        {geladen &&
+          Array.from({ length: geladen.doc.numPages }, (_, i) => (
             <Seite
-              key={`${runde}-${i}`}
-              doc={doc}
+              key={`${geladen.runde}-${i}`}
+              doc={geladen.doc}
               nr={i + 1}
               massstab={massstab}
               werkzeug={werkzeug}
@@ -332,7 +340,7 @@ export function PdfAnsicht({ datei }: { datei: OffeneDatei }) {
               onEntfernen={entfernen}
             />
           ))}
-        {!doc && !fehler && <p className="muted">PDF wird gelesen …</p>}
+        {!geladen && !fehler && <p className="muted">PDF wird gelesen …</p>}
       </div>
     </div>
   );

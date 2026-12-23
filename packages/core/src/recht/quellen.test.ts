@@ -1,10 +1,14 @@
 import { readFileSync } from 'node:fs';
+import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { Holen, NetzAntwort } from './netz';
 import { istFehlerseite } from './netz';
 import {
   fassungHolen,
+  giiHolen,
+  giiLetzteAenderung,
   giiParagrafen,
+  istDateistand,
   links,
   listenAenderung,
   metaRefresh,
@@ -16,6 +20,7 @@ import {
   satzungParagrafen,
   satzungsDatum,
 } from './quellen';
+import { heuteIso } from '../datum';
 import { absaetze, aenderungen, isoDatum, pruefsumme, pruefsummen, titelOhneFussnote, zeilen } from './text';
 
 const fixture = (name: string) => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), 'utf8');
@@ -85,6 +90,27 @@ describe('gesetze-im-internet.de', () => {
     expect(paragrafen['19'].url).toBe('https://www.gesetze-im-internet.de/baunvo/__19.html');
     expect(builddate).toMatch(/^\d{4}-\d\d-\d\d$/);
     expect(stand).toMatch(/zuletzt geändert/);
+  });
+
+  it('Stand der Datei und letzte Änderung: der Tag der Datei wird nie als „gültig ab“ ausgegeben', async () => {
+    const zip = (xml: string) => zipSync({ 'BJNR.xml': strToU8(xml) });
+    const holen = (xml: string) => giiHolen(async (url) => ({ status: 200, url, daten: zip(xml) }), { id: 'baunvo', kurz: 'BauNVO', titel: '' }, 'baunvo') as Promise<{ fassung: string; kennung: string }>;
+    const xml = fixture('gii-baunvo.xml');
+    const f = await holen(xml);
+    expect(f.fassung).toBe('Stand der Datei 06.05.2026 (zuletzt geändert durch Art. 2 G v. 3.7.2023 I Nr. 176)');
+    expect(istDateistand(f)).toBe(true);
+    expect(istDateistand({ kennung: `${f.kennung}#abc` })).toBe(true);
+    expect(istDateistand({ kennung: 'sha256:1' })).toBe(false);
+    expect(giiLetzteAenderung(f.fassung)).toBe('2023-07-03');
+    // Hinweise der Redaktion: eine schon eingearbeitete Änderung zählt, eine noch nicht berücksichtigte nur als Hinweis
+    const mit = (h: string) => xml.replace('</metadaten>', `<standangabe checked="ja"><standtyp>Hinweis</standtyp><standkommentar>${h}</standkommentar></standangabe></metadaten>`);
+    const ein = await holen(mit('Änderung durch Art. 1 G v. 1.2.2026 I Nr. 9 textlich nachgewiesen, dokumentarisch noch nicht abschließend bearbeitet'));
+    expect(giiLetzteAenderung(ein.fassung)).toBe('2026-02-01');
+    const aus = await holen(mit('Änderung durch Art. 1 G v. 1.2.2026 I Nr. 9 noch nicht berücksichtigt'));
+    expect(aus.fassung).toContain('noch nicht berücksichtigt');
+    expect(giiLetzteAenderung(aus.fassung)).toBe('2023-07-03');
+    // ohne Stand der Datei wird keiner erfunden
+    await expect(holen(xml.replace(/ builddate="\d+"/g, ''))).rejects.toThrow(/Stand der Datei/);
   });
 
   it('dieselbe Fassung aus RIS und gesetze-im-internet.de ergibt dieselben Prüfsummen je Absatz', async () => {
@@ -215,4 +241,10 @@ describe('Ortsrecht (Dateien)', () => {
     );
     expect(mvvtbAusgabe(l)).toEqual({ ausgabe: '2025/1', url: 'https://www.dibt.de/fileadmin/T/MVVTB_2025-1.pdf' });
   });
+});
+
+it('heutiger Tag am Ort, nicht nach UTC', () => {
+  // ein Zeitpunkt kurz nach Mitternacht Ortszeit gehört zum neuen Tag – unabhängig von der Zeitzone des Rechners
+  expect(heuteIso(new Date(2026, 6, 1, 0, 30))).toBe('2026-07-01');
+  expect(heuteIso(new Date(2026, 11, 31, 23, 30))).toBe('2026-12-31');
 });

@@ -6,6 +6,7 @@
  */
 
 import { base64ToBytes, bytesToBase64 } from '@core/platform/files';
+import { lokalLesen, lokalSchreiben } from '@core/platform/lokal';
 import type { Dateisystem } from './dateisystem';
 import { bytesGleich as gleich } from './speicher';
 
@@ -19,22 +20,11 @@ interface Vermerk {
   inhalt: string;
 }
 
-function lesen(): Vermerk[] {
-  try {
-    const o = JSON.parse(localStorage.getItem(SCHLUESSEL) ?? '[]') as unknown;
-    return Array.isArray(o) ? o.filter((v): v is Vermerk => !!v && typeof v.root === 'string' && typeof v.pfad === 'string' && typeof v.inhalt === 'string') : [];
-  } catch {
-    return [];
-  }
-}
+const lesen = (): Vermerk[] =>
+  lokalLesen(SCHLUESSEL, (o) => (Array.isArray(o) ? o.filter((v): v is Vermerk => !!v && typeof v.root === 'string' && typeof v.pfad === 'string' && typeof v.inhalt === 'string') : []));
 
-function schreiben(liste: Vermerk[]) {
-  try {
-    localStorage.setItem(SCHLUESSEL, JSON.stringify(liste));
-  } catch {
-    // ohne Speicher keine Aufräumhilfe nach Abstürzen
-  }
-}
+/** ohne Speicher gibt es keine Aufräumhilfe nach Abstürzen */
+const schreiben = (liste: Vermerk[]) => void lokalSchreiben(SCHLUESSEL, liste);
 
 export function sperreVermerken(root: string, pfad: string, inhalt: Uint8Array): void {
   schreiben([...lesen().filter((v) => v.root !== root || v.pfad !== pfad), { root, pfad, inhalt: bytesToBase64(inhalt) }]);

@@ -8,6 +8,8 @@ import { APP_NAMEN, appMitWas } from '../appNamen';
 import { computeProject } from '../calc';
 import type { Project } from '../model';
 import { istKellergeschoss, storeyElevations } from '../model';
+import { heuteIso } from '../datum';
+import { gleich } from '../zusammenfuehren';
 import type { Ampel, FaktWert, Festlegung, Ort } from './typen';
 
 /* ---------- Abschnitt „baurecht“ ---------- */
@@ -24,6 +26,23 @@ export interface Protokoll {
   ampeln: Record<string, Ampel>;
   /** gelbe Punkte beim Abschluss */
   offen: number;
+  /** Prüfsumme über Angaben, Merkmale und Festlegungen beim Abschluss (fehlt in älteren Protokollen) */
+  inhalt?: string;
+}
+
+/** JSON mit sortierten Schlüsseln – gleicher Inhalt, gleicher Text */
+const sortiert = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (istObjekt(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
+
+/**
+ * Prüfsumme über das, worauf eine Prüfung beruht: Angaben (Wert, wie gesichert, von wem bestätigt), Antragsmerkmale und
+ * Festlegungen. Das Abfragedatum zählt nicht – sonst wäre derselbe Stand am nächsten Tag ein anderer.
+ */
+export function inhaltKennung(fakten: Record<string, FaktWert>, merkmale: Record<string, string>, festlegungen: Record<string, Festlegung>): string {
+  const angaben = Object.fromEntries(Object.entries(fakten).map(([id, f]) => [id, [f.wert, f.herkunft, f.sicherheit, f.bestaetigt ?? null, f.widerspruch ?? null]]));
+  // FNV-1a mit 64 Bit: nur zum Vergleichen (kein Schutz vor Fälschung), dafür sofort – SHA-256 gibt es im Browser nur asynchron
+  let h = 0xcbf29ce484222325n;
+  for (const b of new TextEncoder().encode(sortiert([angaben, merkmale, festlegungen]))) h = BigInt.asUintN(64, (h ^ BigInt(b)) * 0x100000001b3n);
+  return h.toString(16).padStart(16, '0');
 }
 
 /** ein abgelegtes Protokoll aus der Datei – nur vollständige Einträge (ein halber ließe die Anzeige abstürzen) */
@@ -83,7 +102,7 @@ function faktAus(roh: unknown): FaktWert | null {
   if (typeof roh.widerspruch === 'string') f.widerspruch = roh.widerspruch;
   if (istObjekt(roh.dienst) && ['string', 'number', 'boolean'].includes(typeof roh.dienst.wert)) {
     const d = roh.dienst;
-    f.dienst = { wert: d.wert as string | number | boolean, sicherheit: d.sicherheit === 'sicher' ? 'sicher' : 'hinweis', ...(typeof d.quelle === 'string' ? { quelle: d.quelle } : {}), ...(typeof d.stand === 'string' ? { stand: d.stand } : {}) };
+    f.dienst = { wert: d.wert as string | number | boolean, sicherheit: d.sicherheit === 'sicher' ? 'sicher' : 'hinweis', ...(typeof d.quelle === 'string' ? { quelle: d.quelle } : {}), ...(typeof d.stand === 'string' ? { stand: d.stand } : {}), ...(typeof d.lage === 'string' ? { lage: d.lage } : {}) };
   }
   return f;
 }
@@ -161,7 +180,6 @@ export function pruefungSetzen(roh: Record<string, unknown>, antrag: string, pru
   const pruefungen = istObjekt(abschnitt.pruefungen) ? abschnitt.pruefungen : {};
   const datei = istObjekt(pruefungen[antrag]) ? (pruefungen[antrag] as Record<string, unknown>) : {};
   const gelesen = baurechtAus({ pruefungen: { [antrag]: datei } }).pruefungen[antrag] ?? leerePruefung();
-  const gleich = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   /**
    * je Eintrag zusammenführen: unberührte Einträge bleiben roh, wie sie in der Datei stehen (auch Felder neuerer
    * App-Versionen); geänderte werden gesetzt bzw. entfernt. Hat inzwischen auch jemand anderes denselben Eintrag
@@ -214,7 +232,8 @@ export function aktiverAntrag(roh: Record<string, unknown>): string {
   if (meta && istObjekt(meta.antrag) && typeof meta.antrag.name === 'string') return meta.antrag.name;
   if (f && istObjekt(f.antraege)) {
     const namen = Object.keys(f.antraege);
-    if (namen.length) return namen.sort().pop()!;
+    // die höchste Nummer („BAUA 10“ nach „BAUA 9“)
+    if (namen.length) return namen.sort((a, b) => a.localeCompare(b, 'de', { numeric: true })).pop()!;
   }
   return 'Projekt';
 }
@@ -233,9 +252,11 @@ export function merkmalSetzen(roh: Record<string, unknown>, antrag: string, name
   const ziel = istObjekt(out.formulare) ? out.formulare : istObjekt(out.erweiterungen) && istObjekt(out.erweiterungen.formulare) ? out.erweiterungen.formulare : (out.formulare = {} as Record<string, unknown>);
   if (!istObjekt(ziel.antraege)) ziel.antraege = {};
   const antraege = ziel.antraege as Record<string, unknown>;
-  if (!istObjekt(antraege[antrag])) antraege[antrag] = { angelegt: new Date().toISOString().slice(0, 10) };
+  if (!istObjekt(antraege[antrag])) antraege[antrag] = { angelegt: heuteIso() };
   const a = antraege[antrag] as Record<string, unknown>;
-  const m = istObjekt(a.merkmale) ? { ...(a.merkmale as Record<string, string>) } : {};
+  // ohne eigene Merkmale galten die projektweiten (ältere Datei, `meta.merkmale`) – sie gehen mit, sonst verdeckte der
+  // erste gesetzte Wert alle anderen
+  const m: Record<string, unknown> = istObjekt(a.merkmale) ? { ...a.merkmale } : merkmaleAusRoh(roh, antrag);
   if (wert) m[name] = wert;
   else delete m[name];
   a.merkmale = m;
@@ -247,9 +268,8 @@ export function merkmalSetzen(roh: Record<string, unknown>, antrag: string, name
 
 const runde = (n: number, stellen = 2) => Math.round(n * 10 ** stellen) / 10 ** stellen;
 
-/** BauNVO-Fassung nach dem Plandatum (statischer Verweis im Bebauungsplan) */
 /**
- * BauNVO-Fassung nach einem Datum (Stichtage der Änderungen). Maßgeblich ist das Datum der öffentlichen Auslegung des
+ * BauNVO-Fassung nach einem Datum (Stichtage der Änderungen; der Bebauungsplan verweist statisch auf seine Fassung). Maßgeblich ist das Datum der öffentlichen Auslegung des
  * Plans (§§ 25c ff. BauNVO) – aus dem Plandatum abgeleitet ist das nur ein Hinweis.
  */
 export function baunvoNachDatum(datum: string): '1962' | '1968' | '1977' | '1990' | '2013' | '2017' | '2021' | 'aktuell' {
@@ -296,7 +316,7 @@ export function gebaeudeklasseAbleiten(p: Project, o: { freistehend?: boolean | 
   const bgfOhneKeller = r.storeys.filter((_, i) => !istKellergeschoss(p.storeys[i])).reduce((s, x) => s + x.bgf.total, 0);
   const groessteGeschossBgf = Math.max(0, ...r.storeys.filter((_, i) => !istKellergeschoss(p.storeys[i])).map((x) => x.bgf.total));
   gruende.push(`${wohnungen} Nutzungseinheit(en) (Wohnungen), BGF ohne Keller ${runde(bgfOhneKeller, 0).toLocaleString('de-DE')} m²`);
-  if (o.landwirtschaft) return { klassen: ['1'], hoehe, gruende: [...gruende, 'land- oder forstwirtschaftlich genutzt (Gebäudeklasse 1 b)'], hinweis };
+  if (o.landwirtschaft) return { klassen: ['1'], hoehe, gruende: [...gruende, 'land- oder forstwirtschaftlich genutzt oder vergleichbare Nutzung (Gebäudeklasse 1 b)'], hinweis };
   let klassen: string[];
   if (hoehe <= 7) {
     if (wohnungen <= 2 && wohnungen > 0 && bgfOhneKeller <= 400) klassen = o.freistehend === true ? ['1'] : o.freistehend === false ? ['2'] : ['1', '2'];
@@ -309,7 +329,7 @@ export function gebaeudeklasseAbleiten(p: Project, o: { freistehend?: boolean | 
 }
 
 /** Fakten aus der Projektdatei (Stammdaten, Festsetzungen, Flächenrechner) */
-export function projektFakten(p: Project, heute = new Date().toISOString().slice(0, 10)): Record<string, FaktWert> {
+export function projektFakten(p: Project, heute = heuteIso()): Record<string, FaktWert> {
   const f: Record<string, FaktWert> = {};
   const setze = (id: string, wert: FaktWert['wert'], herkunft: FaktWert['herkunft'], quelle: string, sicherheit: FaktWert['sicherheit'] = 'sicher', grund?: string) => {
     if (wert === undefined || wert === null || wert === '') return;

@@ -1,17 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
-
-type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
-let geladen: Promise<PdfJs> | null = null;
-
-function pdfjs(): Promise<PdfJs> {
-  geladen ??= (async () => {
-    const lib = await import('pdfjs-dist/legacy/build/pdf.mjs');
-    if (typeof Worker !== 'undefined') lib.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
-    return lib;
-  })();
-  return geladen;
-}
+import { pdfOeffnen, pdfSchliessen, type PDFDocumentProxy } from '@core/platform/pdfjs';
 
 /** Vorschau einer PDF (alle Seiten, an die Breite angepasst) bzw. eines Bilds */
 export function PdfVorschau({ daten, name, laedt = false }: { daten: Uint8Array | null; name: string; laedt?: boolean }) {
@@ -36,8 +24,8 @@ export function PdfVorschau({ daten, name, laedt = false }: { daten: Uint8Array 
     setFehler(null);
     void (async () => {
       try {
-        const lib = await pdfjs();
-        doc = await lib.getDocument({ data: daten.slice() }).promise;
+        doc = await pdfOeffnen(daten);
+        if (aus) return void pdfSchliessen(doc);
         const breite = Math.max(160, el.clientWidth - 24);
         for (let n = 1; n <= Math.min(doc.numPages, 30) && !aus; n++) {
           const seite = await doc.getPage(n);
@@ -59,7 +47,7 @@ export function PdfVorschau({ daten, name, laedt = false }: { daten: Uint8Array 
     })();
     return () => {
       aus = true;
-      void doc?.loadingTask.destroy();
+      if (doc) void pdfSchliessen(doc);
     };
   }, [daten, istBild]);
 

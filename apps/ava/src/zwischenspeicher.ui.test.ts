@@ -158,4 +158,47 @@ describe('Zwischenspeicher nach Absturz', () => {
     await warteAuf(async () => (await zwischenstandLesen(s.projekt!.ordner, s.lv!.datei.pfad)) === null);
     expect(await zwischenstandLesen(s.projekt!.ordner, s.lv!.datei.pfad)).toBeNull();
   });
+
+  it('noch nicht entschiedenes Angebot: Weiterarbeiten und Speichern überschreiben und löschen es nicht', async () => {
+    await oeffneFenster();
+    const s = useAva.getState();
+    const [ordner, pfad] = [s.projekt!.ordner, s.lv!.datei.pfad];
+    await zwischenstandSchreiben({ ordner, pfad, zeit: new Date().toISOString(), dateiStand: s.lv!.stand, lv: { ...s.lv!.lv, kopf: { ...s.lv!.lv.kopf, bezeichnung: 'vor dem Absturz' } } });
+    act(() => useAva.setState({ lv: null }));
+    await oeffneFenster();
+    await warte(() => useAva.getState().zwischenstand);
+    vi.useFakeTimers();
+    act(() => void useAva.getState().lvAendern((l) => ({ ...l, kopf: { ...l.kopf, bezeichnung: 'weitergearbeitet' } })));
+    await act(async () => void vi.advanceTimersByTime(ZWISCHENSPEICHER_MS + 10));
+    vi.useRealTimers();
+    expect((await zwischenstandLesen(ordner, pfad))?.lv.kopf.bezeichnung).toBe('vor dem Absturz');
+    await act(() => useAva.getState().lvSpeichern());
+    expect((await zwischenstandLesen(ordner, pfad))?.lv.kopf.bezeichnung).toBe('vor dem Absturz');
+    act(() => useAva.getState().zwischenstandVerwerfen());
+    await warteAuf(async () => (await zwischenstandLesen(ordner, pfad)) === null);
+    expect(await zwischenstandLesen(ordner, pfad)).toBeNull();
+  });
+
+  it('Nachträge, die ein Kollege seit dem Absturz angelegt hat, bleiben beim Wiederherstellen (.aslv)', async () => {
+    await oeffneFenster();
+    const s = useAva.getState();
+    const [ordner, pfad] = [s.projekt!.ordner, s.lv!.datei.pfad];
+    await zwischenstandSchreiben({
+      ordner,
+      pfad,
+      zeit: new Date().toISOString(),
+      dateiStand: s.lv!.stand,
+      nachtraegeBasis: [],
+      lv: { ...s.lv!.lv, kopf: { ...s.lv!.lv.kopf, bezeichnung: 'vor dem Absturz' } },
+    });
+    const nachtraege = [{ nr: 1, titel: 'Mehrmengen', status: 'angeboten' as const }];
+    await act(() => useAva.getState().avaAendern((a) => ({ ...a, nachtraege: [{ gewerk: 'G8', lv: pfad, nachtraege }] })));
+    act(() => useAva.setState({ lv: null }));
+    await oeffneFenster();
+    await warte(() => useAva.getState().zwischenstand);
+    act(() => useAva.getState().zwischenstandUebernehmen());
+    expect(useAva.getState().lv!.lv).toMatchObject({ kopf: { bezeichnung: 'vor dem Absturz' }, nachtraege });
+    await act(() => useAva.getState().lvSpeichern());
+    expect(useAva.getState().projekt!.ava.nachtraege).toMatchObject([{ nachtraege }]);
+  });
 });

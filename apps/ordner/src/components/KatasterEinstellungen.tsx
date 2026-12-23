@@ -1,7 +1,10 @@
+import { Auswahlkarten } from '@core/ui/Auswahlkarte';
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
+import { anzahl } from '@core/format';
 import { usePfadWert } from '@core/einstellungen/pfade';
 import { PfadeVerweis } from '@core/ui/Einstellungen';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Flaeche, Karte } from '@core/ui/Karte';
 import { NumberField, TextField } from '@core/ui/fields';
 import type { DxfStil, KatasterPlan, VorlageInfo } from '../kataster/kataster';
@@ -67,10 +70,10 @@ function PlanKarte({ plan, info, erster, letzter }: { plan: KatasterPlan; info: 
   return (
     <div className={`ka-plan${plan.aktiv ? '' : ' inaktiv'}`}>
       <div className="ka-plan-kopf">
-        <label className="ka-aktiv" title="Im Export-Dialog vorgewählt">
+        <label className="toggle" title="Im Export-Dialog vorgewählt">
           <input type="checkbox" checked={plan.aktiv} aria-label={`${plan.name} im Export vorwählen`} onChange={(e) => setzen({ aktiv: e.target.checked })} />
         </label>
-        <span className={`ka-art ${plan.art}`}>{plan.art.toUpperCase()}</span>
+        <span className={plan.art === 'dxf' ? 'marke info' : 'marke'}>{plan.art.toUpperCase()}</span>
         <span className="ka-name">
           <TextField value={plan.name} onChange={(v) => setzen({ name: v.trim() || plan.name })} label="Name des Plans" />
         </span>
@@ -80,9 +83,7 @@ function PlanKarte({ plan, info, erster, letzter }: { plan: KatasterPlan; info: 
         <button className="icon" disabled={letzter} title="Nach unten" aria-label={`${plan.name} nach unten`} onClick={() => void planVerschieben(plan.id, 1)}>
           <Symbol name="nachUnten" />
         </button>
-        <button className="icon" title="Plan entfernen" aria-label={`${plan.name} entfernen`} onClick={() => void entfernen()}>
-          <Symbol name="muell" />
-        </button>
+        <EntfernenKnopf was={plan.name} aktion={() => void entfernen()} />
       </div>
       <div className="feldraster ka-felder">
         {plan.art === 'pdf' && (
@@ -106,7 +107,7 @@ function PlanKarte({ plan, info, erster, letzter }: { plan: KatasterPlan; info: 
           <NumberField value={plan.massstab} digits={0} min={1} max={1000000} label="Maßstab" onChange={(v) => v && setzen({ massstab: v })} />
         </label>
         <label>
-          <span className="field-label">Ausschnitt Breite (m)</span>
+          <span className="field-label">Ausschnitt Breite [m]</span>
           <NumberField
             value={plan.breite}
             digits={0}
@@ -119,7 +120,7 @@ function PlanKarte({ plan, info, erster, letzter }: { plan: KatasterPlan; info: 
           />
         </label>
         <label>
-          <span className="field-label">Höhe (m)</span>
+          <span className="field-label">Höhe [m]</span>
           <NumberField
             value={plan.hoehe}
             digits={0}
@@ -133,7 +134,7 @@ function PlanKarte({ plan, info, erster, letzter }: { plan: KatasterPlan; info: 
         </label>
         {plan.art === 'pdf' ? (
           <label>
-            <span className="field-label">Auflösung (dpi)</span>
+            <span className="field-label">Auflösung [dpi]</span>
             <NumberField value={plan.dpi} digits={0} min={72} max={1200} label="Auflösung" onChange={(v) => v && setzen({ dpi: v })} />
           </label>
         ) : (
@@ -189,6 +190,8 @@ export function KatasterEinstellungen() {
   const e = useKataster((s) => s.einstellungen);
   const programm = useKataster((s) => s.programm);
   const vi = useKataster((s) => s.vorlageInfo);
+  const ladeFehler = useKataster((s) => s.ladeFehler);
+  const speicherFehler = useKataster((s) => s.speicherFehler);
   const { aendern, vorlageWaehlen, vorlageInfoLaden, programmSetzen, programmSuchen, planHinzufuegen, vorgabenWiederherstellen } = useKataster.getState();
   const [gefunden, setGefunden] = useState<string[] | null>(null);
   // Desktop-App (Zugriff auf Dateien und Programme) – oder ein Ersatz für QGIS (Tests)
@@ -219,6 +222,14 @@ export function KatasterEinstellungen() {
       <Karte als="main" ariaLabel="Katasterpläne" abschnitte className="po-kataster">
         <section>
           <h2>Katasterpläne</h2>
+          {[ladeFehler, speicherFehler].map(
+            (f, i) =>
+              f && (
+                <p key={i} className="meldung fehler" role="alert">
+                  {f}
+                </p>
+              ),
+          )}
           <p>Exportiert wird je Projekt auf der Startseite: Rechtsklick auf das Projekt → „Katasterpläne …“.</p>
           <p className="muted small-text">
             Katasterpläne (PDF aus Layouts) und DXF-Pläne (Vektorlayer eines Kartenthemas) kommen aus einem QGIS-Projekt als Vorlage – mit den Diensten (WMS/WFS) und Layouts des Büros. QGIS läuft
@@ -242,14 +253,14 @@ export function KatasterEinstellungen() {
           }
         >
           <div className="ka-zeile">
-            <span className="ka-pfad" title={e.vorlage}>
+            <span className="ka-pfad kuerzen" title={e.vorlage}>
               {e.vorlage || <span className="muted">Keine Vorlage gewählt</span>}
             </span>
-            <button className="small" disabled={!desktop} onClick={() => void vorlageWaehlen()}>
+            <button className="small" disabled={!desktop} title={desktop ? undefined : 'Nur in der Desktop-App'} onClick={() => void vorlageWaehlen()}>
               <Symbol name="ordner" /> Wählen …
             </button>
             {e.vorlage && (
-              <button className="small" disabled={!desktop} title="Vorlage neu einlesen (nach Änderungen in QGIS)" onClick={() => void vorlageInfoLaden()}>
+              <button className="small" disabled={!desktop} title={desktop ? 'Vorlage neu einlesen (nach Änderungen in QGIS)' : 'Nur in der Desktop-App'} onClick={() => void vorlageInfoLaden()}>
                 Neu einlesen
               </button>
             )}
@@ -257,8 +268,8 @@ export function KatasterEinstellungen() {
           {vi?.fehler && <p className="warning small-text">Vorlage nicht lesbar: {vi.fehler}</p>}
           {info && (
             <p className="muted small-text">
-              {info.layouts.length} {info.layouts.length === 1 ? 'Layout' : 'Layouts'}
-              {info.layouts.length ? ` (${info.layouts.map((l) => l.name).join(', ')})` : ''} · {info.themen.length} {info.themen.length === 1 ? 'Kartenthema' : 'Kartenthemen'}
+              {anzahl(info.layouts.length, 'Layout', 'Layouts')}
+              {info.layouts.length ? ` (${info.layouts.map((l) => l.name).join(', ')})` : ''} · {anzahl(info.themen.length, 'Kartenthema', 'Kartenthemen')}
               {info.themen.length ? ` (${info.themen.join(', ')})` : ''}
             </p>
           )}
@@ -272,6 +283,7 @@ export function KatasterEinstellungen() {
             <button
               className="small"
               disabled={!desktop}
+              title={desktop ? undefined : 'Nur in der Desktop-App'}
               onClick={() =>
                 void programmSuchen()
                   .then(setGefunden)
@@ -304,20 +316,23 @@ export function KatasterEinstellungen() {
             </>
           }
         >
-          <div className="ex-ziele" role="radiogroup" aria-label="Ablage der Katasterpläne">
-            <label className={`ex-ziel${e.ziel === 'pfad' ? ' aktiv' : ''}`}>
-              <input type="radio" checked={e.ziel === 'pfad'} onChange={() => void aendern({ ziel: 'pfad' })} />
-              <span>
-                Ordner im Projektordner: <code>{e.zielpfad}</code>
-              </span>
-            </label>
-            <label className={`ex-ziel${e.ziel === 'antrag' ? ' aktiv' : ''}`}>
-              <input type="radio" checked={e.ziel === 'antrag'} onChange={() => void aendern({ ziel: 'antrag' })} />
-              <span>
-                Ordner des aktiven Antrags im Antragsordner (z. B. <code>{antragsordner(String(antragsWert))}/BAUA 2</code>) – der Antrag aus der Projektdatei, gepflegt in PERMIO (Formulare)
-              </span>
-            </label>
-          </div>
+          <Auswahlkarten
+            name="Ablage der Katasterpläne"
+            wert={e.ziel}
+            aendern={(ziel) => void aendern({ ziel })}
+            optionen={[
+              { wert: 'pfad', titel: 'Ordner im Projektordner', text: <code>{e.zielpfad}</code> },
+              {
+                wert: 'antrag',
+                titel: 'Ordner des aktiven Antrags',
+                text: (
+                  <>
+                    im Antragsordner (z. B. <code>{antragsordner(String(antragsWert))}/BAUA 2</code>) – der Antrag aus der Projektdatei, gepflegt in PERMIO (Formulare)
+                  </>
+                ),
+              },
+            ]}
+          />
           <p className="small-text">
             Dateiname: <code>{e.dateiname}</code>
           </p>

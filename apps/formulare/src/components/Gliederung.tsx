@@ -1,5 +1,6 @@
+import { anzahl } from '@core/format';
 import { useMemo, useState } from 'react';
-import { bedingungText, fehlendeMerkmale } from '../bedingung';
+import { bedingungText, fehlendeMerkmale } from '@core/bedingung';
 import { useEinrichten } from '../einrichten';
 import type { Feld } from '../forma/felder';
 import { abschnitte } from '../forma/felder';
@@ -19,8 +20,10 @@ import { umfangZeigen } from './Antrag';
 import { EinrichtenBaum } from './Einrichten';
 import { usePlausibel } from './Hinweise';
 import { MerkmalWahl } from './MerkmalWahl';
+import { Balken } from '@core/ui/Balken';
 import { Karte } from '@core/ui/Karte';
 import { Symbol } from '@core/ui/Symbol';
+import { Ungespeichert } from './Ungespeichert';
 
 interface Punkt extends AbschnittStand {
   geaendert: boolean;
@@ -121,18 +124,16 @@ export function Gliederung({ offen }: { offen: OffenesFormular }) {
     >
       <nav className="fo-gl" aria-label="Gliederung">
         <div className="fo-gl-kopf">
-          <strong title={offen.name}>{offen.name}</strong>
-          <span className="fo-gl-fortschritt" title="Ausgefüllte Angaben in den angezeigten Abschnitten">
-            <span className="fo-gl-balken">
-              <span style={{ width: `${gesamt ? Math.round((gefuellt / gesamt) * 100) : 0}%` }} />
-            </span>
+          <strong className="kuerzen" title={offen.name}>{offen.name}</strong>
+          <div className="fo-gl-fortschritt" title="Ausgefüllte Angaben in den angezeigten Abschnitten">
+            <Balken wert={gesamt ? gefuellt / gesamt : 0} name="Ausgefüllte Angaben" />
             {gefuellt} von {gesamt}
             {ungeklaert > 0 && (
               <span className="marke warnung fo-gl-offen" title="Diese Angaben hängen an Antragsmerkmalen, die noch nicht festgelegt sind – sie zählen wie erforderliche Angaben.">
                 {ungeklaert} ungeklärt
               </span>
             )}
-          </span>
+          </div>
         </div>
 
         {!anpassen && (
@@ -146,7 +147,7 @@ export function Gliederung({ offen }: { offen: OffenesFormular }) {
                 {(liste.length > 0 || hinweise.length > 0) && `${fehlen} offen`}
                 {liste.length > fehlen && <span className="marke warnung fo-gl-offen">{liste.length - fehlen} ungeklärt</span>}
                 {hinweise.length > 0 && (
-                  <span className={`marke pille fo-gl-hinweise ${hinweise.some((h) => h.art === 'fehler') ? 'fehler' : 'warnung'}`}>{hinweise.length === 1 ? '1 Hinweis' : `${hinweise.length} Hinweise`}</span>
+                  <span className={`marke pille fo-gl-hinweise ${hinweise.some((h) => h.art === 'fehler') ? 'fehler' : 'warnung'}`}>{anzahl(hinweise.length, 'Hinweis', 'Hinweise')}</span>
                 )}
                 {ausgenommen > 0 && <span className="marke info fo-gl-ausgenommen">{ausgenommen} ausgenommen</span>}
               </button>
@@ -199,10 +200,8 @@ export function Gliederung({ offen }: { offen: OffenesFormular }) {
                         onClick={() => springeZuFeld(p.abschnitt.felder[0].schluessel)}
                         {...hervor({ felder: schluesselVon(p.abschnitt.felder) })}
                       >
-                        <span className="fo-gl-titel">
-                          {p.titel}
-                          {p.geaendert && <span className="fo-ungespeichert"> ●</span>}
-                        </span>
+                        <span className="fo-gl-titel kuerzen">{p.titel}</span>
+                        {p.geaendert && <Ungespeichert />}
                         {!p.erforderlich ? (
                           <span className="marke fo-gl-entfaellt">entfällt</span>
                         ) : p.freiwillig ? (
@@ -270,7 +269,7 @@ export function Gliederung({ offen }: { offen: OffenesFormular }) {
                               onClick={() => springeZuFeld(e.felder[0].schluessel)}
                               {...hervor({ felder: schluesselVon(e.felder) })}
                             >
-                              <span className="fo-gl-titel">{titel}</span>
+                              <span className="fo-gl-titel kuerzen">{titel}</span>
                               {weg ? (
                                 <span className="marke fo-gl-entfaellt">entfällt</span>
                               ) : aus ? (
@@ -279,7 +278,7 @@ export function Gliederung({ offen }: { offen: OffenesFormular }) {
                                 <span className="marke warnung fo-gl-offen">ungeklärt</span>
                               ) : (
                                 <span className={`fo-gl-status${voll ? ' voll' : ''}`} role="img" aria-label={voll ? 'ausgefüllt' : 'nicht ausgefüllt'}>
-                                  {voll ? '✓' : ''}
+                                  {voll && <Symbol name="haken" />}
                                 </span>
                               )}
                             </button>
@@ -308,8 +307,13 @@ function Zahl({ punkt: p }: { punkt: Punkt }) {
   const voll = p.gefuellt === p.gesamt;
   const zusatz = p.ausgenommen ? ` · ${p.ausgenommen} bewusst ausgenommen` : '';
   return (
-    <span className={`marke pille fo-gl-zahl${voll ? ' ok' : ''}`} title={`${p.gefuellt} von ${p.gesamt} Angaben ausgefüllt${zusatz}`}>
-      {voll ? '✓' : `${p.gefuellt}/${p.gesamt}`}
+    <span
+      className={`marke pille fo-gl-zahl${voll ? ' ok' : ''}`}
+      role={voll ? 'img' : undefined}
+      aria-label={voll ? 'vollständig ausgefüllt' : undefined}
+      title={`${p.gefuellt} von ${p.gesamt} Angaben ausgefüllt${zusatz}`}
+    >
+      {voll ? <Symbol name="haken" /> : `${p.gefuellt}/${p.gesamt}`}
     </span>
   );
 }

@@ -1,8 +1,8 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readProjectFile, writeArchive } from './archive';
 import { createProject } from './model';
-import { allgemeinAus, VORGABE_ALLGEMEIN } from './platform/konfig';
+import { allgemeinAendern, allgemeinAus, VORGABE_ALLGEMEIN } from './platform/konfig';
 import { projektdateiAbschnittSetzen, projektdateiAnlegen, projektdateiFinden, projektdateiKopf, projektdateiLaden, projektdateiSchreiben, projekteAuflisten, SpeicherProjektordner, verbinde } from './platform/projektordner';
 import { projektdateiAendern, projektdateiPfad, projektdateiWaehlen, unbekanntePlatzhalter } from './projektdatei';
 
@@ -168,7 +168,11 @@ describe('Stammdaten: eine Quelle, gemeinsamer Kopf (Q-4)', () => {
     };
     const gelesen = readProjectFile(writeArchive(p));
     expect(gelesen.meta.bebauungsplan).toEqual({ nummer: '112', name: 'Am Mühlenbach' });
-    allgemeinAus({ buero: 'Architekturbüro Muster' });
+    // gespeichert wie im Einstellungsdialog (Browser-Speicher); Excel hat danach denselben Stand
+    const ablage = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => ablage.get(k) ?? null, setItem: (k: string, v: string) => void ablage.set(k, v) });
+    await allgemeinAendern({ buero: 'Architekturbüro Muster' });
+    vi.unstubAllGlobals();
     const kopf = Object.fromEntries(kopfZeilen(gelesen, { buero: 'Architekturbüro Muster', stand: new Date(2026, 5, 1) }).map((z) => [z.label, z.wert]));
     expect(kopf).toEqual({
       Bauvorhaben: '2026-014 · Neubau eines Einfamilienhauses',

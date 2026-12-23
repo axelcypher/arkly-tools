@@ -1,5 +1,6 @@
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { dialogOffen } from '@core/platform/eingabe';
 import { isTauri } from '@core/platform/files';
 import { getEntries, logger, logVersion, subscribe } from '@core/platform/log';
 import type { RahmenNachricht, RahmenStatus } from '@core/platform/rahmen';
@@ -26,6 +27,7 @@ import { APP_NAMEN } from '@core/appNamen';
 import { LogDialog } from '@core/ui/LogDialog';
 import type { MenuePunkt } from '@core/ui/Menue';
 import { MenueHost, MenueKnopf, zeigeMenue } from '@core/ui/Menue';
+import '@core/ui/projektuebersicht.css';
 import { Symbol } from '@core/ui/Symbol';
 import { Flaeche, Karte } from '@core/ui/Karte';
 import { farbschemaPunkt } from '@core/ui/TitleBar';
@@ -235,7 +237,7 @@ export function App() {
     // tritt zurück – ohne App-Tab öffnet es den eigenen Dialog
     const taste = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key !== ',') return;
-      const offen = useEinstellungen.getState().offen || !!document.querySelector('.modal-backdrop, [role="dialog"], [role="alertdialog"], .menue');
+      const offen = useEinstellungen.getState().offen || dialogOffen();
       if (!offen && !useRahmen.getState().aktiv) return;
       e.preventDefault();
       if (offen) return;
@@ -259,8 +261,12 @@ export function App() {
     const id = [...rahmen.current].find(([, f]) => quelle && f.contentWindow === quelle)?.[0] ?? (n.app && appInfo(n.app) ? n.app : null);
     if (!id && n.typ !== PROJEKT_ANLEGEN) return;
     if (n.typ === BEREIT && id) {
-      if (quelle) bereitTabs.current.add(quelle);
-      else bereitFenster.current.add(id);
+      if (quelle) {
+        // lädt der Tab neu („Neu laden“ nach einem Absturz), hört er bis zum nächsten BEREIT nicht: Aufträge warten so lange
+        // (das Fenster des iframes bleibt dasselbe, sein Dokument nicht – `pagehide` meldet dessen Ende)
+        if (!bereitTabs.current.has(quelle)) quelle.addEventListener?.('pagehide', () => bereitTabs.current.delete(quelle), { once: true });
+        bereitTabs.current.add(quelle);
+      } else bereitFenster.current.add(id);
       const offen = warteschlange.current.get(id) ?? [];
       warteschlange.current.delete(id);
       for (const x of offen) zustellen(id, x);
@@ -280,25 +286,28 @@ export function App() {
   const herausloesen = async (id: string) => {
     const info = appInfo(id)!;
     const frame = rahmen.current.get(id);
-    if (
-      status[id]?.dirty &&
-      !(await umzugBestaetigen(
-        id,
-        info.name,
-        status[id].name,
-        'herausloesen',
-        // kann die App gerade nicht speichern: nur Verwerfen anbieten
-        status[id].kannSpeichern === false ? undefined : () => (frame ? speichernImTab(frame, { zeitablauf: antwortetNicht(id) }) : false),
-        status[id].ungespeichert,
-      ))
-    )
-      return;
-    if (tabBrauchtVorbereitung(frame)) {
-      // während des Wartens kein zweites Herauslösen bzw. Schließen dieses Tabs
-      if (schliesstGerade.current.has(id)) return;
-      schliesstGerade.current.add(id);
-      const weiter = await tabVorbereiten(id, 'herauslösen').finally(() => schliesstGerade.current.delete(id));
-      if (!weiter) return;
+    // schon unterwegs (Rückfrage oder Warten offen): kein zweites Herauslösen bzw. Schließen dieses Tabs
+    if (schliesstGerade.current.has(id)) return;
+    schliesstGerade.current.add(id);
+    try {
+      // aktueller Stand – der Menüpunkt kann vor der letzten Meldung der App gebaut sein
+      const s = useRahmen.getState().status[id];
+      if (
+        s?.dirty &&
+        !(await umzugBestaetigen(
+          id,
+          info.name,
+          s.name,
+          'herausloesen',
+          // kann die App gerade nicht speichern: nur Verwerfen anbieten
+          s.kannSpeichern === false ? undefined : () => (frame ? speichernImTab(frame, { zeitablauf: antwortetNicht(id) }) : false),
+          s.ungespeichert,
+        ))
+      )
+        return;
+      if (tabBrauchtVorbereitung(frame) && !(await tabVorbereiten(id, 'herauslösen'))) return;
+    } finally {
+      schliesstGerade.current.delete(id);
     }
     // Tab zu, Sperren frei – dann das Fenster, das die geöffneten Formulare neu sperrt
     herausgeloest(id);
@@ -475,7 +484,16 @@ export function App() {
   /** Tastatur am Tab: ←/→ wechseln, Pos1/Ende springen (der Wechsel wirkt sofort), Entf bzw. Strg+F4 schließt */
   const tabTasten = (e: ReactKeyboardEvent, id: string) => {
     const i = tabs.indexOf(id);
-    const ziel = e.key === 'ArrowRight' ? tabs[(i + 1) % tabs.length] : e.key === 'ArrowLeft' ? tabs[(i - 1 + tabs.length) % tabs.length] : e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1] : null;
+    const ziel =
+      e.key === 'ArrowRight'
+        ? tabs[(i + 1) % tabs.length]
+        : e.key === 'ArrowLeft'
+          ? tabs[(i - 1 + tabs.length) % tabs.length]
+          : e.key === 'Home'
+            ? tabs[0]
+            : e.key === 'End'
+              ? tabs[tabs.length - 1]
+              : null;
     if (ziel) {
       e.preventDefault();
       fokusTab.current = ziel;
@@ -494,7 +512,7 @@ export function App() {
       [
         ...(desktop ? [{ text: 'In eigenem Fenster öffnen', symbol: 'extern' as const, aktion: () => void herausloesen(id) }] : []),
         { text: 'Schließen', symbol: 'schliessen' as const, tasten: 'Entf / Strg+F4', aktion: () => void tabSchliessen(id) },
-        { text: 'Andere schließen', deaktiviert: tabs.length < 2, hinweis: tabs.length < 2 ? 'nur ein Tab offen' : undefined, aktion: () => void andereSchliessen(id) },
+        { text: 'Andere schließen', deaktiviert: tabs.length < 2, hinweis: tabs.length < 2 ? 'Erst einen weiteren Tab öffnen' : undefined, aktion: () => void andereSchliessen(id) },
       ],
       `${appInfo(id)?.name}`,
     );
@@ -512,10 +530,23 @@ export function App() {
   const plusMenue = (): MenuePunkt[] => {
     const zu = APPS.filter((a) => !tabs.includes(a.id));
     return [
-      { text: 'Neues Projekt anlegen …', symbol: 'plus', titel: `Assistent von ${APP_NAMEN.ordner.name} (${APP_NAMEN.ordner.was}): Stammdaten, Umfang, Beteiligte, Ordner und Vorlagen`, aktion: () => projektAnlegen(null) },
+      {
+        text: 'Neues Projekt anlegen …',
+        symbol: 'plus',
+        titel: `Assistent von ${APP_NAMEN.ordner.name} (${APP_NAMEN.ordner.was}): Stammdaten, Umfang, Beteiligte, Ordner und Vorlagen`,
+        aktion: () => projektAnlegen(null),
+      },
       { trenner: true },
       ...(zu.length
-        ? zu.map((a): MenuePunkt => ({ text: `${a.name} – ${a.was}`, bild: `apps/${a.id}/favicon.svg`, hinweis: fenster.includes(a.id) ? 'eigenes Fenster' : undefined, titel: a.text, aktion: () => void oeffnenOderZeigen(a.id) }))
+        ? zu.map(
+            (a): MenuePunkt => ({
+              text: `${a.name} – ${a.was}`,
+              bild: `apps/${a.id}/favicon.svg`,
+              hinweis: fenster.includes(a.id) ? 'eigenes Fenster' : undefined,
+              titel: a.text,
+              aktion: () => void oeffnenOderZeigen(a.id),
+            }),
+          )
         : [{ text: 'Alle Apps sind geöffnet', deaktiviert: true }]),
       ...(aktiv ? [{ trenner: true } as const, { text: 'Startseite', titel: 'Alle Apps im Überblick', aktion: startseite }] : []),
     ];
@@ -560,7 +591,13 @@ export function App() {
             const name = `${info.name} (${info.was})${s?.name ? ` – ${s.name}` : ''}`;
             return (
               // Wahl per Tastatur am Tab-Knopf; ⧉ und × sind für die Maus da (Tastatur: Entf bzw. Strg+F4, Kontextmenü)
-              <div key={id} role="presentation" className={`rahmen-tab${id === aktiv ? ' aktiv' : ''}`} onAuxClick={(e) => e.button === 1 && void tabSchliessen(id)} onContextMenu={(e) => tabMenue(e, id)}>
+              <div
+                key={id}
+                role="presentation"
+                className={`rahmen-tab${id === aktiv ? ' aktiv' : ''}`}
+                onAuxClick={(e) => e.button === 1 && void tabSchliessen(id)}
+                onContextMenu={(e) => tabMenue(e, id)}
+              >
                 <button
                   id={tabKennung(id)}
                   role="tab"
@@ -665,7 +702,7 @@ export function App() {
               <h3>Apps</h3>
               <div className="rahmen-karten">
                 {APPS.map((a) => (
-                  <button key={a.id} className="rahmen-karte" onClick={() => void oeffnenOderZeigen(a.id)}>
+                  <button key={a.id} className="pa-karte rahmen-karte" onClick={() => void oeffnenOderZeigen(a.id)}>
                     <img src={`apps/${a.id}/favicon.svg`} alt="" />
                     <span>
                       <strong>

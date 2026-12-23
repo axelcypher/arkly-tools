@@ -1,15 +1,17 @@
+import { datumText } from '@core/datum';
 import { fmt2 } from '@core/format';
+import { sichererName } from '@core/platform/pfade';
 import { bitmap } from '../bilder';
 import type { Entzerrung } from '../geo/ebene';
 import { mul } from '../geo/mat';
 import type { Mat3, Pt } from '../geo/mat';
 import { bezugspunkte } from '../geo/ebene';
-import { ausgabe, flaecheVon, inEbene, pixelGroesse } from '../geo/messen';
+import { ausgabe, flaecheText, inEbene, pixelGroesse } from '../geo/messen';
 import type { Ausgabe } from '../geo/messen';
 import type { Bereich, Ebene, Foto } from '../model';
 import { Renderer } from '../render/gl';
 import { pdfErzeugen, textBreite } from './pdf';
-import type { PdfLinie, PdfText } from './pdf';
+import type { PdfLinie, PdfRechteck, PdfText } from './pdf';
 import { jpegMitMassstab, pngMitMassstab } from './png';
 
 export type Format = 'png' | 'jpeg' | 'pdf';
@@ -37,7 +39,7 @@ export interface Optionen {
 }
 
 export function dateiName(s: string): string {
-  return s.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim() || 'Entzerrung';
+  return sichererName(s.replace(/\s+/g, ' '), { ersatz: '-', leer: 'Entzerrung' });
 }
 
 /** Auflösung als Text für Dateinamen: 0,0025 → „2,5mm-px“ */
@@ -94,7 +96,7 @@ export function messLinien(e: Entzerrung, ebene: Ebene): Linienzug[] {
       texte.push({ a, b, text: fmt2(Math.hypot(b.x - a.x, b.y - a.y)) });
     }
     const flaeche = zu
-      ? { mitte: { x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length }, text: `${m.name}: ${fmt2(flaecheVon(p))} m²` }
+      ? { mitte: { x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length }, text: `${m.name}: ${flaecheText(p)}` }
       : undefined;
     return [{ punkte: p, zu, texte, flaeche }];
   });
@@ -233,7 +235,7 @@ async function pdfAusBild(c: HTMLCanvasElement, a: Ausgabe, foto: Foto, ebene: E
   if (o.mitMessungen) pdfMessungen(linien, texte, e, ebene, a.bereich, 1000 / o.massstab);
   plankopf(linien, texte, sb - 2 * RAND, RAND + bh + 5, o.massstab, [
     { text: [o.projekt?.trim(), `${foto.name} – ${ebene.name}`].filter(Boolean).join(' · '), groesse: 9, fett: true },
-    { text: `M 1:${o.massstab} – nur bei Druck in tatsächlicher Größe (100 %) · Maße in m · ${new Date().toLocaleDateString('de-DE')}`, groesse: 6.5, farbe: [0.3, 0.3, 0.3] },
+    { text: `M 1:${o.massstab} – nur bei Druck in tatsächlicher Größe (100 %) · Maße in m · ${datumText(new Date())}`, groesse: 6.5, farbe: [0.3, 0.3, 0.3] },
     ...genauigkeitText(e, ebene, a).map((text): KopfZeile => ({ text, groesse: 6.5, farbe: [0.3, 0.3, 0.3] })),
     { text: 'Maße aus entzerrtem Foto ermittelt; sie gelten nur für Punkte in der entzerrten Ebene. Maßgebliche Maße am Bau prüfen.', groesse: 6, farbe: [0.45, 0.45, 0.45] },
   ]);
@@ -317,15 +319,35 @@ function genauigkeitText(e: Entzerrung, ebene: Ebene, a: Ausgabe): string[] {
   if (Number.isFinite(px)) zweite.push(`Fotopixel in der Bezugsfläche ≈ ${fmt2(px * 1000)} mm`);
   const m = e.residuen.filter((r) => r.einheit === 'm');
   if (m.length) zweite.push(`größter Restfehler der Referenz ${fmt2(Math.max(...m.map((r) => r.wert)) * 1000)} mm`);
-  return [`Entzerrt nach ${METHODE[ebene.methode]} · Bildauflösung ${fmt2(a.aufloesung * 1000)} mm je Pixel`, ...(zweite.length ? [zweite.join(' · ')] : [])];
+  return [`Entzerrt nach ${METHODE[ebene.methode]} · Bildauflösung ${fmt2(a.aufloesung * 1000)} mm/px`, ...(zweite.length ? [zweite.join(' · ')] : [])];
 }
 
-/** Messungen als Vektoren mit Beschriftung in pt-Größen */
-function pdfMessungen(linien: PdfLinie[], texte: PdfText[], e: Entzerrung, ebene: Ebene, b: Bereich, mmJeM: number) {
+/**
+ * Grundlinienpunkt (Mitte) einer Beschriftung im Bildrechteck: 0,8 mm über der Linie, sonst darunter; `null`, wenn der Text
+ * auf keiner Seite ganz ins Bild passt – ein angeschnittenes Maß läse sich als anderer Wert.
+ */
+function textLage(m: Pt, r: number, breite: number, hoehe: number, bild: PdfRechteck): Pt | null {
+  const quer = { x: -Math.sin(r), y: -Math.cos(r) }; // von der Linie weg, nach oben gelesen
+  const laengs = { x: Math.cos(r), y: -Math.sin(r) };
+  const drin = (q: Pt) => q.x >= bild.x - 1e-6 && q.x <= bild.x + bild.breite + 1e-6 && q.y >= bild.y - 1e-6 && q.y <= bild.y + bild.hoehe + 1e-6;
+  for (const ab of [0.8, -0.8 - hoehe]) {
+    const p = { x: m.x + ab * quer.x, y: m.y + ab * quer.y };
+    const ecken = [-breite / 2, breite / 2].flatMap((l) => [0, hoehe].map((h) => ({ x: p.x + l * laengs.x + h * quer.x, y: p.y + l * laengs.y + h * quer.y })));
+    if (ecken.every(drin)) return p;
+  }
+  return null;
+}
+
+/** Ziffern- bzw. Versalhöhe in mm */
+const versalHoehe = (groesse: number) => (groesse * 0.72 * 25.4) / 72;
+
+/** Messungen als Vektoren mit Beschriftung in pt-Größen, beschnitten auf das Bild (wie im PNG/JPEG) */
+export function pdfMessungen(linien: PdfLinie[], texte: PdfText[], e: Entzerrung, ebene: Ebene, b: Bereich, mmJeM: number) {
   const mm = (q: Pt) => ({ x: RAND + (q.x - b.x0) * mmJeM, y: RAND + (b.y1 - q.y) * mmJeM });
   const farbe: [number, number, number] = [0.91, 0.35, 0.05];
+  const bild: PdfRechteck = { x: RAND, y: RAND, breite: (b.x1 - b.x0) * mmJeM, hoehe: (b.y1 - b.y0) * mmJeM };
   for (const l of messLinien(e, ebene)) {
-    linien.push({ punkte: l.punkte.map(mm), zu: l.zu, staerke: 0.3, farbe });
+    linien.push({ punkte: l.punkte.map(mm), zu: l.zu, staerke: 0.3, farbe, klipp: bild });
     for (const t of l.texte) {
       const s = mm(t.a);
       const z = mm(t.b);
@@ -335,12 +357,17 @@ function pdfMessungen(linien: PdfLinie[], texte: PdfText[], e: Entzerrung, ebene
       if (w > 90) w -= 180;
       if (w < -90) w += 180;
       const r = (w * Math.PI) / 180;
-      // 0,8 mm über die Linie
-      texte.push({ x: (s.x + z.x) / 2 - 0.8 * Math.sin(r), y: (s.y + z.y) / 2 - 0.8 * Math.cos(r), text: t.text, groesse: 6, winkel: w, ausrichtung: 'mitte', farbe: [0.72, 0.25, 0.04] });
+      const lage = textLage({ x: (s.x + z.x) / 2, y: (s.y + z.y) / 2 }, r, textBreite(t.text, 6), versalHoehe(6), bild);
+      if (lage) texte.push({ ...lage, text: t.text, groesse: 6, winkel: w, ausrichtung: 'mitte', farbe: [0.72, 0.25, 0.04] });
     }
     if (l.flaeche) {
       const m = mm(l.flaeche.mitte);
-      texte.push({ x: m.x, y: m.y + 1, text: l.flaeche.text, groesse: 7, fett: true, ausrichtung: 'mitte', farbe: [0.72, 0.25, 0.04] });
+      const breite = textBreite(l.flaeche.text, 7, true);
+      const y = m.y + 1;
+      // Mitte außerhalb des Bilds oder Text breiter als das Bild: weglassen; sonst seitlich ins Bild rücken
+      if (m.x < bild.x || m.x > bild.x + bild.breite || y > bild.y + bild.hoehe || y - versalHoehe(7) < bild.y || breite > bild.breite) continue;
+      const mx = Math.min(Math.max(m.x, bild.x + breite / 2), bild.x + bild.breite - breite / 2);
+      texte.push({ x: mx, y, text: l.flaeche.text, groesse: 7, fett: true, ausrichtung: 'mitte', farbe: [0.72, 0.25, 0.04] });
     }
   }
 }

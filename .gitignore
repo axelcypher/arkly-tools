@@ -12,3 +12,5 @@ dist/
 
 # Echte FORMA-Projekte mit Kundendaten (nur lokal für die Kompatibilitätstests)
 .ref/
+
+__pycache__/

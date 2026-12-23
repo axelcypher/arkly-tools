@@ -1,15 +1,19 @@
+import { Auswahlkarten } from '@core/ui/Auswahlkarte';
+import { anzahl } from '@core/format';
 import type { KeyboardEvent } from 'react';
 import { useEffect, useId, useState } from 'react';
 import { bestaetigen } from '@core/ui/Rueckfrage';
 import type { AntragsVorlage, KatalogEintrag } from '../antrag';
 import { PLANSATZ_QUELLE, VORGABE_KATALOG, VORGABE_VORLAGEN, verschieben, vorlagenAus } from '../antrag';
-import { bedingungText, hatBedingung } from '../bedingung';
+import { bedingungText, hatBedingung } from '@core/bedingung';
 import { useAntrag } from '../antragStore';
 import { entwurfSetzen, entwurfWert, useEntwurfWert } from '../einstellungsEntwurf';
 import { BedingungEditor } from './BedingungEditor';
 import { Karte } from './EinstellungsKarte';
 import { Griff, useSortieren } from './Sortieren';
 import type { SymbolName } from '@core/ui/Symbol';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Symbol } from '@core/ui/Symbol';
 
 /** Art eines Dokuments: Bezeichnung und Erklärung (Auswahl im Editor) */
@@ -19,7 +23,7 @@ const ARTEN: { art: KatalogEintrag['art']; titel: string; text: string; symbol: 
   { art: 'plansatz', titel: 'Plansatz', text: 'alle Pläne mit Plannummer (GP-01 …), geprüft auf Lücken', symbol: 'stapel' },
 ];
 
-const dokumenteText = (n: number) => `${n} ${n === 1 ? 'Dokument' : 'Dokumente'}`;
+const dokumenteText = (n: number) => anzahl(n, 'Dokument', 'Dokumente');
 
 /** Kurzbeschreibung eines Formulars: was gesucht wird („Statisti“ ist ein Teil des Namens, nw010005 eine Kennung) */
 function formularText(k: KatalogEintrag): string {
@@ -34,7 +38,9 @@ function formularText(k: KatalogEintrag): string {
  */
 function fokussieren(...ziele: (HTMLElement | string | null | undefined)[]) {
   for (const z of ziele) {
-    const el = typeof z === 'string' ? document.getElementById(z) : z;
+    const ziel = typeof z === 'string' ? document.getElementById(z) : z;
+    // der Entfernen-Knopf des Kerns trägt keine eigene Id: die Hülle darum hat sie
+    const el = ziel instanceof HTMLSpanElement ? ziel.querySelector('button') : ziel;
     if (el?.isConnected && el !== document.body) {
       el.focus();
       return;
@@ -161,7 +167,7 @@ export function DokumenteEinstellungen() {
     <>
       <Karte
         titel="Antragsvorlagen"
-        text="Zusammenstellungen der Antragsdokumente je Art von Antrag. Beim Festlegen des Antragsumfangs wird die Vorlage zur Antragsart der aktiven Fassung vorgeschlagen (z. B. BAUA → Bauantrag). Welche Dokumente dazugehören, legst du unten bei den Antragsdokumenten fest – „Dokumente“ führt dorthin."
+        text="Zusammenstellungen der Antragsdokumente je Art von Antrag. Beim Festlegen des Antragsumfangs wird die Vorlage zur Antragsart der aktiven Fassung vorgeschlagen (z. B. BAUA → Bauantrag). Welche Dokumente dazugehören, wird unten bei den Antragsdokumenten festgelegt – „Dokumente“ führt dorthin."
       >
         <table className="summary-table text felder es-katalog es-vorlagen" data-sortier-liste="">
           <thead>
@@ -210,9 +216,9 @@ export function DokumenteEinstellungen() {
                     </button>
                   </td>
                   <td>
-                    <button type="button" id={`${id}-vorlage-${v.id}-entfernen`} className="icon" aria-label={`Vorlage ${v.name} entfernen`} title="Entfernen" onClick={() => void vorlageEntfernen(v)}>
-                      <Symbol name="muell" />
-                    </button>
+                    <span id={`${id}-vorlage-${v.id}-entfernen`}>
+                      <EntfernenKnopf was={`Vorlage ${v.name}`} aktion={() => void vorlageEntfernen(v)} />
+                    </span>
                   </td>
                 </tr>
               );
@@ -236,7 +242,7 @@ export function DokumenteEinstellungen() {
         text="Alle Dokumente, die in einem Antrag vorkommen können; was nicht zur Vorlage gehört, lässt sich je Projekt hinzunehmen. Ein Klick auf ein Dokument öffnet seine Angaben. Die Reihenfolge (am Griff ziehen) gilt auch für den Antragsumfang."
       >
         <div className="es-dok-kopf" id={`${id}-dokumente`}>
-          <label>
+          <label className="field">
             <span className="field-label">Vorlage zusammenstellen</span>
             <select id={vorlageWahlId} value={vorlageId} onChange={(x) => setVorlageId(x.target.value)} aria-describedby={`${id}-vorlage-hinweis`}>
               <option value="">– keine –</option>
@@ -272,7 +278,7 @@ export function DokumenteEinstellungen() {
                   <div className="es-dok-zeile">
                     <Griff {...katalogSort.griff(i, k.titel)} />
                     {vorlage && (
-                      <label className="es-dok-haken" title={`Gehört zu „${vorlage.name}“`}>
+                      <label className="toggle es-dok-haken" title={`Gehört zu „${vorlage.name}“`}>
                         <input
                           type="checkbox"
                           checked={vorlage.dokumente.includes(k.id)}
@@ -294,19 +300,21 @@ export function DokumenteEinstellungen() {
                         <Symbol name={art.symbol} />
                       </span>
                       <span className="es-dok-text">
-                        <strong title={k.titel}>{k.titel}</strong>
-                        <span className="es-dok-unter" title={herkunft(k)}>
+                        <strong className="kuerzen" title={k.titel}>
+                          {k.titel}
+                        </strong>
+                        <span className="es-dok-unter kuerzen" title={herkunft(k)}>
                           {herkunft(k)}
                         </span>
                       </span>
                       <span className="es-dok-chips" aria-hidden="true">
                         {inVorlagen.map((v) => (
-                          <span key={v.id} className="es-chip" title={v.name}>
+                          <span key={v.id} className="marke pille es-chip" title={v.name}>
                             {v.name}
                           </span>
                         ))}
                         {hatBedingung(k.bedingung) && (
-                          <span className="es-chip bedingt" title={`Nur erforderlich, wenn ${bedingungText(k.bedingung)}`}>
+                          <span className="marke pille es-chip bedingt" title={`Nur erforderlich, wenn ${bedingungText(k.bedingung)}`}>
                             nur wenn …
                           </span>
                         )}
@@ -319,7 +327,7 @@ export function DokumenteEinstellungen() {
                   </div>
                   {auf && (
                     <div className="es-dok-editor" id={`${kid}-editor`} role="group" aria-label={`Angaben zu ${k.titel}`} onKeyDown={escInAngaben(k.id)}>
-                      <label className="es-dok-feld">
+                      <label className="field">
                         <span className="field-label">Bezeichnung</span>
                         <input
                           value={k.titel}
@@ -334,20 +342,10 @@ export function DokumenteEinstellungen() {
                       </label>
                       <fieldset className="es-dok-gruppe">
                         <legend className="field-label">Art</legend>
-                        <div className="es-dok-arten">
-                          {ARTEN.map((a) => (
-                            <label key={a.art} className={`es-dok-art${k.art === a.art ? ' gewaehlt' : ''}`}>
-                              <input type="radio" name={`${kid}-art`} checked={k.art === a.art} onChange={() => setzen(k.id, { art: a.art })} />
-                              <span>
-                                <strong>{a.titel}</strong>
-                                <span className="field-hint">{a.text}</span>
-                              </span>
-                            </label>
-                          ))}
-                        </div>
+                        <Auswahlkarten name={`Art von ${k.titel}`} wert={k.art} aendern={(art) => setzen(k.id, { art })} optionen={ARTEN.map((a) => ({ wert: a.art, titel: a.titel, text: a.text }))} />
                       </fieldset>
                       {k.art === 'intern' ? (
-                        <label className="es-dok-feld">
+                        <label className="field">
                           <span className="field-label">Formular (Teil des Namens oder Kennung)</span>
                           <input value={k.formular ?? ''} placeholder={k.titel} onChange={(x) => setzen(k.id, { formular: x.target.value })} aria-describedby={`${kid}-formular-hinweis`} />
                           <span className="field-hint" id={`${kid}-formular-hinweis`}>
@@ -377,8 +375,8 @@ export function DokumenteEinstellungen() {
                         {vorlagen.length ? (
                           <div className="es-dok-vorlagen">
                             {vorlagen.map((v) => (
-                              <label key={v.id}>
-                                <input type="checkbox" checked={v.dokumente.includes(k.id)} onChange={(x) => inVorlage(v, k.id, x.target.checked)} /> {v.name}
+                              <label key={v.id} className="toggle">
+                                <input type="checkbox" checked={v.dokumente.includes(k.id)} onChange={(x) => inVorlage(v, k.id, x.target.checked)} /> <span>{v.name}</span>
                               </label>
                             ))}
                           </div>
@@ -407,7 +405,7 @@ export function DokumenteEinstellungen() {
             })}
           </ul>
         ) : (
-          <p className="muted small-text es-dok-leer">Noch keine Dokumente – „Dokument hinzufügen“ legt eins an.</p>
+          <Leerzustand klein>Noch keine Dokumente – „Dokument hinzufügen“ legt eins an.</Leerzustand>
         )}
         <div className="es-zeile">
           <button type="button" id={hinzufuegenId} onClick={hinzufuegen}>

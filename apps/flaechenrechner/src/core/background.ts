@@ -1,3 +1,4 @@
+import { zahlText } from '@core/format';
 import type { Bounds, Point } from '@core/geometry';
 import type { Background, Kontrollmass, Project, Storey, VectorBackground } from '@core/model';
 import { SegmentGrid } from '@core/spatial';
@@ -120,8 +121,8 @@ export function kontrollAbweichung(gemessen: number, tatsaechlich: number): numb
 
 /** Text für Bericht und Excel: „aus Plan abgegriffen, Maßstab kalibriert, Kontrollmaß 8,00 m: Abweichung +0,12 %“ */
 export function kontrollText(k: { soll: number; abweichung: number }): string {
-  const pct = (k.abweichung * 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `aus Plan abgegriffen, Maßstab kalibriert, Kontrollmaß ${k.soll.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} m: Abweichung ${k.abweichung > 0 ? '+' : ''}${pct} %`;
+  const pct = zahlText(k.abweichung * 100);
+  return `aus Plan abgegriffen, Maßstab kalibriert, Kontrollmaß ${zahlText(k.soll, 3, 2)} m: Abweichung ${k.abweichung > 0 ? '+' : ''}${pct} %`;
 }
 
 /**

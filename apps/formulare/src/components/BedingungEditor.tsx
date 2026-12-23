@@ -1,6 +1,7 @@
-import type { Bedingung, BedingungGruppe, BedingungKontext, BedingungTeil, FeldPruefung, Merkmal, Teilbedingung, Verknuepfung } from '../bedingung';
-import { auswerten, bedingungText, blaetter, gruppe, hatBedingung } from '../bedingung';
+import type { Bedingung, BedingungGruppe, BedingungKontext, BedingungTeil, FeldPruefung, Merkmal, Teilbedingung, Verknuepfung } from '@core/bedingung';
+import { auswerten, bedingungText, blaetter, gruppe, hatBedingung } from '@core/bedingung';
 import type { Feld } from '../forma/felder';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { Symbol } from '@core/ui/Symbol';
 
 export interface FeldWahl {
@@ -146,19 +147,19 @@ function GruppeEditor({ g, tiefe, onChange, onEntfernen, merkmale, wahl, felder,
     <div className={`bd-gruppe tiefe-${tiefe} ${g.op}`} role="group" aria-label={tiefe ? 'Gruppe' : 'Bedingungen'}>
       {(g.teile.length > 1 || tiefe > 0) && (
         <div className="bd-gruppe-kopf">
-          <div className="bd-op" role="radiogroup" aria-label="Verknüpfung">
-            <button type="button" role="radio" aria-checked={g.op === 'und'} className={g.op === 'und' ? 'an' : ''} onClick={() => onChange({ ...g, op: 'und' })}>
+          <div className="segment" role="group" aria-label="Verknüpfung">
+            <button type="button" aria-pressed={g.op === 'und'} onClick={() => onChange({ ...g, op: 'und' })}>
               Alle
             </button>
-            <button type="button" role="radio" aria-checked={g.op === 'oder'} className={g.op === 'oder' ? 'an' : ''} onClick={() => onChange({ ...g, op: 'oder' })}>
+            <button type="button" aria-pressed={g.op === 'oder'} onClick={() => onChange({ ...g, op: 'oder' })}>
               Mindestens eine
             </button>
           </div>
           <span className="muted small-text">{tiefe ? 'treffen zu' : 'der folgenden treffen zu'}</span>
           {onEntfernen && (
-            <button type="button" className="icon bd-gruppe-weg" aria-label="Gruppe entfernen" title="Gruppe entfernen" onClick={onEntfernen}>
-              <Symbol name="schliessen" />
-            </button>
+            <span className="bd-weg">
+              <EntfernenKnopf was="Gruppe" aktion={onEntfernen} />
+            </span>
           )}
         </div>
       )}
@@ -188,7 +189,7 @@ function GruppeEditor({ g, tiefe, onChange, onEntfernen, merkmale, wahl, felder,
       </div>
       <div className="bd-knoepfe">
         <button type="button" className="small" onClick={() => anhaengen(neueRegel())} disabled={!merkmale.length && !wahl.length}>
-          <Symbol name="plus" /> Bedingung
+          <Symbol name="plus" /> Bedingung hinzufügen
         </button>
         {ausFormular && (
           <button type="button" className="small" title="Im Formular auf das Feld klicken" onClick={() => ausFormular((s) => anhaengen(feldRegel(s)))}>
@@ -235,6 +236,11 @@ function RegelZeile({
     if (v.startsWith('m:')) onChange({ art: 'merkmal', merkmal: v.slice(2), werte: [] });
     else onChange({ art: 'feld', feld: v.slice(2), pruefung: 'ausgefuellt' });
   };
+  // ein Kästchen kennt nur „angekreuzt“ und „nicht angekreuzt“ – ein Vergleich mit einem Text ginge dort nie auf
+  const mitFeld = (alt: Extract<Teilbedingung, { art: 'feld' }>, s: string): Teilbedingung =>
+    (felder ?? []).find((f) => f.feld.schluessel === s)?.feld.art === 'kreuz' && (alt.pruefung === 'gleich' || alt.pruefung === 'ungleich')
+      ? { art: 'feld', feld: s, pruefung: 'ausgefuellt' }
+      : { ...alt, feld: s };
   const werte = merkmale.find((m) => m.name === (t.art === 'merkmal' ? t.merkmal : ''))?.werte ?? (t.art === 'merkmal' ? t.werte : []);
   return (
     <div className="bd-regel">
@@ -265,7 +271,7 @@ function RegelZeile({
           ))}
         </select>
         {t.art === 'feld' && ausFormular && (
-          <button type="button" className="icon" aria-label="Feld im Formular wählen" title="Feld im Formular wählen" onClick={() => ausFormular((s) => onChange({ ...t, feld: s }))}>
+          <button type="button" className="icon" aria-label="Feld im Formular wählen" title="Feld im Formular wählen" onClick={() => ausFormular((s) => onChange(mitFeld(t, s)))}>
             <Symbol name="ziel" />
           </button>
         )}
@@ -289,23 +295,27 @@ function RegelZeile({
             {!kreuz && <option value="ungleich">ist ungleich</option>}
           </select>
         )}
-        <button type="button" className="icon bd-regel-weg" aria-label="Bedingung entfernen" title="Entfernen" onClick={onEntfernen}>
-          <Symbol name="schliessen" />
-        </button>
+        <span className="bd-weg">
+          <EntfernenKnopf was="Bedingung" aktion={onEntfernen} />
+        </span>
       </div>
       {t.art === 'merkmal' && (
-        <span className="bd-werte">
-          {werte.map((w) => (
-            <label key={w} className={`bd-wert${t.werte.includes(w) ? ' an' : ''}`}>
-              <input
-                type="checkbox"
-                checked={t.werte.includes(w)}
+        <span className="bd-werte" role="group" aria-label={`Werte von ${t.merkmal}`}>
+          {werte.map((w) => {
+            const an = t.werte.includes(w);
+            return (
+              <button
+                key={w}
+                type="button"
+                className="chip"
+                aria-pressed={an}
                 aria-label={`${t.merkmal} ${w}`}
-                onChange={(e) => onChange({ ...t, werte: e.target.checked ? [...t.werte, w] : t.werte.filter((x) => x !== w) })}
-              />
-              {w}
-            </label>
-          ))}
+                onClick={() => onChange({ ...t, werte: an ? t.werte.filter((x) => x !== w) : [...t.werte, w] })}
+              >
+                {w}
+              </button>
+            );
+          })}
         </span>
       )}
       {t.art === 'feld' && (t.pruefung === 'gleich' || t.pruefung === 'ungleich') && (

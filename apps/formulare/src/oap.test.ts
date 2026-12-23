@@ -5,7 +5,7 @@ import { addDatei, createProject } from '@core/model';
 import type { Angabe } from './projektdaten';
 import { parseProjectData } from '@core/serialize';
 import { projektdateiAendern, projektdateiPfad } from '@core/projektdatei';
-import { angabenAus, flaecheZahl, metaMit, oapLesen } from './oap';
+import { angabenAus, flaecheUnlesbar, flaecheZahl, metaMit, oapLesen } from './oap';
 
 // 1×1-PNG
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -107,5 +107,13 @@ describe('Projektdatei (.oap) als Quelle der Stammdaten', () => {
     expect(flaecheZahl('650')).toBe(650);
     expect(flaecheZahl('ca. viel')).toBeUndefined();
     expect(flaecheZahl('')).toBeUndefined();
+  });
+  it('Fläche ohne lesbare Zahl löscht den Wert nicht – nur ein geleertes Feld tut das (M7)', () => {
+    const { meta } = oapLesen(projektdatei());
+    const mit = (w: string) => metaMit(meta, new Map<Angabe, string>([['grundstuecksflaeche', w]])).grundstueck.flaeche;
+    expect(mit('ca. 650 m²')).toBe(523.4);
+    expect(mit('')).toBeUndefined();
+    expect(mit('650 m²')).toBe(650);
+    expect([flaecheUnlesbar('ca. 650 m²'), flaecheUnlesbar(' '), flaecheUnlesbar('650')]).toEqual([true, false, false]);
   });
 });

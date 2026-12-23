@@ -23,6 +23,10 @@ describe('Steuerzeilen', () => {
     }
   });
 
+  it('Knöpfe neben einem Einstellungsfeld sind so hoch wie das Feld', () => {
+    expect(css).toMatch(/\.einst-feldzeile > button \{[^}]*min-height:\s*var\(--ctl-h\)/);
+  });
+
   it('Kästchen mit Text hält Abstand aus der Skala', () => {
     const i = css.indexOf('\n.toggle {');
     expect(css.slice(i, css.indexOf('}', i))).toMatch(/margin-right:\s*var\(--s2\)/);

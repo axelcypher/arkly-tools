@@ -14,7 +14,8 @@ import { APP_NAMEN } from '@core/appNamen';
 import type { Pruefung } from './pruefung';
 import { rund2 } from '../lv/rechnen';
 import { pdfText } from './pdfText';
-import { datumDE, euro, pruefen } from './pruefung';
+import { pruefen } from './pruefung';
+import { datumDE, euro } from '../anzeige';
 
 export interface DeckblattDaten {
   kuerzel: string;
@@ -80,7 +81,9 @@ function linie(s: Stift, x1: number, y: number, x2: number, dicke = 0.6) {
 /** Zeilenumbruch nach Breite (mm) */
 function umbrechen(font: PDFFont, text: string, size: number, breite: number): string[] {
   const out: string[] = [];
-  for (const absatz of pdfText(text.replace(/\r/g, ''), font).split('\n')) {
+  // erst an den Zeilenwechseln teilen – die Schrift kennt sie nicht
+  for (const roh of text.replace(/\r/g, '').split('\n')) {
+    const absatz = pdfText(roh, font);
     let zeile = '';
     for (const wort of absatz.split(/\s+/)) {
       const probe = zeile ? `${zeile} ${wort}` : wort;
@@ -97,13 +100,33 @@ function umbrechen(font: PDFFont, text: string, size: number, breite: number): s
 /** höchstens so viele Zahlungen einzeln auf dem Deckblatt; der Rest in einer Sammelzeile mit Summe */
 export const MAX_ZAHLUNGEN = 12;
 
-/** Zeilen „bisher freigegeben“: bis zu {@link MAX_ZAHLUNGEN}, darüber die älteren als „weitere n Zahlungen“ zusammengefasst */
-export function zahlungsZeilen(bereits: Pruefung['bereits']): Pruefung['bereits'] {
-  if (bereits.length <= MAX_ZAHLUNGEN) return bereits;
-  const rest = bereits.length - (MAX_ZAHLUNGEN - 1);
+/** Zeilen „bisher freigegeben“: bis zu `max`, darüber die älteren als „weitere n Zahlungen“ zusammengefasst */
+export function zahlungsZeilen(bereits: Pruefung['bereits'], max = MAX_ZAHLUNGEN): Pruefung['bereits'] {
+  if (bereits.length <= max) return bereits;
+  const rest = bereits.length - (max - 1);
   const zusammen = bereits.slice(0, rest);
   const summe = rund2(zusammen.reduce((x, z) => x + z.betrag, 0));
   return [{ text: `${zusammen[0].text} bis ${zusammen[rest - 1].text} (${rest} Zahlungen)`, betrag: summe }, ...bereits.slice(rest)];
+}
+
+/** unterste Grundlinie (mm von oben): über der Fußzeile bzw. dem Fuß des Briefbogens */
+const UNTEN = 272.5;
+
+/** Abstände (mm) des unteren Teils: Titel → erste Zahlung, je Zahlung, bis zum Kasten, Gruß → Unterschrift */
+const WEIT = { titel: 7, zeile: 4.6, vor: 6, unterschrift: 22 };
+const ENG = { titel: 5, zeile: 4, vor: 5, unterschrift: 19 };
+
+/**
+ * Unteren Teil des Deckblatts einteilen, sodass er über der Fußzeile endet: bis zwei Zahlungen wie im Vordruck, mehr enger
+ * gesetzt, darüber zusammengefasst (`max` Zeilen) mit der Einzelaufstellung auf einer Folgeseite. Passt auch das nicht
+ * (langer Schlusstext), kommen Schlusstext und Unterschrift auf die Folgeseite.
+ */
+function einteilen(yTitel: number, zahlungen: number, schlussZeilen: number) {
+  const kasten = (m: typeof WEIT, n: number) => Math.max(yTitel + m.titel + m.zeile * n + m.vor, 205);
+  const passt = (m: typeof WEIT, n: number) => kasten(m, n) + 12 + 4.4 * schlussZeilen + 4 + m.unterschrift <= UNTEN;
+  if (passt(WEIT, zahlungen)) return { mass: WEIT, max: zahlungen, schlussFolgt: false };
+  for (let max = zahlungen; max >= Math.min(1, zahlungen); max--) if (passt(ENG, max)) return { mass: ENG, max, schlussFolgt: false };
+  return { mass: ENG, max: Math.min(zahlungen, MAX_ZAHLUNGEN), schlussFolgt: true };
 }
 
 const prozentText = (n: number) => `${n.toLocaleString('de-DE', { maximumFractionDigits: 2 })}%`;
@@ -112,12 +135,11 @@ export async function deckblattPdf(d: DeckblattDaten, briefbogen?: Uint8Array | 
   const doc = await PDFDocument.create();
   doc.setTitle(`${d.kuerzel} ${d.gewerk} ${d.firma} ${d.zahlungsfreigabe} – Rechnungsprüfung`);
   doc.setCreator(APP_NAMEN.ava.name);
-  const page = doc.addPage(A4);
-  const s: Stift = { page, font: await doc.embedFont(StandardFonts.Helvetica), fett: await doc.embedFont(StandardFonts.HelveticaBold) };
+  const s: Stift = { page: doc.addPage(A4), font: await doc.embedFont(StandardFonts.Helvetica), fett: await doc.embedFont(StandardFonts.HelveticaBold) };
   if (briefbogen) {
     const quelle = await PDFDocument.load(briefbogen, { ignoreEncryption: true });
     const [hinter] = await doc.embedPdf(quelle, [0]);
-    page.drawPage(hinter, { x: 0, y: 0, width: A4[0], height: A4[1] });
+    s.page.drawPage(hinter, { x: 0, y: 0, width: A4[0], height: A4[1] });
   } else {
     const kopf = d.buero.split('\n');
     kopf.forEach((z, i) => schreib(s, z, 190, 20 + i * 5, { groesse: i === 0 ? 13 : 9, fett: i === 0, rechts: true }));
@@ -192,44 +214,107 @@ export async function deckblattPdf(d: DeckblattDaten, briefbogen?: Uint8Array | 
   wert('Endsumme:', r.endsumme, { fett: true });
   linie(s, L, y - 4.2, R, 0.8);
   y += 4;
-  schreib(s, 'Davon bisher freigegeben:', L, y);
-  y += 7;
-  for (const z of zahlungsZeilen(d.pruefung.bereits)) {
+  const { bereits } = d.pruefung;
+  const schluss = umbrechen(s.font, d.schlusstext ?? VORGABE_SCHLUSSTEXT, 9, R - L);
+  const { mass, max, schlussFolgt } = einteilen(y, bereits.length, schluss.length);
+  const einzelnFolgt = bereits.length > max;
+  const zahlung = (z: Pruefung['bereits'][number]) => {
     schreib(s, z.text, 85, y);
     schreib(s, datumDE(z.datum), 125, y);
     schreib(s, '-', 150, y);
     schreib(s, euro(z.betrag), R, y, { rechts: true });
-    y += 4.6;
+  };
+  schreib(s, einzelnFolgt ? 'Davon bisher freigegeben (Einzelaufstellung auf Seite 2):' : 'Davon bisher freigegeben:', L, y);
+  y += mass.titel;
+  for (const z of zahlungsZeilen(bereits, max)) {
+    zahlung(z);
+    y += mass.zeile;
   }
-  y = Math.max(y + 6, 205);
+  y = Math.max(y + mass.vor, 205);
   kasten(s, L, y - 4.5, R - L, 6.5, rgb(0.86, 0.86, 0.86));
   schreib(s, 'Zahlungsfreigabe / Überweisungsbetrag:', L + 1.5, y, { fett: true });
   kasten(s, 158, y - 4.5, R - 158, 6.5);
   schreib(s, euro(r.zahlung), R - 1.5, y, { fett: true, rechts: true });
   y += 12;
-  for (const z of umbrechen(s.font, d.schlusstext ?? VORGABE_SCHLUSSTEXT, 9, R - L)) {
-    schreib(s, z, L, y);
-    y += 4.4;
-  }
-  y += 4;
-  schreib(s, 'Mit freundlichen Grüßen', L, y);
-  const bueroZeilen = d.buero.split('\n').slice(0, 2);
-  bueroZeilen.forEach((z, i) => schreib(s, z, R - 15, y + 4 + i * 4, { rechts: true, groesse: 8.5 }));
-  schreib(s, d.bearbeiter, R - 15, y + 22, { rechts: true, groesse: 9 });
-  schreib(s, 'Anlage', L, y + 18);
-  if (d.pruefung.anmerkung) {
-    let ya = y + 30;
-    schreib(s, 'Anmerkungen zur Prüfung:', L, ya, { fett: true, groesse: 8.5 });
-    ya += 4.4;
-    for (const z of umbrechen(s.font, d.pruefung.anmerkung, 8.5, R - L).slice(0, 6)) {
-      schreib(s, z, L, ya, { groesse: 8.5 });
-      ya += 4;
+  const schlussSetzen = (unterschrift: number) => {
+    schreib(s, 'Mit freundlichen Grüßen', L, y);
+    const bueroZeilen = d.buero.split('\n').slice(0, 2);
+    bueroZeilen.forEach((z, i) => schreib(s, z, R - 15, y + 4 + i * 4, { rechts: true, groesse: 8.5 }));
+    schreib(s, d.bearbeiter, R - 15, y + unterschrift, { rechts: true, groesse: 9 });
+    schreib(s, 'Anlage', L, y + unterschrift - 4);
+  };
+  const anmerkung = d.pruefung.anmerkung ? umbrechen(s.font, d.pruefung.anmerkung, 8.5, R - L) : [];
+  const anmerkungTitel = () => schreib(s, 'Anmerkungen zur Prüfung:', L, y, { fett: true, groesse: 8.5 });
+  let anmerkungFolgt = anmerkung.length > 0;
+  if (!schlussFolgt) {
+    for (const z of schluss) {
+      schreib(s, z, L, y);
+      y += 4.4;
     }
-  }
+    y += 4;
+    schlussSetzen(mass.unterschrift);
+    const ende = y + mass.unterschrift;
+    if (anmerkung.length && ende + 8 + 4.4 + 4 * (anmerkung.length - 1) <= UNTEN) {
+      anmerkungFolgt = false;
+      y = ende + 8;
+      anmerkungTitel();
+      anmerkung.forEach((z, i) => schreib(s, z, L, y + 4.4 + i * 4, { groesse: 8.5 }));
+    } else if (anmerkung.length) schreib(s, 'Anmerkungen zur Prüfung: siehe Seite 2', L, ende, { groesse: 8.5 });
+  } else schreib(s, 'Fortsetzung auf Seite 2', L, y);
   if (!briefbogen && d.fusszeile) {
     const spalten = d.fusszeile.split('\t');
     const b = (R - L) / Math.max(1, spalten.length);
     spalten.forEach((sp, i) => sp.split('\n').forEach((z, k) => schreib(s, z, L + i * b, 275 + k * 3.4, { groesse: 6.5, farbe: GRAU })));
+  }
+  if (einzelnFolgt || anmerkungFolgt || schlussFolgt) {
+    // Folgeseiten ohne Briefbogen: was auf der ersten Seite keinen Platz hat, steht hier vollständig
+    const folgeseite = () => {
+      s.page = doc.addPage(A4);
+      schreib(s, `${d.kuerzel}  ${d.gewerk}  ${d.firma}  ${d.zahlungsfreigabe}`.trim(), L, 20, { fett: true });
+      schreib(s, `Seite ${doc.getPageCount()}`, R, 20, { rechts: true });
+      linie(s, L, 22, R);
+      y = 32;
+    };
+    const platz = (h: number) => {
+      if (y + h > UNTEN) folgeseite();
+    };
+    folgeseite();
+    if (einzelnFolgt) {
+      schreib(s, 'Bisher freigegebene Zahlungen:', L, y, { fett: true });
+      y += 7;
+      for (const z of bereits) {
+        platz(0);
+        zahlung(z);
+        y += 4.6;
+      }
+      platz(1);
+      linie(s, 85, y - 3.4, R);
+      schreib(s, 'Summe', 85, y + 0.6, { fett: true });
+      schreib(s, '-', 150, y + 0.6);
+      schreib(s, euro(r.bereits), R, y + 0.6, { fett: true, rechts: true });
+      y += 12;
+    }
+    if (anmerkungFolgt) {
+      platz(5);
+      anmerkungTitel();
+      y += 4.4;
+      for (const z of anmerkung) {
+        platz(0);
+        schreib(s, z, L, y, { groesse: 8.5 });
+        y += 4;
+      }
+      y += 8;
+    }
+    if (schlussFolgt) {
+      for (const z of schluss) {
+        platz(0);
+        schreib(s, z, L, y);
+        y += 4.4;
+      }
+      y += 4;
+      platz(WEIT.unterschrift);
+      schlussSetzen(WEIT.unterschrift);
+    }
   }
   return doc.save();
 }
@@ -238,8 +323,9 @@ export async function deckblattPdf(d: DeckblattDaten, briefbogen?: Uint8Array | 
 export async function deckblattVoranstellen(deckblatt: Uint8Array, scan: Uint8Array): Promise<Uint8Array> {
   const ziel = await PDFDocument.load(scan, { ignoreEncryption: true, updateMetadata: false });
   const quelle = await PDFDocument.load(deckblatt);
-  const [seite] = await ziel.copyPages(quelle, [0]);
-  ziel.insertPage(0, seite);
+  // alle Seiten des Deckblatts, auch die Folgeseite mit der Aufstellung der Zahlungen
+  const seiten = await ziel.copyPages(quelle, quelle.getPageIndices());
+  seiten.forEach((seite, i) => ziel.insertPage(i, seite));
   return ziel.save();
 }
 

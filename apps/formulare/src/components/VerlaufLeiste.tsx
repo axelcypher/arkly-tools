@@ -1,13 +1,16 @@
 import { useMemo } from 'react';
 import type { OffenesFormular } from '../store';
-import { useFormulare } from '../store';
+import { nurAnsehen, useFormulare } from '../store';
+import { antragSperre, useAntrag } from '../antragStore';
 import { Karte } from '@core/ui/Karte';
 import { Symbol } from '@core/ui/Symbol';
+import { uhrzeit } from '@core/datum';
+import { anzahl } from '@core/format';
 
 const zeit = (ms: number) => {
   const d = new Date(ms);
   const heute = new Date().toDateString() === d.toDateString();
-  return heute ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return heute ? uhrzeit(ms) : d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 };
 
 const kurz = (w: string | boolean | number | null) => (typeof w === 'boolean' ? (w ? '☒' : '☐') : typeof w !== 'string' ? String(w ?? '–') : w.trim() ? (w.length > 40 ? `${w.slice(0, 40).replace(/\n/g, ' ')}…` : w.replace(/\n/g, ' ')) : '(leer)');
@@ -19,15 +22,18 @@ const kurz = (w: string | boolean | number | null) => (typeof w === 'boolean' ? 
 export function VerlaufLeiste({ offen }: { offen: OffenesFormular }) {
   const { zuVerlaufsstand, setVerlaufOffen } = useFormulare.getState();
   const beschriftung = useMemo(() => new Map(offen.felder.flat().map((f) => [f.schluessel, f.beschriftung])), [offen.felder]);
+  // eingereicht bzw. anderswo geöffnet: der Verlauf lässt sich nur ansehen
+  useAntrag((s) => antragSperre(s, offen.projekt));
+  const gesperrt = nurAnsehen(offen);
   const { schritte, position, frueher = [] } = offen.verlauf;
   const titelVon = (s: (typeof schritte)[number]) => s.titel ?? beschriftung.get(s.aenderungen[0].feld) ?? s.aenderungen[0].feld;
   const werte = (s: (typeof schritte)[number]) =>
     s.aenderungen.length === 1 ? (
-      <span className="fo-verlauf-werte">
+      <span className="fo-verlauf-werte kuerzen">
         {kurz(s.aenderungen[0].vorher)} → {kurz(s.aenderungen[0].nachher)}
       </span>
     ) : (
-      <span className="fo-verlauf-werte">{s.aenderungen.length} Felder</span>
+      <span className="fo-verlauf-werte kuerzen">{anzahl(s.aenderungen.length, 'Feld', 'Felder')}</span>
     );
 
   return (
@@ -50,11 +56,12 @@ export function VerlaufLeiste({ offen }: { offen: OffenesFormular }) {
             <li key={i}>
               <button
                 className={`fo-verlauf-schritt${zurueckgenommen ? ' zurueck' : ''}${i === position - 1 ? ' aktuell' : ''}`}
-                title={zurueckgenommen ? 'Zurückgenommen – Klick stellt diesen Stand wieder her' : 'Klick: Stand nach diesem Schritt'}
+                disabled={gesperrt}
+                title={gesperrt ? 'Das Formular lässt sich gerade nur ansehen' : zurueckgenommen ? 'Zurückgenommen – Klick stellt diesen Stand wieder her' : 'Klick: Stand nach diesem Schritt'}
                 onClick={() => zuVerlaufsstand(i + 1)}
               >
                 <span className="fo-verlauf-zeit">{zeit(s.zeit)}</span>
-                <span className="fo-verlauf-titel">{titel}</span>
+                <span className="fo-verlauf-titel kuerzen">{titel}</span>
                 {werte(s)}
               </button>
             </li>
@@ -62,8 +69,8 @@ export function VerlaufLeiste({ offen }: { offen: OffenesFormular }) {
         })}
       </ol>
       {schritte.length > 0 && (
-        <button className={`fo-verlauf-schritt${position === 0 ? ' aktuell' : ''}`} onClick={() => zuVerlaufsstand(0)}>
-          <span className="fo-verlauf-titel">Anfang (vor der ersten Eingabe)</span>
+        <button className={`fo-verlauf-schritt${position === 0 ? ' aktuell' : ''}`} disabled={gesperrt} onClick={() => zuVerlaufsstand(0)}>
+          <span className="fo-verlauf-titel kuerzen">Anfang (vor der ersten Eingabe)</span>
         </button>
       )}
       {!schritte.length && <p className="muted small-text">Noch keine Eingaben.</p>}
@@ -76,7 +83,7 @@ export function VerlaufLeiste({ offen }: { offen: OffenesFormular }) {
               <li key={i}>
                 <div className="fo-verlauf-schritt zurueck frueher" title="Frühere Sitzung – nicht in dieser Datei">
                   <span className="fo-verlauf-zeit">{zeit(s.zeit)}</span>
-                  <span className="fo-verlauf-titel">{titelVon(s)}</span>
+                  <span className="fo-verlauf-titel kuerzen">{titelVon(s)}</span>
                   {werte(s)}
                 </div>
               </li>

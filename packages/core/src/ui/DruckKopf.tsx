@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { datumText } from '../datum';
 import type { Project, ProjectMeta } from '../model';
 import { anschriftEinzeilig, bebauungsplanText, flurText } from '../model';
-import { allgemeinLaden, konfigNeuLesen } from '../platform/konfig';
+import { useAllgemein } from '../platform/konfigHooks';
 
 /**
  * Gemeinsamer Kopf für Ausdrucke und Excel aller Apps: Büro, Bearbeiter, Bauherr, Bauvorhaben, Adresse,
@@ -14,11 +14,8 @@ export interface KopfZeile {
   wert: string;
 }
 
-/** Datum TT.MM.JJJJ (zweistellig) */
-export const datumText = (d: Date | string): string => {
-  const x = typeof d === 'string' ? new Date(d) : d;
-  return Number.isNaN(x.getTime()) ? String(d) : x.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
-};
+/** Datum TT.MM.JJJJ – der gemeinsame Helfer aus `datum.ts`, hier für Ausdrucke weitergereicht */
+export { datumText };
 
 /** Zeilen des Kopfs (leere Angaben entfallen) – gleich für Druck und Excel */
 export function kopfZeilen(project: Pick<Project, 'name' | 'meta'>, o: { buero?: string; stand?: Date | string } = {}): KopfZeile[] {
@@ -37,31 +34,8 @@ export function kopfZeilen(project: Pick<Project, 'name' | 'meta'>, o: { buero?:
   return zeilen.filter((z): z is [string, string] => !!z[1]).map(([label, wert]) => ({ label, wert }));
 }
 
-/** Name des Büros aus den gemeinsamen Einstellungen (einmal gelesen) */
-let bueroCache: Promise<string> | null = null;
-export function useBuero(): string {
-  const [buero, setBuero] = useState('');
-  useEffect(() => {
-    let aktuell = true;
-    const lesen = () => {
-      bueroCache ??= allgemeinLaden()
-        .then((a) => a.buero ?? '')
-        .catch(() => '');
-      void bueroCache.then((b) => aktuell && setBuero(b));
-    };
-    lesen();
-    // nach einem Wechsel des Speicherorts gilt der Büroname am neuen Ort
-    const ab = konfigNeuLesen(() => {
-      bueroCache = null;
-      lesen();
-    });
-    return () => {
-      aktuell = false;
-      ab();
-    };
-  }, []);
-  return buero;
-}
+/** Name des Büros aus den gemeinsamen Einstellungen – folgt Änderungen; Excel (`bueroName`) hat denselben Stand */
+export const useBuero = (): string => useAllgemein().wert.buero ?? '';
 
 /** Kopf eines Ausdrucks: Titel und die Stammdaten des Projekts */
 export function DruckKopf({ titel, project, stand, zusatz }: { titel: React.ReactNode; project: Pick<Project, 'name' | 'meta'>; stand?: Date | string; zusatz?: React.ReactNode }) {

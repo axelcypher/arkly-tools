@@ -4,13 +4,15 @@ import { create } from 'zustand';
 import { Modal } from '@core/ui/Dialog';
 import { useKonfigOrt } from '@core/ui/Speicherort';
 import { bestaetigen } from '@core/ui/Rueckfrage';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { ListenEintrag } from '@core/ui/ListenEintrag';
 import { Symbol } from '@core/ui/Symbol';
 import type { Adresse } from '../adressbuch';
 import { ADRESS_TEXTFELDER, adressName, adressOrt, neueEigeneAdresse, sucheAdressen } from '../adressbuch';
-import { stammdatenLaden, stammdatenSpeichern } from '../stammdaten';
 import { useFormulare } from '../store';
-import { anzahl } from '../text';
+import { anzahl } from '@core/format';
 import { Karte } from './EinstellungsKarte';
+import { datumZeit } from '@core/datum';
 
 /**
  * Adressbuch als eigener Dialog von PERMIO: Datenpflege mit „Speichern“ je Adresse, keine Einstellung – deshalb nicht
@@ -106,17 +108,20 @@ function AdressbuchLeer({ onNeu }: { onNeu: () => void }) {
   const projekte = useFormulare((s) => s.projekte.length);
   const { adressbuchLaden } = useFormulare.getState();
   return (
-    <div className="es-leer">
-      <p>Das Adressbuch sammelt die Adressen aus den Projektdaten aller Projekte ({anzahl(projekte, 'Projekt', 'Projekte')}) – und eure eigenen, die ihr hier anlegt.</p>
-      <div className="es-knoepfe">
-        <button type="button" className="primary" disabled={!!laeuft || !projekte} title="Die Projektdaten (Projektkarten) aller Projekte lesen" onClick={() => void adressbuchLaden()}>
-          {laeuft ? `Liest … ${laeuft.fertig} von ${laeuft.gesamt}` : 'Aus den Projektdaten einlesen'}
-        </button>
-        <button type="button" onClick={onNeu}>
-          <Symbol name="plus" /> Adresse hinzufügen
-        </button>
-      </div>
-    </div>
+    <Leerzustand
+      knoepfe={
+        <>
+          <button type="button" className="primary" disabled={!!laeuft || !projekte} title="Die Projektdaten (Projektkarten) aller Projekte lesen" onClick={() => void adressbuchLaden()}>
+            {laeuft ? `Liest … ${laeuft.fertig} von ${laeuft.gesamt}` : 'Aus den Projektdaten einlesen'}
+          </button>
+          <button type="button" onClick={onNeu}>
+            <Symbol name="plus" /> Adresse hinzufügen
+          </button>
+        </>
+      }
+    >
+      Das Adressbuch sammelt die Adressen aus den Projektdaten aller Projekte ({anzahl(projekte, 'Projekt', 'Projekte')}) – und eure eigenen, die ihr hier anlegt.
+    </Leerzustand>
   );
 }
 
@@ -130,7 +135,6 @@ function Adressbuch() {
   const [gewaehlt, setGewaehlt] = useState<string | null>(null);
   /** in Bearbeitung: Schlüssel und Texte (neu: Schlüssel „e:…“, noch nicht gespeichert) */
   const [entwurf, setEntwurf] = useState<{ schluessel: string; texte: Record<string, string>; neu: boolean } | null>(null);
-  const [alt, setAlt] = useState(stammdatenLaden);
   const liste = useMemo(() => sucheAdressen(adressbuch?.adressen ?? [], suche), [adressbuch, suche]);
   const auswahl = liste.find((a) => a.schluessel === gewaehlt) ?? liste[0];
   const ausgeblendet = eigene.filter((e) => e.ausgeblendet);
@@ -182,7 +186,7 @@ function Adressbuch() {
         Bauherren, Entwurfsverfasser, Behörden, Fachplaner: die Adressen aus den Projektdaten aller Projekte (gleiche erscheinen einmal mit allen Verwendungen) und eure eigenen. Anlegen, ändern und
         ausblenden lässt sich alles hier – gespeichert im gemeinsamen Konfigurationsordner, für alle im Büro. Die Projektdaten selbst bleiben unverändert; übernommen wird eine Adresse in den
         Projektdaten mit „Übernehmen von …“.
-        {adressbuch && ` ${anzahl(adressbuch.adressen.length, 'Adresse', 'Adressen')}${adressbuch.stand ? `, Projektdaten gelesen ${new Date(adressbuch.stand).toLocaleString('de-DE')}` : ''}.`}
+        {adressbuch && ` ${anzahl(adressbuch.adressen.length, 'Adresse', 'Adressen')}${adressbuch.stand ? `, Projektdaten gelesen ${datumZeit(adressbuch.stand)}` : ''}.`}
       </p>
       {leer ? (
         <AdressbuchLeer onNeu={neu} />
@@ -190,31 +194,26 @@ function Adressbuch() {
         <div className="es-adressbuch">
           <div className="es-adressliste">
             <input type="search" placeholder="Name, Ort, Rolle, Projekt …" value={suche} onChange={(e) => setSuche(e.target.value)} aria-label="Adressbuch durchsuchen" />
-            <div className="es-adressliste-eintraege" role="listbox" aria-label="Adressen">
-              {liste.map((a) => (
-                <button
-                  type="button"
-                  key={a.schluessel}
-                  role="option"
-                  aria-selected={auswahl === a && !entwurf?.neu}
-                  className={`es-adress-eintrag${auswahl === a && !entwurf?.neu ? ' aktiv' : ''}`}
-                  onClick={() => {
-                    setGewaehlt(a.schluessel);
-                    setEntwurf(null);
-                  }}
-                >
-                  <strong>
+            {liste.length ? (
+              <ul className="list es-adressliste-eintraege" aria-label="Adressen">
+                {liste.map((a) => (
+                  <ListenEintrag
+                    key={a.schluessel}
+                    aktiv={auswahl === a && !entwurf?.neu}
+                    onWahl={() => {
+                      setGewaehlt(a.schluessel);
+                      setEntwurf(null);
+                    }}
+                    zusatz={`${adressOrt(a) || '–'}${a.verwendungen.length ? ` · ${[...new Set(a.verwendungen.map((v) => v.rolle))].slice(0, 2).join(', ')}` : ''}`}
+                    rechts={a.herkunft && <span className={`marke pille ${a.herkunft === 'eigen' ? 'info' : 'warnung'}`}>{a.herkunft === 'eigen' ? 'eigene' : 'geändert'}</span>}
+                  >
                     {adressName(a)}
-                    {a.herkunft && <span className={`es-herkunft ${a.herkunft}`}>{a.herkunft === 'eigen' ? 'eigene' : 'geändert'}</span>}
-                  </strong>
-                  <span className="muted small-text">
-                    {adressOrt(a) || '–'}
-                    {a.verwendungen.length ? ` · ${[...new Set(a.verwendungen.map((v) => v.rolle))].slice(0, 2).join(', ')}` : ''}
-                  </span>
-                </button>
-              ))}
-              {!liste.length && <p className="muted small-text">Keine passenden Adressen.</p>}
-            </div>
+                  </ListenEintrag>
+                ))}
+              </ul>
+            ) : (
+              <Leerzustand klein>Keine passenden Adressen.</Leerzustand>
+            )}
           </div>
           {entwurf ? (
             <form
@@ -254,7 +253,7 @@ function Adressbuch() {
                   </label>
                 ))}
               </div>
-              <div className="es-knoepfe">
+              <div className="button-row">
                 <button type="submit" className="primary" disabled={!entwurf.texte['40']?.trim()}>
                   Speichern
                 </button>
@@ -321,38 +320,13 @@ function Adressbuch() {
               return (
                 <li key={e.schluessel}>
                   <Symbol name="adressen" />
-                  <span className="es-liste-text">{a ? `${adressName(a)} · ${adressOrt(a)}` : e.schluessel.split('|').filter(Boolean).join(', ')}</span>
+                  <span className="es-liste-text kuerzen">{a ? `${adressName(a)} · ${adressOrt(a)}` : e.schluessel.split('|').filter(Boolean).join(', ')}</span>
                   <button type="button" className="small" onClick={() => void eigeneAdresseEntfernen(e.schluessel)}>
                     Einblenden
                   </button>
                 </li>
               );
             })}
-          </ul>
-        </Karte>
-      )}
-      {alt.length > 0 && (
-        <Karte titel="Früher in der App gemerkte Adressen" text="Aus Version 0.2/0.3 – lassen sich weiter übernehmen. Am besten als neue Adresse ins Adressbuch übertragen und hier entfernen.">
-          <ul className="es-liste">
-            {alt.map((s) => (
-              <li key={s.name}>
-                <Symbol name="adressen" />
-                <span className="es-liste-text">{s.name}</span>
-                <button
-                  type="button"
-                  className="icon"
-                  aria-label={`${s.name} entfernen`}
-                  title="Entfernen"
-                  onClick={() => {
-                    const liste2 = alt.filter((x) => x.name !== s.name);
-                    stammdatenSpeichern(liste2);
-                    setAlt(liste2);
-                  }}
-                >
-                  <Symbol name="schliessen" />
-                </button>
-              </li>
-            ))}
           </ul>
         </Karte>
       )}

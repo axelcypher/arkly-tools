@@ -1,3 +1,4 @@
+import { zahlText } from '@core/format';
 import { effektiveWofl, raumUmAbzug } from '@core/calc';
 import { flaecheZerlegen } from '@core/flaechenZerlegung';
 import { polygonArea } from '@core/geometry';
@@ -45,8 +46,8 @@ export interface RaumRechenweg {
   wofl: number;
 }
 
-const z2 = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const z3 = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+const z2 = (v: number) => zahlText(v);
+const z3 = (v: number) => zahlText(v, 3, 2);
 
 export function raumRechenweg(r: RoomShape, storey: Storey, project: Project): RaumRechenweg {
   const zeilen: RechenwegZeile[] = [];

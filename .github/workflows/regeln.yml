@@ -78,6 +78,10 @@ jobs:
     # „main“ und Freigabe durch Reviewer anlegen; das Secret BAURECHT_REGELN_SCHLUESSEL gehört in diese Umgebung)
     if: github.ref == 'refs/heads/main'
     environment: regeln
+    # nie zwei Auslieferungen zugleich; eine laufende wird nicht abgebrochen (halb hochgeladenes Release)
+    concurrency:
+      group: regeln-ausliefern
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     # kein npm: nur Node-Bordmittel, OpenSSL und gh – der private Schlüssel kommt mit keinem fremden Code in Berührung
     permissions:
@@ -118,6 +122,12 @@ jobs:
         working-directory: ausgabe
         run: |
           [ -f index.json.sig ] || exit 0
+          # später freigegebener älterer Lauf: ein neueres Paket (Laufnummer am Ende der Paketversion) nicht überschreiben
+          da=$(gh release download regeln --pattern index.json --output - 2>/dev/null | node -p "/-(\d+)$/.exec(JSON.parse(require('fs').readFileSync(0,'utf8')).paket)?.[1] ?? 0" 2>/dev/null || true)
+          if [ "${da:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then
+            echo "::notice::Im Release liegt schon das Regelpaket aus Lauf $da – dieses (Lauf $GITHUB_RUN_NUMBER) ist älter und wird nicht ausgeliefert."
+            exit 0
+          fi
           gh release view regeln >/dev/null 2>&1 || gh release create regeln --latest=false --target "$GITHUB_SHA" \
             --title "Regelpaket Baurecht" \
             --notes "Technisches Release: Regelpaket der App Baurecht (signiert). Die App lädt es selbst nach."

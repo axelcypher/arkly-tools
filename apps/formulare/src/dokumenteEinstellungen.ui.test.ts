@@ -3,18 +3,20 @@ import { act, createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RueckfrageHost } from '@core/ui/Rueckfrage';
+import { formulareKonfigNeuLaden } from './formulareKonfig';
 import { VORGABE_EXPORT, VORGABE_KATALOG, VORGABE_VORLAGEN, vorlagenAus } from './antrag';
 import { useAntrag } from './antragStore';
 import { entwurfUebernehmen, entwurfVerwerfen, entwurfWert } from './einstellungsEntwurf';
-import { VORGABE_MERKMALE } from './bedingung';
+import { VORGABE_MERKMALE } from '@core/bedingung';
 import { DokumenteEinstellungen } from './components/DokumenteEinstellungen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: ReturnType<typeof createRoot> | null = null;
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  await formulareKonfigNeuLaden();
   entwurfVerwerfen();
   useAntrag.setState({
     einstellungen: { ...VORGABE_EXPORT },
@@ -101,7 +103,7 @@ describe('Einstellungen › Antrag & Export › Antragsdokumente', () => {
     expect(katalogEintrag('bauantrag')!.titel).toBe('Bauantrag (Formular)');
     // Art: Datei aus dem Projektordner – Quelle und Muster mit Vorgaben als Platzhalter
     const z2 = zeile('Bauantrag (Formular)');
-    await klick([...z2.querySelectorAll<HTMLInputElement>('.es-dok-art input')][1]);
+    await klick([...z2.querySelectorAll<HTMLInputElement>('.auswahlkarte input')][1]);
     expect(katalogEintrag('bauantrag')!.art).toBe('extern');
     const z3 = zeile('Bauantrag (Formular)');
     expect(feld(z3, 'Formular (Teil des Namens oder Kennung)')).toBeUndefined();
@@ -109,7 +111,7 @@ describe('Einstellungen › Antrag & Export › Antragsdokumente', () => {
     // Quelle und Muster im Feldraster aus core (Beschriftung oben, Felder fluchten)
     const dokRaster = z3.querySelector('.feldraster.es-dok-felder')!;
     expect(dokRaster.querySelectorAll(':scope > label')).toHaveLength(2);
-    expect(dokRaster.querySelector('.es-dok-feld')).toBeNull();
+    expect(dokRaster.querySelector('.field')).toBeNull();
     eingabe(feld(z3, 'Muster des Dateinamens')!, '*Bauantrag*.pdf');
     await warte();
     expect(zeile('Bauantrag (Formular)').querySelector('.es-dok-unter')!.textContent).toBe(`Datei aus ${VORGABE_EXPORT.berechnungsordner} · *Bauantrag*.pdf`);
@@ -243,7 +245,7 @@ describe('Einstellungen › Antrag & Export › Antragsdokumente', () => {
     await klick(knopf('Entfernen', document.querySelector('.modal.rf')!));
     expect(entwurfWert('vorlagen')).toBe(vorher);
     expect(document.querySelector('.es-dok-liste')).toBeNull();
-    expect(document.querySelector('.es-dok-leer')!.textContent).toContain('Noch keine Dokumente');
+    expect(document.querySelector('.leerzustand')!.textContent).toContain('Noch keine Dokumente');
     expect(document.activeElement).toBe(knopf('Dokument hinzufügen'));
     // mit gewählter Vorlage kein „0 von 0 Dokumenten …“
     waehlen(vorlageWahl(), 'baua');
@@ -278,7 +280,7 @@ describe('Einstellungen › Antrag & Export › Antragsdokumente', () => {
     expect(entwurfWert('katalog')).toEqual(VORGABE_KATALOG);
     expect(vorlage('baua').dokumente).toContain('x1');
     await act(() => entwurfUebernehmen());
-    expect(JSON.parse(localStorage.getItem('formulare:vorlagen')!).find((v: { id: string }) => v.id === 'baua').dokumente).toContain('x1');
+    expect(JSON.parse(localStorage.getItem('arch-tools:konfig:formulare')!).antragsvorlagen.find((v: { id: string }) => v.id === 'baua').dokumente).toContain('x1');
   });
 
   it('„Vorgabe wiederherstellen“ der Antragsdokumente schreibt Vorlagen, die ohnehin so abgeleitet würden, nicht fest', async () => {

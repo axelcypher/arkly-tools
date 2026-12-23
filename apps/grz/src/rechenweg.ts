@@ -5,7 +5,7 @@ import { pointInPolygon } from '@core/geometry';
 import type { Point } from '@core/geometry';
 import { polygoneOf } from '@core/polygon';
 import type { Kennzahl, Nachweis } from './massNutzung';
-import { kennzahlWert } from './texte';
+import { gfOffenWas, grz1OffenWas, kennzahlWert } from './texte';
 
 /**
  * Prüffähiger Rechenweg des GRZ-Nachweises (G-20): Formelzeilen (GRZ = GR / FGst …) und je Fläche die Zerlegung in
@@ -76,7 +76,7 @@ export function rechenweg(n: Nachweis, nr: Map<string, number> = flaechenNummern
       zugerechnet > 0.005 ? `GR I = Hauptanlage ${m2(n.hauptanlage)} + der Hauptanlage zugerechnete Flächen ${m2(zugerechnet)} = ${m2(n.grz.flaeche)}` : `GR I = Hauptanlage ${m2(n.hauptanlage)}`,
     );
     formeln.push(kennzahlFormel('GRZ I = GR I / FGst', n.grz, G));
-    if (n.grz.flaecheMitOffenen !== undefined) formeln.push(kennzahlFormel('GRZ I mit ungeklärten Flächen (Terrassen, Wege)', n.grz, G, true));
+    if (n.grz.flaecheMitOffenen !== undefined) formeln.push(kennzahlFormel(`GRZ I mit ungeklärten Flächen (${grz1OffenWas(n)})`, n.grz, G, true));
     if (n.grz2) {
       formeln.push(`GR II = GR I ${m2(n.grz.flaeche)} + Anlagen nach § 19 Abs. 4 BauNVO ${m2(n.grz2.flaeche - n.grz.flaeche)} = ${m2(n.grz2.flaeche)}`);
       formeln.push(kennzahlFormel('GRZ II = GR II / FGst', n.grz2, G));
@@ -88,7 +88,7 @@ export function rechenweg(n: Nachweis, nr: Map<string, number> = flaechenNummern
     `GF = ${gf.length ? gf.map((g) => (g.abzug ? `${g.name} (${m2(g.flaeche + g.abzug)} − nicht mitgerechnet ${m2(g.abzug)})` : `${g.name} ${m2(g.flaeche)}`)).join(' + ') : '0,00 m²'} = ${m2(n.gf)}`,
   );
   formeln.push(kennzahlFormel('GFZ = GF / FGst', n.gfz, G));
-  if (n.gfz.flaecheMitOffenen !== undefined) formeln.push(kennzahlFormel('GFZ mit zu prüfenden Aufenthaltsräumen', n.gfz, G, true));
+  if (n.gfz.flaecheMitOffenen !== undefined) formeln.push(kennzahlFormel(`GFZ mit zu prüfenden ${gfOffenWas(n)}`, n.gfz, G, true));
 
   const flaechen: RechenwegFlaeche[] = [];
   if (n.hauptanlagePolygone.length) flaechen.push({ nr: 'H', name: 'Hauptanlage (Gebäude)', zerlegung: zerlegeRinge(n.hauptanlagePolygone) });

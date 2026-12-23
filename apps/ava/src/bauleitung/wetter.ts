@@ -4,6 +4,9 @@
  * Stammdaten) und das Datum – erst auf Knopfdruck.
  */
 
+import { zahlText } from '@core/format';
+import { heuteIso } from '@core/datum';
+
 const LAGE: [number, string][] = [
   [0, 'sonnig'],
   [1, 'überwiegend sonnig'],
@@ -41,7 +44,7 @@ export interface Wetter {
 }
 
 export async function wetterAbrufen(lat: number, lon: number, datum: string, abruf: typeof fetch = fetch): Promise<Wetter> {
-  const heute = new Date().toISOString().slice(0, 10);
+  const heute = heuteIso();
   const alt = (Date.parse(heute) - Date.parse(datum)) / 86400000 > 60;
   const basis = alt ? 'https://archive-api.open-meteo.com/v1/archive' : 'https://api.open-meteo.com/v1/forecast';
   const p = new URLSearchParams({
@@ -62,7 +65,7 @@ export async function wetterAbrufen(lat: number, lon: number, datum: string, abr
   const regen = d.precipitation_sum?.[0];
   const lage = wetterlage(d.weather_code?.[0] ?? -1);
   return {
-    lage: `${lage}${regen ? `, ${regen.toLocaleString('de-DE', { maximumFractionDigits: 1 })} mm Niederschlag` : ''}`,
+    lage: `${lage}${regen ? `, ${zahlText(regen, 1, 0)} mm Niederschlag` : ''}`,
     temperatur: `${min !== undefined ? `${Math.round(min)} bis ` : ''}${Math.round(max)} °C`,
   };
 }

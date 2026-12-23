@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { openFileWithPath, saveTextFile } from '@core/platform/files';
-import { useAntrag } from '../antragStore';
+import { datumZeit } from '@core/datum';
+import { ablageAnzeigen, useAntrag } from '../antragStore';
+import { formulareKonfigBereit, konfigSperrgrund, useFormulareKonfig } from '../formulareKonfig';
 import type { Sicherung } from '../sicherung';
 import { SICHERUNG_BEREICHE, bereicheIn, sicherungDateiname, sicherungEinspielen, sicherungErstellen, sicherungLesen, sicherungText } from '../sicherung';
 import { useFormulare } from '../store';
@@ -11,11 +13,6 @@ import { Karte } from './EinstellungsKarte';
 
 const appVersion = () => (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : undefined);
 
-function datumText(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
-}
-
 /**
  * Einstellungen als Datei: exportieren (zum Sichern, für einen anderen Rechner oder als Vorlage für die Vorgaben
  * der App) und wieder einspielen – je Bereich wählbar.
@@ -23,11 +20,14 @@ function datumText(iso: string): string {
 export function SicherungEinstellungen() {
   // Ergebnis an Ort und Stelle (die Meldungsleiste der App liegt hinter dem Dialog)
   const [ergebnis, setErgebnis] = useState<{ text: string; fehler?: boolean } | null>(null);
-  // nur zum Neuzeichnen nach dem Export/Import (der Inhalt kommt aus dem lokalen Speicher)
+  // nur zum Neuzeichnen nach dem Export/Import (der Inhalt kommt aus dem gemeinsamen und dem lokalen Speicher)
   const [stand, setStand] = useState(0);
   const [geladen, setGeladen] = useState<{ name: string; sicherung: Sicherung } | null>(null);
   const [wahl, setWahl] = useState<Set<string>>(new Set());
   const [fehler, setFehler] = useState<string | null>(null);
+  // folgt dem gemeinsamen Speicher (gelesen, von einem anderen Rechner geändert)
+  useFormulareKonfig((s) => s);
+  useFormulare((s) => s.profile);
   const aktuell = sicherungErstellen(appVersion());
   useEinstellungen((s) => s.stand);
   const offeneAenderungen = PERMIO_ENTWURF.geaendert();
@@ -35,6 +35,8 @@ export function SicherungEinstellungen() {
 
   const exportieren = async () => {
     try {
+      await formulareKonfigBereit();
+      if (!useFormulareKonfig.getState().geladen) throw new Error(konfigSperrgrund() ?? 'Einstellungen nicht lesbar');
       const ok = await saveTextFile({
         defaultName: sicherungDateiname(),
         contents: sicherungText(sicherungErstellen(appVersion())),
@@ -65,9 +67,15 @@ export function SicherungEinstellungen() {
 
   const uebernehmen = async () => {
     if (!geladen) return;
-    const titel = sicherungEinspielen(geladen.sicherung, wahl);
+    let titel: string[];
+    try {
+      titel = await sicherungEinspielen(geladen.sicherung, wahl);
+    } catch (e) {
+      setErgebnis({ text: `Einstellungen nicht importiert: ${e instanceof Error ? e.message : String(e)}`, fehler: true });
+      return;
+    }
     await useFormulare.getState().einstellungenNeuLesen();
-    useAntrag.getState().einstellungenNeuLesen();
+    if (ablageAnzeigen()) void useAntrag.getState().laden();
     // der Entwurf der Seite beruht auf dem alten Stand
     entwurfVerwerfen();
     einstellungenEntwurfMelden();
@@ -92,7 +100,7 @@ export function SicherungEinstellungen() {
         text="Speichert die übernommenen Einstellungen von PERMIO in einer Datei – zum Sichern, für einen anderen Rechner oder für Kolleginnen und Kollegen. Entwürfe, Verlauf und Formularinhalte gehören nicht dazu."
       >
         <ul className="sg-liste" aria-label="Enthaltene Einstellungen">
-          {SICHERUNG_BEREICHE.map((b) => {
+          {SICHERUNG_BEREICHE.filter((b) => !b.nurAlt).map((b) => {
             const da = b.schluessel in aktuell.daten;
             return (
               <li key={b.schluessel} className={da ? '' : 'muted'}>
@@ -115,7 +123,7 @@ export function SicherungEinstellungen() {
 
       <Karte
         titel="Einstellungen importieren"
-        text="Importiert Einstellungen aus einer exportierten Datei – sofort, unabhängig von „Übernehmen“. Die angehakten Bereiche werden ersetzt; bei der Gliederung und den Abweichungen je Projekt ersetzen nur die Formulare bzw. Projekte aus der Datei die gleichen hier, alle anderen bleiben."
+        text="Importiert Einstellungen aus einer exportierten Datei – sofort, unabhängig von „Übernehmen“. Die angehakten Bereiche werden ersetzt; bei der Gliederung, den Adressen und den Abweichungen je Projekt ersetzen nur die Einträge aus der Datei die gleichen hier, alle anderen bleiben. Was fürs Büro gilt, gilt danach auf allen Rechnern."
       >
         {offeneAenderungen && (
           <p className="muted small-text" id="sg-gesperrt">
@@ -134,7 +142,7 @@ export function SicherungEinstellungen() {
             <p className="small-text">
               <strong>{geladen.name}</strong>
               <span className="muted">
-                {[datumText(geladen.sicherung.erstellt) && ` · erstellt ${datumText(geladen.sicherung.erstellt)}`, geladen.sicherung.app && ` · PERMIO ${geladen.sicherung.app}`]
+                {[datumZeit(geladen.sicherung.erstellt) && ` · erstellt ${datumZeit(geladen.sicherung.erstellt)}`, geladen.sicherung.app && ` · PERMIO ${geladen.sicherung.app}`]
                   .filter(Boolean)
                   .join('')}
               </span>
@@ -142,14 +150,14 @@ export function SicherungEinstellungen() {
             <ul className="sg-liste">
               {bereicheIn(geladen.sicherung).map((b) => (
                 <li key={b.schluessel}>
-                  <label>
+                  <label className="toggle">
                     <input type="checkbox" checked={wahl.has(b.schluessel)} onChange={(e) => umschalten(b.schluessel, e.target.checked)} />
                     <span>{b.titel}</span>
                   </label>
                   <span className="muted small-text">
                     {b.umfang(geladen.sicherung.daten[b.schluessel])}
                     {b.jeEintrag ? ' · ergänzt' : ' · ersetzt'}
-                    {b.lokal ? ' · Pfade dieses Rechners' : ''}
+                    {b.lokal ? ' · Pfade und Ansicht des anderen Rechners' : ''}
                   </span>
                 </li>
               ))}

@@ -3,11 +3,12 @@
  * Ordner Bauleitung des Projekts und zum Verschicken.
  */
 
+import { dateiname } from '@core/platform/pfade';
 import type { ProjectMeta } from '@core/model';
 import type { Mangel, Protokoll, Tagesbericht } from '../avaDaten';
-import { datumDE } from '../abrechnung/pruefung';
+import { datumDE } from '../anzeige';
 import { gewerkZweistellig } from '../abrechnung/gewerk';
-import { heuteIso } from '../lv/modell';
+import { heuteIso } from '@core/datum';
 import { PdfDokument } from './pdfDokument';
 
 export interface BerichtKopf {
@@ -130,7 +131,7 @@ export async function tagesberichtPdf(k: BerichtKopf, t: Tagesbericht): Promise<
   abschnitt('Besucher', t.besucher);
   if (t.fotos.length) {
     d.ueberschrift('Fotos');
-    d.absatz(t.fotos.map((f) => f.split('/').pop()).join('\n'), { groesse: 8.5 });
+    d.absatz(t.fotos.map(dateiname).join('\n'), { groesse: 8.5 });
   }
   return d.speichern();
 }

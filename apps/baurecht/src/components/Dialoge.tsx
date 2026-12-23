@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { anzahl } from '@core/format';
 import { Symbol } from '@core/ui/Symbol';
 import { verweisName } from '@core/baurecht/typen';
 import { create } from 'zustand';
@@ -338,7 +339,7 @@ function Folgen({ folgen }: { folgen: { herab: Herabstufung[] } }) {
     <details className="br-folgen" onToggle={(e) => setAuf((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>
         <strong>
-          Stuft {folgen.herab.length} {folgen.herab.length === 1 ? 'Vorschrift' : 'Vorschriften'}
+          Stuft {anzahl(folgen.herab.length, 'Vorschrift', 'Vorschriften')}
           {gruen === folgen.herab.length ? ' auf „entfällt“' : ''} herab
         </strong>
         {gruen && gruen < folgen.herab.length ? `, davon ${gruen} auf „entfällt“` : ''} – Liste {auf ? 'ausblenden' : 'anzeigen'}

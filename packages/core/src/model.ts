@@ -532,7 +532,10 @@ export type DateiArt = 'ifc' | 'dxf' | 'pdf' | 'vorlage' | 'vorlage-grz' | 'vorl
 /** Excel-Vorlagen: „vorlage“ von QUADRIO, „vorlage-grz“ von TERRIO, „vorlage-kosten“ von NUMIO */
 export const istVorlage = (art: DateiArt) => art === 'vorlage' || art === 'vorlage-grz' || art === 'vorlage-kosten';
 
-/** Originaldatei eines Imports bzw. die Excel-Vorlage des Projekts – im Archiv unter quellen/ abgelegt */
+/**
+ * Originaldatei eines Imports bzw. die Excel-Vorlage des Projekts – im Archiv unter quellen/ abgelegt. Aus einer Datei
+ * einer neueren Fassung kann `art` auch ein unbekannter Wert sein, dazu unbekannte Felder: Sie bleiben beim Speichern erhalten.
+ */
 export interface ProjektDatei {
   id: string;
   name: string;
@@ -582,6 +585,20 @@ export interface Project {
    * Sie werden unverändert wieder geschrieben – keine App verliert Daten einer anderen.
    */
   erweiterungen?: Record<string, unknown>;
+  /**
+   * Einträge des Projektarchivs, auf die nichts Bekanntes verweist (von neueren Fassungen oder anderen Apps): nicht in
+   * projekt.json, werden unverändert wieder ins Archiv geschrieben (siehe archive.ts)
+   */
+  archivEintraege?: ArchivEintrag[];
+}
+
+/** Unbekannter Eintrag eines Projektarchivs; `id` ist sein Pfad im Archiv */
+export interface ArchivEintrag {
+  id: string;
+  /** Angaben aus dem Inhaltsverzeichnis (manifest.json), sofern vorhanden */
+  art?: string;
+  name?: string;
+  daten: Uint8Array;
 }
 
 /* ---------- Kostenermittlung (DIN 276) ---------- */
@@ -767,6 +784,11 @@ export interface MassNutzung {
    */
   garagenGfFrei?: boolean;
   /**
+   * Garagen neben dem Haus zählen nicht zur Geschossfläche und Baumasse („frei“, z. B. in den Abstandsflächen zulässig, § 20
+   * Abs. 4 BauNVO 1990), sonst schon („zaehlt“). Ohne Angabe ist beides ausgewiesen
+   */
+  garagenAbstand?: 'frei' | 'zaehlt';
+  /**
    * § 21a Abs. 2 BauNVO 1968/1977/1990: Flächenanteile an außerhalb des Baugrundstücks festgesetzten
    * Gemeinschaftsanlagen (§ 9 Abs. 1 Nr. 22 BauGB) [m²], der Grundstücksfläche hinzuzurechnen (bei Festsetzung)
    */
@@ -788,6 +810,9 @@ export function newId(prefix = 'id'): string {
 export function createStorey(name: string, hoehe = 3): Storey {
   return { id: newId('st'), name, hoehe, shapes: [] };
 }
+
+/** Kennung des Geschosses, das ein Projekt aus einer Datei ohne Geschosse bekommt – bei jedem Lesen dieselbe */
+export const ERSATZ_GESCHOSS = 'st_leer';
 
 export function createProject(name = 'Neues Projekt'): Project {
   return {
@@ -837,10 +862,13 @@ function gleicheBytes(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
-/** Nur noch benötigte Originaldateien: PDF/DXF, auf die ein Plan verweist, alle IFC-Modelle und die Vorlagen */
+/**
+ * Nur noch benötigte Originaldateien: PDF und DXF nur, solange ein Plan (Geschoss oder Lageplan) darauf verweist. Alles
+ * andere bleibt – IFC-Modelle, Vorlagen und Arten, die diese Fassung nicht kennt.
+ */
 export function benutzteDateien(p: Project): ProjektDatei[] {
-  const refs = new Set(p.storeys.map((s) => s.background?.quelle).filter(Boolean));
-  return (p.dateien ?? []).filter((d) => d.art === 'ifc' || d.art === 'qgis' || istVorlage(d.art) || refs.has(d.id));
+  const refs = new Set([...p.storeys.map((s) => s.background?.quelle), p.lageplan?.unterlage?.quelle].filter(Boolean));
+  return (p.dateien ?? []).filter((d) => (d.art !== 'pdf' && d.art !== 'dxf') || refs.has(d.id));
 }
 
 /** Fußbodenhöhen aller Geschosse (explizit oder als Summe der Geschosshöhen, unterstes Geschoss = 0) */

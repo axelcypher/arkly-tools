@@ -11,17 +11,17 @@ html.zieht * {
 .av {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--s3);
 }
 .av-abschnitt {
   container: av-abschnitt / inline-size;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 12px 16px 14px;
+  padding: var(--s3) var(--s4) var(--s4);
 }
 .av-abschnitt-titel {
-  margin: 0 0 10px;
+  margin: 0 0 var(--s2);
   font-size: var(--fs-m);
   font-weight: 600;
   color: var(--text);
@@ -32,7 +32,7 @@ html.zieht * {
   grid-template-columns: repeat(12, minmax(0, 1fr));
 }
 .av-raster {
-  gap: 10px 14px;
+  gap: var(--s3);
   align-items: start;
 }
 /* Breite in Spalten von 12, „neue Zeile“ beginnt in Spalte 1 */
@@ -84,7 +84,7 @@ html.zieht * {
   min-width: 0;
 }
 .av-fehlt {
-  padding: 6px 8px;
+  padding: var(--s2);
   border: 1px dashed var(--border);
   border-radius: var(--radius-s);
 }
@@ -98,11 +98,11 @@ html.zieht * {
   max-height: 88vh;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--s2);
   overflow: hidden;
 }
 .av-ed-titel h3 {
-  margin: 0 0 4px;
+  margin: 0 0 var(--s1);
 }
 .av-ed-titel p {
   margin: 0;
@@ -112,9 +112,9 @@ html.zieht * {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 14px;
+  gap: var(--s3);
 }
-/* schmales Fenster: Aufbau über dem Katalog, damit jede Feldzeile (Griff, Beschriftung, Breite, neue Zeile, ⛓, ×) Platz hat */
+/* schmales Fenster: Aufbau über dem Katalog, damit jede Feldzeile (Griff, Beschriftung, Breite, neue Zeile, Kette, Entfernen) Platz hat */
 @container av-editor (max-width: 820px) {
   .av-ed-koerper {
     grid-template-columns: minmax(0, 1fr);
@@ -129,18 +129,18 @@ html.zieht * {
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
   background: var(--bg);
-  padding: 10px;
+  padding: var(--s3);
 }
 .av-ed-aufbau {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--s2);
 }
 .av-ed-abschnitt {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
-  padding: 8px 10px 10px;
+  padding: var(--s2) var(--s2) var(--s2);
 }
 .av-ed-abschnitt.aktiv {
   border-color: var(--accent);
@@ -152,8 +152,8 @@ html.zieht * {
 .av-ed-kopf {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-bottom: 6px;
+  gap: var(--s1);
+  margin-bottom: var(--s2);
 }
 .av-ed-abschnitt-titel {
   flex: 1;
@@ -166,14 +166,14 @@ html.zieht * {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--s1);
 }
 .av-ed-feld {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s2);
   min-height: 38px;
-  padding: 3px 6px;
+  padding: 3px var(--s2);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   background: var(--panel);
@@ -216,24 +216,18 @@ html.zieht * {
   cursor: grab;
   border: none;
   background: none;
-  padding: 2px 4px;
+  padding: 2px var(--s1);
   color: var(--muted);
-  font-size: 15px;
-  line-height: 1;
+  font-size: var(--fs-l);
+  line-height: 0;
   touch-action: none;
 }
 .av-griff:focus-visible {
   outline: 2px solid var(--accent);
   border-radius: var(--radius-xs);
 }
-.av-ed-weg {
-  opacity: 0.6;
-}
-.av-ed-feld:hover .av-ed-weg {
-  opacity: 1;
-}
 .av-ed-leer {
-  padding: 10px 6px;
+  padding: var(--s3) var(--s2);
   border: 1px dashed var(--border);
   border-radius: var(--radius-xs);
   text-align: center;
@@ -244,7 +238,7 @@ html.zieht * {
 .av-ed-katalog {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--s2);
 }
 .av-ed-katalog > p {
   margin: 0;
@@ -252,12 +246,13 @@ html.zieht * {
 .av-ed-liste {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--s2);
 }
 .av-ed-gruppe-titel {
   position: sticky;
-  top: -10px;
-  padding: 4px 2px;
+  /* hebt den Innenabstand des Rollbehälters auf – sonst liefe der Inhalt durch einen Streifen über dem Titel */
+  top: calc(-1 * var(--s3));
+  padding: var(--s1) 2px;
   background: var(--bg);
   font-size: var(--fs-s);
   font-weight: 600;
@@ -265,11 +260,10 @@ html.zieht * {
 }
 .av-ed-kat-feld {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 6px;
+  gap: var(--s2);
+  margin: 0;
+  padding: 3px var(--s2);
   border-radius: var(--radius-xs);
-  cursor: pointer;
 }
 .av-ed-kat-feld:hover {
   background: var(--hover);
@@ -281,7 +275,7 @@ html.zieht * {
 .av-ed-fuss {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s2);
 }
 .av-ed-abstand {
   flex: 1;
@@ -295,8 +289,8 @@ html.zieht * {
   font-weight: 600;
   border-color: transparent;
   background: transparent;
-  padding-left: 4px;
-  margin-left: -4px;
+  padding-left: var(--s1);
+  margin-left: calc(-1 * var(--s1));
 }
 .av-ed-label:hover {
   border-color: var(--border);
@@ -314,20 +308,17 @@ html.zieht * {
 .av-ed-layout {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--s1);
 }
 .av-ed-layout select {
   width: 64px;
 }
 .av-ed-umbruch {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 4px 4px;
+  margin: 0;
+  padding: var(--s1);
   border-radius: var(--radius-xs);
   color: var(--muted);
   white-space: nowrap;
-  cursor: pointer;
 }
 .av-ed-umbruch:hover {
   background: var(--hover);
@@ -358,7 +349,7 @@ html.zieht * {
   max-height: 86vh;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--s2);
   overflow: hidden;
 }
 .modal.av-verknuepfen > p {
@@ -372,7 +363,7 @@ html.zieht * {
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
   background: var(--bg);
-  padding: 10px;
+  padding: var(--s3);
 }
 /* verknüpft, aber nicht mehr im Katalog: gedämpft und durchgestrichen wie im Aufbau */
 .av-ed-kat-feld.fehlt span {
@@ -385,18 +376,18 @@ html.zieht * {
 }
 .av-ed-vorschau {
   gap: 3px;
-  margin-top: 8px;
+  margin-top: var(--s2);
 }
 .av-ed-vorschau-titel {
   grid-column: 1 / -1;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .av-ed-vorschau-feld {
-  padding: 2px 5px;
+  padding: 2px var(--s1);
   border: 1px dashed var(--border);
   border-radius: var(--radius-xs);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;

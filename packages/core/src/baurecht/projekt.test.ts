@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../model';
+import { FAKTEN } from './fakten';
+import type { FaktWert } from './typen';
 import { createOutline, createProject, createRoom, createStorey } from '../model';
-import { aktiverAntrag, baunvoNachDatum, baurechtAusRoh, gebaeudeklasseAbleiten, leerePruefung, merkmaleAusRoh, merkmalSetzen, projektFakten, pruefungSetzen, widersprueche } from './projekt';
+import { aktiverAntrag, baunvoNachDatum, baurechtAusRoh, gebaeudeklasseAbleiten, inhaltKennung, leerePruefung, merkmaleAusRoh, merkmalSetzen, projektFakten, pruefungSetzen, widersprueche } from './projekt';
 
 const rechteck = (b: number, t: number) => [
   { x: 0, y: 0 },
@@ -143,6 +145,15 @@ describe('Fakten aus dem Projekt', () => {
     expect(gebaeudeklasseAbleiten(haus(), { freistehend: true })!.klassen).toEqual(['1']);
   });
 
+  it('land- oder forstwirtschaftlich genutzt oder vergleichbare Nutzung (§ 2 Abs. 3 Nr. 1 b BauO NRW) → Gebäudeklasse 1; Angabe und Grund nennen beides', () => {
+    const gk = gebaeudeklasseAbleiten(haus(4, 4), { landwirtschaft: true })!;
+    expect(gk.klassen).toEqual(['1']);
+    expect(gk.gruende.join(' ')).toContain('vergleichbare Nutzung');
+    expect(FAKTEN['gebaeude.landwirtschaft'].titel).toContain('Gebäude vergleichbarer Nutzung');
+    expect(FAKTEN['gebaeude.landwirtschaft'].kurz).toContain('vergleichbar');
+    expect(FAKTEN['gebaeude.landwirtschaft'].folgt?.[0].grund).toContain('vergleichbarer Nutzung');
+  });
+
   it('Mehrfamilienhaus mit 4 Geschossen: Höhe 8,70 m → Gebäudeklasse 4', () => {
     const p = haus(4, 4);
     p.massNutzung = { gelaende: 0 };
@@ -182,3 +193,44 @@ describe('Runde 18: abgelegte Protokolle', () => {
   });
 });
 
+describe('Projektdatei: Fälle aus dem Code-Review', () => {
+  it('erstes Merkmal in einem Antrag ohne eigene Merkmale: die projektweiten gehen mit', () => {
+    const roh = { meta: { merkmale: { Gebäudeklasse: '3', Sonderbau: 'nein' } }, formulare: { aktiveFassung: 'BAUA', antraege: { BAUA: {} } } };
+    const neu = merkmalSetzen(roh, 'BAUA', 'Verfahren', 'vereinfachtes Verfahren');
+    expect(merkmaleAusRoh(neu, 'BAUA')).toEqual({ Gebäudeklasse: '3', Sonderbau: 'nein', Verfahren: 'vereinfachtes Verfahren' });
+    expect(neu.meta).toEqual(roh.meta);
+    // leeren wirkt, die anderen bleiben
+    expect(merkmaleAusRoh(merkmalSetzen(roh, 'BAUA', 'Sonderbau', ''), 'BAUA')).toEqual({ Gebäudeklasse: '3' });
+  });
+
+  it('aktiver Antrag ohne Angabe: die höchste Nummer, nicht die letzte nach Zeichen', () => {
+    expect(aktiverAntrag({ formulare: { antraege: { 'BAUA 9': {}, 'BAUA 10': {}, 'BAUA 2': {} } } })).toBe('BAUA 10');
+  });
+
+  it('andere Reihenfolge der Schlüssel ist keine Änderung und kein Konflikt', () => {
+    const ort = { adresse: 'a', lage: '1,1', wert: 'Innenbereich' };
+    const basis = { ...leerePruefung(), planungsrechtOrt: ort };
+    const eigen = { ...leerePruefung(), planungsrechtOrt: { wert: 'Innenbereich', lage: '1,1', adresse: 'a' } };
+    const datei = pruefungSetzen({}, 'A', { ...leerePruefung(), planungsrechtOrt: { ...ort, wert: 'Bebauungsplan' } });
+    const konflikte: string[] = [];
+    const neu = pruefungSetzen(datei, 'A', eigen, basis, { konflikte });
+    expect(konflikte).toEqual([]);
+    expect(baurechtAusRoh(neu).pruefungen.A.planungsrechtOrt?.wert).toBe('Bebauungsplan');
+  });
+
+  it('Lage des Dienstergebnisses an einer Angabe von Hand wird gespeichert und gelesen', () => {
+    const p = leerePruefung();
+    p.fakten['schutz.lsg'] = { wert: false, herkunft: 'manuell', sicherheit: 'sicher', dienst: { wert: true, sicherheit: 'sicher', lage: '1,1' } };
+    expect(baurechtAusRoh(pruefungSetzen({}, 'A', p)).pruefungen.A.fakten['schutz.lsg'].dienst?.lage).toBe('1,1');
+  });
+
+  it('Kennung des Prüfinhalts: unabhängig von Reihenfolge und Abfragedatum, nicht von Angaben, Merkmalen und Festlegungen', () => {
+    const f = (o: Partial<FaktWert> = {}): Record<string, FaktWert> => ({ a: { wert: 1, herkunft: 'manuell', sicherheit: 'sicher', stand: '2026-11-12', ...o }, b: { wert: true, herkunft: 'manuell', sicherheit: 'sicher' } });
+    const basis = inhaltKennung(f(), { X: '1', Y: '2' }, {});
+    expect(inhaltKennung({ b: f().b, a: f({ stand: '2026-11-13' }).a }, { Y: '2', X: '1' }, {})).toBe(basis);
+    expect(inhaltKennung(f({ wert: 2 }), { X: '1', Y: '2' }, {})).not.toBe(basis);
+    expect(inhaltKennung(f({ sicherheit: 'hinweis' }), { X: '1', Y: '2' }, {})).not.toBe(basis);
+    expect(inhaltKennung(f(), { X: '1', Y: '3' }, {})).not.toBe(basis);
+    expect(inhaltKennung(f(), { X: '1', Y: '2' }, { p: { ampel: 'gelb', von: 'TP', am: '2026-11-12', automatisch: 'gelb' } })).not.toBe(basis);
+  });
+});

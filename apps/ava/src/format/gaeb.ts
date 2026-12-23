@@ -16,8 +16,10 @@ import type { XmlElement } from '@core/dokumente/xml';
 import { alleKinder, entschluesseln, xmlLesen } from '@core/dokumente/xml';
 import type { Absatz, Formattext, Lauf } from './rtf';
 import { ersteZeile } from './rtf';
+import { xmlSauber } from './xmlText';
 import type { Abschnitt, Bieter, Hinweis, Lv, LvElement, Position, PositionsArt } from '../lv/modell';
-import { heuteIso, leeresLv, neueId, ozDubletten, ozFormat, positionen } from '../lv/modell';
+import { heuteIso } from '@core/datum';
+import { leeresLv, neueId, ozDubletten, ozFormat, positionen } from '../lv/modell';
 import { gesamtbetrag } from '../lv/rechnen';
 
 export type GaebPhase = 81 | 83 | 84 | 86;
@@ -31,7 +33,7 @@ export const GAEB_PHASEN: { dp: GaebPhase; name: string; text: string; preise: b
 
 /* ---------- Schreiben ---------- */
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const esc = (s: string) => xmlSauber(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const zahl = (n: number, stellen: number) => n.toFixed(stellen);
 
 function laufXml(l: Lauf): string {
@@ -347,6 +349,23 @@ export function gaebDekodieren(bytes: Uint8Array): string {
   }
 }
 
+/** Hinweis zum Import: Die App führt Bedarfspositionen ohne Gesamtbetrag – die Summe weicht dann von der Datei ab */
+export const bedarfMitGesamtbetrag = (oz: string[]) =>
+  `${oz.length === 1 ? 'Bedarfsposition' : 'Bedarfspositionen'} mit Gesamtbetrag: ${oz.slice(0, 5).join(', ')}${oz.length > 5 ? ' …' : ''} – hier ${oz.length === 1 ? 'zählt sie' : 'zählen sie'} nicht in die LV-Summe. Soll der Betrag mitzählen, die Art auf „Normalposition“ stellen.`;
+
+/**
+ * Nachlass der Angebotsdatei im Vorzeichen der App (negativ = Abzug). Programme schreiben den Nachlass teils positiv, teils
+ * negativ; ein Aufschlag steht fest, wenn die Summe danach höher ist oder die Datei von FABRIO stammt (positiv = Nachlass).
+ */
+function nachlassAus(prozent: number, totals: XmlElement | undefined, eigene: boolean, hinweise: string[]): number {
+  if (eigene) return -prozent;
+  const vorher = ZAHL(text(k(totals, 'Total')));
+  const nachher = ZAHL(text(k(totals, 'TotAfterDisc')));
+  if (vorher !== null && nachher !== null && vorher !== nachher) return nachher > vorher ? Math.abs(prozent) : -Math.abs(prozent);
+  if (prozent < 0) hinweise.push(`Nachlass in der Angebotsdatei mit Minus (${String(prozent).replace('.', ',')} %) – als Nachlass übernommen. Ist ein Aufschlag gemeint, bitte beim Bieter ändern.`);
+  return -Math.abs(prozent);
+}
+
 export function gaebLesen(bytes: Uint8Array): GaebGelesen {
   const quelle = gaebDekodieren(bytes);
   let doc: XmlElement;
@@ -383,6 +402,8 @@ export function gaebLesen(bytes: Uint8Array): GaebGelesen {
     };
   }
   const preise = new Map<string, number>();
+  /** Bedarfspositionen mit Gesamtbetrag (OZ) */
+  const mitGesamtbetrag: string[] = [];
   /** Langtexte von Abschnitten (eigene Exporte): Hinweis → Tiefe des Abschnitts */
   const langtextVon = new Map<Hinweis, number>();
   /** Gruppen der Grund- und Wahlpositionen: Gruppennummer → Grundposition bzw. Wahlpositionen */
@@ -435,6 +456,7 @@ export function gaebLesen(bytes: Uint8Array): GaebGelesen {
     const oz = it.attr.RNoPart ?? '';
     const ep = ZAHL(text(k(it, 'UP')));
     const voll = [...pfad, oz].join('.');
+    if (provis === 'WithTotal') mitGesamtbetrag.push(voll);
     if (ep !== null) {
       if (preise.has(voll)) hinweise.push(`Ordnungszahl ${voll} kommt mehrfach vor – der Preis ist nicht eindeutig zuzuordnen.`);
       preise.set(voll, ep);
@@ -479,7 +501,9 @@ export function gaebLesen(bytes: Uint8Array): GaebGelesen {
   }
   const ctr = k(k(award, 'CTR'), 'Address');
   const discount = ZAHL(text(k(k(info, 'Totals'), 'DiscountPcnt')));
-  const bieter = ctr || discount !== null ? { name: text(k(ctr, 'Name1')).trim() || 'Bieter (GAEB)', ...(discount ? { nachlass: -Math.abs(discount) } : {}) } : undefined;
+  const nachlass = discount ? nachlassAus(discount, k(info, 'Totals'), text(k(k(gaeb, 'GAEBInfo'), 'ProgSystem')).trim() === APP_NAMEN.ava.name, hinweise) : 0;
+  const bieter = ctr || discount !== null ? { name: text(k(ctr, 'Name1')).trim() || 'Bieter (GAEB)', ...(nachlass ? { nachlass } : {}) } : undefined;
+  if (mitGesamtbetrag.length) hinweise.push(bedarfMitGesamtbetrag(mitGesamtbetrag));
   if (dp === 84 && !preise.size) hinweise.push('Die Angebotsdatei enthält keine Einheitspreise.');
   return { dp, lv, preise, ...(bieter ? { bieter } : {}), hinweise };
 }

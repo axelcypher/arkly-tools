@@ -2,11 +2,13 @@ import type { ProjectResult } from '@core/calc';
 import { computeProject } from '@core/calc';
 import type { Kosten, KostenPosition, KostenStand, KostenStufe, Project, Spanne } from '@core/model';
 import { newId } from '@core/model';
-import { istKg, istRisiko, KG_RISIKO, kg1, kg2, kgInBasis, kgName, kgUnter } from './din276';
+import { istKg, istRisiko, KG_RISIKO, kg1, kg2, kgInBasis, kgName, kgUnter } from '@core/din276';
 import type { Mengen, MengenBezug } from './mengen';
 import type { IfcWand } from './waende';
 import { MENGEN_INFO, mengen, mengenWerte } from './mengen';
-import { heuteIso } from './datum';
+import { useBauteile } from './bauteile';
+import { heuteIso } from '@core/datum';
+import { zahlText } from '@core/format';
 
 /**
  * Rechenkern der Kostenermittlung (unabhängig von der Oberfläche):
@@ -79,7 +81,8 @@ export function spannePruefen(p: Pick<KostenPosition, 'von' | 'mittel' | 'bis'>)
 
 /** gültiger Faktor bzw. Index: endlich und größer als 0 */
 const gueltig = (v: number | undefined): v is number => v !== undefined && Number.isFinite(v) && v > 0;
-const zahlText = (v: number | undefined) => (v === undefined ? '–' : Number.isFinite(v) ? v.toLocaleString('de-DE', { maximumFractionDigits: 4 }) : 'ungültig');
+/** eingegebener Wert in einer Meldung; ohne Wert „–“ */
+const angabe = (v: number | undefined) => (v === undefined ? '–' : Number.isFinite(v) ? zahlText(v, 4, 0) : 'ungültig');
 
 /**
  * Faktor auf die Kennwerte mit Prüfung: Ein angegebener Baupreisindex oder Regionalfaktor, der nicht endlich
@@ -91,12 +94,12 @@ export function faktorPruefen(k: Kosten | undefined): { faktor: number; hinweise
   let index = 1;
   const { indexBasis: basis, indexAktuell: aktuell } = k ?? {};
   if ((basis !== undefined && !gueltig(basis)) || (aktuell !== undefined && !gueltig(aktuell))) {
-    hinweise.push(`Baupreisindex ungültig (Stand der Kennwerte ${zahlText(basis)}, aktuell ${zahlText(aktuell)}) – ohne Index gerechnet. Beide Werte müssen größer als 0 sein.`);
+    hinweise.push(`Baupreisindex ungültig (Stand der Kennwerte ${angabe(basis)}, aktuell ${angabe(aktuell)}) – ohne Index gerechnet. Beide Werte müssen größer als 0 sein.`);
   } else if (gueltig(basis) && gueltig(aktuell)) index = aktuell / basis;
   let regional = 1;
   if (k?.regionalfaktor !== undefined) {
     if (gueltig(k.regionalfaktor)) regional = k.regionalfaktor;
-    else hinweise.push(`Regionalfaktor ungültig (${zahlText(k.regionalfaktor)}) – mit 1,000 gerechnet. Der Faktor muss größer als 0 sein.`);
+    else hinweise.push(`Regionalfaktor ungültig (${angabe(k.regionalfaktor)}) – mit 1,000 gerechnet. Der Faktor muss größer als 0 sein.`);
   }
   return { faktor: index * regional, hinweise };
 }
@@ -110,7 +113,7 @@ export function mwstPruefen(k: Kosten | undefined): { mwst: number; hinweis?: st
   const v = k?.mwst;
   if (v === undefined) return { mwst: MWST_STANDARD };
   if (Number.isFinite(v) && v >= 0 && v <= 100) return { mwst: v };
-  return { mwst: MWST_STANDARD, hinweis: `Umsatzsteuersatz ungültig (${zahlText(v)} %) – mit ${MWST_STANDARD} % gerechnet. Erlaubt sind 0 bis 100 %.` };
+  return { mwst: MWST_STANDARD, hinweis: `Umsatzsteuersatz ungültig (${angabe(v)} %) – mit ${MWST_STANDARD} % gerechnet. Erlaubt sind 0 bis 100 %.` };
 }
 
 export function einheitVon(p: KostenPosition): string {
@@ -186,9 +189,7 @@ export function berechne(project: Project, result: ProjectResult = computeProjec
   const prozent = positionen.filter((p) => p.bezug === 'prozent');
   const basisVon = (pos: KostenPosition) => (pos.basis ?? []).filter(istKg);
   const eigeneBasis = (pos: KostenPosition) => basisVon(pos).some((b) => pos.kg === b || kgUnter(pos.kg, b) || kgUnter(b, pos.kg));
-  const abhaengig = new Map<string, KostenPosition[]>(
-    prozent.map((p) => [p.id, eigeneBasis(p) ? [] : prozent.filter((q) => q !== p && aktivPos(q) && kgInBasis(q.kg, basisVon(p)))]),
-  );
+  const abhaengig = new Map<string, KostenPosition[]>(prozent.map((p) => [p.id, eigeneBasis(p) ? [] : prozent.filter((q) => q !== p && aktivPos(q) && kgInBasis(q.kg, basisVon(p)))]));
   /** alle Prozentpositionen, von denen `id` direkt oder über mehrere Stufen abhängt */
   const erreichbar = (id: string): Set<string> => {
     const seen = new Set<string>();
@@ -233,7 +234,11 @@ export function berechne(project: Project, result: ProjectResult = computeProjec
         if (!reich.get(p.id)!.has(p.id) || ergebnisse.has(p.id)) continue;
         const gruppe = offen.filter((q) => q === p || (reich.get(p.id)!.has(q.id) && reich.get(q.id)!.has(p.id)));
         const kgs = gruppe.map((q) => q.kg);
-        for (const q of gruppe) prozentRechnen(q, kgs.filter((_, i) => gruppe[i] !== q));
+        for (const q of gruppe)
+          prozentRechnen(
+            q,
+            kgs.filter((_, i) => gruppe[i] !== q),
+          );
         zirkelGruppen.push(kgs);
       }
     }
@@ -253,9 +258,7 @@ export function berechne(project: Project, result: ProjectResult = computeProjec
     }
     for (const g of [kg1(e.pos.kg), kg2(e.pos.kg)]) if (g) sum.set(g, add(sum.get(g) ?? NULL, e.kosten));
   }
-  const summen: KgSumme[] = [...sum.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([kg, s]) => ({ kg, name: kgName(kg), ebene: kg[1] === '0' ? 1 : 2, summe: s }));
+  const summen: KgSumme[] = [...sum.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([kg, s]) => ({ kg, name: kgName(kg), ebene: kg[1] === '0' ? 1 : 2, summe: s }));
   const kgNetto = summen.filter((s) => s.ebene === 1).reduce((a, s) => add(a, s.summe), NULL);
   const gesamtNetto = add(kgNetto, risiko);
   const gesamtBrutto = mal(gesamtNetto, 1 + mwst / 100);
@@ -268,15 +271,20 @@ export function berechne(project: Project, result: ProjectResult = computeProjec
   for (const z of zirkelGruppen)
     hinweise.push(`Zirkelbezug zwischen Prozentpositionen (${kgListe(z)}): Ihre Grundlagen beziehen sich gegenseitig aufeinander – sie werden mit 0 € gerechnet. Eine der Grundlagen ändern.`);
   const fehlend = aktiv.filter((e) => notizen.get(e.pos.id)!.fehlt);
-  if (fehlend.length) hinweise.push(`${fehlend.length} Position${fehlend.length > 1 ? 'en' : ''} ohne Menge oder Kennwert: ${fehlend.map((e) => `${kgText(e.pos.kg)} (${notizen.get(e.pos.id)!.fehlt})`).join(', ')}.`);
+  if (fehlend.length)
+    hinweise.push(`${fehlend.length} Position${fehlend.length > 1 ? 'en' : ''} ohne Menge oder Kennwert: ${fehlend.map((e) => `${kgText(e.pos.kg)} (${notizen.get(e.pos.id)!.fehlt})`).join(', ')}.`);
   const unplausibel = aktiv.filter((e) => notizen.get(e.pos.id)!.pruefen.length);
   if (unplausibel.length)
     hinweise.push(
       `${unplausibel.length} Position${unplausibel.length > 1 ? 'en' : ''} mit unplausiblen Eingaben – bitte prüfen: ${unplausibel.map((e) => `${kgText(e.pos.kg)} (${notizen.get(e.pos.id)!.pruefen.join(', ')})`).join(', ')}.`,
     );
+  if (aktiv.some((e) => e.pos.bezug === 'iwf') && !m.iwf.festgelegt) {
+    const h = innenwandHinweis(project, waende);
+    if (h) hinweise.push(h);
+  }
   hinweise.push(...fp.hinweise);
   if (mp.hinweis) hinweise.push(mp.hinweis);
-  if (faktor !== 1) hinweise.push(`Kennwerte mit Faktor ${faktor.toLocaleString('de-DE', { maximumFractionDigits: 4 })} angepasst (Baupreisindex/Regionalfaktor); Pauschalen und Prozentsätze unverändert.`);
+  if (faktor !== 1) hinweise.push(`Kennwerte mit Faktor ${zahlText(faktor, 4, 0)} angepasst (Baupreisindex/Regionalfaktor); Pauschalen und Prozentsätze unverändert.`);
   if (!positionen.length) hinweise.push('Noch keine Positionen – Gliederung anlegen oder Kennwerte aus dem Katalog übernehmen.');
 
   const bauwerk = mal(
@@ -288,6 +296,31 @@ export function berechne(project: Project, result: ProjectResult = computeProjec
     .map((b) => ({ kurz: MENGEN_INFO[b].kurz, einheit: MENGEN_INFO[b].einheit, wert: mal(bauwerk, 1 / m[b].wert) }));
 
   return { mengen: m, faktor, mwst, positionen: liste, summen, kgNetto, risiko, gesamtNetto, gesamtBrutto, kennwerte, hinweise };
+}
+
+/** Innenwandfläche ohne Wände aus einem IFC-Modell: Näherung mit Grund, sonst undefined */
+function innenwandHinweis(project: Project, waende: IfcWand[] | null | undefined): string | undefined {
+  const st = useBauteile.getState();
+  if ((waende === undefined ? st.waende : waende)?.length) return undefined;
+  const grund = !project.dateien?.some((d) => d.art === 'ifc')
+    ? 'das Projekt enthält kein IFC-Modell'
+    : st.status === 'fehler'
+      ? 'das IFC-Modell des Projekts ließ sich nicht lesen'
+      : st.status === 'laedt'
+        ? 'die Wände des IFC-Modells werden noch gelesen'
+        : 'im IFC-Modell des Projekts wurden keine Wände gefunden';
+  return `Die Innenwandfläche (IWF) ist nur grob aus den Raumumfängen genähert – ${grund}. Menge prüfen oder von Hand festlegen.`;
+}
+
+/**
+ * Herkunft aller Kennwerte in einer Zeile: der Katalog der Grundlagen, dahinter weitere Quellen gerechneter Positionen
+ * (Kennwerte aus mehreren Katalogen).
+ */
+export function kennwertHerkunft(k: Kosten | undefined): string {
+  const haupt = k?.katalog;
+  const hauptQuelle = haupt ? [haupt.name, haupt.stand].filter(Boolean).join(', ') : '';
+  const weitere = [...new Set((k?.positionen ?? []).filter((p) => !p.aus).map((p) => p.quelle?.trim() ?? ''))].filter((q) => q && q !== hauptQuelle);
+  return [katalogText(haupt), ...weitere].filter(Boolean).join('; ');
 }
 
 /** Herkunft der Kennwerte in einer Zeile: „Name (Quelle), Stand …“ */
@@ -348,5 +381,5 @@ export function vergleiche(stand: KostenStand, e: Ergebnis): { zeilen: Vergleich
 
 /** auf ganze Euro gerundet; −0 und nicht endliche Werte als 0 (kein „-0 €“, kein „NaN €“) */
 const ganz = (v: number) => (Number.isFinite(v) ? Math.round(v) || 0 : 0);
-export const euro = (v: number) => `${ganz(v).toLocaleString('de-DE')} €`;
-export const euroSpanne = (s: Spanne) => (ganz(s[0]) === ganz(s[2]) ? euro(s[1]) : `${ganz(s[0]).toLocaleString('de-DE')} – ${ganz(s[2]).toLocaleString('de-DE')} €`);
+export const euro = (v: number) => `${zahlText(ganz(v), 0)} €`;
+export const euroSpanne = (s: Spanne) => (ganz(s[0]) === ganz(s[2]) ? euro(s[1]) : `${zahlText(ganz(s[0]), 0)} – ${zahlText(ganz(s[2]), 0)} €`);

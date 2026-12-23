@@ -32,8 +32,9 @@ describe('Öffnen einer defekten Projektdatei (Q-6)', () => {
       root = createRoot(host);
       root.render(createElement(App));
     });
-    const knopf = [...host.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith('Datei öffnen'))!;
-    await act(async () => knopf.click());
+    // ein Projekt mit Datei zeigt die Ansicht statt der Einstiegskarte, auch ohne Gebäude und Lageplan
+    expect(host.querySelector('.pw-einstieg')).toBeNull();
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, bubbles: true })));
     for (let i = 0; i < 10 && !host.querySelector('.modal.rf'); i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
     const meldung = host.querySelector('.modal.rf')!;
     expect(meldung.textContent).toContain('Die Datei „Haus kaputt.oap“ ließ sich nicht lesen: Keine gültige Projektdatei (.oap)');

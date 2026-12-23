@@ -727,3 +727,35 @@ describe('interne Weiterleitungen: ursprünglicher Absender', () => {
     expect((neu.querySelector('.po-mail-ursprung select') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Geo Labor <labor@geo-beispiel.example> (erkannt)');
   });
 });
+
+describe('Mails: Neu einlesen', () => {
+  it('behält von Hand geänderte Namen und den Projektcode; meldet, was offen ist', async () => {
+    const fs = await projekt();
+    useMails.setState({ eigene: ['architekten-beispiel.example'] });
+    const o = await ladeProjektordner('/p/BSP Sanierung', fs);
+    const offen: (string | null)[] = [];
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    act(() => {
+      root = createRoot(host);
+      root.render(createElement(MailView, { fs, projekt: o, onOffen: (was: string | null) => void offen.push(was) }));
+    });
+    await warten();
+    expect(offen.at(-1)).toBeNull();
+    const thema = () => [...host.querySelectorAll('.po-mail')].find((z) => z.textContent?.includes('Max.Muster@'))!.querySelector('input[aria-label="Thema"]') as HTMLInputElement;
+    eintippen(thema(), 'Raumaufteilung');
+    expect(offen.at(-1)).toBe('1 von Hand geänderter Name');
+    await act(async () => knopf(host, 'Neu einlesen').click());
+    await warten();
+    expect(thema().value).toBe('Raumaufteilung');
+    expect(offen.at(-1)).toBe('1 von Hand geänderter Name');
+    // zurückgestellt: nichts mehr offen, auch nicht nach „Neu einlesen“
+    eintippen(thema(), 'Grundriss Sanierung Musterschule');
+    expect(offen.at(-1)).toBeNull();
+    eintippen(thema(), 'Raumaufteilung');
+    expect(offen.at(-1)).toBe('1 von Hand geänderter Name');
+    act(() => root?.unmount());
+    root = null;
+    expect(offen.at(-1)).toBeNull();
+  });
+});

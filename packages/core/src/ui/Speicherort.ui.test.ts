@@ -42,7 +42,9 @@ const klick = async (b: HTMLElement | undefined) => {
 const titelKnopf = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.title.startsWith('Speicherort der Einstellungen'));
 const esc = () => act(async () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
 // Dialog mit sichtbarem Kopf: benannt über aria-labelledby
-const dialog = () => [...document.querySelectorAll<HTMLElement>('.modal[aria-labelledby]')].find((m) => document.getElementById(m.getAttribute('aria-labelledby')!)?.textContent === 'Speicherort der Einstellungen') ?? null;
+const dialog = () =>
+  [...document.querySelectorAll<HTMLElement>('.modal[aria-labelledby]')].find((m) => document.getElementById(m.getAttribute('aria-labelledby')!)?.textContent === 'Speicherort der Einstellungen') ??
+  null;
 const rueckfrage = () => document.querySelector<HTMLElement>('.modal.rf');
 
 beforeEach(() => {
@@ -57,6 +59,37 @@ afterEach(() => {
 });
 
 describe('Speicherort der Einstellungen', () => {
+  it('Vermerk des Speicherorts nicht lesbar: neu festlegen – gesichert, Einstellungen am Ziel unverändert, Einstellungsdialog gesperrt', async () => {
+    attrappe.dateien.set(`${BASIS}/konfig.json`, btoa('{kaputt'));
+    legeAn(`${NAS}/allgemein.json`, { buero: 'Musterbüro' });
+    const { sp } = await zeigen();
+    await act(() => new Promise((r) => setTimeout(r, 600)));
+    const { EinstellungenDialog } = await import('./Einstellungen');
+    const host = document.body.appendChild(document.createElement('div'));
+    const zweite = createRoot(host);
+    await act(async () => zweite.render(createElement(EinstellungenDialog)));
+    await act(() => new Promise((r) => setTimeout(r, 600)));
+    expect(host.textContent).toContain('nicht lesbar – er lässt sich unter „Allgemein“ neu festlegen');
+    expect(knopf('Übernehmen', host)!.disabled).toBe(true);
+    act(() => zweite.unmount());
+
+    act(() => sp.useSpeicherort.getState().oeffnen());
+    // gelesen wird mit Wiederholungen
+    await act(() => new Promise((r) => setTimeout(r, 600)));
+    const d = dialog()!;
+    expect(knopf('Neu festlegen', d)!.disabled).toBe(true);
+    attrappe.ordnerWahl = NAS;
+    await act(async () => d.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click());
+    await klick(knopf('Ordner wählen …', d));
+    await klick(knopf('Neu festlegen', d));
+    await act(() => new Promise((r) => setTimeout(r, 600)));
+    expect(lies(`${BASIS}/konfig.json`)).toMatchObject({ modus: 'netzwerk', ordner: NAS });
+    expect([...fs().keys()].some((k) => k.startsWith(`${BASIS}/konfig.json.defekt-`))).toBe(true);
+    expect(lies(`${NAS}/allgemein.json`)).toEqual({ buero: 'Musterbüro' });
+    expect(d.textContent).toContain('neu festgelegt');
+    expect(d.querySelector('.sp-aktuell')?.textContent).toContain(NAS);
+  });
+
   it('Einzelplatz: Knopf in der Titelleiste öffnet den Dialog mit dem aktuellen Ort; ohne Änderung kein Wechsel', async () => {
     await zeigen();
     const k = titelKnopf();
@@ -197,19 +230,22 @@ describe('Speicherort der Einstellungen', () => {
     legeAn(`${KOPIE}/.herkunft.json`, { ordner: NAS, bereiche: ['allgemein'] });
     attrappe.nasErreichbar = false;
     await zeigen();
-    const warn = knopf('⚠ Einstellungen nur lesbar');
+    const warn = knopf('Einstellungen nur lesbar');
     expect(warn?.className).toContain('titlebar-notbetrieb');
+    // Symbol statt Schriftzeichen
+    expect(warn?.querySelector('svg.symbol')).not.toBeNull();
     expect(document.querySelector('.sp-zeile .warning')?.textContent).toContain('nur lesbar');
     await klick(warn);
     expect(dialog()!.querySelector('.sp-notbetrieb')?.textContent).toContain('nicht erreichbar');
     expect(knopf('Ordner öffnen', dialog()!)?.disabled).toBe(true);
+    expect(knopf('Ordner öffnen', dialog()!)?.querySelector('svg')).not.toBeNull();
     await klick(knopf('Erneut versuchen', dialog()!));
     expect(dialog()!.querySelector('[role="alert"]')?.textContent).toContain('weiterhin nicht erreichbar');
     attrappe.nasErreichbar = true;
     await klick(knopf('Erneut versuchen', dialog()!));
     expect(dialog()!.querySelector('.sp-notbetrieb')).toBeNull();
     expect(dialog()!.querySelector('.meldung')?.textContent).toContain('wieder erreichbar');
-    expect(knopf('⚠ Einstellungen nur lesbar')).toBeUndefined();
+    expect(knopf('Einstellungen nur lesbar')).toBeUndefined();
   });
 
   it('Titelleiste der Apps: Menü „Darstellung und Hilfe“ ohne Speicherort; die Warnung im Notbetrieb öffnet die Einstellungen auf „Allgemein“', async () => {
@@ -232,7 +268,7 @@ describe('Speicherort der Einstellungen', () => {
     expect(texte.some((t) => t.includes('Speicherort'))).toBe(false);
     expect(texte.some((t) => t.includes('Einstellungen'))).toBe(false);
     await esc();
-    const warn = knopf('⚠ Einstellungen nur lesbar', host);
+    const warn = knopf('Einstellungen nur lesbar', host);
     expect(warn).toBeTruthy();
     expect(warn!.title).toContain('Klick öffnet die Einstellungen.');
     await klick(warn);

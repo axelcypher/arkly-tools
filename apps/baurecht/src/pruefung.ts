@@ -9,13 +9,12 @@ import { auswerten, faktDefinitionen, gueltigeFakten, modulFakten } from '@core/
 import { FAKTEN } from '@core/baurecht/fakten';
 import type { Paket } from '@core/baurecht/paket';
 import { faktenZurLage, lageKennung } from '@core/baurecht/geodienste';
-import { koordinatenVeraltet } from '@core/platform/geokodierung';
 import { agsVorschlag, aktiveModule, fehlendeEbenen, regeldateiFuer } from '@core/baurecht/paket';
 import type { GebaeudeklasseAbleitung } from '@core/baurecht/projekt';
 import { gebaeudeklasseAbleiten, projektFakten, widersprueche } from '@core/baurecht/projekt';
 import type { Ampel, FaktDef, FaktWert, Modul, Ort } from '@core/baurecht/typen';
 import { ortsgebunden, wertAnzeige, zaehlEinheit } from '@core/baurecht/typen';
-import { ortVon, planungsrechtOhneOrt } from '@core/baurecht/ort';
+import { koordinatenFremd, ortVon, planungsrechtOhneOrt } from '@core/baurecht/ort';
 import { VORGABE_MERKMALE } from '@core/bedingung';
 import type { Project } from '@core/model';
 import { isTauri } from '@core/platform/files';
@@ -34,7 +33,7 @@ const log = logger('rechtsstand');
 export function aktuelleLage(project: Project | null): { lage: string | null; problem?: 'fehlen' | 'veraltet' } {
   const k = project?.meta.koordinaten;
   if (!project || !k) return { lage: null, problem: project ? 'fehlen' : undefined };
-  if (koordinatenVeraltet(project.meta)) return { lage: null, problem: 'veraltet' };
+  if (koordinatenFremd(project.meta)) return { lage: null, problem: 'veraltet' };
   return { lage: lageKennung(k.ost, k.nord) };
 }
 
@@ -311,6 +310,9 @@ export async function texteLaden(module: Modul[], stichtag: string, o: { aktuali
   const normen = module.flatMap((m) => Object.entries(m.normen).map(([norm, def]) => ({ key: `${m.id}/${norm}`, norm: { id: `${m.id}/${norm}`, kurz: def.kurz, titel: def.titel, quelle: def.quelle } })));
   const offen = new Set(normen.filter((n) => n.norm.quelle.art !== 'verweis').map((n) => n.key));
   st.laedtSetzen([...offen]);
+  useBaurecht.setState({ ablageFehler: null });
+  // je Lauf neu: ließ sich etwas nicht ablegen, steht es in der Kopfleiste (die Texte gelten trotzdem)
+  let nichtAbgelegt = 0;
   const schlange = [...normen];
   // eingetroffen, aber noch nicht im Store; ein überholter Lauf schreibt nichts mehr
   let neu: Record<string, TextStand> = {};
@@ -337,8 +339,10 @@ export async function texteLaden(module: Modul[], stichtag: string, o: { aktuali
         const regeln = regeldateiFuer(st.paket.regeln.get(n.key), undefined, stichtag);
         const regelStand = Object.assign({}, ...Object.values(regeln?.regel.paragrafen ?? {}).map((p) => p.stand ?? {})) as Record<string, string>;
         const r = await rs(st.paket).fuer(n.norm, stichtag, { aktualisieren: o.aktualisieren, offline: !isTauri(), regelStand });
+        if (r.ablageFehler) log.warn('Gesetzestext nicht abgelegt – gilt nur in dieser Sitzung', { norm: n.key, fehler: r.ablageFehler });
         if (nr !== lauf) return;
-        eingetroffen(n.key, { fassung: r.fassung, ...(r.vorige ? { vorige: r.vorige } : {}), ...(r.fehler ? { fehler: r.fehler } : {}), ...(r.kuenftige ? { kuenftige: r.kuenftige } : {}), ...(r.geprueft ? { geprueft: r.geprueft } : {}), ...(r.ueberholtAb ? { ueberholtAb: r.ueberholtAb } : {}), stichtag });
+        if (r.ablageFehler) useBaurecht.setState({ ablageFehler: { anzahl: ++nichtAbgelegt, grund: useBaurecht.getState().ablageFehler?.grund ?? r.ablageFehler } });
+        eingetroffen(n.key, { fassung: r.fassung, ...(r.vorige ? { vorige: r.vorige } : {}), ...(r.fehler ? { fehler: r.fehler } : {}), ...(r.kuenftige ? { kuenftige: r.kuenftige } : {}), ...(r.geprueft ? { geprueft: r.geprueft } : {}), ...(r.ueberholtAb ? { ueberholtAb: r.ueberholtAb } : {}), ...(r.geaendertInDatei ? { geaendertInDatei: r.geaendertInDatei } : {}), stichtag });
       } catch (e) {
         log.warn('Text nicht geholt', { norm: n.key, fehler: String(e) });
         eingetroffen(n.key, { fassung: null, fehler: e instanceof Error ? e.message : String(e) });
@@ -354,7 +358,21 @@ export async function texteLaden(module: Modul[], stichtag: string, o: { aktuali
   if (nr === lauf && isTauri()) useBaurecht.getState().rechtsstandGeprueftSetzen(new Date().toISOString());
 }
 
-/** Fassungen (Gültig ab) aller Normen – für das Protokoll */
+const DATEISTAND = 'Stand der Datei ';
+
+/** Fassungen (Gültig ab; bei Quellen ohne „gültig ab“ der Tag des Abrufs bzw. der Datei, so benannt) aller Normen – für das Protokoll */
 export function verwendeteFassungen(a: Auswertung): Record<string, string> {
-  return Object.fromEntries(a.normen.filter((n) => n.fassung).map((n) => [n.id, n.fassung!.gueltigAb]));
+  return Object.fromEntries(
+    a.normen.flatMap((n) => {
+      if (!n.fassung) return [];
+      const { gueltigAb, datumUnbekannt, dateistand } = n.fassung;
+      return [[n.id, datumUnbekannt ? `Datum unbekannt, abgerufen ${gueltigAb}` : dateistand ? `${DATEISTAND}${gueltigAb}` : gueltigAb]];
+    }),
+  );
+}
+
+/** dieselben Fassungen? Ältere Protokolle nennen beim Stand der Datei nur das Datum */
+export function gleicheFassungen(a: Record<string, string>, b: Record<string, string>): boolean {
+  const nur = (s: string | undefined) => (s?.startsWith(DATEISTAND) ? s.slice(DATEISTAND.length) : s);
+  return Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => nur(v) === nur(b[k]));
 }

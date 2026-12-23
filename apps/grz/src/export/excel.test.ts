@@ -1,11 +1,14 @@
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import { readProjectFile, writeArchive } from '@core/archive';
-import { addDatei, createLageplanFlaeche } from '@core/model';
+import type { Project } from '@core/model';
+import { addDatei, createLageplanFlaeche, createOutline, createRoom, createStorey } from '@core/model';
 import { rectPoints } from '@core/geometry';
 import { massNachweis } from '../massNutzung';
 import { projekt } from '../testdaten';
-import { buildSampleTemplate, exportDefault, exportWithTemplate } from './excel';
+import { STATUS } from '../texte';
+import { excel } from './anbindung';
+import { buildSampleTemplate, exportDefault } from './excel';
 import { buildGrzContext } from './exportData';
 
 async function lesen(data: Uint8Array) {
@@ -48,6 +51,30 @@ describe('GRZ-Excel', () => {
     expect(ctx.collections.lageplan.map((l) => l.name)).toEqual(['Zufahrt', 'Terrasse']);
     // Zimmer im DG (kein Vollgeschoss) zählt vor 1990 zur Geschossfläche
     expect(ctx.collections.raum.filter((r) => ctx.filters!.gf(r)).map((r) => r.name)).toEqual(['Zimmer I']);
+  });
+
+  it('Kriechkeller mit offener Decke (BauO NW 1970): GF, Spanne und „prüfen“ wie im Nachweis', async () => {
+    const p = projekt();
+    const st = (name: string, e: number, h: number, breite: number) => ({ ...createStorey(name, h), elevation: e, shapes: [createOutline(rectPoints({ x: 0, y: 0 }, { x: breite, y: 10 }))] });
+    p.storeys = [st('KK', -1.2, 1.2, 10.6), st('EG', 0, 3, 10), st('OG', 3, 3, 10)];
+    p.lageplan = { flaechen: [] };
+    p.meta.grundstueck.flaeche = 500;
+    p.massNutzung = { planDatum: '1975-05-01', grz: 0.4, gfz: 0.5, gelaende: -0.2 };
+    const n = massNachweis(p);
+    expect([n.gf, n.gfz.flaecheMitOffenen, n.gfz.status]).toEqual([expect.closeTo(200, 6), expect.closeTo(306, 6), 'pruefen']);
+    const ctx = buildGrzContext(p, new Date(2026, 8, 30));
+    expect(ctx.scalars['gfz.offen.flaeche']).toBeCloseTo(306, 4);
+    expect(ctx.collections.geschoss[0]).toMatchObject({ vollgeschoss: '', gf: 0, begruendung: n.geschosse[0].begruendung });
+    const ws = (await lesen(await exportDefault(p, new Date(2026, 8, 30)))).getWorksheet('GRZ GFZ')!;
+    const werte = (label: string) => {
+      const z = zeileMit(ws, label);
+      return [3, 4, 7].map((s) => {
+        const v = ws.getCell(z, s).value as { result?: unknown } | number | string;
+        return v && typeof v === 'object' ? v.result : v;
+      });
+    };
+    expect(werte('GFZ')).toEqual([expect.closeTo(200, 4), expect.closeTo(0.4, 6), 'prüfen']);
+    expect(werte(ctx.scalars['gfz.offen.bezeichnung'] as string).slice(0, 2)).toEqual([expect.closeTo(306, 4), expect.closeTo(0.612, 6)]);
   });
 
   it('Standardlayout: alle Platzhalter ersetzt, Zeilen je Geschoss, Summen über die erzeugten Zeilen', async () => {
@@ -135,7 +162,7 @@ describe('GRZ-Excel', () => {
     ws.getCell('B3').value = '{{raum[aufenthalt].name}}';
     ws.getCell('A4').value = '{{/geschoss}}';
     ws.getCell('A5').value = '{{lageplan[teil].name}}';
-    const out = await lesen(await exportWithTemplate(new Uint8Array(await wb.xlsx.writeBuffer()), projekt()));
+    const out = await lesen(await excel.exportWithTemplate(new Uint8Array(await wb.xlsx.writeBuffer()), projekt()));
     const e = out.getWorksheet('Eigen')!;
     expect(String(e.getCell('A1').value)).toMatch(/^GFZ 0,\d+ bei II Vollgeschossen, EG 135 m²$/);
     expect(e.getCell('A2').value).toBe('DG');
@@ -175,5 +202,160 @@ describe('GRZ-Excel', () => {
       ['Terrasse', 2],
     ]);
     expect(new Set(ctx.collections.teil.map((t) => t.flaeche_nr))).toEqual(new Set(['H', '1', '2']));
+  });
+
+  /** Ergebnis der Kennzahl-Zeile mit dieser Bezeichnung (Formelergebnis oder Text) */
+  const ergebnis = (ws: ExcelJS.Worksheet, bezeichnung: string) => {
+    const z = zeileMit(ws, bezeichnung);
+    expect(z, bezeichnung).toBeGreaterThan(0);
+    const v = ws.getCell(z, 7).value as string | { result: string };
+    return typeof v === 'object' ? v.result : v;
+  };
+
+  /** Kriechkeller 120 m² unter EG und OG mit je 100 m² auf 500 m² Grundstück */
+  const kriechkeller = (p: Project, hoehe: number, vollgeschoss?: boolean) => {
+    const st = (name: string, e: number, h: number, breite: number) => ({ ...createStorey(name, h), elevation: e, shapes: [createOutline(rectPoints({ x: 0, y: 0 }, { x: breite, y: 10 }))] });
+    p.storeys = [{ ...st('KK', -1.2, hoehe, 12), vollgeschoss }, st('EG', 0, 3, 10), st('OG', 3, 3, 10)];
+    p.lageplan = { flaechen: [] };
+    p.meta.grundstueck.flaeche = 500;
+  };
+
+  it('Ergebnis im Excel ist das der App: eingehalten, prüfen, überschritten bei allen Kennzahlen – Standardlayout und Muster-Vorlage', async () => {
+    const faelle: { name: string; aendern: (p: Project) => void; erwartet: Record<string, string> }[] = [
+      // 135 m² Gebäude, offene Terrasse 15 m², Grundstück 612,50 m²
+      {
+        name: 'GRZ I mit Terrasse',
+        aendern: (p) => (p.massNutzung = { ...p.massNutzung, planDatum: '1995-06-01', grz: 0.23, gfz: 0.5 }),
+        erwartet: { 'GRZ I': 'prüfen', 'GRZ II (§ 19 Abs. 4)': 'eingehalten', GFZ: 'eingehalten' },
+      },
+      {
+        name: 'GRZ II',
+        aendern: (p) => (p.massNutzung = { ...p.massNutzung, planDatum: '1995-06-01', grz: 0.25, grzIIMax: 0.28 }),
+        erwartet: { 'GRZ I': 'eingehalten', 'GRZ II (§ 19 Abs. 4)': 'prüfen' },
+      },
+      { name: 'GRZ überschritten', aendern: (p) => (p.massNutzung = { ...p.massNutzung, planDatum: '1995-06-01', grz: 0.2 }), erwartet: { 'GRZ I': 'überschritten' } },
+      { name: 'GRZ 1962', aendern: (p) => (p.massNutzung = { ...p.massNutzung, grz: 0.23 }), erwartet: { GRZ: 'prüfen' } },
+      { name: 'ohne GFZ', aendern: (p) => (p.massNutzung = { ...p.massNutzung, gfz: undefined }), erwartet: { GRZ: 'eingehalten', GFZ: 'Festsetzung fehlt' } },
+      {
+        // Zimmer im DG ohne die geforderte lichte Höhe: GFZ 0,441 ohne, mit ihm darüber
+        name: 'GFZ mit zu prüfendem Raum',
+        aendern: (p) => {
+          p.massNutzung = { ...p.massNutzung, gfz: 0.46, gfAbsolut: 280 };
+          p.storeys[2].shapes = [p.storeys[2].shapes[0], createRoom(rectPoints({ x: 0.2, y: 1 }, { x: 11.8, y: 10 }), '1', 'Zimmer I')];
+        },
+        erwartet: { GFZ: 'prüfen', 'GF (absolut)': 'prüfen' },
+      },
+      {
+        name: 'GR II absolut überschritten',
+        aendern: (p) => {
+          p.massNutzung = { ...p.massNutzung, planDatum: '1995-06-01', grz: undefined, grAbsolut: 140 };
+          p.lageplan!.flaechen[0].points = rectPoints({ x: 12, y: 0 }, { x: 22, y: 10 });
+        },
+        erwartet: { 'GR I (absolut)': 'prüfen', 'GR II absolut (§ 19 Abs. 4 S. 2)': 'überschritten' },
+      },
+      {
+        name: 'Hauptanlage offen (1990)',
+        aendern: (p) => {
+          kriechkeller(p, 1);
+          p.massNutzung = { planDatum: '1995-05-01', gelaende: 0, grz: 0.2, gfz: 0.4, grAbsolut: 100 };
+        },
+        erwartet: { 'GRZ I': 'prüfen', 'GRZ II (§ 19 Abs. 4)': 'eingehalten', GFZ: 'eingehalten', 'GR I (absolut)': 'prüfen' },
+      },
+      {
+        name: 'Hauptanlage offen (1975)',
+        aendern: (p) => {
+          kriechkeller(p, 1.2);
+          p.massNutzung = { planDatum: '1975-05-01', gelaende: 0, grz: 0.2, gfz: 0.4, grAbsolut: 100 };
+        },
+        erwartet: { GRZ: 'prüfen', GFZ: 'prüfen' },
+      },
+      {
+        name: 'Hauptanlage von Hand entschieden',
+        aendern: (p) => {
+          kriechkeller(p, 1.2, false);
+          p.massNutzung = { planDatum: '1995-05-01', gelaende: 0, grz: 0.2, gfz: 0.4, grAbsolut: 100 };
+        },
+        erwartet: { 'GRZ I': 'eingehalten', GFZ: 'eingehalten', 'GR I (absolut)': 'eingehalten' },
+      },
+    ];
+    const muster = await buildSampleTemplate();
+    for (const f of faelle) {
+      const p = projekt();
+      f.aendern(p);
+      const n = massNachweis(p);
+      const app: Record<string, string | undefined> = {
+        'GRZ I': STATUS[n.grz.status].label,
+        GRZ: STATUS[n.grz.status].label,
+        'GRZ II (§ 19 Abs. 4)': n.grz2 && STATUS[n.grz2.status].label,
+        GFZ: STATUS[n.gfz.status].label,
+        'GR I (absolut)': n.grAbsolut && STATUS[n.grAbsolut.status].label,
+        'GR II absolut (§ 19 Abs. 4 S. 2)': n.gr2Absolut && STATUS[n.gr2Absolut.status].label,
+        'GF (absolut)': n.gfAbsolut && STATUS[n.gfAbsolut.status].label,
+      };
+      for (const datei of [await exportDefault(p), await excel.exportWithTemplate(muster, p)]) {
+        const ws = (await lesen(datei)).getWorksheet('GRZ GFZ')!;
+        for (const [zeile, soll] of Object.entries(f.erwartet)) {
+          expect(app[zeile], `${f.name}: ${zeile} (App)`).toBe(soll);
+          expect(ergebnis(ws, zeile), `${f.name}: ${zeile} (Excel)`).toBe(soll);
+        }
+        // keine weitere Kennzahl weicht ab
+        for (const [zeile, soll] of Object.entries(app)) if (soll && zeileMit(ws, zeile) > 0) expect(ergebnis(ws, zeile), `${f.name}: ${zeile}`).toBe(soll);
+      }
+    }
+    // viele Arbeitsmappen: mehr Zeit auf ausgelasteten Rechnern
+  }, 30_000);
+
+  it('T2: Spanne der absoluten Festsetzungen und der BMZ steht in eigener Zeile – Standardlayout und Muster-Vorlage', async () => {
+    const p = projekt();
+    kriechkeller(p, 1.2);
+    p.massNutzung = { planDatum: '1995-05-01', gelaende: 0, grz: 0.2, gfz: 0.4, grAbsolut: 100, gfAbsolut: 200, bmz: 1.3 };
+    const n = massNachweis(p);
+    const soll = {
+      'GR mit ungeklärten Flächen („prüfen“)': n.grAbsolut!.flaecheMitOffenen!,
+      'GF mit ungeklärten Flächen („prüfen“)': n.gfAbsolut!.flaecheMitOffenen!,
+      'BMZ mit zu prüfenden Geschossen': n.bmz!.flaecheMitOffenen!,
+    };
+    const wert = (v: ExcelJS.CellValue) => (v && typeof v === 'object' && 'result' in v ? v.result : v);
+    /** Zeile mit diesem (auch berechneten) Text in Spalte A */
+    const suche = (ws: ExcelJS.Worksheet, text: string) => {
+      let z = -1;
+      ws.eachRow((r, i) => (wert(r.getCell(1).value) === text ? (z = i) : undefined));
+      return z;
+    };
+    for (const datei of [await exportDefault(p), await excel.exportWithTemplate(await buildSampleTemplate(), p)]) {
+      const ws = (await lesen(datei)).getWorksheet('GRZ GFZ')!;
+      for (const [text, flaeche] of Object.entries(soll)) {
+        expect(suche(ws, text), text).toBeGreaterThan(0);
+        expect(wert(ws.getCell(suche(ws, text), 3).value), text).toBeCloseTo(flaeche, 2);
+      }
+      expect(wert(ws.getCell(suche(ws, 'BMZ mit zu prüfenden Geschossen'), 4).value)).toBeCloseTo(n.bmz!.mitOffenen!, 3);
+      // GR II ist eindeutig: keine Zeile
+      expect(suche(ws, 'GR II mit ungeklärten Flächen („prüfen“)')).toBe(-1);
+    }
+  });
+
+  it('Variante steht im Kopf, sobald es mehr als eine gibt (Gegenprobe: ohne Varianten leer)', async () => {
+    const p = projekt();
+    expect(buildGrzContext(p).scalars.variante).toBe('');
+    p.lageplan!.flaechen[1].variante = 'B';
+    const a = (await lesen(await exportDefault(p))).getWorksheet('GRZ GFZ')!;
+    p.massNutzung = { ...p.massNutzung, variante: 'B' };
+    const b = (await lesen(await exportDefault(p))).getWorksheet('GRZ GFZ')!;
+    expect([a.getCell('G1').value, b.getCell('G1').value]).toEqual(['Variante A', 'Variante B']);
+  });
+
+  it('Kellergeschoss außerhalb der Hauptanlage steht unter der Lageplan-Tabelle: Hauptanlage + angerechnet + Keller = GR II', async () => {
+    const p = projekt();
+    p.massNutzung = { ...p.massNutzung, planDatum: '1995-06-01', gelaende: 0 };
+    p.storeys.unshift({ ...createStorey('UG', 2.5), elevation: -2.5, shapes: [createOutline(rectPoints({ x: 0, y: -4 }, { x: 12, y: 11.25 }))] });
+    const n = massNachweis(p);
+    const ws = (await lesen(await exportDefault(p))).getWorksheet('GRZ GFZ')!;
+    const k = zeileMit(ws, 'Kellergeschoss außerhalb der Hauptanlage');
+    const summe = (ws.getCell(k - 1, 6).value as { result: number }).result;
+    expect(ws.getCell(k, 6).value).toBeCloseTo(48, 6);
+    expect(ws.getCell(k, 7).value).toBe('GRZ II');
+    expect(n.hauptanlage + summe + (ws.getCell(k, 6).value as number)).toBeCloseTo(n.grz2!.flaeche, 6);
+    // Gegenprobe: ohne Keller keine Zeile
+    expect(zeileMit((await lesen(await exportDefault(projekt()))).getWorksheet('GRZ GFZ')!, 'Kellergeschoss außerhalb der Hauptanlage')).toBe(-1);
   });
 });

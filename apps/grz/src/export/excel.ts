@@ -1,6 +1,6 @@
 import type { Workbook, Worksheet } from 'exceljs';
 import { APP_NAMEN } from '@core/appNamen';
-import { excel, fuelleVorlage, platzhalterBlattAusSchema, pruefeVorlage } from '@core/excel/fill';
+import { excel, fuelleVorlage, platzhalterBlattAusSchema } from '@core/excel/fill';
 import type { Project } from '@core/model';
 import { massNachweis } from '../massNutzung';
 import { kennzahlStellenVon } from '../texte';
@@ -14,6 +14,7 @@ import { TERRIO_SCHEMA } from './platzhalterSchema';
  */
 
 const M2 = '#,##0.00 "m²"';
+const M3 = '#,##0.00 "m³"';
 const M = '0.00 "m"';
 /** zulässige Kennzahl wie eingetragen: zwei bis vier Stellen */
 const RATIO_FEST = '0.00##';
@@ -32,12 +33,21 @@ function ergebnisFormel(r: number, o?: number): string {
   return `IF(C$12>0,IF(E${r}>0,IF(D${r}>E${r}+${EPS},"überschritten",${offen}),"Festsetzung fehlt"),"Grundstücksfläche fehlt")`;
 }
 
+interface BlattOptionen {
+  /** Nachkommastellen der Kennzahlen wie in der App (Standardexport), sonst drei */
+  stellen?: { grz?: number; grz2?: number; gfz?: number; bmz?: number };
+  /** welche Zeilen es im Projekt gibt (Standardexport); ohne Angabe alle (Muster-Vorlage) */
+  zeilen?: Record<
+    'grz1Offen' | 'grz2' | 'grzOffen' | 'gfzOffen' | 'grAbsolut' | 'gr2Absolut' | 'gfAbsolut' | 'bmz' | 'grAbsolutOffen' | 'gr2AbsolutOffen' | 'gfAbsolutOffen' | 'bmzOffen' | 'unterirdisch',
+    boolean
+  >;
+}
+
 /**
  * Blatt „GRZ GFZ“: Grundlagen, Kennzahlen, Vollgeschosse, Geschossfläche, Flächenbilanz, Lageplan, Hinweise.
  * Kennzahlen, zulässige Flächen und Ergebnis sind Formeln aus den Zellen – Prüfer können nachrechnen.
- * stellen: Nachkommastellen der Kennzahlen wie in der App (Standardexport), sonst drei
  */
-function nachweisBlatt(wb: Workbook, stellen: { grz?: number; grz2?: number; gfz?: number } = {}): Worksheet {
+function nachweisBlatt(wb: Workbook, { stellen = {}, zeilen }: BlattOptionen = {}): Worksheet {
   const ws = wb.addWorksheet('GRZ GFZ');
   [22, 30, 13, 12, 12, 13, 18].forEach((w, i) => (ws.getColumn(i + 1).width = w));
   ws.pageSetup = {
@@ -83,6 +93,7 @@ function nachweisBlatt(wb: Workbook, stellen: { grz?: number; grz2?: number; gfz
 
   // Kopf
   put('A1', 'Nachweis des Maßes der baulichen Nutzung');
+  put(`${letzte}1`, '{{variante.text}}', { right: true, bold: true });
   ws.getCell('A1').font = { size: 11, color: { argb: 'FF6B7280' } };
   put('A3', '{{projekt.name}}');
   ws.getCell('A3').font = { bold: true, size: 12 };
@@ -105,83 +116,113 @@ function nachweisBlatt(wb: Workbook, stellen: { grz?: number; grz2?: number; gfz
   zeile(14, ['Hauptanlage', 'Grundfläche der Gebäude', '{{hauptanlage}}'], { fmts: [undefined, undefined, M2] });
   zeile(15, ['{{gebietsart.bezeichnung}}', '{{gebietsart.text}}']);
 
-  // Kennzahlen: vorhanden = Fläche / Grundstücksfläche, zulässige Fläche = zulässig × Grundstücksfläche, Ergebnis als Vergleich
+  // Kennzahlen: vorhanden = Fläche / Grundstücksfläche, zulässige Fläche = zulässig × Grundstücksfläche, Ergebnis als
+  // Vergleich. Je Kennzahl mit offener Spanne folgt eine Zeile „mit ungeklärten …“, auf die sich das Ergebnis bezieht.
+  // Die Muster-Vorlage hat alle Zeilen (leere bleiben leer), der Standardexport nur die, die es im Projekt gibt.
   abschnitt(16, 'Kennzahlen');
   kopf(17, ['', '', 'Fläche', 'vorhanden', 'zulässig', 'zulässig [m²]', 'Ergebnis']);
-  const zulM2 = (r: number) => ({ formula: `IF(E${r}>0,E${r}*C$12,"")` });
-  zeile(
-    18,
-    [
-      '{{grz.bezeichnung}}',
-      'Grundfläche',
-      '{{grz.flaeche}}',
-      { formula: 'IF(C$12>0,C18/C$12,"–")' },
-      '{{grz.zulaessig}}',
-      zulM2(18),
-      { formula: `IF(C19>0,${ergebnisFormel(18)},${ergebnisFormel(18, 20)})` },
-    ],
-    {
-      fmts: [undefined, undefined, M2, ratio(stellen.grz), RATIO_FEST, M2],
-    },
-  );
-  zeile(
-    19,
-    [
-      '{{grz.ii.bezeichnung}}',
-      '',
-      '{{grz.ii.flaeche}}',
-      { formula: 'IF(C19>0,IF(C$12>0,C19/C$12,"–"),"")' },
-      '{{grz.ii.zulaessig}}',
-      { formula: 'IF(C19>0,IF(E19>0,E19*C$12,""),"")' },
-      { formula: `IF(C19>0,${ergebnisFormel(19, 20)},"")` },
-    ],
-    { fmts: [undefined, undefined, M2, ratio(stellen.grz2), RATIO_FEST, M2] },
-  );
-  zeile(20, ['{{grz.offen.bezeichnung}}', '', '{{grz.offen.flaeche}}', { formula: 'IF(C20>0,IF(C$12>0,C20/C$12,"–"),"")' }], { fmts: [undefined, undefined, M2, ratio(stellen.grz2 ?? stellen.grz)] });
-  zeile(21, ['GFZ', 'Geschossfläche', '{{gf}}', { formula: 'IF(C$12>0,C21/C$12,"–")' }, '{{gfz.zulaessig}}', zulM2(21), { formula: ergebnisFormel(21) }], {
+  let r = 17;
+  const nummer = (da: boolean | undefined) => ((da ?? true) ? ++r : undefined);
+  const Z = {
+    grz: ++r,
+    grzOffen1: nummer(zeilen?.grz1Offen),
+    grz2: nummer(zeilen?.grz2),
+    grzOffen: nummer(zeilen?.grzOffen),
+    gfz: ++r,
+    gfzOffen: nummer(zeilen?.gfzOffen),
+    vg: ++r,
+    gr: nummer(zeilen?.grAbsolut),
+    grOffen: nummer(zeilen?.grAbsolutOffen),
+    gr2: nummer(zeilen?.gr2Absolut),
+    gr2Offen: nummer(zeilen?.gr2AbsolutOffen),
+    gf: nummer(zeilen?.gfAbsolut),
+    gfOffen: nummer(zeilen?.gfAbsolutOffen),
+    bmz: nummer(zeilen?.bmz),
+    bmzOffen: nummer(zeilen?.bmzOffen),
+  };
+  const zulM2 = (z: number) => ({ formula: `IF(E${z}>0,E${z}*C$12,"")` });
+  const verhaeltnis = (z: number) => ({ formula: `IF(C$12>0,C${z}/C$12,"–")` });
+  /** Zeile, die in der Muster-Vorlage leer bleiben kann: rechnet nur mit eigener Fläche */
+  const fallsDa = (z: number, f: string) => ({ formula: `IF(C${z}>0,${f},"")` });
+  const offenZeile = (z: number | undefined, schluessel: string, stellenZahl: number | undefined) =>
+    z && zeile(z, [`{{${schluessel}.bezeichnung}}`, '', `{{${schluessel}.flaeche}}`, fallsDa(z, `IF(C$12>0,C${z}/C$12,"–")`)], { fmts: [undefined, undefined, M2, ratio(stellenZahl)] });
+  // GRZ I (1990) gegen ihre eigene Spanne, GRZ (vor 1990) gegen „GRZ mit ungeklärten Flächen“
+  const grzErgebnis = zeilen ? ergebnisFormel(Z.grz, Z.grz2 ? Z.grzOffen1 : Z.grzOffen) : `IF(C${Z.grz2}>0,${ergebnisFormel(Z.grz, Z.grzOffen1)},${ergebnisFormel(Z.grz, Z.grzOffen)})`;
+  zeile(Z.grz, ['{{grz.bezeichnung}}', 'Grundfläche', '{{grz.flaeche}}', verhaeltnis(Z.grz), '{{grz.zulaessig}}', zulM2(Z.grz), { formula: grzErgebnis }], {
+    fmts: [undefined, undefined, M2, ratio(stellen.grz), RATIO_FEST, M2],
+  });
+  offenZeile(Z.grzOffen1, 'grz.i_offen', stellen.grz);
+  if (Z.grz2)
+    zeile(
+      Z.grz2,
+      [
+        '{{grz.ii.bezeichnung}}',
+        '',
+        '{{grz.ii.flaeche}}',
+        fallsDa(Z.grz2, `IF(C$12>0,C${Z.grz2}/C$12,"–")`),
+        '{{grz.ii.zulaessig}}',
+        fallsDa(Z.grz2, `IF(E${Z.grz2}>0,E${Z.grz2}*C$12,"")`),
+        fallsDa(Z.grz2, ergebnisFormel(Z.grz2, Z.grzOffen)),
+      ],
+      { fmts: [undefined, undefined, M2, ratio(stellen.grz2), RATIO_FEST, M2] },
+    );
+  offenZeile(Z.grzOffen, 'grz.offen', stellen.grz2 ?? stellen.grz);
+  zeile(Z.gfz, ['GFZ', 'Geschossfläche', '{{gf}}', verhaeltnis(Z.gfz), '{{gfz.zulaessig}}', zulM2(Z.gfz), { formula: ergebnisFormel(Z.gfz, Z.gfzOffen) }], {
     fmts: [undefined, undefined, M2, ratio(stellen.gfz), RATIO_FEST, M2],
   });
-  zeile(22, ['Vollgeschosse', '{{vollgeschosse.namen}}', null, '{{vollgeschosse}}', '{{vollgeschosse.zulaessig}}', null, '{{vollgeschosse.status}}'], {
+  offenZeile(Z.gfzOffen, 'gfz.offen', stellen.gfz);
+  zeile(Z.vg, ['Vollgeschosse', '{{vollgeschosse.namen}}', null, '{{vollgeschosse}}', '{{vollgeschosse.zulaessig}}', null, '{{vollgeschosse.status}}'], {
     fmts: [undefined, undefined, undefined, '0', '0'],
   });
-  for (const r of [18, 21, 22]) ws.getCell(`D${r}`).font = { bold: true };
+  for (const z of [Z.grz, Z.gfz, Z.vg]) ws.getCell(`D${z}`).font = { bold: true };
 
-  zeile(23, ['{{gr_absolut.bezeichnung}}', '', '{{gr_absolut}}', null, null, '{{gr_absolut.zulaessig}}', '{{gr_absolut.status}}'], { fmts: [undefined, undefined, M2, undefined, undefined, M2] });
-  zeile(24, ['{{gf_absolut.bezeichnung}}', '', '{{gf_absolut}}', null, null, '{{gf_absolut.zulaessig}}', '{{gf_absolut.status}}'], { fmts: [undefined, undefined, M2, undefined, undefined, M2] });
-  zeile(25, ['{{bmz.bezeichnung}}', '{{bmz.text}}', '{{bmz.baumasse}}', '{{bmz}}', '{{bmz.zulaessig}}', null, '{{bmz.status}}'], {
-    fmts: [undefined, undefined, '#,##0.00 "m³"', '0.000', RATIO_FEST],
-  });
+  const absolutZeile = (z: number | undefined, p: string) =>
+    z && zeile(z, [`{{${p}.bezeichnung}}`, '', `{{${p}}}`, null, null, `{{${p}.zulaessig}}`, `{{${p}.status}}`], { fmts: [undefined, undefined, M2, undefined, undefined, M2] });
+  // offene Spanne wie bei GRZ und GFZ in eigener Zeile (in der Muster-Vorlage leer, wenn es keine gibt)
+  const absolutOffen = (z: number | undefined, p: string, text: string) => z && zeile(z, [fallsDa(z, `"${text}"`), '', `{{${p}.mit_offenen}}`], { fmts: [undefined, undefined, M2] });
+  absolutZeile(Z.gr, 'gr_absolut');
+  absolutOffen(Z.grOffen, 'gr_absolut', 'GR mit ungeklärten Flächen („prüfen“)');
+  absolutZeile(Z.gr2, 'gr2_absolut');
+  absolutOffen(Z.gr2Offen, 'gr2_absolut', 'GR II mit ungeklärten Flächen („prüfen“)');
+  absolutZeile(Z.gf, 'gf_absolut');
+  absolutOffen(Z.gfOffen, 'gf_absolut', 'GF mit ungeklärten Flächen („prüfen“)');
+  if (Z.bmz)
+    zeile(Z.bmz, ['{{bmz.bezeichnung}}', '{{bmz.text}}', '{{bmz.baumasse}}', '{{bmz}}', '{{bmz.zulaessig}}', null, '{{bmz.status}}'], {
+      fmts: [undefined, undefined, M3, ratio(stellen.bmz), RATIO_FEST],
+    });
+  if (Z.bmzOffen) zeile(Z.bmzOffen, ['{{bmz.offen.bezeichnung}}', '', '{{bmz.flaeche_mit_offenen}}', '{{bmz.mit_offenen}}'], { fmts: [undefined, undefined, M3, ratio(stellen.bmz)] });
 
-  // ab hier dynamisch (Wiederholungszeilen)
-  abschnitt(27, 'Vollgeschosse');
-  kopf(28, ['Geschoss', 'Begründung', 'über Gelände', 'Anteil', 'Ergebnis', '', '']);
-  zeile(29, ['{{geschoss.name}}', '{{geschoss.begruendung}}', '{{geschoss.ueber_gelaende}}', '{{geschoss.anteil}}', '{{geschoss.ergebnis}}'], {
+  // ab hier dynamisch (Wiederholungszeilen); o: letzte Zeile der Kennzahlen und eine Leerzeile
+  let o = r + 1;
+  abschnitt(o + 1, 'Vollgeschosse');
+  kopf(o + 2, ['Geschoss', 'Begründung', 'über Gelände', 'Anteil', 'Ergebnis', '', '']);
+  zeile(o + 3, ['{{geschoss.name}}', '{{geschoss.begruendung}}', '{{geschoss.ueber_gelaende}}', '{{geschoss.anteil}}', '{{geschoss.ergebnis}}'], {
     fmts: [undefined, undefined, M, PROZENT],
     wrap: [1],
   });
-  ws.mergeCells(`E29:${letzte}29`);
+  ws.mergeCells(`E${o + 3}:${letzte}${o + 3}`);
 
-  abschnitt(31, 'Geschossfläche');
-  kopf(32, ['Geschoss', 'Ermittlung', 'Fläche', '', '', '', '']);
-  zeile(33, ['{{geschoss.name}}', '{{geschoss.gf_art}}', '{{geschoss.gf}}'], { fmts: [undefined, undefined, M2], wrap: [1] });
-  summe(34, ['C'], 33, 33);
+  abschnitt(o + 5, 'Geschossfläche');
+  kopf(o + 6, ['Geschoss', 'Ermittlung', 'Fläche', '', '', '', '']);
+  zeile(o + 7, ['{{geschoss.name}}', '{{geschoss.gf_art}}', '{{geschoss.gf}}'], { fmts: [undefined, undefined, M2], wrap: [1] });
+  summe(o + 8, ['C'], o + 7, o + 7);
 
-  put('A36', '{{aufenthalt.titel}}', { bold: true });
-  zeile(37, ['{{raum[gf].geschoss}}', '{{raum[gf].nummer}} {{raum[gf].name}}', '{{raum[gf].flaeche}}', '{{raum[gf].aufenthalt}}'], { fmts: [undefined, undefined, M2] });
-  ws.mergeCells(`D37:${letzte}37`);
+  put(`A${o + 10}`, '{{aufenthalt.titel}}', { bold: true });
+  zeile(o + 11, ['{{raum[gf].geschoss}}', '{{raum[gf].nummer}} {{raum[gf].name}}', '{{raum[gf].flaeche}}', '{{raum[gf].aufenthalt}}'], { fmts: [undefined, undefined, M2] });
+  ws.mergeCells(`D${o + 11}:${letzte}${o + 11}`);
 
-  abschnitt(39, 'Flächenbilanz des Grundstücks');
-  zeile(40, [null, 'Gebäude', '{{bilanz.gebaeude}}'], { fmts: [undefined, undefined, M2] });
-  zeile(41, [null, 'vollversiegelt', '{{bilanz.vollversiegelt}}'], { fmts: [undefined, undefined, M2] });
-  zeile(42, [null, 'teilversiegelt', '{{bilanz.teilversiegelt}}'], { fmts: [undefined, undefined, M2] });
-  zeile(43, [null, 'Grünfläche', '{{bilanz.gruen}}'], { fmts: [undefined, undefined, M2] });
-  summe(44, ['C'], 40, 43);
+  abschnitt(o + 13, 'Flächenbilanz des Grundstücks');
+  zeile(o + 14, [null, 'Gebäude', '{{bilanz.gebaeude}}'], { fmts: [undefined, undefined, M2] });
+  zeile(o + 15, [null, 'vollversiegelt', '{{bilanz.vollversiegelt}}'], { fmts: [undefined, undefined, M2] });
+  zeile(o + 16, [null, 'teilversiegelt', '{{bilanz.teilversiegelt}}'], { fmts: [undefined, undefined, M2] });
+  zeile(o + 17, [null, 'Grünfläche', '{{bilanz.gruen}}'], { fmts: [undefined, undefined, M2] });
+  summe(o + 18, ['C'], o + 14, o + 17);
 
   // Lageplan: „eindeutig“ zählt Überlagerungen nur einmal – Summe = Wert der App; „angerechnet“ auf GR II bzw. GR
-  abschnitt(46, 'Lageplan-Flächen');
-  kopf(47, ['Fläche', 'Nutzung', 'Fläche', 'eindeutig', 'Versiegelung', 'angerechnet', 'Anrechnung']);
+  abschnitt(o + 20, 'Lageplan-Flächen');
+  kopf(o + 21, ['Fläche', 'Nutzung', 'Fläche', 'eindeutig', 'Versiegelung', 'angerechnet', 'Anrechnung']);
   zeile(
-    48,
+    o + 22,
     [
       '{{lageplan[eigen].name}}',
       '{{lageplan[eigen].nutzung}}',
@@ -193,35 +234,60 @@ function nachweisBlatt(wb: Workbook, stellen: { grz?: number; grz2?: number; gfz
     ],
     { fmts: [undefined, undefined, M2, M2, undefined, M2] },
   );
-  summe(49, ['D', 'F'], 48, 48);
+  summe(o + 23, ['D', 'F'], o + 22, o + 22);
+
+  // Kellergeschoss außerhalb der Hauptanlage: keine Lageplan-Fläche, zählt aber zur GR II bzw. GR (wie im Druck)
+  if (zeilen?.unterirdisch ?? true) {
+    zeile(o + 24, ['{{unterirdisch.bezeichnung}}', null, null, '{{unterirdisch.flaeche}}', null, '{{unterirdisch.angerechnet}}', '{{unterirdisch.anrechnung}}'], {
+      fmts: [undefined, undefined, undefined, M2, undefined, M2],
+    });
+    o++;
+  }
 
   // Rechenweg: Formeln und Teilflächen, deren Fläche als Formel Länge × Breite × Faktor
-  abschnitt(51, 'Rechenweg');
-  put('A52', '{{formel.text}}');
-  ws.mergeCells(`A52:${letzte}52`);
-  kopf(53, ['Fläche', 'Teilfläche', 'Länge', 'Breite', 'Faktor', 'Fläche', '']);
-  zeile(54, ['{{teil.flaeche_nr}} {{teil.flaeche_name}}', '{{teil.name}}', '{{teil.laenge}}', '{{teil.breite}}', '{{teil.faktor}}', { formula: 'C54*D54*E54' }], {
+  abschnitt(o + 25, 'Rechenweg');
+  put(`A${o + 26}`, '{{formel.text}}');
+  ws.mergeCells(`A${o + 26}:${letzte}${o + 26}`);
+  kopf(o + 27, ['Fläche', 'Teilfläche', 'Länge', 'Breite', 'Faktor', 'Fläche', '']);
+  zeile(o + 28, ['{{teil.flaeche_nr}} {{teil.flaeche_name}}', '{{teil.name}}', '{{teil.laenge}}', '{{teil.breite}}', '{{teil.faktor}}', { formula: `C${o + 28}*D${o + 28}*E${o + 28}` }], {
     fmts: [undefined, undefined, M, M, '0.0', M2],
   });
 
-  abschnitt(56, 'Hinweise');
-  put('A57', '{{hinweis.text}}', { wrap: true });
-  ws.mergeCells(`A57:${letzte}57`);
+  abschnitt(o + 30, 'Hinweise');
+  put(`A${o + 31}`, '{{hinweis.text}}', { wrap: true });
+  ws.mergeCells(`A${o + 31}:${letzte}${o + 31}`);
   return ws;
 }
 
-/** Stellen der Kennzahlen wie in der App (für das Zahlenformat im Standardexport) */
-function stellenVon(project: Project) {
+/** Stellen der Kennzahlen wie in der App und die Zeilen, die es im Projekt gibt (für den Standardexport) */
+function optionenVon(project: Project): BlattOptionen {
   const n = massNachweis(project);
-  return { grz: kennzahlStellenVon(n.grz), grz2: n.grz2 ? kennzahlStellenVon(n.grz2) : undefined, gfz: kennzahlStellenVon(n.gfz) };
+  return {
+    stellen: { grz: kennzahlStellenVon(n.grz), grz2: n.grz2 ? kennzahlStellenVon(n.grz2) : undefined, gfz: kennzahlStellenVon(n.gfz), bmz: n.bmz ? kennzahlStellenVon(n.bmz) : undefined },
+    zeilen: {
+      grz1Offen: !!n.grz2 && n.grz.flaecheMitOffenen !== undefined,
+      grz2: !!n.grz2,
+      grzOffen: (n.grz2 ?? n.grz).flaecheMitOffenen !== undefined,
+      gfzOffen: n.gfz.flaecheMitOffenen !== undefined,
+      grAbsolut: !!n.grAbsolut,
+      gr2Absolut: !!n.gr2Absolut,
+      gfAbsolut: !!n.gfAbsolut,
+      bmz: !!n.bmz,
+      grAbsolutOffen: n.grAbsolut?.flaecheMitOffenen !== undefined,
+      gr2AbsolutOffen: n.gr2Absolut?.flaecheMitOffenen !== undefined,
+      gfAbsolutOffen: n.gfAbsolut?.flaecheMitOffenen !== undefined,
+      bmzOffen: n.bmz?.flaecheMitOffenen !== undefined,
+      unterirdisch: !!n.unterirdisch && n.unterirdisch.flaeche > 0.005,
+    },
+  };
 }
 
-async function vorlage(mitHilfe: boolean, stellen?: Parameters<typeof nachweisBlatt>[1]): Promise<Uint8Array> {
+async function vorlage(mitHilfe: boolean, optionen?: BlattOptionen): Promise<Uint8Array> {
   const ExcelJS = await excel();
   const wb: Workbook = new ExcelJS.Workbook();
   wb.creator = APP_NAMEN.grz.name;
   wb.created = new Date();
-  nachweisBlatt(wb, stellen);
+  nachweisBlatt(wb, optionen);
   if (mitHilfe) platzhalterBlattAusSchema(wb, TERRIO_SCHEMA);
   return new Uint8Array(await wb.xlsx.writeBuffer());
 }
@@ -229,15 +295,6 @@ async function vorlage(mitHilfe: boolean, stellen?: Parameters<typeof nachweisBl
 /** Erzeugt die Muster-Vorlage (Blatt „GRZ GFZ“ und Platzhalter-Hilfe) – Ausgangspunkt für eigene Vorlagen. */
 export const buildSampleTemplate = () => vorlage(true);
 
-/** Vorlagenprüfung: mögliche Tippfehler der Vorlage (Blatt, Zelle) */
-export async function pruefeMitVorlage(template: Uint8Array, p: Project) {
-  return pruefeVorlage(template, buildGrzContext(p), TERRIO_SCHEMA);
-}
-
-export async function exportWithTemplate(template: Uint8Array, project: Project, date = new Date()): Promise<Uint8Array> {
-  return fuelleVorlage(template, buildGrzContext(project, date));
-}
-
 export async function exportDefault(project: Project, date = new Date()): Promise<Uint8Array> {
-  return exportWithTemplate(await vorlage(false, stellenVon(project)), project, date);
+  return fuelleVorlage(await vorlage(false, optionenVon(project)), buildGrzContext(project, date));
 }

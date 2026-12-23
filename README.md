@@ -174,12 +174,14 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
   werden überbrückt). Der Umriss ist zum Prüfen markiert (Außenmaße einschließlich Bekleidung, im Dachgeschoss bis
   zum Schnitt der Dachhaut mit der Fußbodenebene). Ohne Plan: „BGF-Umriss aus Räumen + Wanddicke …“ (nur mit
   ausdrücklicher Wanddicke, Vermerk „Näherung“). Kleine Umrisse außen am Gebäude: Hinweis „Balkon oder Loggia? → S“
-- **Hintergrundpläne**: **PDF** (Seite wählbar, direkte Maßstabseingabe 1:M), **DXF** (Layer ein-/ausblenden,
-  Einheit aus `$INSUNITS`, Blöcke, Bemaßungen, Texte) sowie **PNG/JPG**; Kalibrierung über eine bekannte Strecke
-  (Länge mit Einheit: „12,00 m“, „1200 cm“, „12000 mm“; Fang auf Plankanten und Eckpunkte), danach **Kontrollmaß**
-  an einer zweiten Strecke mit Abweichung in % – steht als Maßgrundlage („aus Plan abgegriffen, Maßstab kalibriert,
-  Kontrollmaß … Abweichung x %“) im Berichtskopf und in Excel (`projekt.kontrollmass`). Das Kontrollmaß gilt nur
-  für den Plan im gemessenen Maßstab: Ein neuer Plan, Neukalibrieren oder ein anderer Planmaßstab verwirft es
+- **Hintergrundpläne**: **PDF** (Seite wählbar, direkte Maßstabseingabe 1:M), **DXF** (Layer ein-/ausblenden, Einheit
+  aus `$INSUNITS`, Blöcke auch gespiegelt und als Raster, Bemaßungen, Texte) sowie **PNG/JPG**; Kalibrierung über eine
+  bekannte Strecke (Länge mit Einheit: „12,00 m“, „1200 cm“, „12000 mm“; Fang auf Plankanten und Eckpunkte), danach
+  **Kontrollmaß** an einer zweiten Strecke mit Abweichung in % – steht als Maßgrundlage („aus Plan abgegriffen,
+  Maßstab kalibriert, Kontrollmaß … Abweichung x %“) im Berichtskopf und in Excel (`projekt.kontrollmass`). Das
+  Kontrollmaß gilt nur für den Plan im gemessenen Maßstab: Ein neuer Plan, Neukalibrieren oder ein anderer Planmaßstab
+  verwirft es. Wird während des Ladens ein anderes Projekt geöffnet (z. B. aus ATLAS), kommt der Plan nicht hinein,
+  sondern wird gemeldet; ebenso fragt der IFC-Import vor „Hinzufügen“ und „Aktualisieren“ dann erneut
 - **Fang** auf Raster, Eckpunkte und Kanten (auch DXF-Geometrie und darunterliegendes Geschoss), **Alt** = Fang aus
 - **Hilfslinienfang** für schräg stehende (genordete) Gebäude: Verlängerungen der Nachbarkanten, Gebäudeachsen
   und Fluchten bestehender Eckpunkte; **Shift** hält die Linie auf der Gebäudeachse, Rechtecke richten sich an ihr aus
@@ -201,14 +203,15 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
   Quellenangaben, Links und Suche – zentral und je Funktion gefiltert
 - **Numerische Eingabe** beim Zeichnen: Länge tippen + Enter (in Mausrichtung), `dx;dy` relativ (wie im Plan nach
   rechts und oben positiv, ebenso die Koordinatenanzeige, die Eckpunkt-Tabelle und das Messen), Rechteck `4,5x3,2`
-- **Einstieg**: Die leere Zeichenfläche bietet „Plan laden …“, „IFC importieren …“ und Zeichnen an; „Plan
-  laden …“ steht auch im Menü „Datei“ der Werkzeugleiste, „Kalibrieren“ bei den Werkzeugen. **Werkzeugleiste**:
-  sichtbar bleiben „Speichern“, Rückgängig/Wiederholen, die Werkzeuge, der Umschalter BGF-Umriss | Raum und
-  „Flächenaufstellung …“; Neu, Öffnen …, Speichern unter …, Plan laden …, IFC importieren … und
+- **Einstieg**: Ohne geöffnetes Projekt steht statt der Zeichenfläche der gemeinsame Einstieg („Projekt wählen …“ auf
+  dem Desktop, „Datei öffnen …“, „Neues Projekt“). Die leere Zeichenfläche bietet dann „Plan laden …“, „IFC
+  importieren …“ und Zeichnen an; „Plan laden …“ steht auch im Menü „Datei“ der Werkzeugleiste, „Kalibrieren“ bei den
+  Werkzeugen. **Werkzeugleiste**: sichtbar bleiben „Speichern“, Rückgängig/Wiederholen, die Werkzeuge, der Umschalter
+  BGF-Umriss | Raum und „Flächenaufstellung …“; Neu, Öffnen …, Speichern unter …, Plan laden …, IFC importieren … und
   Exportieren → Excel …/PDF …/CSV … (mit Dialog) stehen im Menü „Datei“; „Exportieren“ speichert direkt in den
-  Berechnungsordner (siehe docs/excel-vorlagen.md, „Direktexport“; wandert in schmalen Fenstern ins Menü „Mehr“). Kantenfang rastet bei aktivem Rasterfang entlang der
-  Kante auf das Raster; beim Kalibrieren fängt das Raster nicht. Erkannte BGF-Umrisse tragen „prüfen“, bis ein
-  Eckpunkt bearbeitet wurde
+  Berechnungsordner (siehe docs/excel-vorlagen.md, „Direktexport“; wandert in schmalen Fenstern ins Menü „Mehr“).
+  Kantenfang rastet bei aktivem Rasterfang entlang der Kante auf das Raster; beim Kalibrieren fängt das Raster nicht.
+  Erkannte BGF-Umrisse tragen „prüfen“, bis ein Eckpunkt bearbeitet wurde
 - Eckpunkte ziehen, auf Kantenmitte ziehen = Punkt einfügen, Rechtsklick = Menü (am Punkt: Punkt löschen; auf einer Fläche: kopieren, duplizieren, einfügen, löschen; auch per Tastatur), Koordinaten-Tabelle
 - **Abzugsflächen**: am BGF-Umriss z. B. Innenhof, Luftraum über einer Galerie oder Deckenöffnung über 1,0 m², im
   Raum z. B. Schornstein, Pfeiler, Schacht im Raum. Wird ein Raum zur Abzugsfläche, erbt er Anrechnung und Wohnung
@@ -233,7 +236,7 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
   Breite ziehen (bleibt gemerkt). Bedienhinweis, Zahleneingabe, Koordinaten und Maßstab stehen in der Fußzeile der
   Zeichenkarte, nichts verdeckt den Plan
 - **Auswertung** rechts unten: Kurzfassung (BGF · NRF · WoFl je Geschoss) oder alle Kennzahlen, der Zustand bleibt;
-  NRF/BGF und KGF/BGF in der Fußzeile der Karte; Geschoss umbenennen per Doppelklick oder F2 in der Geschossliste
+  NRF/BGF und KGF/BGF in der Fußzeile der Karte; Geschoss umbenennen per Doppelklick oder F2 in der Geschossliste (Enter übernimmt, Esc verwirft)
 - **Neues Geschoss**: das darunterliegende wird eingeblendet; „BGF-Umriss aus [Geschoss darunter] übernehmen“
   kopiert nur die Geometrie (ohne Dach, Körperhöhe, Höhenversatz, Umschließung) und markiert den Umriss zum Prüfen
 - IFC-Import: das IFC-Modul lädt schon beim Öffnen des Dialogs, das Lesen einer Datei lässt sich abbrechen;
@@ -268,7 +271,8 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
   ausgenommen), breite Bereiche ohne Raum, doppelte Raumnummern, Räume ohne Wohnung, „keine Wohnfläche“ im
   Wohngeschoss (eine Meldung je Geschoss), „Keine Wohnfläche erfasst“ im ganzen Projekt trotz Wohnräumen nach
   Name, „voll“ im Dachgeschoss, S-Umrisse ohne obere Begrenzung, selbstüberschneidende Flächen,
-  Abzugsflächen mit eigener, vom umgebenden Raum abweichender Anrechnung bzw. außerhalb aller Räume, Räume nicht im
+  Abzugsflächen mit eigener, vom umgebenden Raum abweichender Anrechnung bzw. außerhalb aller Räume (Warnung, wenn sie
+  angerechnet, aber anders als der Raum keiner Wohnung zugeordnet sind), Räume nicht im
   Raumkatalog (mit eigenem Katalog), zum Prüfen markierte Umrisse – Warnungen und Hinweise; ein Klick wählt die
   Fläche. Ragt ein Raum über den Umriss, lässt er sich in den Eigenschaften „auf den Umriss beschneiden“
 - **Raumkatalog**: Die Bezeichnung schlägt Raumnamen vor; ein Katalogname setzt Nutzungsgruppe (ggf. Nutzungsart)
@@ -283,7 +287,10 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
 - **Excel-Export** (.xlsx) im Standardlayout oder mit **eigener Vorlage** – siehe [docs/excel-vorlagen.md](docs/excel-vorlagen.md);
   BGF auch je Teilfläche (`{{bgf.name}}`, `{{bgf.flaeche}}` …), leere Blöcke entfallen, bedingte Abschnitte
   mit `{{#wenn raum[nebenflaeche]}}` … `{{/wenn}}`
-- **CSV-Export** (Excel, Dezimalkomma)
+- **CSV-Export** für das Öffnen in Excel: Semikolon als Trennzeichen, Dezimalkomma ohne Tausenderpunkte, UTF-8 mit
+  Kennung (BOM). Eingegebene Texte, die Excel sonst als Zahl, Datum oder Formel läse (Raumnummer `1.05` → 1. Mai,
+  `=…`, `+…`), stehen als Textformel `="1.05"` in der Datei – Excel zeigt `1.05`; Texte über 255 Zeichen beginnen
+  stattdessen mit einem Hochkomma. Wer die Datei mit einem anderen Programm einliest, muss diese Schreibweise auflösen
 - **Dateinamen**: „Speichern“ (`Strg+S`) schreibt in die geöffnete Datei, „Speichern unter“ (`Strg+Shift+S`) fragt neu;
   Exporte heißen `<Projektdatei> WoFl+BGF+BRI`, `<Projektdatei> GRZ+GFZ` bzw. `<Projektdatei> Kosten <Stufe>`
   und landen vorgeschlagen im Ordner der Projektdatei
@@ -310,8 +317,10 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
   Projekts – fehlt sie, werden die Stammdaten erfasst und sie wird angelegt. „Datei öffnen …“ bleibt
 - **Projektdaten** (Projektcode, Adresse, Grundstück mit Gemarkung/Flur/Flurstück, Bauherr mit beliebig vielen
   E-Mail-Adressen und Telefonnummern) im Dialog; als Platzhalter für Excel-Vorlagen (`{{bauherr.name}}` …)
-- Rückgängig/Wiederholen, automatische Zwischenspeicherung (IndexedDB; QUADRIO sichert vor dem Schließen,
-  Andocken oder Update in Arkly noch die letzte Änderung); stürzt eine App kurz nach dem Laden des
+- Rückgängig/Wiederholen (QUADRIO nennt den Schritt im Tooltip), automatische Zwischenspeicherung (IndexedDB; ein
+  wiederhergestellter ungespeicherter Stand wird mit Zeitpunkt gemeldet und lässt sich verwerfen; QUADRIO sichert vor
+  dem Schließen, Andocken oder Update in Arkly noch die letzte Änderung; ist beim Start schon ein anderes Projekt
+  offen, bietet QUADRIO ungespeicherte Änderungen der letzten Sitzung an, statt sie zu überschreiben); stürzt eine App kurz nach dem Laden des
   Zwischenstands ab, startet sie beim nächsten Mal ohne ihn und bietet „Trotzdem laden“ an (alle Apps)
 - **Projektarchiv** `*.oap` (ZIP): Projekt, Planbilder, Dachmodell sowie die
   Originaldateien der Importe (IFC, DXF, PDF) und die Excel-Vorlage – auf einem anderen Rechner vollständig
@@ -322,7 +331,7 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
 | Taste | Funktion |
 |---|---|
 | `V` / `P` / `R` / `E` / `M` / `K` | Auswählen / Polygon / Rechteck / Erkennen / Messen / Kalibrieren |
-| `?` | alle Tastenkürzel der Zeichenfläche |
+| `?` | alle Tastenkürzel der Zeichenfläche (auch der Knopf in der Fußzeile) |
 | `B` / `N` | neue Flächen als BGF-Umriss / Raum zeichnen |
 | `Enter` | Polygon schließen bzw. Zahleneingabe übernehmen |
 | `Backspace` | letzten Punkt bzw. letzte Ziffer entfernen |
@@ -333,9 +342,9 @@ fehlen sie, warnt der Bericht am Bildschirm, und im Druck steht im Kopf „nicht
 | `Strg+C` / `Strg+V` / `Strg+D` | Flächen kopieren / einfügen (in ein anderes Geschoss deckungsgleich) / duplizieren |
 | Pfeiltasten (`Umschalt`) | Auswahl um 1 cm (10 cm) verschieben |
 | `Tab` / `Umschalt+Tab` | nächste / vorige Fläche wählen (nach einem Klick in die Zeichenfläche) |
-| `Strg+S` / `Strg+Shift+S` / `Strg+O` | Speichern / Speichern unter / Öffnen |
+| `Strg+N` / `Strg+O` / `Strg+S` / `Strg+Shift+S` / `Strg+P` | Neu / Öffnen / Speichern / Speichern unter / Flächenaufstellung |
 | `F1` | Nachschlagewerk der Berechnungsregeln |
-| `F` | alles zeigen |
+| `F` / `Pos1` | Einpassen (alles zeigen), auch in der 3D-Ansicht |
 | `Strg+Z` / `Strg+Y` | Rückgängig (beim Zeichnen zuerst der letzte Punkt) / Wiederholen |
 | Mausrad / mittlere Maustaste / `Leertaste`+Ziehen | Zoomen / Verschieben |
 
@@ -494,6 +503,10 @@ aktualisieren sich nicht selbst.
 - Aus dem Modell erkannte Dachformen tragen ihre Abweichung zum Modell als Fußnote im BRI-Rechenweg.
 - Automatisch erkannte Flächen immer kontrollieren (Maße der Auswahl werden angezeigt). Bei Rasterplänen hängt die
   Genauigkeit von der Planqualität ab; DXF-Pläne liefern exakte Kanten.
+- **Gespiegelte Elemente in DXF-Plänen** (im CAD-Programm gespiegelte Türblöcke, Bögen, Texte): Sie stehen in der Datei in
+  ihrem eigenen Koordinatensystem (Normale 0, 0, −1) und werden beim Einlesen an die richtige Stelle zurückgespiegelt.
+  Blöcke als Raster werden Zeile für Zeile und Spalte für Spalte dargestellt; ist ein Raster zu groß, erscheint nur das
+  erste Element, und beim Laden steht ein Hinweis
 - DWG wird nicht direkt unterstützt – bitte als DXF exportieren. Archicad-PLN ist ein geschlossenes Format –
   bitte IFC exportieren.
 - Dachformen spannen sich über das umschließende Rechteck in Firstrichtung auf; bei L-/T-Grundrissen mit

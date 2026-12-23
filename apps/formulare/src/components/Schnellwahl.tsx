@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Modal } from '@core/ui/Dialog';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { useFormulare } from '../store';
 
 interface Treffer {
@@ -23,7 +24,7 @@ export function Schnellwahl({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('');
   const [markiert, setMarkiert] = useState(0);
   const id = useId();
-  const liste = useRef<HTMLDivElement>(null);
+  const liste = useRef<HTMLUListElement>(null);
 
   const treffer = useMemo((): Treffer[] => {
     const woerter = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -79,26 +80,27 @@ export function Schnellwahl({ onClose }: { onClose: () => void }) {
           e.preventDefault();
         }}
       />
-      <div className="sw-liste" role="listbox" id={`${id}-liste`} aria-label="Treffer" ref={liste}>
+      <ul className="list sw-liste" role="listbox" id={`${id}-liste`} aria-label="Treffer" ref={liste}>
         {treffer.map((t, i) => (
           // keine Knöpfe: Treffer wählt man über das Suchfeld (↑/↓, Enter) oder mit der Maus – sie sind kein Tab-Ziel
-          <div
+          <li
             key={`${t.art}|${t.titel}|${t.unter}`}
             id={optionId(i)}
             role="option"
             aria-selected={i === aktiv}
-            className={`sw-eintrag${i === aktiv ? ' active' : ''}`}
+            className={i === aktiv ? 'active' : undefined}
             onMouseEnter={() => setMarkiert(i)}
             onClick={() => waehle(t)}
           >
-            <span>
-              <span className="fo-art">{t.art === 'projekt' ? 'Projekt' : 'Formular'}</span> <strong>{t.titel}</strong>
+            <span className="fo-art">{t.art === 'projekt' ? 'Projekt' : 'Formular'}</span>
+            <span className="list-btn-text">
+              <span className="kuerzen">{t.titel}</span>
+              {t.unter && <span className="kuerzen muted small-text">{t.unter}</span>}
             </span>
-            {t.unter && <span className="muted">{t.unter}</span>}
-          </div>
+          </li>
         ))}
-        {!treffer.length && <p className="muted small-text">Nichts gefunden.</p>}
-      </div>
+      </ul>
+      {!treffer.length && <Leerzustand klein>Nichts gefunden.</Leerzustand>}
     </Modal>
   );
 }

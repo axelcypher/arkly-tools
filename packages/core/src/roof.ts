@@ -186,8 +186,13 @@ export function roofPieces(d: Dach, pts: Point[]): { frame: RoofFrame; pieces: R
   const tw = Math.tan(rad(clampDeg(d.neigungWalm ?? d.neigung)));
   const h0 = d.traufhoehe;
 
-  const minOf = (funcs: Linear[]): RoofPiece[] =>
-    funcs.map((fi, i) => ({ f: fi, cons: funcs.filter((_, j) => j !== i).map((fj) => sub(fi, fj)) }));
+  // gleiche Ebenen nur einmal (Neigung 0°, Mansarddach mit gleicher Neigung oben und unten): jede gälte sonst für die
+  // ganze Fläche und der Rauminhalt zählte mehrfach
+  const gleich = (a: Linear, b: Linear) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+  const minOf = (alle: Linear[]): RoofPiece[] => {
+    const funcs = alle.filter((f, i) => alle.findIndex((g) => gleich(f, g)) === i);
+    return funcs.map((fi, i) => ({ f: fi, cons: funcs.filter((_, j) => j !== i).map((fj) => sub(fi, fj)) }));
+  };
 
   // Dachflächen, die von der Traufe (Rand des Rechtecks) mit Neigung m ansteigen
   const fromV0 = (m: number, off = 0): Linear => L(0, m, h0 + off - m * v0);
@@ -231,7 +236,7 @@ export function roofPieces(d: Dach, pts: Point[]): { frame: RoofFrame; pieces: R
       break;
     }
     case 'tonne': {
-      const f = Math.max(1e-6, d.stich ?? 1.5);
+      const f = tonnenStich(d, B);
       const R = (B * B) / 4 / (2 * f) + f / 2;
       const vc = (v0 + v1) / 2;
       const N = 48;
@@ -364,7 +369,7 @@ export function roofStats(d: Dach, pts: Point[]): RoofStats {
   if (d.typ === 'tonne' && isFrameRect(frame, area)) {
     const B = frame.v1 - frame.v0;
     const L = frame.u1 - frame.u0;
-    vol = area * d.traufhoehe + kreisabschnitt(B, Math.max(1e-6, d.stich ?? 1.5)) * L;
+    vol = area * d.traufhoehe + kreisabschnitt(B, tonnenStich(d, B)) * L;
   }
   return { volumen: vol, dachvolumen: vol - area * d.traufhoehe, firsthoehe: maxH, frame };
 }
@@ -373,6 +378,11 @@ export function roofStats(d: Dach, pts: Point[]): RoofStats {
 export function isFrameRect(fr: RoofFrame, area: number): boolean {
   const r = (fr.u1 - fr.u0) * (fr.v1 - fr.v0);
   return Math.abs(r - area) <= 1e-4 * Math.max(1, r);
+}
+
+/** Stich des Tonnendachs über der Breite B: höchstens der Halbkreis (B / 2) – ein größerer Stich ist über der Traufe kein Bogen mehr */
+export function tonnenStich(d: Pick<Dach, 'stich'>, B: number): number {
+  return Math.max(1e-6, Math.min(d.stich ?? 1.5, B / 2));
 }
 
 /** Fläche eines Kreisabschnitts mit Sehne s und Stich f */

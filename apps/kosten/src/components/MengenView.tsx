@@ -8,7 +8,9 @@ import { useBauteile } from '../bauteile';
 import type { MengeNachweis, Teil } from '../nachweis';
 import { mengenNachweis } from '../nachweis';
 import { setKosten, useKosten } from '../store';
-import { Flaeche, FlaechenSpalte, Karte } from '@core/ui/Karte';
+import { Flaeche, Karte } from '@core/ui/Karte';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { BreitenLeiste } from '@core/ui/Leiste';
 import { MengenPlan } from './MengenPlan';
 
 const Mengen3D = lazy(() => import('./Mengen3D'));
@@ -34,6 +36,9 @@ function schwach(bezug: MengenBezug, menge: MengeNachweis, project: Project): bo
  * dieselben Teile; ein Teil unter dem Mauszeiger wird in beiden hervorgehoben. Jedes Teil lässt sich an- und
  * abwählen (Häkchen in der Tabelle oder Klick im Bild) – abgewählte Teile zählen nicht zur Menge.
  */
+/** Bedienhinweis der 3D-Ansicht in der Fußzeile der Karte */
+const BEDIENUNG_3D = 'Klick: Teil an- oder abwählen · Linke Maus: drehen · Rechte Maus: verschieben · Mausrad: zoomen · Raster auf ±0,00';
+
 export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b: MengenBezug) => void }) {
   const project = useKosten((s) => s.project);
   const waende = useBauteile((s) => s.waende);
@@ -85,7 +90,7 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
       const mengen = { ...(p.kosten?.mengen ?? {}) };
       delete mengen[bezug];
       return setKosten(p, { mengen: Object.keys(mengen).length ? mengen : undefined });
-    });
+    }, `${info.kurz} zurücksetzen`);
 
   /** Mengenliste per Tastatur: eine Schaltfläche je Menge (Enter/Leertaste wählt), ↑/↓ bzw. Pos1/Ende wählen die nächste */
   const listeTaste = (e: KeyboardEvent<HTMLButtonElement>, b: MengenBezug) => {
@@ -108,7 +113,7 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
         else auswahl[t.id] = an(t);
       }
       return setKosten(p, { teile: Object.keys(auswahl).length ? auswahl : undefined });
-    });
+    }, 'Teile der Menge wählen');
   const umschalten = (id: string) => {
     const t = menge.teile.find((x) => x.id === id);
     if (t) waehle([t], () => !t.zaehlt);
@@ -117,34 +122,34 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
   // Legende der Darstellung: in der Fußzeile der Karte, nicht über dem Bild
   const legende =
     hatGeometrie || menge.lageplan ? (
-      <p className="mv-legende">
+      <ul className="legende mv-legende">
         {/* Muster wie im Bild: in den Grundrissen gehören sie zur Zeichenfläche (im dunklen Schema mit ihr umgekehrt) */}
         {menge.teile.some((t) => t.zaehlt && t.wert >= 0) && (
-          <span>
-            <i className={`zaehlt${ansicht === 'plan' ? ' canvas' : ''}`} /> zählt zur Menge
-          </span>
+          <li>
+            <i aria-hidden="true" className={`zaehlt${ansicht === 'plan' ? ' canvas' : ''}`} /> zählt zur Menge
+          </li>
         )}
         {hatAbzug && (
-          <span>
-            <i className={`abzug${ansicht === 'plan' ? ' canvas' : ''}`} /> Abzug
-          </span>
+          <li>
+            <i aria-hidden="true" className={`abzug${ansicht === 'plan' ? ' canvas' : ''}`} /> Abzug
+          </li>
         )}
         {hatAus && (
-          <span>
-            <i className={`aus${ansicht === 'plan' ? ' canvas' : ''}`} /> abgewählt, zählt nicht
-          </span>
+          <li>
+            <i aria-hidden="true" className={`aus${ansicht === 'plan' ? ' canvas' : ''}`} /> abgewählt, zählt nicht
+          </li>
         )}
-        <span>
-          <i className={`bezug${ansicht === 'plan' ? ' canvas' : ''}`} /> übrige Geometrie des Projekts
-        </span>
-      </p>
+        <li>
+          <i aria-hidden="true" className={`bezug${ansicht === 'plan' ? ' canvas' : ''}`} /> übrige Geometrie des Projekts
+        </li>
+      </ul>
     ) : undefined;
 
   return (
     <Flaeche className="mv-view">
-      <FlaechenSpalte breite={300}>
-        <Karte className="mv-liste" titel="Mengen">
-          <table className="summary-table text">
+      <BreitenLeiste schluessel="kosten:breite:mengen" vorgabe={300} min={200} max={480} titel="Breite der Mengen" mitteMin={420}>
+        <Karte als="aside" className="mv-liste" titel="Mengen">
+          <table className="summary-table text waehlbar">
             <tbody ref={listeRef}>
               {MENGEN_BEZUEGE.map((b) => {
                 const mi = MENGEN_INFO[b];
@@ -153,7 +158,15 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
                 return (
                   <tr key={b} className={`${b === bezug ? 'selected' : ''}${m[b].festgelegt ? ' festgelegt' : ''}`} title={`${mi.label} – ${mi.ermittlung}`} onClick={() => onBezug(b)}>
                     <td className="mv-menge-titel">
-                      <button type="button" className="mv-menge-knopf" data-bezug={b} aria-current={b === bezug} tabIndex={b === bezug ? 0 : -1} aria-label={`${mi.kurz} – ${mi.label}`} onKeyDown={(e) => listeTaste(e, b)}>
+                      <button
+                        type="button"
+                        className="mv-menge-knopf"
+                        data-bezug={b}
+                        aria-current={b === bezug}
+                        tabIndex={b === bezug ? 0 : -1}
+                        aria-label={`${mi.kurz} – ${mi.label}`}
+                        onKeyDown={(e) => listeTaste(e, b)}
+                      >
                         <strong>{mi.kurz}</strong> <span className="mv-menge-name muted small-text">{mi.label}</span>
                       </button>
                     </td>
@@ -176,11 +189,9 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
               })}
             </tbody>
           </table>
-          <p className="muted small-text">
-            Mit diesen Werten rechnen die Kosten. Ist ein Wert von Hand festgelegt, steht der abgeleitete klein darunter. Eine Menge wählen, um ihre Teile zu sehen.
-          </p>
+          <p className="muted small-text">Mit diesen Werten rechnen die Kosten. Ist ein Wert von Hand festgelegt, steht der abgeleitete klein darunter. Eine Menge wählen, um ihre Teile zu sehen.</p>
         </Karte>
-      </FlaechenSpalte>
+      </BreitenLeiste>
 
       <Karte
         als="main"
@@ -196,7 +207,18 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
             </button>
           </div>
         }
-        fuss={legende}
+        fuss={
+          ansicht === 'raum' ? (
+            <>
+              {legende}
+              <span className="muted kuerzen" title={BEDIENUNG_3D}>
+                {BEDIENUNG_3D}
+              </span>
+            </>
+          ) : (
+            legende
+          )
+        }
       >
         {menge.hinweis && <p className={schwach(bezug, menge, project) ? 'warning' : 'muted small-text'}>{menge.hinweis}</p>}
         {bezug === 'iwf' && ifcStatus === 'laedt' && <p className="muted small-text">Die Wände des IFC-Modells werden gelesen …</p>}
@@ -204,8 +226,7 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
         {festgelegt && (
           <div className="warning mv-handwert">
             <span>
-              Für die Kosten gilt der von Hand festgelegte Wert {wert(bezug, m[bezug].wert)} {info.einheit}. Die Darstellung zeigt die abgeleitete Menge {wert(bezug, menge.summe)}{' '}
-              {info.einheit}.
+              Für die Kosten gilt der von Hand festgelegte Wert {wert(bezug, m[bezug].wert)} {info.einheit}. Die Darstellung zeigt die abgeleitete Menge {wert(bezug, menge.summe)} {info.einheit}.
             </span>
             <button className="small" onClick={handwertEntfernen}>
               Handwert entfernen
@@ -213,7 +234,7 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
           </div>
         )}
         {!hatGeometrie && !menge.lageplan ? (
-          <p className="muted small-text">Für diese Menge gibt es im Projekt nichts darzustellen.</p>
+          <Leerzustand titel="Nichts darzustellen">Für diese Menge gibt es im Projekt keine Flächen.</Leerzustand>
         ) : ansicht === 'plan' ? (
           <MengenPlan project={project} menge={menge} einheit={info.einheit} aktiv={aktiv} onAktiv={setAktiv} onUmschalten={umschalten} format={(v) => wert(bezug, v)} />
         ) : (
@@ -223,8 +244,8 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
         )}
       </Karte>
 
-      <FlaechenSpalte breite={380}>
-        <Karte className="mv-rechenweg" titel="Rechenweg">
+      <BreitenLeiste schluessel="kosten:breite:rechenweg" vorgabe={380} min={280} max={640} seite="rechts" titel="Breite des Rechenwegs" mitteMin={420}>
+        <Karte als="aside" className="mv-rechenweg" titel="Rechenweg">
           {festgelegt && <p className="muted small-text">Die Auswahl wirkt erst ohne Handwert – für die Kosten gilt der festgelegte Wert.</p>}
           {menge.teile.length > 1 && (
             <div className="mv-auswahl small-text">
@@ -232,10 +253,10 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
                 {gezaehlt} von {menge.teile.length} Teilen zählen
               </span>
               <button className="small" onClick={() => waehle(menge.teile, () => true)} disabled={gezaehlt === menge.teile.length}>
-                alle
+                Alle
               </button>
               <button className="small" onClick={() => waehle(menge.teile, () => false)} disabled={gezaehlt === 0}>
-                keine
+                Keine
               </button>
               <button className="small" onClick={() => waehle(menge.teile, (t) => !t.standardAus)} disabled={!abweichend} title="Auswahl dieser Menge auf den Standard zurücksetzen">
                 Standard
@@ -249,7 +270,13 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
                   <th className="mv-check">
                     {menge.teile.length > 1 && (
                       <label title="alle Teile an- bzw. abwählen">
-                        <input type="checkbox" ref={alleRef} checked={gezaehlt === menge.teile.length} onChange={() => waehle(menge.teile, () => gezaehlt < menge.teile.length)} aria-label="Alle Teile zählen zur Menge" />
+                        <input
+                          type="checkbox"
+                          ref={alleRef}
+                          checked={gezaehlt === menge.teile.length}
+                          onChange={() => waehle(menge.teile, () => gezaehlt < menge.teile.length)}
+                          aria-label="Alle Teile zählen zur Menge"
+                        />
                       </label>
                     )}
                   </th>
@@ -288,11 +315,13 @@ export function MengenView({ bezug, onBezug }: { bezug: MengenBezug; onBezug: (b
               </tbody>
             </table>
           ) : (
-            <p className="muted small-text">Keine Teile – die Menge ist 0.</p>
+            <Leerzustand klein titel="Keine Teile">
+              Die Menge ist 0.
+            </Leerzustand>
           )}
           <p className="muted small-text">{info.ermittlung}</p>
         </Karte>
-      </FlaechenSpalte>
+      </BreitenLeiste>
     </Flaeche>
   );
 }

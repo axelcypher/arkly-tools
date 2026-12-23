@@ -13,7 +13,7 @@
 
 import type { Abschnitt, Lv, Position, PositionsArt } from '../lv/modell';
 import { ozVoll, positionen, zaehltInSumme } from '../lv/modell';
-import { rechenausdruck } from '../lv/ausdruck';
+import { rechenausdruck } from '@core/ui/rechenausdruck';
 import { rund2 } from '../lv/rechnen';
 
 export interface AufmassZeile {

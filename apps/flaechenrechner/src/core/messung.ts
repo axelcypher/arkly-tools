@@ -1,3 +1,4 @@
+import { zahlText } from '@core/format';
 import type { Point } from '@core/geometry';
 import { polygonArea } from '@core/geometry';
 
@@ -40,7 +41,7 @@ export function messung(punkte: readonly Point[], geschlossen = false): Messung 
   return geschlossen && n >= 3 ? { abschnitte, summe, flaeche: polygonArea(punkte as Point[]) } : { abschnitte, summe };
 }
 
-const z = (v: number, d = 2) => v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+const z = (v: number, d = 2) => zahlText(v, d);
 
 /** Messung als Text (Zwischenablage, Anzeige) */
 export function messText(m: Messung): string {

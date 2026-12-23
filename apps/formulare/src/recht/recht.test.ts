@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { bedingungAus } from '../bedingung';
+import { bedingungAus } from '@core/bedingung';
 import { entfallGruende, entfallText, offenGruende } from '../entfall';
 import type { Feld } from '../forma/felder';
 import { leeresProfil } from '../profil';
 import { wirksam } from '../vorgabe';
 import { begruendet, ist, q, wenn } from '../vorgaben/hilfen';
-import type { Paragraf } from './index';
-import { absatzZeilen, gesetzBekannt, gesetzLaden, quelleText } from './index';
+import type { Paragraf } from '@core/recht';
+import { absatzZeilen, gesetzBekannt, gesetzLaden, quelleText } from '@core/recht';
 
 describe('Gesetzestexte', () => {
   it('Fundstelle in Worten', () => {

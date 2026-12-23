@@ -17,31 +17,52 @@ Die Ampel steht nie nur als Farbe da, immer auch als Wort.
 
 ## Bedienung
 
-- **Projekt öffnen:** „Projekte“ in der Titelleiste (Desktop: Projektübersicht) bzw. „Projektdatei öffnen …“. Die
+- **Datei:** Das Menü „Datei“ hat wie in allen Apps **Neu** (Strg+N, leeres Projekt – den Ort fragt das erste
+  Speichern ab), **Öffnen …** (Strg+O), **Speichern unter …** (Strg+Umschalt+S, Desktop: das Projekt samt den Teilen
+  der anderen Apps in eine neue Datei, die danach die offene ist; eine ersetzte fremde Datei kommt als Sicherungskopie
+  in den App-Ordner; wählt man dort die geöffnete Datei selbst, wird wie beim Speichern zusammengeführt), **Drucken …**
+  (Strg+P, dasselbe wie der Hauptknopf „Prüfprotokoll …“) und „Einstellungen …“. Auf dem Desktop speichert
+  **Speichern** eine geöffnete Datei an ihrem Ort, im Browser lädt es sie herunter. Eine ältere JSON-Projektdatei lässt
+  sich öffnen und bekommt beim Speichern als .oap einen neuen Ort; das Original bleibt.
+- **Zwischenstand:** Ungespeicherte Merkmale, Angaben und Festlegungen werden laufend im Browser-Speicher der App gesichert
+  (IndexedDB `arch-tools-baurecht`) und nach Absturz, Neuladen oder Update wiederhergestellt, mit der Meldung
+  „Ungespeicherter Stand vom …“ (*Speichern* bzw. *Verwerfen …*). Das Projekt selbst wird dabei frisch aus der Datei
+  gelesen; was inzwischen anderswo geändert wurde, führt das Speichern wie sonst je Eintrag zusammen. Vor dem Schließen
+  mit ungespeicherten Änderungen fragt die App nach. „Neu“, „Öffnen …“, die Projektübersicht und ATLAS warten, bis der
+  alte Stand gelesen ist (höchstens 5 s); ist dann schon ein anderes Projekt offen, bietet LEXIO ihn an („Letzte Sitzung laden“ bzw.
+  „Änderungen verwerfen“) und überschreibt ihn bis zur Antwort nicht.
+- **Projektwechsel während des Speicherns:** Geschrieben wird der Stand vom Beginn des Speicherns, in die Datei, zu der er
+  gehört; ein inzwischen geöffnetes Projekt oder ein anderer Antrag bleibt davon unberührt.
+- **Projekt öffnen:** „Projekte“ in der Titelleiste (Desktop: Projektübersicht), „Datei → Öffnen …“ bzw. aus dem Projektbrowser von ATLAS. Die
   Angaben kommen aus der Projektdatei (.oap): Stammdaten, **Antragsmerkmale** des aktiven Antrags – gemeinsam mit PERMIO
   (Formulare), eine Änderung hier gilt dort und umgekehrt –, Festsetzungen aus TERRIO (GRZ-Nachweis), Geschosse, Räume
   und Wohnungen aus QUADRIO (Flächenrechner).
-- **Kopfleiste** (Werkzeugleiste nach design.md „Kopf- und Werkzeugleisten“): links **Speichern** (Strg+S;
+- **Kopfleiste** (Werkzeugleiste nach design.md „Kopf- und Werkzeugleisten“): links **Datei** und **Speichern** (Strg+S;
   ungespeicherte Änderungen zeigt der Punkt an der Ecke des Knopfs, wie in allen Apps; die Rückfrage vor dem Verlassen
   sagt „Die Baurechtsprüfung hat ungespeicherte Änderungen.“, denn ungespeichert ist nur der Teil von LEXIO im
   Projekt), dann Antrag, **geplante Einreichung** (Stichtag – z. B. § 42a BauO NRW knüpft an das Datum des Bauantrags
   an, § 90 an das Verfahrensrecht zur Zeit der Antragstellung), die aktiven Regelmodule mit ihren Marken, der
   Rechtsstand (Datum des ältesten Stands der aktiven Normen) mit den Warnmarken (nie geprüft, nicht abrufbar,
-  geändert, neue Fassung), rechts **Zusammenhänge …** (siehe unten) und der Hauptknopf **Prüfprotokoll …** und zuletzt **Mehr** (Symbol ⋯) mit den seltenen
+  geändert, neue Fassung, nicht abgelegt: geholte Texte, die sich nicht im Konfigurationsordner ablegen ließen – sie
+  gelten bis zum Schließen der App, der Grund steht im Tooltip), rechts **Zusammenhänge …** (siehe unten) und der Hauptknopf **Prüfprotokoll …** und zuletzt **Mehr** (Symbol ⋯) mit den seltenen
   Befehlen **Lage abfragen** und **Rechtsstand prüfen** (Desktop; die Web-Version hat keine). „Gemeinde unbestätigt“
-  bzw. „widersprüchlich“ ist ein Knopf und springt zum Gemeindeschlüssel. Reicht die Breite nicht, kürzen sich die
+  bzw. „widersprüchlich“ ist ein Knopf und springt zum Gemeindeschlüssel, ebenso „Gemeindeschlüssel fehlt“ – eine Marke
+  für Land, Kreis und Gemeinde (die Ebenen nennt der Tooltip). Reicht die Breite nicht, kürzen sich die
   Liste der Module und der Rechtsstand (ganz im Tooltip); danach wandert die Wahl des Antrags als Einfachauswahl ins
   Menü „Mehr“. Marken, Einreichung, „Speichern“ und „Prüfprotokoll …“ bleiben immer sichtbar; eine laufende Abfrage
-  der Lage steht als „Lage wird abgefragt …“ beim Rechtsstand. Ist die App schmaler als
-  1600 px, stehen die Warnungen zum Rechtsstand als eine Sammelmarke da („2 Warnungen“, vorgelesen „2 Warnungen zum
+  der Lage steht als „Lage wird abgefragt …“ beim Rechtsstand. Passt nicht alles ungekürzt in
+  die Leiste, stehen zuerst die Warnungen zum Rechtsstand als eine Sammelmarke da („2 Warnungen“, vorgelesen „2 Warnungen zum
   Rechtsstand“; Einzelheiten im Tooltip und ihre Zahl als Hinweis an „Rechtsstand prüfen“), die die Befehle aus „Mehr“
-  (Lage abfragen, Rechtsstand prüfen) öffnet. Unter 1200 px stehen „Antrag“ und „Einreichung“ nur noch im Feld. Reicht
-  der Platz auch dann nicht, wenn der Antrag im Menü steht, wird die Leiste kompakt (`tb-text`, Kompaktstufe der
-  Werkzeugleiste): „Speichern“ zeigt nur das Symbol, der Name bleibt in `aria-label` und `title`. So passen auch bei
-  1000 px alle Einträge ohne Rang neben „Mehr“; kompakt wird die Leiste nur im ungünstigsten Fall (viele Marken).
+  (Lage abfragen, Rechtsstand prüfen) öffnet. Reicht der Platz auch mit dem Antrag im Menü nicht, werden mehrere Marken
+  zu Gemeinde und Lage ebenfalls eine („4 Hinweise“, rot, wenn ein Widerspruch dabei ist); ihr Menü führt sie einzeln
+  auf. Ein Tastaturfokus auf einer Marke geht beim Zusammenfassen auf die Sammelmarke über und umgekehrt. Maßgebend ist der gemessene Platz, keine feste Breite. Unter 1200 px stehen „Antrag“ und „Einreichung“ nur noch im Feld. Reicht
+  der Platz auch dann nicht, wird die Leiste kompakt (`tb-text`, Kompaktstufe der
+  Werkzeugleiste): „Speichern“ zeigt nur das Symbol, der Name bleibt in `aria-label` und `title`. So läuft die Leiste
+  ab 1000 px Breite nicht über; kompakt wird die Leiste nur im ungünstigsten Fall (viele Marken).
   „Fehlerprotokoll …“ im Menü „Darstellung und Hilfe“ der Titelleiste ist die Fehlersuche der App.
 - **Koordinaten:** Ergebnisse der Geodienste und Bestätigungen zur Lage gelten nur, solange die Koordinaten zur Adresse
-  in den Stammdaten passen. Fehlen sie oder wurde die Adresse geändert, sind sie nur noch Hinweis (auch der
+  in den Stammdaten passen. Fehlen sie oder wurde die Adresse geändert (auch zu einer ohne Straße, für die
+  sich keine neuen Koordinaten abfragen lassen), sind sie nur noch Hinweis (auch der
   Gemeindeschlüssel aus ALKIS); der Kopf zeigt „Keine Koordinaten“ bzw. „Koordinaten veraltet“, „Bestätigen …“ wird dann
   nicht angeboten. Ortsgebunden sind alle Angaben zu Lage, Schutzgebieten, Planungsrecht (Pläne, Satzungen, Sperren),
   Grundstück (Straßen, Gewässer, Zufahrten), Ortsrecht und Zuständigkeit – auch von Hand und unbestätigt; nach einem
@@ -327,7 +348,7 @@ Angaben (n)“ mit dem Grund und im Prüfprotokoll („Ergibt sich aus anderen A
 | Nutzungseinheiten | 1 bzw. 2, nur ohne Räume für freie Berufe | solche Räume können eine eigene Nutzungseinheit sein |
 | Aufenthaltsräume | ja bei Gebäuden mit Wohnungen, nein bei „kein Gebäude“ | Wohnräume sind Aufenthaltsräume (§ 2 Abs. 5 BauO NRW) |
 | beheizt | nein bei „kein Gebäude“ | das GEG gilt nur für Gebäude |
-| land- oder forstwirtschaftlich genutzt | nein bei Wohngebäuden | bauordnungsrechtliche Nutzung, „ja“ wäre milder (das Betriebsleiter- bzw. Altenteilerwohnhaus nach § 35 BauGB bleibt unberührt) |
+| land- oder forstwirtschaftlich genutzt oder vergleichbare Nutzung (§ 2 Abs. 3 Nr. 1 b BauO NRW) | nein bei Wohngebäuden | bauordnungsrechtliche Nutzung, „ja“ wäre milder (das Betriebsleiter- bzw. Altenteilerwohnhaus nach § 35 BauGB bleibt unberührt) |
 | Stellplätze auf neuer Stellplatzfläche | 0 ohne Stellplätze oder Garagen | nur neue Flächen |
 | Neue oder wieder nutzbare Wohnungen | ja beim Neubau eines Gebäudes mit Wohnungen (Ein-, Zwei-, Mehrfamilienhaus, Wohn- und Geschäftshaus), nein bei „kein Gebäude“ | nicht bei Nutzungsänderung oder Nichtwohngebäude – dort eine Angabe |
 | Sonderregelung Wohnungsbau (§ 246e BauGB) | aus neuen Wohnungen, Abweichung und Lage, siehe „Fragen nach Tatsachen“ | ersetzte Frage |
@@ -360,7 +381,7 @@ Jeder darf festlegen – mit einem Klick, ohne Begründungstext und ohne weitere
 Nutzer: kein Pflichtfeld, keine doppelte Bestätigung):
 
 1. **Beim Festlegen:** „Von Hand festlegen …“ → Ampel wählen → „Festlegen“. „Festgelegt von“ ist vorbelegt und kein
-   Pflichtfeld (leer gilt der gemerkte Name bzw. der aus den Stammdaten, sonst „Bearbeitung“; das Feld zeigt ihn als
+   Pflichtfeld (leer gilt der Name bzw. das Kürzel aus „Einstellungen → Allgemein“ – für alle Apps dieses Rechners gemeinsam –, sonst der aus den Stammdaten, sonst „Bearbeitung“; ein hier eingetragener Name wird dort nur gemerkt, wenn noch keiner steht; das Feld zeigt ihn als
    Platzhalter). Herabstufungen (gilt → prüfen/entfällt, prüfen → entfällt) nennt der Dialog vorher. Die Festlegung
    gilt sofort (kein Entwurf) und trägt den Zeitpunkt (`bestaetigt`). Bis zum Speichern heißt die Marke „von Hand ·
    geändert“, wie „geändert“ an den Merkmalen; danach „von Hand“.
@@ -428,6 +449,9 @@ gesichert, geplant). **Ein Treffer gilt als gesichert. Kein Treffer bleibt ein H
 Ob seit dem Datenstand des Dienstes eine neue Verordnung bekanntgemacht wurde, lässt sich nicht automatisch prüfen –
 nach einem Blick ins Amtsblatt bzw. der Auskunft der Behörde „Bestätigen …“. So entsteht kein falsches „entfällt“.
 
+- Der Puffer ist ein Ring senkrecht zu den Kanten des Flurstücks (mit Eckbögen), abgefragt an höchstens 96 Punkten.
+- Antwortet ein Dienst nicht, sagt die Meldung „n von m Diensten beantwortet“ und nennt die übrigen als „nicht geprüft“;
+  ein Ergebnis von einer früheren Lage zählt dann nicht mehr (jedes Dienstergebnis trägt seine Lage).
 - Ein späterer **Treffer geht immer vor** – auch einem bestätigten „kein Treffer“.
 - Widerspricht ein Dienst einer Angabe von Hand (z. B. Treffer gegen „nein“), bleibt die Angabe, aber sie ist als
   **Widerspruch** markiert; was nur an ihr hängt, wird „prüfen“, bis sie geändert oder geklärt ist.
@@ -470,9 +494,21 @@ Enter den Hauptknopf aus; Pflichtfelder gibt es dort keine; der Titel steht im K
 - Quellen: Rechtsinformationssystem des Bundes (wo vorhanden), gesetze-im-internet.de, recht.nrw.de (stabiler Link
   „aktuellste Fassung“, Fassungsliste mit künftigen Fassungen), Ortsrecht als PDF/HTML, MVV TB des DIBt.
 - Jede Norm wird höchstens einmal am Tag an der Quelle geprüft (bedingte Abfragen), „Rechtsstand prüfen“ sofort. Die
-  Fassungen liegen im gemeinsamen Konfigurationsordner unter `baurecht/recht/` – für alle Projekte gleich, nie
-  überschrieben; ist eine Quelle nicht erreichbar, arbeitet die App mit dem letzten Stand und sagt es. Ist eine Norm
+  Fassungen liegen im gemeinsamen Konfigurationsordner unter `baurecht/recht/` – für alle Projekte gleich. Der Text
+  einer Fassung wird nie durch einen anderen ersetzt; was die Quelle über ihn sagt (gültig ab/bis, aufgehoben,
+  angekündigte Fassungen), wird fortgeschrieben. Kehrt die Quelle zu einem früheren Text zurück, gilt er wieder. Ist eine Quelle nicht erreichbar, arbeitet die App mit dem letzten Stand und sagt es. Ist eine Norm
   seit **14 Tagen** nicht mehr an der Quelle bestätigt (oder nie), wird aus „entfällt“ ein „prüfen“.
+- **Fassungsdatum unbekannt:** Nennt die Quelle kein Datum (meist Ortsrecht als PDF), erfindet die App keines, sondern
+  zeigt „Fassungsdatum unbekannt, abgerufen am …“. Liegt der Abruf nach dem Stichtag, wird aus „entfällt“ ein „prüfen“.
+- **Stand der Datei (gesetze-im-internet.de):** Die XML-Dateien des Bundes nennen nur, wann die Datei erzeugt wurde, nicht
+  seit wann ihr Text gilt. LEXIO zeigt dieses Datum deshalb als „Stand der Datei …“, nie als „gültig ab“ und nie als
+  neue Fassung. Liegt der Stichtag davor, gilt der Text mit dem Vorbehalt „Stand der Datei … – ob der Text zum Stichtag
+  galt, ist offen“ (aus „entfällt“ wird „prüfen“); nennt die Datei selbst eine letzte Änderung („Zuletzt geändert durch
+  … v. …“), steht sie dabei.
+- **Neu einlesen:** Ändert sich, wie die App eine Quelle einliest (`EINLESEN` in `recht/quellen.ts` erhöhen), oder die
+  Adresse bzw. der mitgelieferte Text im Regelpaket, wird der Text ohne bedingte Abfrage neu geholt.
+- **Ablage nicht beschreibbar oder nicht lesbar:** Geholte Texte gelten in dieser Sitzung und werden beim nächsten
+  Abruf nachgetragen; ein nicht lesbares oder beschädigtes Verzeichnis wird nicht überschrieben. Der Fehler steht im Fehlerprotokoll.
 - Die Texte werden zu viert parallel geholt und kommen **gebündelt** in die Ansicht: höchstens alle 250 ms ein
   Zwischenstand, am Ende der Rest – nicht je Text eine neue Auswertung (`TEXTE_BUENDELN_MS` in `pruefung.ts`).
 - **Stichtag:** Eine Fassung mit bekanntem Ende vor der Einreichung deckt den Stichtag nicht; gilt zum Stichtag laut
@@ -571,9 +607,9 @@ stehende Live-Region) mit „Jetzt speichern“, der Fokus geht dorthin; „Jetz
 dann auf „Drucken / PDF …“; jedes Speichern bei offenem Protokoll (auch Strg+S) meldet sich in dessen Live-Region, ohne
 den Fokus zu verschieben. Eine abgelegte, noch nicht gespeicherte Prüfung ist auch nach dem Wiederöffnen erkennbar
 (Meldung mit „Jetzt speichern“, Eintrag „noch nicht in der Datei gespeichert“). Derselbe Stand (gleiche Ampeln,
-Fassungen, Regelpaket, Stichtag) wird nicht zweimal abgeschlossen; abgeschlossene Prüfungen stehen mit Datum und
-Uhrzeit. Mit „ohne „entfällt““ vermerkt das Ergebnis, dass diese Vorschriften im Ausdruck fehlen. Nach jedem Speichern
-steht im Kopf kurz „Gespeichert“ (bzw. „– keine Änderungen“), auch angesagt; einen Dialog beim Speichern gibt es nicht.
+Fassungen, Regelpaket, Stichtag, Angaben, Merkmale und Festlegungen) wird nicht zweimal abgeschlossen; abgeschlossene Prüfungen stehen mit Datum und
+Uhrzeit. Mit „ohne „entfällt““ vermerkt das Ergebnis, dass diese Vorschriften im Ausdruck fehlen. Nach
+„Speichern“ bzw. „Speichern unter …“ meldet es sonst wie in allen Apps ein Hinweis („Gespeichert“ bzw. „– keine Änderungen“); einen Dialog beim Speichern gibt es nicht.
 „Jetzt speichern“ ist während des Speicherns
 `aria-disabled` (fokussierbar, gesperrt dargestellt).
 
@@ -679,7 +715,7 @@ bricht sonst ab.
 - Ablage und Speicherort der Einstellungen: Bei einer Netzwerkinstallation liegt die Ablage auf dem Netzlaufwerk und
   gilt für alle Rechner des Büros. Beim Wechsel des Speicherorts zieht sie nicht mit – sie ist nur ein Zwischenspeicher,
   die Fassungen werden am neuen Ort neu geholt. Im Notbetrieb (Netzlaufwerk nicht erreichbar) ist sie nicht verfügbar;
-  neu geholte Fassungen werden dann nicht abgelegt.
+  neu geholte Fassungen gelten dann nur in der laufenden Sitzung.
 - Netzfehler: Nur Verbindungsfehler und Zeitüberschreitungen werden wiederholt, nicht „Host nicht freigegeben“ o. Ä.
 - Kern im gemeinsamen Unterbau: `packages/core/src/recht/` (Adapter, Prüfsummen, Rechtsstand),
   `packages/core/src/baurecht/` (Format, Bedingungen, Auswertung, Projektdatei, Geodienste).
@@ -691,5 +727,5 @@ Entwurfsverfassenden (§ 54 BauO NRW).
 
 ## Zentrale Einstellungen
 
-Links in der Kopfleiste steht „Datei“ mit „Einstellungen …“ (Strg+,) für die Einstellungen aller Apps (Speicherort,
+Im Menü „Datei“ links in der Kopfleiste steht „Einstellungen …“ (Strg+,) für die Einstellungen aller Apps (Speicherort,
 Büro, Pfade und Benennung). Siehe [suite.md](suite.md#einstellungen-aller-apps).

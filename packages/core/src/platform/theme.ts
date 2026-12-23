@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { lokalLoeschen, lokalText, lokalTextSchreiben } from './lokal';
 
 /** Farbschema der Oberfläche: wie das System, hell oder dunkel (je Rechner gespeichert) */
 export type ThemeWahl = 'system' | 'hell' | 'dunkel';
@@ -8,24 +9,14 @@ const KEY = 'flaechenrechner.theme';
 const media = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
 function readWahl(): ThemeWahl {
-  try {
-    const v = localStorage.getItem(KEY);
-    return v === 'hell' || v === 'dunkel' ? v : 'system';
-  } catch {
-    return 'system';
-  }
+  const v = lokalText(KEY);
+  return v === 'hell' || v === 'dunkel' ? v : 'system';
 }
 
 const resolve = (w: ThemeWahl): Theme => (w === 'system' ? (media?.matches ? 'dunkel' : 'hell') : w);
 
 const CANVAS_KEY = 'flaechenrechner.theme.canvasHell';
-function readCanvasDunkel(): boolean {
-  try {
-    return localStorage.getItem(CANVAS_KEY) !== '1';
-  } catch {
-    return true;
-  }
-}
+const readCanvasDunkel = (): boolean => lokalText(CANVAS_KEY) !== '1';
 
 interface ThemeState {
   wahl: ThemeWahl;
@@ -43,21 +34,13 @@ export const useTheme = create<ThemeState>((set, get) => ({
   theme: resolve(readWahl()),
   canvasDunkel: readCanvasDunkel(),
   setCanvasDunkel(v) {
-    try {
-      if (v) localStorage.removeItem(CANVAS_KEY);
-      else localStorage.setItem(CANVAS_KEY, '1');
-    } catch {
-      // nur für diese Sitzung
-    }
+    if (v) lokalLoeschen(CANVAS_KEY);
+    else lokalTextSchreiben(CANVAS_KEY, '1');
     set({ canvasDunkel: v });
   },
   setWahl(w) {
-    try {
-      if (w === 'system') localStorage.removeItem(KEY);
-      else localStorage.setItem(KEY, w);
-    } catch {
-      // ohne Speicher nur für diese Sitzung
-    }
+    if (w === 'system') lokalLoeschen(KEY);
+    else lokalTextSchreiben(KEY, w);
     set({ wahl: w, theme: resolve(w) });
   },
   cycle() {

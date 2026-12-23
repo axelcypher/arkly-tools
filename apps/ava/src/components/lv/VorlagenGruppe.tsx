@@ -175,7 +175,7 @@ export function GruppeDialog({
           <button type="button" onClick={onClose}>
             Abbrechen
           </button>
-          <button type="submit" className="primary" disabled={!name}>
+          <button type="submit" className="primary" disabled={!name} title={name ? undefined : 'Erst eine Gruppe wählen oder benennen'}>
             {gleiche && ersetzen ? 'Ersetzen' : knopf}
           </button>
         </div>

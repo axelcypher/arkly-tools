@@ -1,4 +1,7 @@
 import type { KeyboardEvent } from 'react';
+import { lokalLesen, lokalSchreiben } from '@core/platform/lokal';
+import { Balken } from '@core/ui/Balken';
+import { Leerzustand } from '@core/ui/Leerzustand';
 import { Symbol } from '@core/ui/Symbol';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ampel, NormErgebnis, ParagrafErgebnis } from '@core/baurecht/typen';
@@ -15,29 +18,23 @@ type Gruppierung = 'offen' | 'ebene' | 'thema';
 const SPEICHER = 'baurecht:vorschriften';
 const AMPELN = ['rot', 'gelb', 'gruen'] as const;
 
-function gemerkt(): { gruppierung: Gruppierung; ampeln: Ampel[] } {
-  try {
-    const r = JSON.parse(localStorage.getItem(SPEICHER) ?? '{}') as { gruppierung?: Gruppierung; ampeln?: Ampel[] };
-    return { gruppierung: r.gruppierung === 'thema' || r.gruppierung === 'ebene' ? r.gruppierung : 'offen', ampeln: Array.isArray(r.ampeln) && r.ampeln.length ? r.ampeln : [...AMPELN] };
-  } catch {
-    return { gruppierung: 'offen', ampeln: [...AMPELN] };
-  }
-}
+type Ansicht = { gruppierung: Gruppierung; ampeln: Ampel[] };
 
-function merken(w: { gruppierung: Gruppierung; ampeln: Ampel[] }) {
-  try {
-    localStorage.setItem(SPEICHER, JSON.stringify(w));
-  } catch {
-    // nur für diese Sitzung
-  }
-}
+/** nur bekannte Werte: eine fremde Ampel im Speicher blendete sonst alles aus */
+const ansichtAus = (roh: unknown): Ansicht => {
+  const r = (roh ?? {}) as Partial<Ansicht>;
+  const ampeln = AMPELN.filter((a) => Array.isArray(r.ampeln) && r.ampeln.includes(a));
+  return { gruppierung: r.gruppierung === 'thema' || r.gruppierung === 'ebene' ? r.gruppierung : 'offen', ampeln: ampeln.length ? ampeln : [...AMPELN] };
+};
+const gemerkt = () => lokalLesen(SPEICHER, ansichtAus);
+const merken = (w: Ansicht) => lokalSchreiben(SPEICHER, w);
 
 /** Marke „von Hand“ – eine Festlegung gilt sofort (kein Entwurf); seit dem letzten Speichern „geändert“ wie an den Merkmalen */
 function VonHand({ p }: { p: ParagrafErgebnis }) {
   const neu = useBaurecht((s) => offeneFestlegungen(s).includes(p.id));
   if (!p.festlegung) return null;
   return (
-    <span className="br-marke" title={`von Hand festgelegt (${p.festlegung.von})${neu ? ' – gilt schon, noch nicht gespeichert' : ''}`}>
+    <span className="marke" title={`von Hand festgelegt (${p.festlegung.von})${neu ? ' – gilt schon, noch nicht gespeichert' : ''}`}>
       {neu ? 'von Hand · geändert' : 'von Hand'}
     </span>
   );
@@ -66,22 +63,22 @@ function ParagrafZeile({ p, gewaehlt, tabStop, onFokus }: { p: ParagrafErgebnis;
           <span className="br-paragraf-marken">
             <VonHand p={p} />
             {p.ueberholt && (
-              <span className="br-marke br-marke-warn" title={`Festlegung überholt: ${p.ueberholt}`}>
+              <span className="marke warnung" title={`Festlegung überholt: ${p.ueberholt}`}>
                 überholt
               </span>
             )}
             {!p.ueberholt && p.unwirksam && (
-              <span className="br-marke br-marke-warn" title={`Festlegung „entfällt“ noch nicht wirksam: ${p.unwirksam}`}>
+              <span className="marke warnung" title={`Festlegung „entfällt“ noch nicht wirksam: ${p.unwirksam}`}>
                 nicht wirksam
               </span>
             )}
             {p.geaendert.length > 0 && (
-              <span className="br-marke br-marke-warn" title="Text seit der Prüfung der Regel geändert">
+              <span className="marke warnung" title="Text seit der Prüfung der Regel geändert">
                 Text geändert
               </span>
             )}
             {p.ampel === 'rot' && p.behoerde === 'nein' && (
-              <span className="br-marke" title="wird von der Bauaufsicht nicht geprüft – eigene Verantwortung">
+              <span className="marke" title="wird von der Bauaufsicht nicht geprüft – eigene Verantwortung">
                 eigene Verantwortung
               </span>
             )}
@@ -102,7 +99,7 @@ function Zaehler({ sichtbar, gesamt }: { sichtbar: ParagrafErgebnis[]; gesamt: n
     <span className="br-zaehler">
       {AMPELN.map((a) =>
         z[a] ? (
-          <span key={a} className={`br-zahl-chip br-chip-${a}`}>
+          <span key={a} className={`marke ${STATUSPUNKT[a]} br-zaehler-zahl`}>
             {z[a]} {AMPEL_TEXT[a]}
           </span>
         ) : null,
@@ -156,7 +153,7 @@ function NormKarte({
             {laedt && <span className="br-laedt">Text wird geholt …</span>}
             {n.fassung && (
               <span>
-                Fassung {n.fassung.text}
+                {n.fassung.datumUnbekannt ? `${n.fassung.text}, abgerufen am ${datum(n.fassung.gueltigAb)}` : n.fassung.dateistand ? n.fassung.text : `Fassung ${n.fassung.text}`}
                 {n.fassung.texterkennung ? ' · Text aus Texterkennung' : ''}
               </span>
             )}
@@ -167,6 +164,7 @@ function NormKarte({
                 neue Fassung ab {datum(k.gueltigAb)}
               </span>
             ))}
+            {n.geaendertInDatei && <span className="br-warn-text">geänderter Text in der Datei vom {datum(n.geaendertInDatei)}</span>}
             {n.geltung === 'nein' && <span>entfällt: {n.geltungGrund ?? 'Anwendungsbereich nicht berührt'}</span>}
             {n.ohneRegel && <span className="br-warn-text">Für diese Norm gibt es noch keine Regeldatei – von Hand beurteilen.</span>}
           </div>
@@ -316,7 +314,6 @@ export function Vorschriften({ stand }: { stand: Pruefstand }) {
   }, [auswertung.normen, w.gruppierung]);
   const modulName = (id: string) => stand.module.find((m) => m.id === id)?.name ?? id;
   const zaehler = auswertung.zaehler;
-  const summe = zaehler.rot + zaehler.gelb + zaehler.gruen || 1;
   const filterAktiv = !!suche || nurHand || nurGeaendert || w.ampeln.length < 3;
   // nur gesucht (kein Kästchen, alle Ampeln): „Suche leeren“ statt „Filter zurücksetzen“
   const nurSuche = !!suche && !nurHand && !nurGeaendert && w.ampeln.length === 3;
@@ -494,11 +491,10 @@ export function Vorschriften({ stand }: { stand: Pruefstand }) {
                 );
               })}
             </span>
-            <span className="br-balken" aria-hidden="true">
-              {AMPELN.map((a) => (
-                <span key={a} className={`br-balken-${a}`} style={{ width: `${(zaehler[a] / summe) * 100}%` }} />
-              ))}
-            </span>
+            {/* dieselben Zahlen stehen in den Knöpfen daneben */}
+            <div className="br-verteilung" aria-hidden="true">
+              <Balken name="Verteilung" teile={AMPELN.map((a) => ({ wert: zaehler[a], name: AMPEL_TEXT[a], art: STATUSPUNKT[a] }))} />
+            </div>
             {/* breit: Segmente; schmal (Container unter 640 px): Auswahlliste */}
             <span className="segment br-ordnung br-nur-breit" role="group" aria-label="Ordnung">
               {ORDNUNGEN.map(([g, t]) => (
@@ -561,7 +557,7 @@ export function Vorschriften({ stand }: { stand: Pruefstand }) {
           {filterAktiv && treffer > 0 && (
             <>
               {' '}
-              <button type="button" className="small br-link" onClick={zuruecksetzen}>
+              <button type="button" className="link" onClick={zuruecksetzen}>
                 {nurSuche ? 'Suche leeren' : 'Filter zurücksetzen'}
               </button>
             </>
@@ -572,7 +568,7 @@ export function Vorschriften({ stand }: { stand: Pruefstand }) {
         {ohneOrt.length > 0 && (
           <div className="meldung warnung br-ohne-ort" role="status">
             {ohneOrt.length === 1 ? 'Eine Festlegung' : `${ohneOrt.length} Festlegungen`} ohne Ortsangabe (ältere Datei) {ohneOrt.length === 1 ? 'gilt' : 'gelten'} als überholt. Übernehmen ordnet {ohneOrt.length === 1 ? 'sie' : 'sie alle'} dem jetzigen Ort zu.{' '}
-            <button type="button" className="small br-link" onClick={() => setNurGeaendert(true)} title="Nur die geänderten bzw. überholten Paragrafen zeigen">
+            <button type="button" className="link" onClick={() => setNurGeaendert(true)} title="Nur die geänderten bzw. überholten Paragrafen zeigen">
               zeigen
             </button>{' '}
             <button
@@ -625,14 +621,17 @@ export function Vorschriften({ stand }: { stand: Pruefstand }) {
             </section>
           ))}
           {!ansicht.length && gruppen.length > 0 && (
-            <div className="br-leer-zustand">
-              <p>{nurSuche ? `Keine Paragrafen zu „${suche}“.` : `Keine Paragrafen${suche ? ` zu „${suche}“` : ''} in diesem Filter.`}</p>
-              <button type="button" onClick={zuruecksetzen}>
-                {nurSuche ? 'Suche leeren' : 'Filter zurücksetzen'}
-              </button>
-            </div>
+            <Leerzustand
+              knoepfe={
+                <button type="button" onClick={zuruecksetzen}>
+                  {nurSuche ? 'Suche leeren' : 'Filter zurücksetzen'}
+                </button>
+              }
+            >
+              {nurSuche ? `Keine Paragrafen zu „${suche}“.` : `Keine Paragrafen${suche ? ` zu „${suche}“` : ''} in diesem Filter.`}
+            </Leerzustand>
           )}
-          {!gruppen.length && <p className="br-leer">Keine Vorschriften – das Regelpaket enthält für diese Lage noch kein Modul.</p>}
+          {!gruppen.length && <Leerzustand titel="Keine Vorschriften">Das Regelpaket enthält für diese Lage noch kein Modul.</Leerzustand>}
         </div>
       </Karte>
     </FlaechenSpalte>

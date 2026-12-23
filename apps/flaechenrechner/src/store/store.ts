@@ -6,9 +6,12 @@ import type { Project, Shape, ShapeKind, Storey } from '@core/model';
 import { createProject, createStorey, leereMeta, newId } from '@core/model';
 import { parseProject, parseProjectData } from '@core/serialize';
 import { gleich } from '@core/zusammenfuehren';
+import type { Schritt, VerlaufStand } from '@core/verlauf';
+import { leererVerlauf, verlauf, weichtAb } from '@core/verlauf';
+import { lokalLesen, lokalLoeschen, lokalSchreiben, lokalText } from '@core/platform/lokal';
 import { logger } from '@core/platform/log';
-import { vorDemSchliessen } from '@core/platform/rahmen';
-import { zwischenstandErsetzt, zwischenstandLadenErlaubt, zwischenstandWirdGeladen } from '@core/platform/startschutz';
+import { zwischenspeicher, zwischenstandAutomatik, zwischenstandLaden } from '@core/platform/zwischenstand';
+import { zwischenstandAnbieten } from '@core/ui/zwischenstandAnbieten';
 import type { KopieOptionen, Lage } from '../core/geschosse';
 import { geschossNameVorschlag, kopieAnpassen, naechsteRaumnummer, neueKote, raumNummernPraefix } from '../core/geschosse';
 
@@ -45,23 +48,23 @@ export interface ViewOptions {
   showHoehenlinien: boolean;
 }
 
-const HISTORY_LIMIT = 200;
-const AUTOSAVE_KEY = 'arch-flaechen-tool:autosave';
-/** Startschutz: nach einem Absturz beim letzten Laden wird der Zwischenstand nicht erneut geladen */
-const APP = 'arch-flaechen-tool';
+const DETECT_KEY = 'arch-flaechen-tool:detect';
+const schritte = verlauf<Project>({ grenze: 200 });
 
-interface EditorState {
+interface EditorState extends VerlaufStand<Project> {
   project: Project;
   /** Projekt beim letzten Öffnen/Speichern – Grundlage fürs Zusammenführen mit der Datei (siehe zusammenfuehren.ts) */
   basis: Project | null;
   /** Pfad (Desktop) bzw. Name (Browser) der geöffneten/zuletzt gespeicherten Projektdatei */
   datei: string | null;
-  past: Project[];
-  future: Project[];
   /** true, wenn seit dem letzten Speichern geändert */
   dirty: boolean;
   /** zählt bei jedem Laden/Neu weiter – ein Speichern, das erst danach fertig wird, gehört zum alten Dokument */
   dokument: number;
+  /** mit „Neu“ begonnen: die (noch leere) Zeichenfläche statt des Einstiegs zeigen */
+  begonnen: boolean;
+  /** Zeitpunkt des ungespeicherten Zwischenstands, der beim Start wiederhergestellt wurde – bis zum Speichern oder Verwerfen */
+  wiederhergestellt: number | null;
   activeStoreyId: string;
   /** zuletzt gewählte Fläche (Eigenschaften, Eckpunkte) */
   selectedShapeId: string | null;
@@ -83,11 +86,14 @@ interface EditorState {
   mainView: '2d' | '3d';
   ifcModel: IfcReference | null;
 
-  /** Änderung mit Undo-Schritt */
-  update: (fn: (p: Project) => Project) => void;
+  /**
+   * Änderung mit Undo-Schritt; ohne inhaltliche Änderung geschieht nichts. `aktion` benennt ihn („Rückgängig: Raum löschen“); schnelle Folgen mit demselben
+   * Schlüssel `zusammenfassen` ergeben einen Schritt.
+   */
+  update: (fn: (p: Project) => Project, aktion?: string, zusammenfassen?: string) => void;
   /** Änderung ohne Undo-Schritt (z. B. während Ziehen – vorher checkpoint() aufrufen) */
   updateSilent: (fn: (p: Project) => Project) => void;
-  checkpoint: () => void;
+  checkpoint: (aktion?: string) => void;
   undo: () => void;
   redo: () => void;
 
@@ -97,8 +103,12 @@ interface EditorState {
    * Zwischenstand nach einem Neustart übernehmen: wie loadProject, aber ungespeichert, wenn er von der Datei
    * (basis) abweicht bzw. – ohne Datei – nicht leer ist. So fragen Öffnen/Neu/Schließen vor dem Verwerfen nach.
    */
-  wiederherstellen: (p: Project, basis: Project | null, datei: string | null) => void;
+  wiederherstellen: (p: Project, basis: Project | null, datei: string | null, zeit?: number) => void;
+  /** wiederhergestellten Zwischenstand verwerfen: zurück zum Stand der Datei bzw. zum leeren Projekt */
+  verwerfen: () => void;
   newProject: () => void;
+  /** aus einem IFC-Modell neu angelegtes Projekt: hat noch keine Datei und gilt deshalb als ungespeichert */
+  importiertesLaden: (p: Project) => void;
   /** nach dem Speichern: Datei und das gespeicherte (ggf. mit der Datei zusammengeführte) Projekt */
   markSaved: (gespeichert: Project, datei: string, vorher: Project, dokument: number) => void;
 
@@ -122,17 +132,16 @@ interface EditorState {
 }
 
 export const useEditor = create<EditorState>((set, get) => {
-  const altbestand = loadAutosave();
-  const initial = altbestand ?? createProject();
+  const initial = createProject();
   return {
     project: initial,
     basis: null,
     datei: null,
-    past: [],
-    future: [],
-    // Altbestand aus localStorage hat keine Datei: ungespeichert, sobald er etwas enthält
-    dirty: !!altbestand && !projektLeer(altbestand),
+    ...leererVerlauf<Project>(),
+    dirty: false,
     dokument: 0,
+    begonnen: false,
+    wiederhergestellt: null,
     activeStoreyId: initial.storeys[0].id,
     selectedShapeId: null,
     selectedIds: [],
@@ -154,47 +163,38 @@ export const useEditor = create<EditorState>((set, get) => {
     excelOpen: null,
     ifcOpen: false,
     entwurf: false,
-    detect: loadDetectSettings(),
+    detect: erkennenLaden(),
     mainView: '2d',
     ifcModel: null,
 
-    update: (fn) => {
-      const { project, past } = get();
-      const next = fn(project);
-      if (next === project) return;
-      set({ project: next, past: [...past, project].slice(-HISTORY_LIMIT), future: [], dirty: true });
+    update: (fn, aktion, zusammenfassen) => {
+      const { project } = get();
+      const neu = fn(project);
+      // inhaltlich unverändert (derselbe Wert noch einmal gewählt): weder ein Schritt noch „ungespeichert“
+      if (gleich(neu, project)) return;
+      const r = schritte.aendern(get(), project, neu, { aktion, zusammenfassen });
+      if (!r) return;
+      set({ project: r.wert, ...r.verlauf, dirty: true });
       fixSelection(set, get);
     },
     updateSilent: (fn) => {
       const next = fn(get().project);
       set({ project: next, dirty: true });
     },
-    checkpoint: () => {
-      const { project, past } = get();
-      set({ past: [...past, project].slice(-HISTORY_LIMIT), future: [] });
-    },
-    undo: () => {
-      const { past, project, future } = get();
-      if (!past.length) return;
-      set({ project: past[past.length - 1], past: past.slice(0, -1), future: [project, ...future], dirty: true });
-      fixSelection(set, get);
-    },
-    redo: () => {
-      const { past, project, future } = get();
-      if (!future.length) return;
-      set({ project: future[0], past: [...past, project], future: future.slice(1), dirty: true });
-      fixSelection(set, get);
-    },
+    checkpoint: (aktion) => set(schritte.festhalten(get(), get().project, aktion)),
+    undo: () => schrittEinsetzen(schritte.rueckgaengig(get(), get().project), set, get),
+    redo: () => schrittEinsetzen(schritte.wiederholen(get(), get().project), set, get),
 
     loadProject: (p, basis = null, datei = null) => {
       set({
         project: p,
         basis,
         datei,
-        past: [],
-        future: [],
+        ...leererVerlauf<Project>(),
         dirty: false,
         dokument: get().dokument + 1,
+        begonnen: false,
+        wiederhergestellt: null,
         activeStoreyId: p.storeys[0].id,
         selectedShapeId: null,
         selectedIds: [],
@@ -205,13 +205,27 @@ export const useEditor = create<EditorState>((set, get) => {
         ifcModel: null,
       });
     },
-    wiederherstellen: (p, basis, datei) => {
+    wiederherstellen: (p, basis, datei, zeit) => {
       get().loadProject(p, basis, datei);
-      const dirty = basis ? !gleich(p, basis) : !projektLeer(p);
+      const dirty = ungespeichert(p, basis);
       if (dirty) log.info('Ungespeicherter Zwischenstand wiederhergestellt', { datei });
-      set({ dirty });
+      set({ dirty, wiederhergestellt: dirty ? (zeit ?? Date.now()) : null });
     },
-    newProject: () => get().loadProject(createProject()),
+    verwerfen: () => {
+      const { basis, datei } = get();
+      if (basis) {
+        get().loadProject(basis, basis, datei);
+        void restoreIfcModel(basis);
+      } else get().loadProject(createProject());
+    },
+    newProject: () => {
+      get().loadProject(createProject());
+      set({ begonnen: true });
+    },
+    importiertesLaden: (p) => {
+      get().loadProject(p);
+      set({ dirty: true });
+    },
     markSaved: (gespeichert, datei, vorher, dokument) => {
       // inzwischen ein anderes Projekt geladen: Ergebnis nicht auf das neue Dokument übertragen
       if (dokument !== get().dokument) {
@@ -221,8 +235,8 @@ export const useEditor = create<EditorState>((set, get) => {
       // Änderungen anderer Apps aus der Datei übernommen: neuer Ausgangspunkt, alte Schritte passen nicht mehr;
       // während des Speicherns weitergearbeitet: Änderungen aus der Datei in den aktuellen Stand übernehmen
       const n = standNachSpeichern(get().project, vorher, gespeichert);
-      if (n.verlaufVerwerfen) set({ past: [], future: [] });
-      set({ project: n.project, basis: gespeichert, datei, dirty: n.dirty });
+      if (n.verlaufVerwerfen) set(leererVerlauf<Project>());
+      set({ project: n.project, basis: gespeichert, datei, dirty: n.dirty, wiederhergestellt: null });
       fixSelection(set, get);
     },
 
@@ -247,14 +261,21 @@ export const useEditor = create<EditorState>((set, get) => {
     setDetect: (d) => {
       const detect = { ...get().detect, ...d };
       set({ detect });
-      try {
-        localStorage.setItem(DETECT_KEY, JSON.stringify(detect));
-      } catch {
-        // ignorieren
-      }
+      lokalSchreiben(DETECT_KEY, detect);
     },
   };
 });
+
+/**
+ * Rückgängig bzw. Wiederholen: „ungespeichert“ nur, wenn der Stand von der Datei abweicht – ohne Datei, solange noch
+ * etwas zurückzunehmen ist oder das Projekt etwas enthält
+ */
+function schrittEinsetzen(r: Schritt<Project> | null, set: (s: Partial<EditorState>) => void, get: () => EditorState) {
+  if (!r) return;
+  const { basis } = get();
+  set({ project: r.wert, ...r.verlauf, dirty: basis ? weichtAb(r.wert, basis) : r.verlauf.past.length > 0 || !projektLeer(r.wert) });
+  fixSelection(set, get);
+}
 
 function fixSelection(set: (s: Partial<EditorState>) => void, get: () => EditorState) {
   const { project, activeStoreyId, selectedShapeId, selectedIds } = get();
@@ -289,6 +310,9 @@ export function useSelectedShape(): Shape | null {
     return st?.shapes.find((sh) => sh.id === s.selectedShapeId) ?? null;
   });
 }
+
+/** noch kein Projekt geöffnet, begonnen oder wiederhergestellt: der gemeinsame Einstieg statt der Zeichenfläche */
+export const useEinstieg = (): boolean => useEditor((s) => !s.datei && !s.begonnen && !s.dirty && !s.past.length && projektLeer(s.project));
 
 /* ---------- Reine Projekt-Transformationen ---------- */
 
@@ -397,17 +421,12 @@ export function moveStorey(p: Project, storeyId: string, delta: -1 | 1): Project
 /** Nächste Raumnummer im Geschoss, z. B. "0.03" – höchste vorhandene + 1 (siehe core/geschosse.ts) */
 export const nextRoomNumber = naechsteRaumnummer;
 
-/* ---------- Einstellungen & Autosave ---------- */
+/* ---------- Einstellungen und Zwischenstand ---------- */
 
-const DETECT_KEY = 'arch-flaechen-tool:detect';
-
-function loadDetectSettings(): DetectSettings {
+/** Werte des Erkennens: Sache des Bildschirms und des Plans, nicht des Büros – bleiben im Browser-Speicher */
+function erkennenLaden(): DetectSettings {
   const d: DetectSettings = { gap: 1.1, skipArcs: true, threshold: 200, ignoreThin: true };
-  try {
-    return { ...d, ...JSON.parse(localStorage.getItem(DETECT_KEY) ?? '{}') };
-  } catch {
-    return d;
-  }
+  return lokalLesen(DETECT_KEY, (roh) => ({ ...d, ...(roh && typeof roh === 'object' ? (roh as Partial<DetectSettings>) : {}) }));
 }
 
 /** Mitgespeichertes IFC-Modell im Hintergrund wieder für die 3D-Ansicht aufbereiten */
@@ -423,57 +442,8 @@ export async function restoreIfcModel(p: Project) {
   }
 }
 
-/*
- * Autosave in IndexedDB (deutlich mehr Platz als localStorage – wichtig bei Planbildern).
- * Beim Start wird der letzte Stand asynchron geladen, solange noch nichts bearbeitet wurde.
- */
-
-const DB_NAME = 'arch-flaechen-tool';
-const STORE = 'autosave';
-
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function idbGet(key: string): Promise<unknown> {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function idbSet(key: string, value: unknown): Promise<void> {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(value, key);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    // z. B. Speicherplatz voll beim Abschluss: ohne onabort bliebe das Schreiben (und alles danach) für immer offen
-    tx.onabort = () => reject(tx.error ?? new DOMException('Transaktion abgebrochen', 'AbortError'));
-  });
-}
-
-function loadAutosave(): Project | null {
-  // Altbestand aus localStorage (Version 0.1) – wird beim nächsten Speichern nach IndexedDB übernommen
-  if (!zwischenstandLadenErlaubt(APP)) return null;
-  try {
-    const raw = localStorage.getItem(AUTOSAVE_KEY);
-    if (!raw) return null;
-    const p = parseProject(raw);
-    zwischenstandWirdGeladen(APP);
-    return p;
-  } catch {
-    return null;
-  }
-}
+/** weicht der Zwischenstand von der Datei ab bzw. enthält er – ohne Datei – etwas? */
+const ungespeichert = (p: Project, basis: Project | null): boolean => (basis ? weichtAb(p, basis) : !projektLeer(p));
 
 /** leeres Projekt wie nach „Neu“: keine Flächen, kein Plan, nur ein Geschoss, ohne Name und Stammdaten */
 export function projektLeer(p: Project): boolean {
@@ -481,120 +451,75 @@ export function projektLeer(p: Project): boolean {
 }
 
 /**
- * Gespeicherten Zwischenstand (IndexedDB) übernehmen – nur, solange seit dem Start weder bearbeitet noch ein
- * anderes Projekt geöffnet wurde (ein langsames Lesen überschreibt sonst das gewählte Projekt).
- * Formate: bis 0.2 JSON-Text, bis 0.10 das Projekt, seither { project, basis, datei } fürs Zusammenführen.
- * Gibt zurück, ob übernommen wurde.
+ * Datenbank, Store und Schlüssel wie seit der ersten Fassung – sonst gingen beim Update Zwischenstände verloren. Unter
+ * demselben Schlüssel lag er bis 0.1 im localStorage.
  */
-export function zwischenstandUebernehmen(raw: unknown): boolean {
-  const st = useEditor.getState();
-  if (!raw || st.past.length || st.dirty || st.dokument !== 0) return false;
-  const mitBasis = typeof raw === 'object' && raw !== null && 'project' in raw ? (raw as { project: unknown; basis: unknown; datei?: unknown }) : null;
-  const p = typeof raw === 'string' ? parseProject(raw) : parseProjectData(mitBasis ? mitBasis.project : raw);
-  const basis = mitBasis?.basis ? parseProjectData(mitBasis.basis) : null;
-  zwischenstandWirdGeladen(APP);
-  st.wiederherstellen(p, basis, typeof mitBasis?.datei === 'string' ? mitBasis.datei : null);
-  void restoreIfcModel(p);
-  log.info('Zwischenstand wiederhergestellt', { name: p.name, geschosse: p.storeys.length });
-  return true;
+const DB = 'arch-flaechen-tool';
+const KEY = 'arch-flaechen-tool:autosave';
+const speicher = zwischenspeicher({ db: DB, stores: ['autosave'] });
+
+/**
+ * Zwischenstand lesen. Formate: bis 0.2 JSON-Text, bis 0.10 das Projekt, seither { project, basis, datei } fürs
+ * Zusammenführen, inzwischen mit `zeit`. Wirft, wenn er nicht brauchbar ist.
+ */
+function zwischenstandLesen(roh: unknown): { project: Project; basis: Project | null; datei: string | null; zeit?: number } {
+  if (typeof roh === 'string') return { project: parseProject(roh), basis: null, datei: null };
+  if (typeof roh !== 'object' || roh === null || !('project' in roh)) return { project: parseProjectData(roh), basis: null, datei: null };
+  const r = roh as { project: unknown; basis?: unknown; datei?: unknown; zeit?: unknown };
+  return {
+    project: parseProjectData(r.project),
+    basis: r.basis ? parseProjectData(r.basis) : null,
+    datei: typeof r.datei === 'string' ? r.datei : null,
+    zeit: typeof r.zeit === 'number' ? r.zeit : undefined,
+  };
 }
 
-if (typeof indexedDB !== 'undefined' && zwischenstandLadenErlaubt(APP)) {
-  idbGet(AUTOSAVE_KEY)
-    .then(zwischenstandUebernehmen)
-    .catch((e) => {
-      // kein Autosave vorhanden oder nicht lesbar
-      log.warn('Zwischenstand konnte nicht gelesen werden', e);
-    });
+/** von der Werkzeugleiste angemeldet: Rückfrage nach ungespeicherten Änderungen (true = weiter) */
+let verwerfenFrage: () => Promise<boolean> = async () => !useEditor.getState().dirty;
+
+export function verwerfenFrageAnmelden(fn: () => Promise<boolean>) {
+  verwerfenFrage = fn;
 }
 
-/** Verzögerung des Zwischenspeicherns nach einer Änderung */
-const AUTOSAVE_MS = 600;
-/** so lange darf ein einzelnes Schreiben dauern, bevor es als gescheitert gilt – ein hängendes blockiert sonst die Kette */
-const SCHREIBEN_MAX_MS = 10_000;
-
-/** Wird eine Transaktion nach dem Zeitlimit doch noch fertig, bleibt die Reihenfolge richtig: IndexedDB führt
- *  readwrite-Transaktionen auf denselben Store in der Reihenfolge ihres Anlegens aus. */
-function mitZeitlimit<T>(arbeit: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((ok, fehler) => {
-    const uhr = setTimeout(() => fehler(new Error(`Zwischenspeichern dauerte länger als ${ms} ms`)), ms);
-    arbeit.then(
-      (w) => (clearTimeout(uhr), ok(w)),
-      (e) => (clearTimeout(uhr), fehler(e)),
-    );
+/**
+ * Zwischenstand beim Start übernehmen – nur, solange weder bearbeitet noch ein anderes Projekt geöffnet wurde (ein
+ * langsames Lesen überschreibt sonst das gewählte Projekt). Ein ungespeicherter Stand, der deshalb nicht geladen wird,
+ * geht nicht verloren, sondern wird angeboten. Liefert, ob übernommen wurde.
+ */
+export const zwischenstandHolen = (): Promise<boolean> =>
+  zwischenstandLaden({
+    app: DB,
+    lesen: async () => (await speicher.lesen(KEY)) ?? lokalText(KEY),
+    pruefen: zwischenstandLesen,
+    darf: () => {
+      const st = useEditor.getState();
+      return !st.past.length && !st.dirty && st.dokument === 0 && !st.begonnen;
+    },
+    uebernehmen: (r) => {
+      useEditor.getState().wiederherstellen(r.project, r.basis, r.datei, r.zeit);
+      void restoreIfcModel(r.project);
+    },
+    abgelehnt: (r, laden) => (ungespeichert(r.project, r.basis) ? zwischenstandAnbieten({ name: r.project.name, verwerfenOk: () => verwerfenFrage(), laden }) : undefined),
   });
-}
-let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
-/** laufendes Schreiben des Zwischenstands (bis es fertig ist) */
-let laufend: Promise<boolean> | null = null;
-/** ist das letzte Schreiben gescheitert? Dann ist der aktuelle Stand nicht gesichert. Setzt sich nicht von selbst zurück:
- *  neu geschrieben wird mit der nächsten Änderung oder beim nächsten Aufruf vor dem Schließen. */
-let letztesGescheitert = false;
+void zwischenstandHolen();
 
-/**
- * aktuellen Stand in IndexedDB schreiben – hinter ein laufendes Schreiben gehängt, damit die Reihenfolge stimmt.
- * Liefert, ob es geklappt hat (ein Fehler wird protokolliert, nicht geworfen).
- */
-function zwischenstandSchreiben(): Promise<boolean> {
-  const davor = laufend ?? Promise.resolve(true);
-  const p: Promise<boolean> = davor
-    .then(() => {
-      const { project, basis, datei } = useEditor.getState();
-      return mitZeitlimit(idbSet(AUTOSAVE_KEY, { project, basis, datei }), SCHREIBEN_MAX_MS);
-    })
-    .then(() => {
-      zwischenstandErsetzt(APP);
-      try {
-        localStorage.removeItem(AUTOSAVE_KEY);
-      } catch {
-        // ignorieren
-      }
-      letztesGescheitert = false;
-      return true;
-    })
-    .catch((e) => {
-      log.warn('Zwischenspeichern fehlgeschlagen', e);
-      letztesGescheitert = true;
-      return false;
-    })
-    .finally(() => {
-      if (laufend === p) laufend = null;
-    });
-  laufend = p;
-  return p;
-}
-
-/**
- * Vor dem Schließen (Arkly, `vorDemSchliessen`): ausstehendes Zwischenspeichern sofort ausführen und abwarten.
- * `false`, wenn der Stand nicht gesichert ist – Arkly fragt dann „… konnte nicht speichern“, statt still zu schließen.
- * Mehrfach aufrufbar: Ein laufendes Schreiben wird abgewartet statt doppelt geschrieben; ist das letzte gescheitert,
- * wird neu geschrieben (etwa nach „Erneut versuchen“). Ohne IndexedDB wird nie zwischengespeichert: dann `true`, weil
- * es keinen Speicher gibt, nach dem Arkly fragen könnte (in der Desktop-App gibt es IndexedDB immer).
- */
-export function zwischenstandSichern(): Promise<boolean> {
-  if (autosaveTimer !== undefined) {
-    clearTimeout(autosaveTimer);
-    autosaveTimer = undefined;
-    return zwischenstandSchreiben();
-  }
-  if (laufend) return laufend;
-  return letztesGescheitert ? zwischenstandSchreiben() : Promise.resolve(true);
-}
+const zwischenstand = zwischenstandAutomatik({
+  app: DB,
+  schreiben: async () => {
+    const { project, basis, datei } = useEditor.getState();
+    await speicher.schreiben(KEY, { project, basis, datei, zeit: Date.now() });
+    // erst wenn der Stand sicher in der Datenbank liegt: der Altbestand im localStorage hat ausgedient
+    if (lokalText(KEY) !== null) lokalLoeschen(KEY);
+  },
+});
+/** ausstehenden Zwischenstand sofort schreiben und abwarten; `false`, wenn er nicht gesichert ist */
+export const zwischenstandSichern = zwischenstand.jetzt;
 
 useEditor.subscribe((s, prev) => {
-  if (s.project === prev.project && s.basis === prev.basis && s.datei === prev.datei) return;
-  // ohne IndexedDB (z. B. in der Testumgebung) wird nicht zwischengespeichert – wie beim Lesen beim Start; es fehlt der
-  // Ort zum Sichern. Sonst meldete ein verzögertes Schreiben noch nach dem Test eine Warnung auf die Konsole
-  if (typeof indexedDB === 'undefined') return;
-  clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => {
-    autosaveTimer = undefined;
-    void zwischenstandSchreiben();
-  }, AUTOSAVE_MS);
+  if (s.project !== prev.project || s.basis !== prev.basis || s.datei !== prev.datei) zwischenstand.planen();
 });
-const abmelden = vorDemSchliessen(zwischenstandSichern);
 // Entwicklung (Vite-HMR): die alte Fassung abmelden, sonst bleibt sie angemeldet
-import.meta.hot?.dispose(abmelden);
+import.meta.hot?.dispose(zwischenstand.beenden);
 
 /* ---------- Kopieren, Einfügen, Duplizieren, mit Pfeiltasten verschieben ---------- */
 
@@ -607,6 +532,9 @@ function gewaehlteFlaechen(): { storey: Storey; shapes: Shape[] } {
   const ids = st.selectedIds.length ? st.selectedIds : st.selectedShapeId ? [st.selectedShapeId] : [];
   return { storey, shapes: storey.shapes.filter((s) => ids.includes(s.id)) };
 }
+
+/** Name eines Schritts: „Fläche löschen“ bzw. „3 Flächen löschen“ */
+export const flaechenText = (n: number, was: string): string => `${n === 1 ? 'Fläche' : `${n} Flächen`} ${was}`;
 
 /** Kopie mit neuer Kennung, ohne IFC-Herkunft (eine Kopie ist kein Element des Modells), optional versetzt */
 function kopie(s: Shape, dx = 0, dy = 0): Shape {
@@ -648,7 +576,7 @@ export function flaechenEinfuegen(o?: KopieOptionen): number {
   if (o && !d) neu = kopieAnpassen(neu, raumNummernPraefix(st.project, storey), storey.shapes, o);
   // mehrfaches Einfügen ins selbe Geschoss staffelt weiter
   if (d) ablage = { storeyId: storey.id, shapes: neu.map((s) => structuredClone(s)) };
-  st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...s.shapes, ...neu] })));
+  st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...s.shapes, ...neu] })), flaechenText(neu.length, 'einfügen'));
   st.selectMany(neu.map((s) => s.id));
   return neu.length;
 }
@@ -659,7 +587,7 @@ export function flaechenDuplizieren(): number {
   if (!shapes.length) return 0;
   const neu = shapes.map((s) => kopie(s, 0.5, 0.5));
   const st = useEditor.getState();
-  st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...s.shapes, ...neu] })));
+  st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...s.shapes, ...neu] })), flaechenText(neu.length, 'duplizieren'));
   st.selectMany(neu.map((s) => s.id));
   return neu.length;
 }
@@ -670,7 +598,7 @@ export function flaechenLoeschen(): number {
   if (!shapes.length) return 0;
   const ids = new Set(shapes.map((s) => s.id));
   const st = useEditor.getState();
-  st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: s.shapes.filter((x) => !ids.has(x.id)) })));
+  st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: s.shapes.filter((x) => !ids.has(x.id)) })), flaechenText(shapes.length, 'löschen'));
   st.select(null);
   return shapes.length;
 }
@@ -680,29 +608,22 @@ export function ablageLeeren() {
   ablage = null;
 }
 
-/**
- * Gewählte Flächen verschieben (Pfeiltasten) – zusammenhängende Schritte ergeben einen Undo-Schritt. Zusammenhängend
- * heißt: kurz hintereinander und das Projekt ist noch das Ergebnis des letzten Schritts (kein Rückgängig dazwischen).
- */
-let letzterSchritt = 0;
-let nachSchritt: Project | null = null;
+/** Gewählte Flächen verschieben (Pfeiltasten) – kurz aufeinanderfolgende Schritte ergeben einen Undo-Schritt */
 export function auswahlVerschieben(dx: number, dy: number): void {
   const { storey, shapes } = gewaehlteFlaechen();
   if (!shapes.length) return;
   const ids = new Set(shapes.map((s) => s.id));
-  const st = useEditor.getState();
-  const jetzt = Date.now();
-  if (jetzt - letzterSchritt > 800 || st.project !== nachSchritt) st.checkpoint();
-  letzterSchritt = jetzt;
-  st.updateSilent((p) =>
-    mapStorey(p, storey.id, (s) => ({
-      ...s,
-      shapes: s.shapes.map((x) =>
-        ids.has(x.id) ? { ...x, points: x.points.map((q) => ({ x: q.x + dx, y: q.y + dy })), ...(x.stempel ? { stempel: { x: x.stempel.x + dx, y: x.stempel.y + dy } } : {}) } : x,
-      ),
-    })),
+  useEditor.getState().update(
+    (p) =>
+      mapStorey(p, storey.id, (s) => ({
+        ...s,
+        shapes: s.shapes.map((x) =>
+          ids.has(x.id) ? { ...x, points: x.points.map((q) => ({ x: q.x + dx, y: q.y + dy })), ...(x.stempel ? { stempel: { x: x.stempel.x + dx, y: x.stempel.y + dy } } : {}) } : x,
+        ),
+      })),
+    flaechenText(shapes.length, 'verschieben'),
+    `verschieben:${[...ids].join()}`,
   );
-  nachSchritt = useEditor.getState().project;
 }
 
 /** von der Zeichenfläche angemeldet: nimmt den letzten Entwurfsschritt zurück; false, wenn kein Entwurf läuft */

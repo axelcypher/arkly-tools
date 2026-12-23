@@ -277,16 +277,16 @@ function fluchtlinien(ebene: Ebene, kam: Kamera): Ergebnis {
   return fertig(g, kam, [...alle, ...lm.flatMap((l) => [l.a, l.b])], residuen);
 }
 
-/** Die Punkte im Foto, aus denen die Ebene bestimmt ist (für Bereich und Auflösung) */
+/** Die Punkte im Foto, aus denen die Ebene bestimmt ist (für Bereich und Auflösung) – ohne Passpunkte ohne Koordinaten und Maße ohne Länge */
 export function bezugspunkte(ebene: Ebene): Pt[] {
   switch (ebene.methode) {
     case 'rechteck':
       return ebene.rechteck.ecken;
     case 'passpunkte':
-      return ebene.passpunkte.map((p) => p.bild);
+      return ebene.passpunkte.filter((p) => p.x !== undefined && p.y !== undefined).map((p) => p.bild);
     case 'fluchtlinien': {
       const f = ebene.fluchtlinien;
-      return [...f.waagerecht, ...f.senkrecht, ...f.masse].flatMap((l) => [l.a, l.b]);
+      return [...f.waagerecht, ...f.senkrecht, ...f.masse.filter((m) => m.laenge !== undefined && m.laenge > 0)].flatMap((l) => [l.a, l.b]);
     }
   }
 }

@@ -3,12 +3,12 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { bezeichner, eigenschaft, text, zahl } from '../forma/dfm';
 import type { Feld, Kasten } from '../forma/felder';
 import { abschnitte, kaesten, ohneKuerzel } from '../forma/felder';
-import { bild, blatt, drehung, farbe, lage, seitenMasse } from '../forma/darstellung';
+import { PAPIERWEISS, bild, blatt, drehung, farbe, lage, seitenMasse } from '../forma/darstellung';
 import { umgebend, useMarkierung } from '../markierung';
 import { feldTasten } from '../navigation';
 import { IM_VORDRUCK_GESPERRT } from '../summen';
 import { abschnittId, alleFelder, feldTitel, gruppeVon, leeresProfil, profilSchluessel } from '../profil';
-import { hatBedingung } from '../bedingung';
+import { hatBedingung } from '@core/bedingung';
 import { feldId, useEinrichten } from '../einrichten';
 import { useAntrag } from '../antragStore';
 import type { OffenesFormular } from '../store';
@@ -136,7 +136,7 @@ export function SeitenAnsicht({ offen, gesperrt }: { offen: OffenesFormular; ges
           <div className="fo-blatt-kopf" style={{ width: s.blatt.breite * faktor }}>
             Seite {s.i + 1} von {seiten.length}
           </div>
-          <div className="fo-papier" style={{ width: s.blatt.breite, height: s.blatt.hoehe, zoom: faktor }}>
+          <div className="fo-papier papier-hell" style={{ width: s.blatt.breite, height: s.blatt.hoehe, zoom: faktor }}>
             {/* das Formular selbst wird nicht beschnitten – nur das Blatt an seinem Rand */}
             <div className="fo-satz" style={{ left: s.blatt.links, top: s.blatt.oben }}>
               {s.kaesten.map((k, n) => (
@@ -414,7 +414,7 @@ const Element = memo(function Element({ k, feld, wert, geaendert, markiert, tite
   switch (k.o.klasse) {
     case 'TPanel': {
       const ohneRand = bezeichner(k.o, 'BevelOuter') === 'bvNone' && bezeichner(k.o, 'BorderStyle') !== 'bsSingle';
-      return <div className="fo-el fo-panel" style={{ ...pos, background: hintergrund !== '#ffffff' ? hintergrund : undefined, border: ohneRand ? 'none' : undefined }} />;
+      return <div className="fo-el fo-panel" style={{ ...pos, background: hintergrund !== PAPIERWEISS ? hintergrund : undefined, border: ohneRand ? 'none' : undefined }} />;
     }
     case 'TBevel':
       return <div className="fo-el" style={{ ...pos, ...(LINIE[bezeichner(k.o, 'Shape') ?? ''] ?? { border: '1px solid var(--p-linie)' }) }} />;
@@ -426,7 +426,7 @@ const Element = memo(function Element({ k, feld, wert, geaendert, markiert, tite
         ...pos,
         ...schrift(k),
         textAlign: AUSRICHTUNG[bezeichner(k.o, 'Alignment') ?? ''],
-        background: !transparent && hintergrund && hintergrund !== '#ffffff' ? hintergrund : undefined,
+        background: !transparent && hintergrund && hintergrund !== PAPIERWEISS ? hintergrund : undefined,
         // 270° liest von oben nach unten, 90° von unten nach oben
         ...(d === 270 ? { writingMode: 'vertical-rl' } : d === 90 ? { writingMode: 'vertical-rl', transform: 'rotate(180deg)' } : {}),
       };

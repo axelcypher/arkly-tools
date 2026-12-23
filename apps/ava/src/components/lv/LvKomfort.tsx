@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { useId, useMemo, useRef, useState } from 'react';
 import { Modal } from '@core/ui/Dialog';
 import type { LvElement } from '../../lv/modell';
@@ -13,10 +14,8 @@ const ozText = (zeilen: Zeilen, id: string) => {
   return !z ? '' : z.el.art === 'hinweis' ? (z.el.vorbemerkung ? 'VB' : 'H') : z.oz;
 };
 
-const anzahlText = (n: number, eins: string, mehr: string) => `${n.toLocaleString('de-DE')} ${n === 1 ? eins : mehr}`;
-
 /**
- * Suchen & Ersetzen im ganzen LV (Strg+H): Kurztexte und Langtexte, mit Groß-/Kleinschreibung und ganzen Wörtern.
+ * Suchen und Ersetzen im ganzen LV (Strg+H): Kurztexte und Langtexte, mit Groß-/Kleinschreibung und ganzen Wörtern.
  * Ersetzt wird je Formatlauf, die Formatierung bleibt; „Alle ersetzen“ ist ein Schritt im Verlauf (Strg+Z).
  */
 export function SuchenErsetzen({ zeilen, onZeigen, onClose }: { zeilen: Zeilen; onZeigen: (id: string) => void; onClose: () => void }) {
@@ -35,24 +34,24 @@ export function SuchenErsetzen({ zeilen, onZeigen, onClose }: { zeilen: Zeilen; 
     setMeldung(null);
   };
   const ausfuehren = (ids?: string[]) => {
-    let anzahl = 0;
+    let ersetzt = 0;
     useAva.getState().lvAendern((l) => {
       const r = ersetzen(l, o, ersatz, ids);
-      anzahl = r.anzahl;
+      ersetzt = r.anzahl;
       return r.lv;
-    });
-    setMeldung(anzahl ? { text: `${anzahlText(anzahl, 'Fundstelle', 'Fundstellen')} ersetzt – rückgängig mit Strg+Z.`, ok: true } : { text: 'Nichts ersetzt.', ok: false });
+    }, 'Text ersetzt');
+    setMeldung(ersetzt ? { text: `${anzahl(ersetzt, 'Fundstelle', 'Fundstellen')} ersetzt – rückgängig mit Strg+Z.`, ok: true } : { text: 'Nichts ersetzt.', ok: false });
   };
   const statusId = useId();
   const status = !o.text
     ? 'Suchtext eingeben.'
     : !treffer.length
       ? 'Keine Fundstellen.'
-      : `${anzahlText(fundstellen, 'Fundstelle', 'Fundstellen')} in ${anzahlText(treffer.length, 'Element', 'Elementen')}.${
-          ueberFormat ? ` ${anzahlText(ueberFormat, 'reicht', 'reichen')} über eine Formatgrenze (z. B. halb fett) und ${ueberFormat === 1 ? 'wird' : 'werden'} nicht ersetzt.` : ''
+      : `${anzahl(fundstellen, 'Fundstelle', 'Fundstellen')} in ${anzahl(treffer.length, 'Element', 'Elementen')}.${
+          ueberFormat ? ` ${anzahl(ueberFormat, 'reicht', 'reichen')} über eine Formatgrenze (z. B. halb fett) und ${ueberFormat === 1 ? 'wird' : 'werden'} nicht ersetzt.` : ''
         }`;
   return (
-    <Modal kopf titel="Suchen & Ersetzen" onClose={onClose} tabelle beschreibung={statusId} className="ava-suchen-dialog">
+    <Modal kopf titel="Suchen und Ersetzen" onClose={onClose} tabelle beschreibung={statusId} className="ava-suchen-dialog">
       {/* Enter löst „Alle ersetzen“ aus (Hauptknopf) – im Suchfeld springt Enter erst ins Feld „Ersetzen durch“ */}
       <form
         onSubmit={(e) => {
@@ -163,7 +162,7 @@ export function SuchenErsetzen({ zeilen, onZeigen, onClose }: { zeilen: Zeilen; 
           <button type="button" onClick={onClose}>
             Schließen
           </button>
-          <button type="submit" className="primary" disabled={!ersetzbar}>
+          <button type="submit" className="primary" disabled={!ersetzbar} title={ersetzbar ? undefined : 'Erst einen Suchtext mit Fundstellen eingeben'}>
             Alle ersetzen{ersetzbar ? ` (${ersetzbar})` : ''}
           </button>
         </div>
@@ -187,7 +186,7 @@ export function LvPruefenDialog({ zeilen, onZeigen, onClose }: { zeilen: Zeilen;
       <p id={statusId} role="status" className={`meldung ${!befunde.length ? 'ok' : 'warnung'}`}>
         {!befunde.length
           ? 'Alle Positionen haben Kurztext, Menge, Einheit, Langtext, Kostengruppe und Preis im Kostenansatz; kein Abschnitt ist leer.'
-          : `${anzahlText(befunde.length, 'Element', 'Elemente')} mit fehlenden Angaben${wichtig ? `, davon ${wichtig} ohne Kurztext, Menge oder Einheit – ohne die können Bieter nicht sinnvoll anbieten` : ''}.`}
+          : `${anzahl(befunde.length, 'Element', 'Elemente')} mit fehlenden Angaben${wichtig ? `, davon ${wichtig} ohne Kurztext, Menge oder Einheit – ohne die können Bieter nicht sinnvoll anbieten` : ''}.`}
       </p>
       {befunde.length > 0 && (
         <div className="ava-suchen-liste">

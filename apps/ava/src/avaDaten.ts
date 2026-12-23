@@ -45,6 +45,8 @@ export interface RechnungsDatensatz {
   /** Tag der Freigabe (Prüfung) */
   freigabe?: string;
   pruefung?: Pruefung;
+  /** ohne Prüfung erfasst: Umsatzsteuersatz beim Erfassen (Deckblatt); fehlt in älteren Datensätzen */
+  mwstProzent?: number;
   /** Zahlungsfreigabe (brutto) – so in der Rechnungsliste */
   betrag: number;
   /** abgelegte Datei, relativ zum Projektordner */
@@ -153,6 +155,8 @@ export interface AvaProjekt {
   kostenkontrolle?: string;
   /** wer die Rechnungen bezahlt (E-Mail), Vorgabe für alle Gewerke */
   zahler?: string;
+  /** Bild auf dem Deckblatt der LV-PDF, möglichst relativ zum Projektordner; '' = ohne Bild gewählt (lv/titelbild.ts) */
+  lvTitelbild?: string;
   gewerke: Record<string, GewerkAngaben>;
   rechnungen: RechnungsDatensatz[];
   beteiligte: Beteiligter[];
@@ -178,11 +182,12 @@ const arr = <T>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : []);
  */
 export function avaAus(roh: unknown): AvaProjekt {
   const r = roh && typeof roh === 'object' && !Array.isArray(roh) ? (roh as Record<string, unknown>) : {};
-  const { kostenkontrolle: _k, zahler: _z, ...rest } = r;
+  const { kostenkontrolle: _k, zahler: _z, lvTitelbild: _b, ...rest } = r;
   return {
     ...rest,
     ...(typeof r.kostenkontrolle === 'string' ? { kostenkontrolle: r.kostenkontrolle } : {}),
     ...(typeof r.zahler === 'string' ? { zahler: r.zahler } : {}),
+    ...(typeof r.lvTitelbild === 'string' ? { lvTitelbild: r.lvTitelbild } : {}),
     gewerke: r.gewerke && typeof r.gewerke === 'object' ? (r.gewerke as Record<string, GewerkAngaben>) : {},
     rechnungen: arr(r.rechnungen),
     beteiligte: arr(r.beteiligte),

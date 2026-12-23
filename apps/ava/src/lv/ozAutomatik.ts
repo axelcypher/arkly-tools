@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { lokalText, lokalTextSchreiben } from '@core/platform/lokal';
 import type { Lv } from './modell';
 import { istFortlaufend, neuNummerieren, ozFestGrund } from './modell';
 
@@ -12,22 +13,11 @@ import { istFortlaufend, neuNummerieren, ozFestGrund } from './modell';
 
 const SCHLUESSEL = 'ava:ozAutomatisch';
 
-const lesen = () => {
-  try {
-    return localStorage.getItem(SCHLUESSEL) !== 'aus';
-  } catch {
-    return true;
-  }
-};
-
 export const useOzAutomatik = create<{ an: boolean; setzen: (an: boolean) => void }>((set) => ({
-  an: lesen(),
+  an: lokalText(SCHLUESSEL) !== 'aus',
   setzen: (an) => {
-    try {
-      localStorage.setItem(SCHLUESSEL, an ? 'an' : 'aus');
-    } catch {
-      /* ohne Speicher gilt die Wahl bis zum Schließen */
-    }
+    // ohne Speicher gilt die Wahl bis zum Schließen
+    lokalTextSchreiben(SCHLUESSEL, an ? 'an' : 'aus');
     set({ an });
   },
 }));

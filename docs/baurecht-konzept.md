@@ -25,7 +25,7 @@ Speichern (geändert auf Wunsch der Nutzer, siehe Abschnitt 8); das Protokoll ve
 1. **Grün ist ein Beleg, nicht die Vorgabe.** Grün gibt es nur, wenn feststeht, dass eine Vorschrift nicht gilt.
    Alles, was nicht sicher ist, wird gelb. Fehler sollen immer zur sicheren Seite gehen: lieber ein gelber Punkt zu
    viel als ein grüner zu viel.
-2. **Dreiwertig wie in Formulare.** Die Bedingungslogik der Formulare-App (`apps/formulare/src/bedingung.ts`, R-01)
+2. **Dreiwertig wie in Formulare.** Die Bedingungslogik der Formulare-App (`packages/core/src/bedingung.ts`, R-01)
    kennt schon `ja` / `nein` / `offen` – das ist die Ampel: `ja` → rot, `nein` → grün, `offen` → gelb. Ein
    fehlendes Merkmal lässt nichts entfallen.
 3. **Regeln sind Daten, nicht Programm.** Die App kennt kein einziges Gesetz. Welche Normen es gibt, welche Paragrafen
@@ -46,9 +46,9 @@ Speichern (geändert auf Wunsch der Nutzer, siehe Abschnitt 8); das Protokoll ve
 
 | Baustein | Ort | Nutzen |
 |---|---|---|
-| Dreiwertige Bedingungen mit Begründung und Fundstellen | `apps/formulare/src/bedingung.ts`, `vorgaben/hilfen.ts`, `vorgaben/grundlagen.ts` | Kern der Regel-Logik; wandert nach `packages/core` |
+| Dreiwertige Bedingungen mit Begründung und Fundstellen | `packages/core/src/bedingung.ts`, `vorgaben/hilfen.ts`, `vorgaben/grundlagen.ts` | Kern der Regel-Logik; wandert nach `packages/core` |
 | Antragsmerkmale (Gebäudeklasse, Sonderbau, Verfahren, Gebäudeart, Vorhaben, Planungsrecht) | `bedingung.ts` (`VORGABE_MERKMALE`, `MERKMAL_ERKLAERUNG`); Werte je Antrag in `.oap` → `formulare.antraege[<Antrag>].merkmale` | wichtigste Projektangaben; eine gemeinsame Quelle für beide Apps |
-| Gesetzestexte mit Lader, Absatzsuche, Fundstelle in Worten | `apps/formulare/src/recht/` (Snapshot BauO NRW, BauPrüfVO, Auszüge BauGB, BauNVO, BNatSchG, GEIG) | Datenformat (`Gesetz`, `Paragraf`) und Parser bleiben; wird zum Stand ohne Netz |
+| Gesetzestexte mit Lader, Absatzsuche, Fundstelle in Worten | `packages/core/src/recht/` (Snapshot BauO NRW, BauPrüfVO, Auszüge BauGB, BauNVO, BNatSchG, GEIG) | Datenformat (`Gesetz`, `Paragraf`) und Parser bleiben; wird zum Stand ohne Netz |
 | Abruf-Skript | `apps/formulare/scripts/recht-holen.mjs` | Parser für recht.nrw.de und gesetze-im-internet.de; URL heute von Hand gepflegt |
 | Test „gibt es jede Fundstelle im Text?“ und Fallmatrix | `apps/formulare/src/vorgaben/vorgaben.test.ts` | Muster für die Prüfung der Regeldateien |
 | Stammdaten mit Koordinaten in EPSG:25832 | `packages/core/src/model.ts` (`ProjectMeta.koordinaten`) | Abfrage der Geodienste, Gemeindeschlüssel |
@@ -122,11 +122,12 @@ Am 12.11.2026 geprüft:
 
 - **Cache im gemeinsamen Konfigurationsordner** (`konfig_basis`, `recht/`): für alle Apps und alle Projekte des Büros
   gleich, Formulare liest daraus ebenfalls.
-- Je Norm eine Liste der Fassungen; **jede Fassung wird nur einmal geschrieben und nie geändert**
+- Je Norm eine Liste der Fassungen; **ihr Text wird nie geändert** (fortgeschrieben werden
+  nur die Angaben der Quelle dazu: gültig ab/bis, aufgehoben, angekündigte Fassungen)
   (`<norm>/<gültig-ab>.json` im heutigen Format `Gesetz`/`Paragraf`, erweitert um `gueltigAb`, `gueltigBis`,
   `abgerufen`, `quelle` und die **Prüfsumme je Absatz**). Alte Fassungen bleiben: Festlegungen und Protokolle
   verweisen darauf, und historische Fassungen (BauNVO 1962/1968/1977/1990) werden gebraucht.
-- Die mitgelieferten Texte (heute `apps/formulare/src/recht/daten/`) sind die Grundausstattung ohne Netz; sie
+- Die mitgelieferten Texte (`packages/core/src/recht/`) sind die Grundausstattung ohne Netz; sie
   ziehen nach `packages/core`. `recht-holen.mjs` erzeugt sie weiter, nimmt die Quellen aber aus den Modulen.
 
 ### 4.4a Eigenheiten von recht.nrw.de (für den Adapter)

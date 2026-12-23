@@ -41,22 +41,13 @@
 .ava-nav-liste {
   list-style: none;
   margin: 0;
-  padding: 2px 6px;
+  padding: 2px var(--s1);
 }
 
-/* Einträge sind Knöpfe (Tastatur, aria-current) */
-.ava-nav-liste li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.ava-nav-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* gewählter Eintrag: Akzentlinie links zusätzlich zur Tönung */
+.ava-nav-liste li.active {
+  box-shadow: inset 3px 0 var(--accent);
+  font-weight: 600;
 }
 
 .ava-kennung {
@@ -75,15 +66,6 @@
   font-size: var(--fs-s);
 }
 
-.ava-hinweise {
-  margin-top: 14px;
-}
-
-.ava-hinweise ul {
-  margin: var(--s1) 0 0;
-  padding-left: 18px;
-}
-
 /* Marken (base.css .marke) hinter Text: kleiner Abstand davor – nur an FABRIOs eigenen Stellen (ava-nach-text) */
 .marke.ava-nach-text {
   margin-inline-start: var(--s1);
@@ -92,24 +74,12 @@
 /* auf getönten Zeilen und Einträgen verschwände die Fläche der Marke: Rahmen in Textfarbe (design.md „Marken“) */
 .ava-auftrag .marke,
 .ava-mit-hinweis .marke,
-.ava-nav-liste li.active .marke,
-.ava-nav-knopf:hover .marke {
+.ava-nav-liste li:is(.active, :hover) .marke {
   box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .ava-panel-kopf .marke {
   align-self: flex-start;
-}
-
-.ava-leer-hinweis {
-  padding: var(--s6);
-  text-align: center;
-  color: var(--muted);
-}
-
-.ava-leer-hinweis .button-row {
-  justify-content: center;
-  margin-top: var(--s3);
 }
 
 .ava-link {
@@ -132,24 +102,6 @@
 
 .ava-unter {
   color: var(--ok-text);
-}
-
-.ava-balken {
-  width: 90px;
-  height: 8px;
-  background: var(--chip-bg);
-  border-radius: 999px;
-  overflow: hidden;
-  margin-top: var(--s1);
-}
-
-.ava-balken > div {
-  height: 100%;
-  background: var(--ok-border);
-}
-
-.ava-balken > div.ava-balken-ueber {
-  background: var(--fehler-border);
 }
 
 .ava-warn-marke {
@@ -177,11 +129,9 @@
   margin-right: 2px;
   color: var(--muted);
   background: var(--chip-bg);
-  opacity: 0.45;
 }
 
 .ava-quellen span.an {
-  opacity: 1;
   background: var(--ok-bg);
   color: var(--ok-text);
   font-weight: 600;
@@ -238,9 +188,6 @@
 .ava-gewerk-angaben {
   flex: 1 1 0;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ava-gewerk-karte .karte-leiste > .meldung {
@@ -258,8 +205,9 @@
 }
 
 /* lange Dateinamen der Scans umbrechen statt abschneiden */
-.ava-eingang-liste .list li > div {
+.ava-eingang-liste .list-btn .kuerzen {
   overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 /* ---------- LV-Editor ---------- */
@@ -298,11 +246,6 @@
   color: var(--muted);
 }
 
-.ava-leer-zelle {
-  padding: 30px !important;
-  text-align: center;
-}
-
 /* Summen im Kartenfuß: einzeilig; kürzen dürfen sich nur die Nebenangaben, brutto bleibt immer sichtbar */
 .ava-lv-fuss {
   display: flex;
@@ -337,6 +280,9 @@
 }
 
 /* Abschnitte in einer Karte (Auftrag, Dateien): h3, getrennt durch eine feine Linie */
+.ava-flaeche .summary-table + .ava-abschnitt {
+  margin-top: var(--s4);
+}
 .ava-abschnitt + .ava-abschnitt {
   margin-top: var(--s4);
   padding-top: var(--s3);
@@ -444,7 +390,7 @@
   min-height: 180px;
   max-height: 46vh;
   overflow-y: auto;
-  padding: 6px 8px;
+  padding: var(--s1) var(--s2);
   outline: none;
   line-height: 1.45;
   font-size: var(--fs-m);
@@ -457,25 +403,10 @@
 .ava-langtext-flaeche ul,
 .ava-langtext-flaeche ol {
   margin: 2px 0;
-  padding-left: 20px;
+  padding-left: var(--s4);
 }
 
 /* ---------- Felder ---------- */
-
-.field textarea,
-.ava-bericht textarea,
-.ava-notiz-neu textarea,
-.ava-notiz-text textarea,
-.ava-maengel-tabelle textarea {
-  font: inherit;
-  padding: 4px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  background: var(--input-bg);
-  color: var(--text);
-  resize: vertical;
-  width: 100%;
-}
 
 /* Felder außerhalb eines Feldrasters (Seitenkarte „Eigenschaften“): ohne den Außenabstand von .field, den Abstand
    gibt dort der gap des Behälters */
@@ -518,7 +449,7 @@
 
 .ava-reihe {
   display: flex;
-  gap: 6px;
+  gap: var(--s1);
   align-items: center;
 }
 
@@ -534,12 +465,12 @@
   padding: var(--s2) var(--s3);
 }
 
-.ava-auftrag td {
-  background: var(--ok-bg) !important;
+.ava-flaeche .summary-table tr.ava-auftrag > td {
+  background: var(--ok-bg);
 }
 
 .ava-ausgeschlossen td {
-  opacity: 0.55;
+  color: var(--muted);
 }
 
 .ava-erfassen,
@@ -624,16 +555,6 @@
 
 /* ---------- Auftrags-LV festgeschrieben, Nachträge ---------- */
 
-/* festgeschriebenes Zellenfeld (beauftragte Position im LV): wie Text der Zelle – ohne Rahmen beim Überfahren und Fokus
-   (kein Tab-Stopp, eingaben.tsx); im Formular gilt .berechnet aus base.css */
-.ava-flaeche .summary-table input.zelle.zelle-fest,
-.ava-flaeche .summary-table input.zelle.zelle-fest:is(:hover, :focus) {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  cursor: default;
-}
-
 .ava-vertrag-hinweis {
   display: flex;
   align-items: center;
@@ -673,7 +594,7 @@
   font-size: var(--fs-s);
 }
 
-.ava-druck .ava-nachtrag-pruefung {
+.druckansicht .ava-nachtrag-pruefung {
   font-size: var(--fs-xs);
   margin-bottom: var(--s2);
 }
@@ -682,7 +603,7 @@
   display: flex;
   align-items: center;
   gap: var(--s3);
-  padding: 6px 0;
+  padding: var(--s1) 0;
 }
 
 .ava-spiegel-tabelle td,
@@ -695,8 +616,9 @@
   min-width: 200px;
 }
 
-.ava-spiegel-bieter {
-  text-align: center !important;
+.ava-flaeche .summary-table.text th.ava-spiegel-bieter,
+.druckansicht .summary-table.text th.ava-spiegel-bieter {
+  text-align: center;
   border-left: 1px solid var(--border);
 }
 
@@ -746,7 +668,7 @@
 }
 
 .ava-bereits {
-  margin-top: 10px;
+  margin-top: var(--s2);
   display: flex;
   flex-direction: column;
   gap: var(--s1);
@@ -755,7 +677,7 @@
 .ava-bereits-kopf {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s1);
 }
 
 .ava-bereits-kopf strong {
@@ -767,19 +689,19 @@
   justify-content: space-between;
   gap: var(--s3);
   flex-wrap: wrap;
-  padding: 8px 10px;
+  padding: var(--s2) var(--s2);
   background: var(--accent-soft);
   border-radius: var(--radius-s);
   margin-top: var(--s2);
 }
 
 .ava-nr-gross {
-  font-size: 22px;
+  font-size: var(--fs-l);
   margin: var(--s2) 0;
 }
 
 .ava-nr-gross strong {
-  font-size: 34px;
+  font-size: var(--fs-xl);
   color: var(--accent);
 }
 
@@ -883,9 +805,7 @@
 }
 
 /* Listen mit zweizeiligen Einträgen (Titel, darunter Angaben) */
-.ava-liste-zweizeilig li,
-.ava-eingang-liste .list li,
-.ava-eingang-ziel .list li,
+.ava-eingang-ziel .list li:not(:has(> .list-btn)),
 .ava-bib-liste li {
   display: block;
 }
@@ -896,33 +816,34 @@
   max-width: 980px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--s1);
 }
 
 .ava-tops {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--s1);
 }
 
 .ava-top {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
-  padding: 6px 8px;
+  padding: var(--s1) var(--s2);
   display: flex;
   flex-direction: column;
   gap: var(--s1);
 }
 
-.ava-top-erledigt {
-  opacity: 0.6;
+.ava-top-erledigt,
+.ava-top-erledigt :is(input, textarea) {
+  color: var(--muted);
 }
 
 .ava-top-zeile {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--s1);
   align-items: center;
 }
 
@@ -971,7 +892,7 @@
   padding: var(--s2);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--s1);
   margin-bottom: var(--s3);
   max-width: 900px;
 }
@@ -983,7 +904,7 @@
   max-width: 900px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--s1);
 }
 
 .ava-notizen li {
@@ -993,7 +914,7 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
-  padding: 6px 8px;
+  padding: var(--s1) var(--s2);
 }
 
 .ava-notiz-text {
@@ -1008,8 +929,9 @@
   background: transparent;
 }
 
-.ava-notizen li.ava-erledigt {
-  opacity: 0.55;
+.ava-notizen li.ava-erledigt,
+.ava-notizen li.ava-erledigt textarea {
+  color: var(--muted);
 }
 
 .ava-mails {
@@ -1042,17 +964,16 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
-  padding: 10px 12px;
+  padding: var(--s2) var(--s3);
   position: sticky;
   top: 0;
 }
 
 .ava-mail-vorschau h3 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--s1);
 }
 
-.ava-mail-text,
-.ava-bib-text {
+.ava-mail-text {
   white-space: pre-wrap;
   font-family: inherit;
   font-size: var(--fs-m);
@@ -1065,11 +986,6 @@
 /* in der Mail-Vorschau (selbst ein Kasten) eine Stufe kleiner */
 .ava-mail-text {
   border-radius: var(--radius-xs);
-}
-
-/* in der Vorschau des Dialogs „Vorlagetexte“ steht der Text direkt in der Fläche: Kasten in einer Fläche */
-.ava-bib-text {
-  border-radius: var(--radius-s);
 }
 
 /* ---------- Dialoge ---------- */
@@ -1110,19 +1026,6 @@
 
 .ava-bib-gruppen li {
   justify-content: space-between;
-}
-
-.ava-bib-gruppe-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Ziel beim Ziehen von Vorlagen auf eine Gruppe */
-.ava-bib-gruppen li.ziel {
-  outline: 2px dashed var(--accent);
-  outline-offset: -2px;
 }
 
 .ava-bib-gruppen-knoepfe {
@@ -1218,95 +1121,33 @@
   width: 100%;
 }
 
-.dialog-buttons .tb-spacer {
-  flex: 1;
-}
-
 /* ---------- Druck ---------- */
 
-.ava-druck {
-  max-width: 1200px;
-  color: #1f2328;
-}
-
-.ava-druck-hoch .ava-druck {
-  max-width: 820px;
-}
-
-.ava-lvd-kopf {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 20px;
-  margin-bottom: 12px;
-}
-
-.ava-lvd-kopf h1 {
-  margin: 2px 0;
-  font-size: 18px;
-}
-
 .ava-spiegel-druck .summary-table {
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 
 .ava-rang-tabelle {
   max-width: 700px;
 }
 
-@page hoch {
-  size: A4 portrait;
-  margin: 15mm 14mm;
-}
-
 @media print {
-  .ava-druck {
-    padding-top: 0;
-  }
-
-  .ava-druck-hoch {
-    page: hoch;
-  }
-
-  .ava-druck select,
-  .ava-druck .toggle {
+  .druckansicht .ava-spiegel select {
     display: none;
   }
+}
+
+.ava-druck-lv {
+  margin: var(--s1) 0 0;
+  font-weight: 600;
 }
 
 /* Gesamt-Review: Rahmen und LV */
 
 .ava-nav-liste li.muted {
-  padding: 5px 8px;
+  padding: var(--s1) var(--s2);
 }
 
-.ava-nav-knopf {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 5px 8px;
-  border: none;
-  border-left: 3px solid transparent;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.ava-nav-knopf:hover {
-  background: var(--hover);
-}
-
-.ava-nav-liste li.active .ava-nav-knopf {
-  background: var(--accent-soft);
-  border-left-color: var(--accent);
-  font-weight: 600;
-}
-
-.ava-nav-knopf:focus-visible,
 .ava-kennung-knopf:focus-visible {
   outline: 2px solid var(--fokus);
   outline-offset: -2px;
@@ -1321,6 +1162,14 @@
 }
 
 /* Kostenübersicht (gemeinsame Zahlentabelle): Beträge nicht umbrechen, Zellen mittig zum Kennungsknopf */
+/* Anteil der Freigaben: Balken und Zahl */
+.ava-anteil {
+  display: grid;
+  grid-template-columns: 72px auto;
+  align-items: center;
+  gap: var(--s2);
+}
+
 .ava-uebersicht-tabelle td.num {
   white-space: nowrap;
 }
@@ -1330,7 +1179,7 @@
 }
 
 .ava-flaeche .summary-table td.num,
-.ava-druck .summary-table td.num {
+.druckansicht .summary-table td.num {
   white-space: nowrap;
 }
 
@@ -1388,20 +1237,9 @@
   margin-left: 0;
 }
 
-/* Statusmeldung in der Kartenleiste unter der Werkzeugleiste: dauerhafter Live-Bereich, leer ohne Höhe und Fläche */
-.ava-leiste-status:not(:empty) {
-  margin-top: var(--s1);
-  padding: var(--s1) var(--s2);
-}
-
-.ava-leiste-status:empty {
-  padding: 0;
-  background: none;
-}
-
 .ava-lv-tabelle:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--fokus);
+  outline: 2px solid var(--fokus);
+  outline-offset: -2px;
 }
 
 .ava-lv-zeilen th.ava-oz,
@@ -1436,9 +1274,9 @@
   justify-content: flex-end;
 }
 
-.ava-flaeche .summary-table td .ava-prozent input {
-  width: 56px !important;
-  min-width: 0 !important;
+.ava-flaeche .summary-table.felder td .ava-prozent input:not([type='checkbox'], [type='radio'], .zelle) {
+  width: 56px;
+  min-width: 0;
   text-align: right;
 }
 
@@ -1458,26 +1296,16 @@
   flex-wrap: wrap;
   gap: var(--s1) var(--s4);
   align-items: center;
-  padding: 6px 0;
+  padding: var(--s1) 0;
 }
 
-.ava-legende > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-/* Farbfeld der Legende: Kleinstteil, rundet unter der Skala */
-.ava-legende-feld {
-  display: inline-block;
-  width: 14px;
-  height: 12px;
-  border-radius: 2px;
-  border: 1px solid var(--border);
-}
-
-.ava-legende-feld.ava-max {
+/* Preisspiegel: Muster der Legende wie die Zellen */
+.ava-legende .ava-legende-max {
   background: var(--fehler-text);
+}
+
+.ava-legende .ava-legende-auffaellig {
+  border: 2px solid var(--warn-border);
 }
 
 /* Dateilisten mit festen Spalten */
@@ -1499,12 +1327,6 @@
 
 .ava-dateien .ava-dateien-aktion {
   width: 80px;
-}
-
-.ava-datei-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ava-datei-aktion {
@@ -1573,12 +1395,9 @@
   width: auto;
 }
 
-.ava-maengel-tabelle textarea {
-  resize: vertical;
-}
-
-.ava-abgeblendet td {
-  opacity: 0.5;
+.ava-abgeblendet td,
+.ava-abgeblendet td :is(input, select, textarea) {
+  color: var(--muted);
 }
 
 /* Bautagebuch: Personen als normales Eingabefeld */
@@ -1595,7 +1414,7 @@
 .ava-notiz-frist {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s1);
 }
 
 .ava-notiz-frist input[type='date'] {
@@ -1612,12 +1431,12 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
-  padding: 8px 10px;
-  margin: 6px 0;
+  padding: var(--s2) var(--s2);
+  margin: var(--s1) 0;
 }
 
 .ava-abnahme p {
-  margin: 0 0 6px;
+  margin: 0 0 var(--s1);
 }
 
 .ava-bericht .button-row {
@@ -1625,14 +1444,9 @@
 }
 
 /* Tastatur: sichtbarer Fokus in Listen und der Mailtabelle */
-.ava-liste-zweizeilig li:focus-visible,
 .ava-mail-tabelle tr:focus-visible {
   outline: 2px solid var(--fokus);
   outline-offset: -2px;
-}
-
-.ava-druck:focus {
-  outline: none;
 }
 
 /* Gesamt-Review: Abrechnung */
@@ -1645,7 +1459,6 @@
 .ava-quellen span {
   width: auto;
   padding: 0 var(--s1);
-  opacity: 1;
   background: transparent;
   border: 1px dashed var(--border);
   color: var(--muted);
@@ -1657,14 +1470,6 @@
 
 .ava-rechnungen tbody tr {
   cursor: default;
-}
-
-/* kurze Rückmeldung nach einer Aktion */
-.ava-ok {
-  color: var(--ok-text);
-  background: var(--ok-bg);
-  border-radius: var(--radius-xs);
-  padding: 3px 8px;
 }
 
 /* Grund für ein gesperrtes „Erfassen“ links neben den Knöpfen */
@@ -1679,20 +1484,15 @@
   color: var(--fehler-text);
 }
 
-/* Rechnungseingang: Listen per Tastatur, Hinweis zur Zuordnung, schmale Fenster */
-.ava-eingang-liste .list li:focus-visible,
-.ava-eingang-ziel .list li:focus-visible {
-  outline: 2px solid var(--fokus);
-  outline-offset: -2px;
-}
+/* Rechnungseingang: Hinweis zur Zuordnung, schmale Fenster */
 
 .ava-eingang-hinweis {
   font-size: var(--fs-m);
   color: var(--muted);
 }
 
-.ava-flaeche .summary-table td input.ava-bieter-name {
-  min-width: 150px !important;
+.ava-flaeche .summary-table.felder td input.ava-bieter-name:not([type='checkbox'], [type='radio'], .zelle) {
+  min-width: 150px;
 }
 
 .ava-rechnungen .ava-hinweis-zelle {
@@ -1708,12 +1508,7 @@
 .ava-langtext-flaeche:focus-visible {
   outline: 2px solid var(--fokus-saum);
   outline-offset: -2px;
-}
-
-/* Unterabschnitt im Dialog (z. B. „OZ-Maske“): h3 nach docs/design.md, nicht in Browser-Vorgabe */
-.modal h3:not(.modal-kopf, .ava-bib-titel) {
-  font-size: var(--fs-s);
-  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* Seite „FABRIO“ im zentralen Einstellungsdialog (Abschnitte .einst-gruppe aus base.css) */
@@ -1776,54 +1571,11 @@
   color: var(--warn-text);
 }
 
-/* bei schmalem Fenster kürzt sich der Text (voller Text im Tooltip), das Symbol bleibt */
-.ava-oz-warnung-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .ava-oz-warnsymbol {
   color: var(--warn-text);
 }
 
-/* Ziehen in der LV-Liste: Linie vor bzw. hinter der Zielzeile, gestrichelter Rahmen beim Ablegen in einen Abschnitt
-   (wie das Ziel beim Ziehen von Vorlagen auf eine Gruppe) */
-/* höher gewichtet als die Akzentlinie gewählter bzw. überfahrener Zeilen (core, td:first-child), damit die Ziellinie
-   auch in der OZ-Spalte durchläuft; eine gewählte Zielzeile behält ihre Linie links */
-.ava-flaeche .summary-table.ava-lv-zeilen tr.ava-ziel-vor td,
-.ava-flaeche .summary-table.ava-lv-zeilen tr.ava-ziel-vor td:first-child {
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-
-.ava-flaeche .summary-table.ava-lv-zeilen tr.ava-ziel-nach td,
-.ava-flaeche .summary-table.ava-lv-zeilen tr.ava-ziel-nach td:first-child {
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-
-.ava-flaeche .summary-table.ava-lv-zeilen tr.selected.ava-ziel-vor td:first-child {
-  box-shadow:
-    inset 0 2px 0 var(--accent),
-    inset 3px 0 var(--accent);
-}
-
-.ava-flaeche .summary-table.ava-lv-zeilen tr.selected.ava-ziel-nach td:first-child {
-  box-shadow:
-    inset 0 -2px 0 var(--accent),
-    inset 3px 0 var(--accent);
-}
-
-/* gezogene Zeilen, solange gezogen wird: abgeblendet, damit sichtbar ist, was mitwandert */
-.ava-lv-zeilen tr.ava-gezogen td {
-  color: var(--muted);
-}
-
-.ava-lv-zeilen tr.ava-ziel-in {
-  outline: 2px dashed var(--accent);
-  outline-offset: -2px;
-}
-
-/* Suchen & Ersetzen, LV prüfen: Optionen in einer umbrechenden Reihe, Treffer in einer rollenden Liste */
+/* Suchen und Ersetzen, LV prüfen: Optionen in einer umbrechenden Reihe, Treffer in einer rollenden Liste */
 .ava-suchen-optionen {
   display: flex;
   flex-wrap: wrap;

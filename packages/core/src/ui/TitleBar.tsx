@@ -1,5 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { appNameSetzen } from './appName';
 import { appKennungZu } from '../appNamen';
 import { isTauri } from '../platform/files';
@@ -11,7 +10,6 @@ import { UpdateKnopf, updatePunkt } from './UpdateKnopf';
 import type { RegelApp } from '../regeln/regelwerk';
 import { Nachschlagewerk, useHilfe } from './Nachschlagewerk';
 import { dialogVerhaltenEinrichten } from './dialoge';
-import { useEscSchliessen } from './Dialog';
 import { aenderungenSpeichern, aenderungenVerwerfen, RueckfrageHost } from './Rueckfrage';
 import { HinweisHost } from './Hinweis';
 import { MenueHost, MenueKnopf } from './Menue';
@@ -126,6 +124,13 @@ export function TitleBar({ app, name, dirty, ungespeichert, onOpenLog, regeln, o
   const errors = getEntries().filter((e) => e.level === 'error' && e.id > seen).length;
   void version;
 
+  /** Ungespeicherte Änderungen vor dem Beenden bzw. Neustart klären: speichern, verwerfen oder abbrechen (false) */
+  const aenderungenKlaeren = async (wann: string, verb: string): Promise<boolean> => {
+    if (!dirty) return true;
+    if (onSpeichern) return aenderungenSpeichern(name, onSpeichern, ungespeichertSatz(ungespeichert));
+    return aenderungenVerwerfen(`${app}${name ? ` – ${name}` : ''}`, `Die Änderungen gehen ${wann} verloren.`, verb);
+  };
+
   // Schließen mit Rückfrage – über × und ebenso über das System (Alt+F4, Taskleiste): `destroy` danach löst kein
   // weiteres Schließen-Ereignis aus; `schliesst` verhindert eine zweite Rückfrage, solange die erste offen ist
   const schliesst = useRef(false);
@@ -133,12 +138,7 @@ export function TitleBar({ app, name, dirty, ungespeichert, onOpenLog, regeln, o
     if (schliesst.current) return;
     schliesst.current = true;
     try {
-      if (dirty) {
-        const weiter = onSpeichern
-          ? await aenderungenSpeichern(name, onSpeichern, ungespeichertSatz(ungespeichert))
-          : await aenderungenVerwerfen(`${app}${name ? ` – ${name}` : ''}`, 'Die Änderungen gehen beim Beenden verloren.', 'beenden');
-        if (!weiter) return;
-      }
+      if (!(await aenderungenKlaeren('beim Beenden', 'beenden'))) return;
       // ausstehendes Schreiben (vorDemSchliessen) abwarten
       if (!(await schreibenAbwarten(app, () => schliessenVorbereiten(), 'schließen'))) return;
       log.info('Fenster wird geschlossen');
@@ -232,7 +232,7 @@ export function TitleBar({ app, name, dirty, ungespeichert, onOpenLog, regeln, o
           )}
         </span>
         <span className="titlebar-drag" {...ziehen} />
-        {desktop && !rahmen && <UpdateKnopf app={app} dirty={dirty} />}
+        {desktop && !rahmen && <UpdateKnopf app={app} dirty={dirty} vorInstallation={() => aenderungenKlaeren('beim Neustart', 'neu starten')} />}
         {/* sichtbar nur im Notbetrieb; öffnet den Einstellungsdialog auf „Allgemein“ (dort steht der Speicherort; im Tab warnt der Rahmen) */}
         {rahmen !== 'tab' && <SpeicherortAnzeige ort={ort} nurWarnung onOeffnen={() => einstellungenOeffnen('allgemein')} />}
         {regeln && <Nachschlagewerk app={regeln} />}
@@ -303,120 +303,3 @@ const WAHL: { id: ThemeWahl; label: string; kurz: string }[] = [
   { id: 'hell', label: 'Hell', kurz: 'Hell' },
   { id: 'dunkel', label: 'Dunkel', kurz: 'Dunkel' },
 ];
-
-/** Symbol des Farbschemas, gezeichnet statt Schriftzeichen (◐ ☀ ☾ fallen je nach Schrift winzig oder gar nicht aus) */
-function SchemaSymbol({ id }: { id: ThemeWahl }) {
-  return (
-    <svg className="schema-symbol" viewBox="0 0 16 16" width="14" height="14" aria-hidden focusable="false">
-      {id === 'hell' && (
-        <g fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-          <circle cx="8" cy="8" r="3" />
-          <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1" />
-        </g>
-      )}
-      {id === 'dunkel' && <path d="M10.5 2.2A6 6 0 1 0 13.8 10 4.8 4.8 0 0 1 10.5 2.2Z" fill="currentColor" />}
-      {id === 'system' && (
-        <g>
-          <circle cx="8" cy="8" r="5.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M8 2.25a5.75 5.75 0 0 1 0 11.5Z" fill="currentColor" />
-        </g>
-      )}
-    </svg>
-  );
-}
-
-export function ThemeMenu({ zeichenflaeche = true }: { zeichenflaeche?: boolean }) {
-  const { wahl, setWahl, canvasDunkel, setCanvasDunkel } = useTheme();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const knopfRef = useRef<HTMLButtonElement>(null);
-  const kopfId = useId();
-  const listeRef = useRef<HTMLDivElement>(null);
-  const schliessen = () => {
-    setOpen(false);
-    knopfRef.current?.focus();
-  };
-  // Esc schließt das Menü (über den gemeinsamen Esc-Stapel: offene Dialoge darunter bleiben offen)
-  useEscSchliessen(schliessen, open);
-  // beim Öffnen die aktuelle Wahl fokussieren
-  useEffect(() => {
-    if (open) listeRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
-  }, [open]);
-  /** ↑/↓ wechseln zwischen den Einträgen, Pos1/Ende springen an den Anfang/das Ende */
-  const pfeile = (e: ReactKeyboardEvent) => {
-    const eintraege = [...(listeRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])];
-    const i = eintraege.indexOf(document.activeElement as HTMLButtonElement);
-    const ziel = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: eintraege.length - 1 }[e.key];
-    if (ziel === undefined || !eintraege.length) return;
-    e.preventDefault();
-    eintraege[(ziel + eintraege.length) % eintraege.length].focus();
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [open]);
-
-  const cur = WAHL.find((w) => w.id === wahl)!;
-  return (
-    <div
-      className="titlebar-menu"
-      ref={ref}
-      onBlur={(e) => {
-        // Tab aus dem Menü hinaus schließt es – nur bei bekanntem Ziel draußen: Safari fokussiert Knöpfe beim Klick nicht
-        // (relatedTarget null), ein Klick auf einen Eintrag käme sonst nicht mehr an; Klicks daneben fängt mousedown ab
-        const nach = e.relatedTarget as Node | null;
-        if (open && nach && !ref.current?.contains(nach)) setOpen(false);
-      }}
-    >
-      <button
-        ref={knopfRef}
-        className="titlebar-btn"
-        title={`Farbschema: ${cur.label}`}
-        aria-label={`Farbschema: ${cur.label}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <SchemaSymbol id={wahl} /> <span className="titlebar-text">{cur.kurz}</span>
-      </button>
-      {open && (
-        <div className="titlebar-dropdown">
-          <div className="titlebar-dropdown-head" id={kopfId}>
-            Farbschema
-          </div>
-          <div role="menu" aria-labelledby={kopfId} ref={listeRef} onKeyDown={pfeile}>
-            {WAHL.map((w) => (
-              <button
-                key={w.id}
-                role="menuitemradio"
-                aria-checked={wahl === w.id}
-                className={wahl === w.id ? 'active' : ''}
-                tabIndex={wahl === w.id ? 0 : -1}
-                onClick={() => {
-                  setWahl(w.id);
-                  schliessen();
-                }}
-              >
-                <span className="tb-icon">
-                  <SchemaSymbol id={w.id} />
-                </span>{' '}
-                {w.label}
-              </button>
-            ))}
-          </div>
-          {zeichenflaeche && (
-            <label className="toggle block">
-              <input type="checkbox" checked={canvasDunkel} onChange={(e) => setCanvasDunkel(e.target.checked)} />
-              Zeichenfläche im dunklen Schema abdunkeln
-            </label>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}

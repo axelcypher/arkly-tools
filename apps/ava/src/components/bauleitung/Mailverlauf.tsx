@@ -1,3 +1,4 @@
+import { datumZeit } from '@core/datum';
 import { Karte } from '@core/ui/Karte';
 import { useEffect, useMemo, useState } from 'react';
 import type { Mail } from '../../bauleitung/mails';
@@ -36,7 +37,7 @@ function useMails(dateien: Datei[]): Map<string, Mail | Error> {
   return new Map(dateien.map((d) => [d.pfad, zwischenspeicher.get(`${d.pfad}|${d.geaendert}`)!]).filter(([, m]) => m) as [string, Mail | Error][]);
 }
 
-const zeit = (iso?: string) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const zeit = (iso?: string) => (iso ? datumZeit(iso) : '');
 
 /** Liste von Mails mit Vorschau (für den Mailverlauf und die Korrespondenz eines Gewerks) */
 export function MailListe({ dateien, gewerkVon }: { dateien: Datei[]; gewerkVon?: (d: Datei) => string | undefined }) {
@@ -86,14 +87,18 @@ export function MailListe({ dateien, gewerkVon }: { dateien: Datei[]; gewerkVon?
                 onFocus={() => setGewaehlt(d.pfad)}
                 onDoubleClick={() => oeffnen(d)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') oeffnen(d);
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    // die Leertaste rollte sonst die Liste
+                    e.preventDefault();
+                    oeffnen(d);
+                  }
                   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                     e.preventDefault();
                     const ziel = (e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling) as HTMLElement | null;
                     if (ziel?.tabIndex !== undefined && zeilen[i + (e.key === 'ArrowDown' ? 1 : -1)]) ziel.focus();
                   }
                 }}
-                title="Pfeiltasten wählen, Enter oder Doppelklick öffnet im Mailprogramm"
+                title="Pfeiltasten wählen, Enter, Leertaste oder Doppelklick öffnet im Mailprogramm"
               >
                 <td>{m && !(m instanceof Error) ? zeit(m.datum) : '…'}</td>
                 {gewerkVon && <td>{gewerkVon(d) ? gewerkZweistellig(gewerkVon(d)!) : ''}</td>}

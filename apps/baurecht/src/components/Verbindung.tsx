@@ -125,10 +125,10 @@ export function VerbindungDialog({ onClose, pruefen }: { onClose: () => void; pr
       )}
       <div className="dialog-buttons">
         {/* während der Prüfung gesperrt, behält aber den Fokus (aria-disabled statt disabled) */}
-        <button type="button" aria-disabled={laeuft || undefined} onClick={() => !laeuft && setLauf((n) => n + 1)}>
+        <button type="button" aria-disabled={laeuft || undefined} title={laeuft ? 'Vorgang läuft' : undefined} onClick={() => !laeuft && setLauf((n) => n + 1)}>
           Erneut prüfen
         </button>
-        <button type="button" onClick={() => void kopieren()} aria-disabled={!ergebnis || undefined}>
+        <button type="button" onClick={() => void kopieren()} aria-disabled={!ergebnis || undefined} title={ergebnis ? undefined : 'Erst die Prüfung abwarten'}>
           Befund kopieren
         </button>
         <span className="tb-spacer" />

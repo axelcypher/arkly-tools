@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Modal } from '@core/ui/Dialog';
 import { Symbol } from '@core/ui/Symbol';
 import { offenText } from '@core/baurecht/kurz';
@@ -103,7 +103,7 @@ function Karte({ z, u }: { z: ZusammenhangZweig; u: Umfeld }) {
   const abs = k.fundstelle.split('/')[1];
   const absatzText = p ? (abs ? absaetze(p).get(abs) : p.text) : undefined;
   const summe = t?.fassung?.summen[k.fundstelle];
-  const geaendert = !!summe && !!k.stand?.[k.fundstelle] && k.stand[k.fundstelle] !== summe;
+  const geaendert = !!t?.fassung && !!k.stand?.[k.fundstelle] && k.stand[k.fundstelle] !== summe;
   const kopf = `${fundstelleName(k.fundstelle)}${k.genauer ? ` ${k.genauer}` : ''} ${def?.kurz ?? norm}`;
   return (
     <div className={`br-zh-karte br-zh-paragraf${geaendert ? ' br-zh-geaendert' : ''}`}>
@@ -114,7 +114,7 @@ function Karte({ z, u }: { z: ZusammenhangZweig; u: Umfeld }) {
       {p?.titel && <p className="br-leise">{nb(p.titel)}</p>}
       {geaendert && (
         <p className="meldung warnung">
-          <strong>Seit der Prüfung geändert:</strong> Der Absatz lautet in der geltenden Fassung anders – Zusammenhang prüfen.
+          <strong>Seit der Prüfung geändert:</strong> {summe ? 'Der Absatz lautet in der geltenden Fassung anders' : 'Die Fundstelle steht nicht mehr in der geltenden Fassung'} – Zusammenhang prüfen.
         </p>
       )}
       <p>{nb(k.aussage)}</p>
@@ -184,6 +184,19 @@ export function ZusammenhaengeDialog({ stand }: { stand: Pruefstand }) {
   const kontext = useMemo(() => kontextFuer(stand.auswertung.kontext, paket), [stand.auswertung.kontext, paket]);
   // nur bei offenem Dialog werten – der Dialog hängt mit jedem Projekt im Baum
   const baum = useMemo(() => (offen !== null && gewaehlt ? zusammenhangBaum(gewaehlt.z, kontext) : undefined), [offen, gewaehlt, kontext]);
+  // Papier bleibt hell, auch im dunklen Schema: die hellen Farben des Kerns nur für den Druck
+  const istOffen = offen !== null;
+  useEffect(() => {
+    if (!istOffen) return;
+    const hell = (an: boolean) => () => document.querySelector('.br-zh-dialog')?.classList.toggle('papier-hell', an);
+    const [vorher, nachher] = [hell(true), hell(false)];
+    window.addEventListener('beforeprint', vorher);
+    window.addEventListener('afterprint', nachher);
+    return () => {
+      window.removeEventListener('beforeprint', vorher);
+      window.removeEventListener('afterprint', nachher);
+    };
+  }, [istOffen]);
   if (offen === null) return null;
   const schliessen = () => useBaurecht.getState().zusammenhangZeigen(null);
   const u: Umfeld = {

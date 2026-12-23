@@ -1,3 +1,4 @@
+import { anzahl as mitAnzahl } from '@core/format';
 import { PfadeVerweis } from '@core/ui/Einstellungen';
 import { useState } from 'react';
 import { Symbol } from '@core/ui/Symbol';
@@ -70,7 +71,13 @@ export function PlanTabelle({
                 </td>
                 <td
                   className="num po-status"
-                  title={s.aenderung?.teile.length ? `wird ergänzt: ${s.aenderung.teile.join(', ')}` : s.vorhandenAls ? `mit anderem Datum vorhanden – nach dem Schema hieße sie heute ${s.pfad.split('/').pop()}` : undefined}
+                  title={
+                    s.aenderung?.teile.length
+                      ? `wird ergänzt: ${s.aenderung.teile.join(', ')}`
+                      : s.vorhandenAls
+                        ? `mit anderem Datum vorhanden – nach dem Schema hieße sie heute ${s.pfad.split('/').pop()}`
+                        : undefined
+                  }
                 >
                   {status}
                 </td>
@@ -119,7 +126,11 @@ export function VorlagenordnerZeile({ leerText = 'keiner – es entstehen nur Or
   const gesperrt = !!useOrdner((s) => s.strukturFehler);
   const waehlen = async () => {
     const o = await waehleOrdnerImBrowser();
-    if (o) setVorlagenImBrowser(o.name, o.eintraege.filter((e) => !e.ordner).map((e) => ({ pfad: e.pfad, lies: () => o.lies(e.pfad) })));
+    if (o)
+      setVorlagenImBrowser(
+        o.name,
+        o.eintraege.filter((e) => !e.ordner).map((e) => ({ pfad: e.pfad, lies: () => o.lies(e.pfad) })),
+      );
   };
   // ohne die Anleitung im Stamm (LIESMICH.txt), die nie kopiert wird
   const anzahl = vorlagenAnzahl(vorlagen);
@@ -129,9 +140,15 @@ export function VorlagenordnerZeile({ leerText = 'keiner – es entstehen nur Or
         <div>
           <span className="field-label">
             Vorlagenordner
-            {gewaehlt && <span className="muted"> – {vorlagenLaden ? 'wird gelesen …' : `${anzahl} ${anzahl === 1 ? 'Datei' : 'Dateien'}`}</span>}
+            {gewaehlt && <span className="muted"> – {vorlagenLaden ? 'wird gelesen …' : `${mitAnzahl(anzahl, 'Datei', 'Dateien')}`}</span>}
           </span>
-          {gewaehlt ? <code title={vorlagenordner}>{gewaehlt}</code> : <span className="muted small-text">{leerText}</span>}
+          {gewaehlt ? (
+            <code className="kuerzen" title={vorlagenordner}>
+              {gewaehlt}
+            </code>
+          ) : (
+            <span className="muted small-text">{leerText}</span>
+          )}
         </div>
         {/* Desktop: der Pfad steht auf „Pfade und Benennung“ (Verweis); der Browser wählt über den Dateidialog, ohne Pfad */}
         {desktop ? (
@@ -160,8 +177,12 @@ export function VorlagenordnerZeile({ leerText = 'keiner – es entstehen nur Or
           </button>
         )}
       </div>
-      {gesperrt && <p className="muted small-text po-vorlagenordner-gesperrt">Der Vorlagenordner lässt sich erst wieder ändern, wenn die Bürostruktur lesbar ist (siehe „Einrichtung“ → „Struktur“).</p>}
-      {vorlagenFehler && <p className="meldung fehler" role="alert">{vorlagenFehler}</p>}
+      {gesperrt && <p className="muted small-text po-vorlagenordner-gesperrt">Der Vorlagenordner lässt sich erst wieder ändern, wenn die Bürostruktur lesbar ist (siehe „Einrichtung → Struktur“).</p>}
+      {vorlagenFehler && (
+        <p className="meldung fehler" role="alert">
+          {vorlagenFehler}
+        </p>
+      )}
     </>
   );
 }
@@ -183,12 +204,13 @@ export function PresetAuswahl({
 }) {
   const { presets, unbekannt } = aktivePresets(struktur, auswahl, nichtAutomatisch.keys());
   const gewaehlt = new Set(presets.map((p) => p.name));
-  if (!struktur.presets.length && !unbekannt.length) return <p className="muted small-text">Keine Presets – unter „Einrichtung“ → „Vorlagen“ lassen sich welche anlegen.</p>;
-  const umschalten = (name: string) => onChange(gewaehlt.has(name) ? presets.map((p) => p.name).filter((n) => n !== name) : struktur.presets.map((p) => p.name).filter((n) => n === name || gewaehlt.has(n)));
+  if (!struktur.presets.length && !unbekannt.length) return <p className="muted small-text">Keine Presets – unter „Einrichtung → Vorlagen“ lassen sich welche anlegen.</p>;
+  const umschalten = (name: string) =>
+    onChange(gewaehlt.has(name) ? presets.map((p) => p.name).filter((n) => n !== name) : struktur.presets.map((p) => p.name).filter((n) => n === name || gewaehlt.has(n)));
   return (
     <div className="po-presetwahl">
       {struktur.presets.map((p) => (
-        <label key={p.name} className="toggle" title={`${p.eintraege.length} ${p.eintraege.length === 1 ? 'Zuordnung' : 'Zuordnungen'}${p.standard ? ' – bei neuen Projekten vorausgewählt' : ''}`}>
+        <label key={p.name} className="toggle" title={`${mitAnzahl(p.eintraege.length, 'Zuordnung', 'Zuordnungen')}${p.standard ? ' – bei neuen Projekten vorausgewählt' : ''}`}>
           <input type="checkbox" checked={gewaehlt.has(p.name)} onChange={() => umschalten(p.name)} />
           {p.name}
           {p.standard && <span className="muted"> (Standard)</span>}
@@ -201,8 +223,7 @@ export function PresetAuswahl({
       ))}
       {[...nichtAutomatisch].map(([name, a]) => (
         <p key={name} className="meldung po-nicht-automatisch">
-          „{name}“ ist nicht vorausgewählt: {abweichungText(a)} – der Vorlagenordner ist anders gegliedert als die Struktur. Unter „Einrichtung“ → „Vorlagen“ lassen sich seine Ordner gezielt
-          zuordnen.
+          „{name}“ ist nicht vorausgewählt: {abweichungText(a)} – der Vorlagenordner ist anders gegliedert als die Struktur. Unter „Einrichtung → Vorlagen“ lassen sich seine Ordner gezielt zuordnen.
         </p>
       ))}
     </div>
@@ -212,8 +233,9 @@ export function PresetAuswahl({
 /** „3 Ordner lägen außerhalb der Struktur, 2 Dateien lose im Projektstamm“ */
 export function abweichungText(a: PresetAbweichung, konjunktiv = true): string {
   const teile: string[] = [];
-  if (a.fremd.length) teile.push(`${a.fremd.length} Ordner ${konjunktiv ? (a.fremd.length === 1 ? 'läge' : 'lägen') : a.fremd.length === 1 ? 'liegt' : 'liegen'} außerhalb der Struktur (${a.fremd.join(', ')})`);
-  if (a.lose.length) teile.push(`${a.lose.length} ${a.lose.length === 1 ? 'Datei' : 'Dateien'} lose im Projektstamm`);
+  if (a.fremd.length)
+    teile.push(`${a.fremd.length} Ordner ${konjunktiv ? (a.fremd.length === 1 ? 'läge' : 'lägen') : a.fremd.length === 1 ? 'liegt' : 'liegen'} außerhalb der Struktur (${a.fremd.join(', ')})`);
+  if (a.lose.length) teile.push(`${mitAnzahl(a.lose.length, 'Datei', 'Dateien')} lose im Projektstamm`);
   return teile.join(', ');
 }
 
@@ -226,9 +248,7 @@ export function PresetAbweichungen({ a }: { a: PresetAbweichung }) {
     <div className="meldung po-abweichung">
       {a.fremd.length > 0 && (
         <details>
-          <summary>
-            {a.fremd.length} {a.fremd.length === 1 ? 'Ordner liegt' : 'Ordner liegen'} außerhalb der Struktur
-          </summary>
+          <summary>{mitAnzahl(a.fremd.length, 'Ordner liegt', 'Ordner liegen')} außerhalb der Struktur</summary>
           <ul>
             {a.fremd.map((p) => (
               <li key={p}>{p}</li>
@@ -238,9 +258,7 @@ export function PresetAbweichungen({ a }: { a: PresetAbweichung }) {
       )}
       {a.lose.length > 0 && (
         <details>
-          <summary>
-            {a.lose.length} {a.lose.length === 1 ? 'Datei liegt' : 'Dateien liegen'} lose im Projektstamm
-          </summary>
+          <summary>{mitAnzahl(a.lose.length, 'Datei liegt', 'Dateien liegen')} lose im Projektstamm</summary>
           <ul>
             {a.lose.map((p) => (
               <li key={p}>{p}</li>
@@ -263,11 +281,15 @@ export function ErgebnisAnzeige({ ordner, liste, children }: { ordner: string; l
   return (
     <div className={`meldung ${fehlgeschlagen.length ? 'warnung' : 'ok'} po-ergebnis`}>
       <strong>
-        {angelegt} {angelegt === 1 ? 'Eintrag' : 'Ordner und Dateien'} angelegt{ergaenzt ? ', Projektdatei ergänzt' : ''}
+        {mitAnzahl(angelegt, 'Eintrag', 'Ordner und Dateien')} angelegt{ergaenzt ? ', Projektdatei ergänzt' : ''}
         {unveraendert ? `, ${unveraendert} schon vorhanden` : ''}
         {fehlgeschlagen.length ? `, ${fehlgeschlagen.length} fehlgeschlagen` : ''}
       </strong>
-      {ordner && <code>{ordner}</code>}
+      {ordner && (
+        <code className="kuerzen" title={ordner}>
+          {ordner}
+        </code>
+      )}
       {fehlgeschlagen.length > 0 && (
         <ul>
           {fehlgeschlagen.map((f) => (
@@ -277,7 +299,11 @@ export function ErgebnisAnzeige({ ordner, liste, children }: { ordner: string; l
           ))}
         </ul>
       )}
-      {fehler && <p className="meldung fehler" role="alert">{fehler}</p>}
+      {fehler && (
+        <p className="meldung fehler" role="alert">
+          {fehler}
+        </p>
+      )}
       <div className="button-row">
         {ordner && (
           <button className="small" onClick={() => void oeffneOrdner(ordner).catch((e) => setFehler(String(e)))}>

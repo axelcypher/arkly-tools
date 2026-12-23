@@ -1,10 +1,25 @@
 /* RECTIO (Entzerrung; Grund-Styles: @core/ui/base.css) */
 
 /*
- * Auswahl auf dem Foto: --sel-foto (Magenta, gemeinsam, docs/design.md) mit Doppelsaum – innen dunkel, außen weiß –,
- * damit sie auf jedem Fototon und neben den orangen Messungen sichtbar bleibt.
+ * Farben auf Foto und Zeichenfläche: in beiden Schemata gleich, weil Fotos nie abgedunkelt werden; Linien und Schrift
+ * tragen einen hellen Rand bzw. Saum und bleiben so auf jedem Fototon lesbar.
  */
 :root {
+  --foto-grund: #8a8f96;
+  --foto-grund-muster: #80858c;
+  --foto-hell: #fff;
+  --foto-text: #1f2328;
+  --foto-textrand: rgba(255, 255, 255, 0.92);
+  --foto-schatten: rgba(0, 0, 0, 0.7);
+  --foto-griff-hover: #ffe7b3;
+  --foto-ref: #1c3faa;
+  --foto-waagerecht: #1c7ed6;
+  --foto-senkrecht: #2b8a3e;
+  --foto-mass: #e8590c;
+  --foto-mass-text: #b8400a;
+  --foto-hilfslinie: #f08c00;
+  --foto-fehlt: #c0392b;
+  /* Auswahl auf dem Foto: --sel-foto (docs/design.md) mit Doppelsaum, innen dunkel, außen weiß, sichtbar auf jedem Fototon */
   --ef-saum: drop-shadow(0 0 0.6px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 1px #fff);
 }
 
@@ -13,12 +28,10 @@
   inset: 0;
   overflow: hidden;
   /* Fotos nicht invertieren (auch im dunklen Schema), neutraler Grund mit Schachbrett außerhalb des Fotos */
-  background-color: #8a8f96;
+  background-color: var(--foto-grund);
   background-image:
-    linear-gradient(45deg, #80858c 25%, transparent 25%),
-    linear-gradient(-45deg, #80858c 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #80858c 75%),
-    linear-gradient(-45deg, transparent 75%, #80858c 75%);
+    linear-gradient(45deg, var(--foto-grund-muster) 25%, transparent 25%), linear-gradient(-45deg, var(--foto-grund-muster) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--foto-grund-muster) 75%), linear-gradient(-45deg, transparent 75%, var(--foto-grund-muster) 75%);
   background-size: 24px 24px;
   background-position:
     0 0,
@@ -52,8 +65,8 @@
 
 /* Griffe */
 .ef-griff {
-  fill: #fff;
-  stroke: #1c3faa;
+  fill: var(--foto-hell);
+  stroke: var(--foto-ref);
   stroke-width: 1.5;
   cursor: move;
 }
@@ -61,11 +74,11 @@
   r: 4px;
 }
 .ef-griff:hover {
-  fill: #ffe7b3;
+  fill: var(--foto-griff-hover);
 }
 .ef-griff.sel {
   fill: var(--sel-foto);
-  stroke: #fff;
+  stroke: var(--foto-hell);
   stroke-width: 2;
   filter: var(--ef-saum);
 }
@@ -77,24 +90,24 @@
 .ef-text {
   font-size: var(--fs-s);
   font-weight: 600;
-  fill: #1f2328;
-  stroke: rgba(255, 255, 255, 0.92);
+  fill: var(--foto-text);
+  stroke: var(--foto-textrand);
   stroke-width: 3.5px;
   paint-order: stroke;
   pointer-events: none;
 }
 .ef-text.ref {
-  fill: #1c3faa;
+  fill: var(--foto-ref);
 }
 .ef-text.waagerecht {
-  fill: #1c7ed6;
+  fill: var(--foto-waagerecht);
 }
 .ef-text.senkrecht {
-  fill: #2b8a3e;
+  fill: var(--foto-senkrecht);
 }
 .ef-text.mass,
 .ef-text.fl-wert {
-  fill: #b8400a;
+  fill: var(--foto-mass-text);
 }
 .ef-text.klein {
   font-size: var(--fs-xs);
@@ -106,18 +119,18 @@
 
 /* Referenz */
 .ef-ref {
-  fill: rgba(28, 63, 170, 0.08);
-  stroke: #1c3faa;
+  fill: color-mix(in srgb, var(--foto-ref) 8%, transparent);
+  stroke: var(--foto-ref);
   stroke-width: 1.5;
 }
 .ef-kreuz {
   fill: none;
-  stroke: #1c3faa;
+  stroke: var(--foto-ref);
   stroke-width: 1.5;
   pointer-events: none;
 }
 .ef-kreuz.fehlt {
-  stroke: #c0392b;
+  stroke: var(--foto-fehlt);
   stroke-dasharray: 3 2;
 }
 .ef-linie {
@@ -126,13 +139,13 @@
   cursor: pointer;
 }
 .ef-waagerecht {
-  stroke: #1c7ed6;
+  stroke: var(--foto-waagerecht);
 }
 .ef-senkrecht {
-  stroke: #2b8a3e;
+  stroke: var(--foto-senkrecht);
 }
 .ef-mass {
-  stroke: #e8590c;
+  stroke: var(--foto-mass);
   stroke-dasharray: 6 3;
 }
 .ef-linie.sel,
@@ -144,55 +157,55 @@
   filter: var(--ef-saum);
 }
 .ef-ref-entwurf {
-  stroke: #1c3faa;
-  fill: rgba(28, 63, 170, 0.06);
+  stroke: var(--foto-ref);
+  fill: color-mix(in srgb, var(--foto-ref) 6%, transparent);
 }
 .ef-text.ef-zeiger-text {
   font-size: var(--fs-xs);
 }
 .ef-hilfslinie {
   fill: none;
-  stroke: #f08c00;
+  stroke: var(--foto-hilfslinie);
   stroke-width: 2;
   stroke-dasharray: 2 3;
   cursor: pointer;
 }
 .ef-bezug {
   fill: none;
-  stroke: rgba(28, 63, 170, 0.55);
+  stroke: color-mix(in srgb, var(--foto-ref) 55%, transparent);
   stroke-width: 1;
   stroke-dasharray: 4 3;
   pointer-events: none;
 }
 .ef-ausschnitt {
   fill: none;
-  stroke: #fff;
+  stroke: var(--foto-hell);
   stroke-width: 1.5;
   stroke-dasharray: 8 4;
   pointer-events: none;
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8));
+  filter: drop-shadow(0 0 1px var(--foto-schatten));
 }
 
 /* Messungen */
 .ef-messung {
   fill: none;
-  stroke: #e8590c;
+  stroke: var(--foto-mass);
   stroke-width: 2;
   cursor: pointer;
 }
 .ef-messung.ef-flaeche {
-  fill: rgba(232, 89, 12, 0.12);
+  fill: color-mix(in srgb, var(--foto-mass) 12%, transparent);
 }
 .ef-entwurf {
-  fill: rgba(232, 89, 12, 0.08);
-  stroke: #e8590c;
+  fill: color-mix(in srgb, var(--foto-mass) 8%, transparent);
+  stroke: var(--foto-mass);
   stroke-width: 1.5;
   stroke-dasharray: 5 3;
   pointer-events: none;
 }
 .ef-entwurf-punkt {
-  fill: #e8590c;
-  stroke: #fff;
+  fill: var(--foto-mass);
+  stroke: var(--foto-hell);
   stroke-width: 1;
   pointer-events: none;
 }
@@ -200,19 +213,22 @@
 /* Lupe */
 .ef-lupe rect {
   fill: none;
-  stroke: #fff;
+  stroke: var(--foto-hell);
   stroke-width: 2;
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
+  filter: drop-shadow(0 1px 3px var(--foto-schatten));
 }
 .ef-lupe path {
-  stroke: #e8590c;
+  stroke: var(--foto-mass);
   stroke-width: 1.5;
 }
 
-/* Fußzeile der Zeichenkarte: Hinweis (bricht um), rechts die Koordinaten */
+/* Fußzeile der Zeichenkarte: Hinweis (einzeilig, voller Text im Tooltip), rechts die Koordinaten */
 .ef-hinweis-text {
-  min-width: 0;
   padding: var(--s1) 0;
+}
+/* Exportdialog: Papier und Maßstab mit Abstand zur Formatkarte darüber */
+.ef-export-pdf {
+  margin-top: var(--s2);
 }
 /* Platzhalter und Wert liegen übereinander: die Breite hängt nicht davon ab, ob die Maus auf dem Foto ist */
 .ef-koord {
@@ -237,42 +253,20 @@
   outline-offset: -2px;
 }
 
-/* Leerzustand ohne Foto: gemeinsame .canvas-message.leer, darin Text und Knopf */
-.ef-leer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s3);
-  padding: var(--s3) var(--s4);
-  line-height: 1.5;
-}
-.ef-leer p {
-  margin: 0;
-  max-width: 340px;
-}
-.ef-leer strong {
-  color: var(--text);
-}
-
 .ef-ablegen {
   position: absolute;
   inset: var(--s3);
   border: 3px dashed var(--accent);
   border-radius: var(--radius-s);
-  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+  background: var(--overlay-bg);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: var(--fs-l);
-  color: #fff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  color: var(--text);
   pointer-events: none;
 }
 
-/* Leisten */
-.ef-fotos li {
-  align-items: center;
-}
 .ef-vorschau {
   width: 52px;
   height: 40px;
@@ -282,47 +276,15 @@
   flex: none;
   display: inline-block;
 }
-.ef-status-punkt {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--warn-border);
-  flex: none;
-}
-.ef-status-punkt.ok {
-  background: var(--ok-text);
-}
 .ef-methoden {
   display: flex;
   margin-bottom: var(--s2);
 }
 .ef-methoden button {
   flex: 1;
-}
-.ef-tabelle tr.sel td {
-  background: var(--accent-soft);
-}
-.ef-tabelle input.num {
-  padding: 2px var(--s1);
-}
-.ef-ok {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
-}
-.ef-messungen li {
-  align-items: center;
-}
-.ef-messungen input {
-  padding: 2px var(--s1);
-  border-color: transparent;
-  background: transparent;
-}
-.ef-messungen input:focus,
-.ef-messungen li:hover input {
-  border-color: var(--border);
-  background: var(--input-bg);
+  /* schmale Karte (Fensterbreite 1000px): „Fluchtlinien“ ragt sonst über den Rahmen */
+  min-width: 0;
+  padding-inline: var(--s1);
 }
 .ef-wert {
   white-space: nowrap;
@@ -332,66 +294,23 @@
   margin-top: var(--s3);
 }
 
-/* Fotos des Projekts */
-.fw-kopf {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  flex-wrap: wrap;
-  padding: var(--s4) var(--s5) var(--s3);
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-}
-.fw-kopf > div {
-  display: flex;
-  flex-direction: column;
-  margin-right: auto;
-  min-width: 0;
-}
-.fw-kopf h2 {
-  margin: 0;
-  font-size: var(--fs-xl);
-}
 .fw-suche {
   width: min(260px, 100%);
 }
-.fw-inhalt {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: var(--s3) var(--s5) var(--s5);
+.fw-raster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--s2);
 }
 .fw-gruppe h3 {
   margin: var(--s3) 0 var(--s2);
   font-size: var(--fs-m);
   color: var(--muted);
 }
-.fw-gruppe ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--s2);
-}
-.fw-foto {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
-  text-align: left;
-}
-.fw-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* Leisten */
 .ef-zaehler {
   font-variant-numeric: tabular-nums;
-  opacity: 0.75;
 }
 .ef-schritte {
   padding-left: var(--s4);
@@ -416,36 +335,12 @@
   cursor: pointer;
   color: var(--muted);
 }
-/* Entfernen/Umbenennen: größere Trefferfläche, erst bei Zeigen oder Fokus deutlich */
-.ef-entfernen {
-  min-width: var(--ctl-h-s);
-  min-height: var(--ctl-h-s);
-  opacity: 0.35;
-}
-.list li:hover .ef-entfernen,
-.list li:focus-within .ef-entfernen,
-.list li.active .ef-entfernen,
-.ef-entfernen:focus-visible {
-  opacity: 1;
-}
-.list li:focus-visible {
-  outline-offset: -2px;
+/* Symbol des waagerechten Strichs als Senkrechte */
+.ef-gedreht {
+  display: inline-flex;
+  transform: rotate(90deg);
 }
 
-/* Vorschaubilder in den Fotos des Projekts */
-.fw-foto {
-  justify-content: flex-start;
-}
-.fw-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-}
-.fw-datum {
-  font-size: var(--fs-xs);
-  color: var(--muted);
-}
 .fw-vorschau {
   flex: none;
   width: 48px;

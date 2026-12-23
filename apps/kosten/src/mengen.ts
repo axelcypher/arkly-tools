@@ -1,3 +1,4 @@
+import { runden } from '@core/format';
 import type { ProjectResult } from '@core/calc';
 import type { KostenBezug, Project } from '@core/model';
 import { useBauteile } from './bauteile';
@@ -34,7 +35,7 @@ export const MENGEN_INFO: Record<MengenBezug, { kurz: string; label: string; ein
     label: 'Baugrubenrauminhalt',
     einheit: 'm³',
     ermittlung:
-      'grob: Fläche des untersten Geschosses × Tiefe seines Fußbodens unter ±0,00 – Kennwertsammlungen beziehen den Baugrubenrauminhalt bis zur Baugrubensohle einschließlich Arbeitsraum und Böschung; für KG 310 Menge ggf. von Hand festlegen',
+      'grob: Gründungsfläche je Geschoss × Tiefe seines Fußbodens unter ±0,00 – Kennwertsammlungen beziehen den Baugrubenrauminhalt bis zur Baugrubensohle einschließlich Arbeitsraum und Böschung; für KG 310 Menge ggf. von Hand festlegen',
   },
   awf: { kurz: 'AWF', label: 'Außenwandfläche', einheit: 'm²', ermittlung: 'grob: senkrechte Außenflächen der BGF-Körper (R) bis zur Dachhaut, einschließlich Öffnungen' },
   iwf: { kurz: 'IWF', label: 'Innenwandfläche', einheit: 'm²', ermittlung: 'Innenwände aus dem IFC-Modell, Länge × Höhe je Wand (Öffnungen übermessen); ohne Modell grob aus den Raumumfängen' },
@@ -50,11 +51,15 @@ export interface Menge {
   /** abgeleiteter Wert (auch wenn von Hand festgelegt) */
   abgeleitet: number;
   festgelegt: boolean;
+  /** wie der abgeleitete Wert ermittelt wurde – bei der Innenwandfläche je nachdem, ob Wände aus dem IFC-Modell vorliegen */
+  ermittlung: string;
 }
 
 export type Mengen = Record<MengenBezug, Menge>;
 
-const r2 = (v: number) => Math.round(v * 100) / 100;
+/** Innenwandfläche mit bzw. ohne Wände aus dem IFC-Modell */
+const IWF_MODELL = 'Innenwände aus dem IFC-Modell, Länge × Höhe je Wand (Öffnungen übermessen)';
+const IWF_NAEHERUNG = 'grobe Näherung aus den Raumumfängen (ohne Wände aus einem IFC-Modell)';
 
 /** Wände aus dem IFC-Modell des geöffneten Projekts (siehe bauteile.ts) */
 const aktuelleWaende = () => useBauteile.getState().waende;
@@ -63,7 +68,7 @@ const aktuelleWaende = () => useBauteile.getState().waende;
 export function mengenAbgeleitet(project: Project, result?: ProjectResult, waende: IfcWand[] | null = aktuelleWaende()): Record<MengenBezug, number> {
   const n = mengenNachweis(project, result, waende).mengen;
   const out = {} as Record<MengenBezug, number>;
-  for (const b of MENGEN_BEZUEGE) out[b] = b === 'we' ? n[b].summe : r2(n[b].summe);
+  for (const b of MENGEN_BEZUEGE) out[b] = b === 'we' ? n[b].summe : runden(n[b].summe);
   return out;
 }
 
@@ -73,7 +78,7 @@ export function mengen(project: Project, result?: ProjectResult, waende: IfcWand
   const out = {} as Mengen;
   for (const b of MENGEN_BEZUEGE) {
     const f = fest[b];
-    out[b] = { wert: f ?? ab[b], abgeleitet: ab[b], festgelegt: f !== undefined };
+    out[b] = { wert: f ?? ab[b], abgeleitet: ab[b], festgelegt: f !== undefined, ermittlung: b !== 'iwf' ? MENGEN_INFO[b].ermittlung : waende?.length ? IWF_MODELL : IWF_NAEHERUNG };
   }
   return out;
 }

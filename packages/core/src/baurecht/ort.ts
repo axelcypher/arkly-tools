@@ -3,12 +3,24 @@
  * gültigen Koordinaten (fehlt, wenn es keine gibt oder sie nicht mehr zur Anschrift passen). Eine Festlegung von Hand
  * gilt für genau diesen Ort – ändert er sich, ist sie überholt.
  */
-import type { Project } from '../model';
-import { koordinatenVeraltet } from '../platform/geokodierung';
+import type { Project, ProjectMeta } from '../model';
+import { abfragbar, adresseSchluessel } from '../platform/geokodierung';
 import type { Ort } from './typen';
 import { lageKennung } from './geodienste';
 
 const glatt = (s: string | undefined) => (s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * Gehören die Koordinaten zu einer anderen Anschrift als der jetzigen? Anders als `koordinatenVeraltet` (soll neu abgefragt
+ * werden?) auch dann, wenn die jetzige Anschrift für eine Abfrage nicht reicht – ohne Straße (Neubaugebiet, Außenbereich)
+ * bliebe sonst die Lage des vorigen Grundstücks gültig, mit seinen Schutzgebieten.
+ */
+export function koordinatenFremd(m: Pick<ProjectMeta, 'adresse' | 'koordinaten'>): boolean {
+  if (!m.koordinaten) return false;
+  // Koordinaten ohne Vermerk der Anschrift (fremde Datei): nur gegen eine vollständige Anschrift ist das ein Widerspruch
+  if (typeof m.koordinaten.adresse !== 'string') return abfragbar(m.adresse);
+  return m.koordinaten.adresse !== adresseSchluessel(m.adresse);
+}
 
 export function ortVon(project: Project | null): Ort | undefined {
   if (!project) return undefined;
@@ -16,7 +28,7 @@ export function ortVon(project: Project | null): Ort | undefined {
   const g = project.meta.grundstueck;
   const adresse = [a.strasse, a.plz, a.ort, g?.gemarkung, g?.flur, g?.flurstueck].map(glatt).join('|');
   const k = project.meta.koordinaten;
-  const lage = k && !koordinatenVeraltet(project.meta) ? lageKennung(k.ost, k.nord) : null;
+  const lage = k && !koordinatenFremd(project.meta) ? lageKennung(k.ost, k.nord) : null;
   const anzeige = [a.strasse.trim(), `${a.plz} ${a.ort}`.trim()].filter(Boolean).join(', ');
   return { adresse, lage, ...(anzeige ? { anzeige } : {}) };
 }

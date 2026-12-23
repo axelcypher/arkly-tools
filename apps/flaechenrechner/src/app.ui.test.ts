@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { einstiegsAktionen, farbschemaWechseln, stammdatenAendern } from '@core/ui/rauchtest';
-import { createProject } from '@core/model';
+import { dialogVerhaltenEinrichten } from '@core/ui/dialoge';
+import { rectPoints } from '@core/geometry';
+import { createOutline, createProject } from '@core/model';
 import { useEditor } from './store/store';
 import { App } from './App';
 
@@ -33,18 +35,66 @@ describe('QUADRIO (Oberfläche)', () => {
   });
 
   it('Stammdaten öffnen und ändern (gemeinsamer Dialog)', () => {
+    useEditor.getState().newProject();
     const host = render();
     expect(stammdatenAendern(host, '12')).toBe('Stammdaten des Projekts');
     expect(useEditor.getState().project.meta.bebauungsplan).toEqual({ nummer: '12' });
     expect(host.textContent).toContain('Bebauungsplan Nr. 12');
   });
+});
 
-  it('Start ohne Projekt (Browser): Projektübersicht mit denselben Aktionen wie in den anderen Apps (Q-5)', () => {
+describe('QUADRIO: Einstieg (gemeinsam mit den anderen Apps)', () => {
+  const knopf = (host: HTMLElement, text: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text)!;
+  const strg = (key: string) => act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true })));
+
+  it('ohne Projekt der Einstieg statt der Zeichenfläche: Speichern, Werkzeuge und Ausdruck gesperrt mit Grund, auch per Taste', () => {
     useEditor.getState().loadProject(createProject());
     const host = render();
-    expect(einstiegsAktionen(host)).toEqual(['Schließen', 'Neues Projekt', 'Datei öffnen …']);
-    act(() => [...host.querySelectorAll<HTMLButtonElement>('.pw-einstieg button')].find((b) => b.textContent === 'Schließen')!.click());
+    expect(einstiegsAktionen(host)).toEqual(['Neues Projekt', 'Datei öffnen …']);
+    expect(host.querySelector('svg.canvas')).toBeNull();
+    for (const name of ['Speichern', 'Polygon']) {
+      const b = host.querySelector<HTMLButtonElement>(`.toolbar button[aria-label="${name}"]`)!;
+      expect([b.disabled, b.title]).toEqual([true, 'Erst Projekt öffnen oder neu beginnen']);
+    }
+    expect(knopf(host, 'Flächenaufstellung …').disabled).toBe(true);
+    strg('p');
+    expect(document.querySelector('.report')).toBeNull();
+  });
+
+  it('„Neues Projekt“ öffnet die Zeichenfläche; Rückgängig bis zum Anfang führt nicht zum Einstieg zurück', async () => {
+    useEditor.getState().loadProject(createProject());
+    const host = render();
+    await act(async () => knopf(host, 'Neues Projekt').click());
     expect(host.querySelector('.pw-einstieg')).toBeNull();
+    expect(host.querySelector('svg.canvas')).not.toBeNull();
+    act(() => useEditor.getState().update((p) => ({ ...p, name: 'Haus' }), 'Projektdaten ändern'));
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Rückgängig"]')!.title).toBe('Rückgängig: Projektdaten ändern (Strg+Z)');
+    strg('z');
+    expect(useEditor.getState().project.name).toBe(createProject().name);
+    expect(host.querySelector('.pw-einstieg')).toBeNull();
+  });
+
+  it('Strg+P öffnet die Flächenaufstellung, der Titel zeigt ungespeicherte Änderungen', () => {
+    const p = createProject('Haus');
+    useEditor.getState().loadProject(p, p, 'Haus.oap');
+    render();
+    expect(document.title).toBe('Haus – QUADRIO');
+    act(() => useEditor.getState().update((q) => ({ ...q, name: 'Haus 2' })));
+    expect(document.title).toBe('• Haus 2 – QUADRIO');
+    strg('p');
+    expect(document.querySelector('.report')?.getAttribute('aria-label')).toBe('Flächenaufstellung');
+    act(() => useEditor.getState().setReportOpen(false));
+  });
+
+  it('wiederhergestellter Zwischenstand: Hinweis bis zum Verwerfen, danach wieder der Stand der Datei', async () => {
+    const basis = createProject('Haus');
+    useEditor.getState().wiederherstellen({ ...basis, name: 'Haus, Entwurf 2' }, basis, 'Haus.oap', new Date(2026, 9, 1, 14, 5).getTime());
+    const host = render();
+    expect(host.querySelector('.bericht')?.textContent).toMatch(/Ungespeicherter Stand vom 01\.10\.2026, 14:05 Uhr wiederhergestellt/);
+    act(() => knopf(host, 'Verwerfen …').click());
+    await act(async () => knopf(document.querySelector<HTMLElement>('.modal')!, 'Verwerfen').click());
+    expect(host.querySelector('.bericht')).toBeNull();
+    expect([useEditor.getState().project.name, useEditor.getState().datei, useEditor.getState().dirty]).toEqual(['Haus', 'Haus.oap', false]);
   });
 });
 
@@ -60,7 +110,6 @@ describe('QUADRIO: Prüfliste und Raumtabelle (F-10, F-21)', () => {
     p.settings = { ...p.settings, massgrundlage: 'fertig', planunterlagen: 'Grundrisse 1:100' };
     useEditor.getState().loadProject(p, p, 'Haus.oap');
     const host = render();
-    act(() => [...host.querySelectorAll<HTMLButtonElement>('.pw-einstieg button')].find((x) => x.textContent === 'Schließen')?.click());
     const knopf = host.querySelector<HTMLButtonElement>('.pruef-knopf')!;
     expect(knopf.textContent).toMatch(/Prüfen: 1 Warnung/);
     act(() => knopf.click());
@@ -91,7 +140,6 @@ describe('QUADRIO: Mehrfachauswahl (Eigenschaften)', () => {
     p.storeys[0].shapes.push(bad, flur);
     useEditor.getState().loadProject(p, p, 'Haus.oap');
     const host = render();
-    act(() => [...host.querySelectorAll<HTMLButtonElement>('.pw-einstieg button')].find((x) => x.textContent === 'Schließen')?.click());
     act(() => useEditor.getState().selectMany([bad.id, flur.id]));
     const feld = (name: string) => [...host.querySelectorAll<HTMLLabelElement>('.qu-eigenschaften label.field')].find((l) => l.querySelector('.field-label')?.textContent === name)!;
     const gruppe = feld('Nutzungsgruppe (DIN 277)').querySelector('select')!;
@@ -120,23 +168,38 @@ describe('QUADRIO: Mehrfachauswahl (Eigenschaften)', () => {
 });
 
 describe('QUADRIO: Flächenaufstellung am Bildschirm', () => {
-  it('ist ein Dialog: Fokus auf „Drucken / PDF …“, Esc schließt und gibt den Fokus zurück', () => {
+  const starten = () => {
     useEditor.getState().loadProject(createProject('Haus'), null, 'Haus.oap');
     const host = render();
-    act(() => [...host.querySelectorAll<HTMLButtonElement>('.pw-einstieg button')].find((x) => x.textContent === 'Schließen')?.click());
     const oeffnen = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Flächenaufstellung …')!;
     act(() => {
       oeffnen.focus();
       oeffnen.click();
     });
+    return { host, oeffnen };
+  };
+  const esc = () => act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+
+  it('ist ein Dialog: Fokus auf „Drucken / PDF …“, Esc schließt und gibt den Fokus zurück', async () => {
+    dialogVerhaltenEinrichten();
+    const { host, oeffnen } = starten();
     const bericht = host.querySelector<HTMLElement>('.report')!;
     expect([bericht.getAttribute('role'), bericht.getAttribute('aria-modal'), bericht.getAttribute('aria-label')]).toEqual(['dialog', 'true', 'Flächenaufstellung']);
-    expect(document.activeElement?.textContent).toBe('Drucken / PDF …'); // Erstfokus auf dem Hauptknopf (docs/design.md)
-    act(() => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    });
+    await vi.waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe('Drucken / PDF …')); // Erstfokus auf dem Hauptknopf (docs/design.md)
+    esc();
     expect(host.querySelector('.report')).toBeNull();
-    expect(document.activeElement).toBe(oeffnen);
+    await vi.waitFor(() => expect(document.activeElement).toBe(oeffnen));
+  });
+
+  it('Esc schließt zuerst einen offenen Ausklapper, dann die Aufstellung', () => {
+    const { host } = starten();
+    const anzeige = [...host.querySelectorAll<HTMLDetailsElement>('.bericht-ausklapper')].at(-1)!;
+    anzeige.open = true;
+    esc();
+    expect(anzeige.open).toBe(false);
+    expect(host.querySelector('.report')).not.toBeNull();
+    esc();
+    expect(host.querySelector('.report')).toBeNull();
   });
 });
 
@@ -185,9 +248,50 @@ describe('QUADRIO: Befehle, die einen Dialog öffnen, enden auf „ …“ (Begr
     expect(host.querySelector('button[aria-label="Geschoss nach unten"]')?.textContent?.trim()).toBe('');
     expect(useEditor.getState().project.storeys).toHaveLength(1);
 
-    const kuerzel = [...host.querySelectorAll<HTMLButtonElement>('.hud-hint-knopf')].find((b) => /Tastenkürzel …/.test(b.textContent ?? '') || b.getAttribute('aria-label') === 'Alle Tastenkürzel …')!;
-    expect(kuerzel).toBeDefined();
+    const kuerzel = host.querySelector<HTMLButtonElement>('.zeichen-fuss button[aria-label="Alle Tastenkürzel …"]')!;
+    expect(kuerzel).not.toBeNull();
     act(() => kuerzel.click());
     expect(document.querySelector('.modal')?.textContent).toMatch(/Tastenkürzel der Zeichenfläche/);
+  });
+});
+
+describe('QUADRIO: Tasten und gesperrte Knöpfe', () => {
+  const taste = (init: KeyboardEventInit) => {
+    const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+    act(() => void window.dispatchEvent(e));
+    return e;
+  };
+
+  it('Strg+P auf dem Einstieg druckt nicht die Startseite; „?“ öffnet die Kürzelübersicht der Zeichenfläche genau einmal', () => {
+    useEditor.setState({ begonnen: false, datei: null, dirty: false, project: createProject() });
+    const host = render();
+    expect(host.querySelector('.zeichen-karte')).toBeNull();
+    expect(taste({ key: 'p', ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(useEditor.getState().reportOpen).toBe(false);
+    act(() => useEditor.getState().newProject());
+    taste({ key: '?' });
+    expect(document.querySelectorAll('.modal')).toHaveLength(1);
+    expect(document.querySelector('.modal .kuerzel-tabelle')?.textContent).toContain('Strg+C');
+  });
+
+  it('Eckpunkt entfernen: bei drei Punkten gesperrt mit Grund, sonst ein Punkt weniger', () => {
+    const p = createProject('Haus');
+    const dreieck = createOutline([
+      { x: 0, y: 0 },
+      { x: 4, y: 0 },
+      { x: 0, y: 3 },
+    ]);
+    const viereck = createOutline(rectPoints({ x: 6, y: 0 }, { x: 9, y: 4 }));
+    p.storeys[0].shapes.push(dreieck, viereck);
+    useEditor.getState().loadProject(p, p, 'Haus.oap');
+    const host = render();
+    const knopf = () => host.querySelector<HTMLButtonElement>('button[aria-label="Punkt 1 entfernen"]')!;
+    act(() => useEditor.getState().select(dreieck.id));
+    expect(knopf().getAttribute('aria-disabled')).toBe('true');
+    act(() => knopf().click());
+    expect(useEditor.getState().project.storeys[0].shapes[0].points).toHaveLength(3);
+    act(() => useEditor.getState().select(viereck.id));
+    act(() => knopf().click());
+    expect(useEditor.getState().project.storeys[0].shapes[1].points).toHaveLength(3);
   });
 });

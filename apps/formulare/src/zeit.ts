@@ -1,5 +1,7 @@
 /** Änderungszeiten kurz und lang – für Formulare in der Navigation und Dateien im Projektordner */
 
+import { datumZeit, uhrzeit } from '@core/datum';
+
 const zwei = (n: number) => String(n).padStart(2, '0');
 /** Beginn des Tages, `tage` Tage später – über das Datum, nicht über 24 h (Tage der Zeitumstellung haben 23 bzw. 25 h) */
 const tagBeginn = (d: Date, tage = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + tage).getTime();
@@ -13,16 +15,14 @@ export function zeitKurz(ms: number | undefined, jetzt: number = Date.now()): st
   const d = new Date(ms);
   const j = new Date(jetzt);
   const [gestern, heute, morgen] = [tagBeginn(j, -1), tagBeginn(j), tagBeginn(j, 1)];
-  const uhr = `${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
+  const uhr = uhrzeit(ms);
   if (ms >= heute && ms < morgen) return `heute ${uhr}`;
   if (ms >= gestern && ms < heute) return `gestern ${uhr}`;
   const tag = `${zwei(d.getDate())}.${zwei(d.getMonth() + 1)}.`;
-  return d.getFullYear() === new Date(jetzt).getFullYear() ? tag : `${tag}${String(d.getFullYear() % 100).padStart(2, '0')}`;
+  return d.getFullYear() === new Date(jetzt).getFullYear() ? tag : `${tag}${zwei(d.getFullYear() % 100)}`;
 }
 
 /** Lang für Tooltips: „zuletzt geändert am 12.11.2026, 14:30“ */
 export function zeitLang(ms: number | undefined): string {
-  if (!ms) return 'Änderungszeit unbekannt';
-  const d = new Date(ms);
-  return `zuletzt geändert am ${zwei(d.getDate())}.${zwei(d.getMonth() + 1)}.${d.getFullYear()}, ${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
+  return ms ? `zuletzt geändert am ${datumZeit(ms)}` : 'Änderungszeit unbekannt';
 }

@@ -1,12 +1,11 @@
-import { Symbol } from '@core/ui/Symbol';
-import { useDeferredValue, useMemo, useState } from 'react';
-import { computeProject, computeStorey, effektiveWofl, raumBodenVersatz, raumUmschliessung, raumUmAbzug, unterbau } from '@core/calc';
-import { fmt2 } from '@core/format';
+import { useDeferredValue, useMemo } from 'react';
+import { computeProject, computeStorey, effektiveWofl, raumBodenVersatz, raumUmAbzug, unterbau } from '@core/calc';
+import { anzahl, fmt2, parseNum } from '@core/format';
 import { isSelfIntersecting, perimeter } from '@core/geometry';
 import type { AbzugArt, Nutzungsgruppe, OutlineShape, Raumumschliessung, RoomShape, Shape, WoflKategorie } from '@core/model';
 import { istDachgeschoss, istKellergeschoss, shapeArea, storeyElevations } from '@core/model';
-import { ABZUG_ARTEN, AUSSERHALB_BGF_HINWEIS, NUTZUNGSGRUPPEN, UMSCHLIESSUNG, WOFL_HINWEIS, WOFL_KATEGORIEN, raumNutzung, woflArt, woflFaktor, woflHinweis } from '@core/norms';
-import { mapShape, mapStorey, useActiveStorey, useEditor, useSelectedShape, useSelectedShapes } from '../store/store';
+import { ABZUG_ARTEN, AUSSERHALB_BGF_HINWEIS, NUTZUNGSGRUPPEN, UMSCHLIESSUNG, WOFL_HINWEIS, WOFL_KATEGORIEN, raumNutzung, woflFaktor, woflHinweis } from '@core/norms';
+import { flaechenText, mapShape, mapStorey, useActiveStorey, useEditor, useSelectedShape, useSelectedShapes } from '../store/store';
 import { BackgroundPanel } from './BackgroundPanel';
 import { Pruefliste } from './Pruefliste';
 import { katalogAnwenden, katalogEintrag, nutzungSetzen, useKatalog, wohnungNormalisieren } from '../core/katalog';
@@ -18,16 +17,19 @@ import { naeherungsVermerk, umrissAusRaeumen } from '../core/umriss';
 import { geschossDarunter, umrisseUebernehmen } from '../core/geschosse';
 import { createOutline } from '@core/model';
 import { frageText } from '@core/ui/Rueckfrage';
-import { parseNum } from '@core/format';
 import { doppelteNummern, nummernAb, raeumeNeuNummerieren, raumNummernPraefix } from '../core/geschosse';
 import type { NummerReihenfolge } from '../core/geschosse';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
 import { RoofEditor } from './RoofEditor';
 import { Field, NumberField, TextField } from '@core/ui/fields';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
 import { HilfeKnopf } from '@core/ui/Nachschlagewerk';
 import { abzugSetzen } from '../core/abzug';
+import { wohnflaecheVorschlagen } from '../core/woflVorschlag';
+import { RaumUmschliessungWahl } from './RaumUmschliessungWahl';
 import { FlaechenSpalte, Karte } from '@core/ui/Karte';
 import { BreitenLeiste } from '@core/ui/Leiste';
+import { useLokal } from '@core/platform/lokal';
 
 /** Rechte Seitenspalte: oben die Karte der Auswahl bzw. des Geschosses, darunter die Auswertung. */
 export function Properties() {
@@ -61,7 +63,7 @@ function ShapeProperties({ shape }: { shape: Shape }) {
   const storey = useActiveStorey();
   const project = useEditor((s) => s.project);
   const st = useEditor.getState();
-  const upd = (fn: (s: Shape) => Shape) => st.update((p) => mapShape(p, storey.id, shape.id, fn));
+  const upd = (fn: (s: Shape) => Shape) => st.update((p) => mapShape(p, storey.id, shape.id, fn), shape.kind === 'room' ? 'Raum ändern' : 'BGF-Umriss ändern');
 
   const area = shapeArea(shape);
   const selfX = isSelfIntersecting(shape.points);
@@ -83,7 +85,7 @@ function ShapeProperties({ shape }: { shape: Shape }) {
         <button
           className="small danger"
           onClick={() => {
-            st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: s.shapes.filter((x) => x.id !== shape.id) })));
+            st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: s.shapes.filter((x) => x.id !== shape.id) })), shape.kind === 'room' ? 'Raum löschen' : 'BGF-Umriss löschen');
             st.select(null);
           }}
         >
@@ -215,7 +217,7 @@ function ShapeProperties({ shape }: { shape: Shape }) {
         </Field>
       )}
 
-      <label className="toggle block abzug-toggle" title={`Wird abgezogen, ${shape.kind === 'outline' ? 'z. B. Innenhof, Luftraum über Galerie' : 'z. B. Schornstein, Pfeiler, Schacht im Raum'}`}>
+      <label className="toggle block" title={`Wird abgezogen, ${shape.kind === 'outline' ? 'z. B. Innenhof, Luftraum über Galerie' : 'z. B. Schornstein, Pfeiler, Schacht im Raum'}`}>
         <input type="checkbox" checked={shape.subtract} onChange={(e) => upd((s) => abzugSetzen(s, e.target.checked))} />
         Abzugsfläche
       </label>
@@ -245,7 +247,7 @@ function ShapeProperties({ shape }: { shape: Shape }) {
         </Field>
       )}
       {shape.kind === 'outline' && shape.umschliessung === 'S' && !shape.subtract && shape.hoehe === undefined && (
-        <label className="toggle block abzug-toggle">
+        <label className="toggle block">
           <input type="checkbox" checked={!!shape.ueberdeckt} onChange={(e) => upd((s) => (s.kind === 'outline' ? { ...s, ueberdeckt: e.target.checked || undefined } : s))} />
           <span>
             überdeckt – bis Oberkante Überdeckung ({fmt2(storey.hoehe)} m Geschosshöhe)
@@ -299,7 +301,7 @@ function ShapeProperties({ shape }: { shape: Shape }) {
 
       <details className="points-editor">
         <summary>Eckpunkte ({shape.points.length})</summary>
-        <table>
+        <table className="summary-table felder">
           <thead>
             <tr>
               <th>#</th>
@@ -329,15 +331,11 @@ function ShapeProperties({ shape }: { shape: Shape }) {
                   />
                 </td>
                 <td>
-                  <button
-                    className="small icon"
-                    disabled={shape.points.length <= 3}
-                    title="Punkt entfernen"
-                    aria-label={`Punkt ${i + 1} entfernen`}
-                    onClick={() => upd((s) => ({ ...s, points: s.points.filter((_, j) => j !== i) }))}
-                  >
-                    <Symbol name="schliessen" />
-                  </button>
+                  <EntfernenKnopf
+                    was={`Punkt ${i + 1}`}
+                    aktion={() => upd((s) => ({ ...s, points: s.points.filter((_, j) => j !== i) }))}
+                    gesperrt={shape.points.length <= 3 ? 'Eine Fläche braucht mindestens drei Punkte' : undefined}
+                  />
                 </td>
               </tr>
             ))}
@@ -358,7 +356,7 @@ function MultiProperties({ shapes }: { shapes: Shape[] }) {
   const storey = useActiveStorey();
   const st = useEditor.getState();
   const ids = new Set(shapes.map((s) => s.id));
-  const updAll = (fn: (s: Shape) => Shape) => st.update((p) => mapStorey(p, storey.id, (x) => ({ ...x, shapes: x.shapes.map((sh) => (ids.has(sh.id) ? fn(sh) : sh)) })));
+  const updAll = (fn: (s: Shape) => Shape) => st.update((p) => mapStorey(p, storey.id, (x) => ({ ...x, shapes: x.shapes.map((sh) => (ids.has(sh.id) ? fn(sh) : sh)) })), flaechenText(shapes.length, 'ändern'));
   const rooms = shapes.filter((s) => s.kind === 'room');
   const outlines = shapes.filter((s) => s.kind === 'outline');
   const summe = (list: Shape[]) => list.reduce((a, s) => a + shapeArea(s) * (s.subtract ? -1 : 1), 0);
@@ -382,7 +380,7 @@ function MultiProperties({ shapes }: { shapes: Shape[] }) {
       'Gewählte Räume nummerieren',
       `${raumNummernPraefix(useEditor.getState().project, storey)}.01`,
       'Nummerieren',
-      `Startnummer für ${reihe.length} Räume; die Räume werden in der Reihenfolge nummeriert, in der sie gewählt wurden. Die Raumnummern müssen mit den Bauzeichnungen übereinstimmen.`,
+      `Startnummer für ${anzahl(reihe.length, 'Raum', 'Räume')}; die Räume werden in der Reihenfolge nummeriert, in der sie gewählt wurden. Die Raumnummern müssen mit den Bauzeichnungen übereinstimmen.`,
     );
     if (start === null) return;
     const nummern = nummernAb(start, reihe.length);
@@ -402,7 +400,7 @@ function MultiProperties({ shapes }: { shapes: Shape[] }) {
         <button
           className="small danger"
           onClick={() => {
-            st.update((p) => mapStorey(p, storey.id, (x) => ({ ...x, shapes: x.shapes.filter((sh) => !ids.has(sh.id)) })));
+            st.update((p) => mapStorey(p, storey.id, (x) => ({ ...x, shapes: x.shapes.filter((sh) => !ids.has(sh.id)) })), flaechenText(shapes.length, 'löschen'));
             st.select(null);
           }}
         >
@@ -564,7 +562,7 @@ function StoreyProperties() {
   const storey = useActiveStorey();
   const project = useEditor((s) => s.project);
   const st = useEditor.getState();
-  const upd = (fn: Parameters<typeof mapStorey>[2]) => st.update((p) => mapStorey(p, storey.id, fn));
+  const upd = (fn: Parameters<typeof mapStorey>[2]) => st.update((p) => mapStorey(p, storey.id, fn), 'Geschoss ändern');
   const elev = storeyElevations(project);
   const e0 = elev[project.storeys.indexOf(storey)] ?? 0;
   const istUnterstes = !elev.some((e, i) => e < e0 - 1e-6 && project.storeys[i].shapes.some((x) => x.kind === 'outline'));
@@ -662,20 +660,7 @@ function StoreyProperties() {
             <button
               className="small"
               title="Nach Raumname: Keller, Technik, Treppen, Garage, Dachboden … keine Wohnfläche; Balkon/Terrasse als Freisitz; übrige Räume anrechnen. Rückgängig mit Strg+Z."
-              onClick={() =>
-                upd((s) => ({
-                  ...s,
-                  shapes: s.shapes.map((sh) => {
-                    if (sh.kind !== 'room') return sh;
-                    const art = woflArt(sh.name, s, raumNutzung(sh));
-                    // Wohnung bleibt, wie sie ist – nie automatisch „Wohnung = Geschoss“ (WoFlV: Wohnfläche je Wohnung)
-                    const wohnung = sh.wofl.wohnung;
-                    if (art === 'keine') return { ...sh, wofl: { ...sh.wofl, kategorie: 'keine' as const } };
-                    if (art === 'freisitz') return { ...sh, wofl: { ...sh.wofl, kategorie: 'freisitz' as const, wohnung } };
-                    return sh.wofl.kategorie === 'keine' || sh.wofl.kategorie === 'freisitz' ? { ...sh, wofl: { ...sh.wofl, kategorie: 'voll' as const, wohnung } } : { ...sh, wofl: { ...sh.wofl, wohnung } };
-                  }),
-                }))
-              }
+              onClick={() => upd(wohnflaecheVorschlagen)}
             >
               Nach Raumnamen vorschlagen
             </button>
@@ -721,7 +706,7 @@ function RaumNummern() {
     const ifc = raeume.filter((r) => r.ifcId).length;
     const ok = await bestaetigen(
       `Räume in „${storey.name}“ neu nummerieren?`,
-      `Die Räume erhalten fortlaufende Nummern ab ${raumNummernPraefix(project, storey)}.01 (${reihenfolge === 'liste' ? 'Reihenfolge der Liste' : 'im Uhrzeigersinn, oben beginnend'}). Die Raumnummern im Flächennachweis müssen mit den Bauzeichnungen übereinstimmen.${ifc ? ` ${ifc} Räume aus dem IFC-Import behalten ihre Nummer – sonst weichen die Nummern vom Modell und den Plänen ab.` : ''}`,
+      `Die Räume erhalten fortlaufende Nummern ab ${raumNummernPraefix(project, storey)}.01 (${reihenfolge === 'liste' ? 'Reihenfolge der Liste' : 'im Uhrzeigersinn, oben beginnend'}). Die Raumnummern im Flächennachweis müssen mit den Bauzeichnungen übereinstimmen.${ifc ? ` ${anzahl(ifc, 'Raum aus dem IFC-Import behält seine', 'Räume aus dem IFC-Import behalten ihre')} Nummer – sonst weichen die Nummern vom Modell und den Plänen ab.` : ''}`,
       'Neu nummerieren',
     );
     if (!ok) return;
@@ -729,7 +714,7 @@ function RaumNummern() {
     const s = p.storeys.find((x) => x.id === storey.id);
     if (!s) return;
     const r = raeumeNeuNummerieren(p, s, reihenfolge);
-    if (r.geaendert) st.update((q) => mapStorey(q, storey.id, () => r.storey));
+    if (r.geaendert) st.update((q) => mapStorey(q, storey.id, () => r.storey), 'Räume nummerieren');
     else void meldung('Neu nummerieren', 'Alle Räume tragen schon diese Nummern.');
   };
   return (
@@ -747,10 +732,10 @@ function RaumNummern() {
         <p className="muted small-text nummern-titel">Neu nummerieren:</p>
         <div className="button-row nummern-knoepfe">
           <button className="small" onClick={() => void neu('liste')} title="Räume fortlaufend in der Reihenfolge der Raumliste neu nummerieren">
-            nach Liste
+            Nach Liste
           </button>
           <button className="small" onClick={() => void neu('uhrzeigersinn')} title="Räume fortlaufend im Uhrzeigersinn um die Geschossmitte neu nummerieren, oben beginnend">
-            im Uhrzeigersinn
+            Im Uhrzeigersinn
           </button>
         </div>
         </>
@@ -760,7 +745,7 @@ function RaumNummern() {
 }
 
 function upd(st: ReturnType<typeof useEditor.getState>, storeyId: string, fn: Parameters<typeof mapStorey>[2]) {
-  st.update((p) => mapStorey(p, storeyId, fn));
+  st.update((p) => mapStorey(p, storeyId, fn), 'Geschoss ändern');
 }
 
 function Summary() {
@@ -782,15 +767,10 @@ function Summary() {
     ['WoFl', sr.wofl, pr.total.wofl, 'm²'],
   ];
 
-  const [offen, setOffen] = useState(auswertungOffenStart);
-  const umschalten = () => {
-    setOffen(!offen);
-    try {
-      localStorage.setItem(AUSWERTUNG_KEY, offen ? '0' : '1');
-    } catch {
-      // ohne Speicher: Zustand gilt nur bis zum Neuladen
-    }
-  };
+  // gemerkter Zustand (1 = ausgeklappt), sonst nach der Fensterhöhe: unter 800 px nur die Kurzfassung
+  const [gemerkt, setGemerkt] = useLokal<0 | 1 | null>(AUSWERTUNG_KEY, (roh) => (roh === 0 || roh === 1 ? roh : null));
+  const offen = gemerkt === null ? window.innerHeight >= 800 : gemerkt === 1;
+  const umschalten = () => setGemerkt(offen ? 0 : 1);
   const mehrere = project.storeys.length > 1;
 
   return (
@@ -865,48 +845,13 @@ function Summary() {
 
 const AUSWERTUNG_KEY = 'arch-flaechen-tool:auswertung-offen';
 
-/** Auswertung ausgeklappt? Gemerkter Zustand, sonst nach der Fensterhöhe (unter 800 px nur die Kurzfassung) */
-function auswertungOffenStart(): boolean {
-  try {
-    const v = localStorage.getItem(AUSWERTUNG_KEY);
-    if (v === '1' || v === '0') return v === '1';
-  } catch {
-    // kein Speicher: nach der Fensterhöhe
-  }
-  return typeof window !== 'undefined' && window.innerHeight >= 800;
-}
-
 /** Raumumschließung eines Raums: automatisch aus dem Umriss, in dem er liegt, oder von Hand (FR-02) */
 function RaumUmschliessung({ shape, upd }: { shape: RoomShape; upd: (fn: (s: Shape) => Shape) => void }) {
   const storey = useActiveStorey();
-  const auto = !shape.rsVonHand && shape.umschliessung !== 'S';
-  const wert = raumUmschliessung(shape, storey);
-  const ausUmriss = raumUmschliessung({ ...shape, rsVonHand: false, umschliessung: 'R' }, storey);
   const draussen = !!shape.ausserhalbBgf && !shape.subtract;
   return (
     <Field label="Raumumschließung (DIN 277)" hint={draussen ? AUSSERHALB_BGF_HINWEIS : undefined}>
-      <select
-        value={draussen ? 'aussen' : auto ? 'auto' : shape.umschliessung}
-        title={UMSCHLIESSUNG.find((u) => u.id === wert)?.label}
-        onChange={(e) =>
-          upd((s) => {
-            if (s.kind !== 'room') return s;
-            const { ausserhalbBgf: _a, ...rest } = s;
-            void _a;
-            const v = e.target.value;
-            if (v === 'aussen') return { ...s, ausserhalbBgf: true };
-            return v === 'auto' ? { ...rest, umschliessung: 'R', rsVonHand: undefined } : { ...rest, umschliessung: v as Raumumschliessung, rsVonHand: true };
-          })
-        }
-      >
-        <option value="auto">wie der BGF-Umriss ({ausUmriss})</option>
-        {UMSCHLIESSUNG.map((u) => (
-          <option key={u.id} value={u.id} title={u.label}>
-            {u.kurz}
-          </option>
-        ))}
-        {!shape.subtract && <option value="aussen">außerhalb der BGF – nur Wohnfläche</option>}
-      </select>
+      <RaumUmschliessungWahl raum={shape} storey={storey} onChange={(fn) => upd((s) => (s.kind === 'room' ? fn(s) : s))} />
     </Field>
   );
 }
@@ -954,8 +899,8 @@ function HoehenTeile({ shape, upd }: { shape: RoomShape; upd: (fn: (s: Shape) =>
       <Field label="1–2 m [m²]">
         <NumberField value={a.h12 * f} min={0} max={f} onChange={(v) => v !== undefined && setze(Math.min(a.h2 * f, f - v), v)} />
       </Field>
-      <Field label="< 1 m [m²]">
-        <input className="num" readOnly value={fmt2(a.h01 * f)} />
+      <Field label="< 1 m [m²]" hint="Rest der Raumfläche">
+        <input className="num berechnet" readOnly value={fmt2(a.h01 * f)} title="Berechnet: Raumfläche abzüglich der Teile ab 1 m" />
       </Field>
     </div>
   );
@@ -1089,7 +1034,7 @@ function UmrissAusRaeumen() {
     const polys = umrissAusRaeumen(raeume, d);
     if (!polys.length) return;
     const neu = polys.map((pts, i) => ({ ...createOutline(pts, polys.length > 1 ? `BGF ${i + 1}` : 'BGF'), bemerkung: naeherungsVermerk(d), pruefen: true }));
-    st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...neu, ...s.shapes] })));
+    st.update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...neu, ...s.shapes] })), 'BGF-Umriss anlegen');
   };
   return (
     <div className="button-row">
@@ -1114,7 +1059,7 @@ export function UmrissUebernehmen() {
         title="Kopiert nur die Umrissgeometrie (ohne Dach, Körperhöhe, Höhenversatz, Umschließung) und markiert sie zum Prüfen"
         onClick={() => {
           const neu = umrisseUebernehmen(unten);
-          useEditor.getState().update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...neu, ...s.shapes] })));
+          useEditor.getState().update((p) => mapStorey(p, storey.id, (s) => ({ ...s, shapes: [...neu, ...s.shapes] })), 'BGF-Umriss anlegen');
           useEditor.getState().setView({ showGhost: true });
         }}
       >

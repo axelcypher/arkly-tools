@@ -3,9 +3,12 @@ import { archivDateiSetzen, readProjectFile, writeArchive } from '../archive';
 import type { DateiArt } from '../model';
 import type { Project } from '../model';
 import type { OrdnerEintrag } from '../projektdatei';
-import { OAP_SUCHTIEFE, projektdateiAendern, projektdateiWaehlen } from '../projektdatei';
+import { OAP_SUCHTIEFE, projektdateiAendern, projektdateien, projektdateiWaehlen } from '../projektdatei';
 import { parseProjectData } from '../serialize';
-import { base64ToBytes, bytesToBase64, isTauri } from './files';
+import { base64ToBytes, bytesToBase64, istGeaendert, isTauri } from './files';
+import { verbinde } from './pfade';
+
+export { verbinde } from './pfade';
 
 /**
  * Zugriff auf Projektordner – gemeinsam für alle Apps. In der Desktop-App über die gemeinsamen Befehle der
@@ -98,12 +101,6 @@ export function dateiZeigen(root: string, pfad: string): Promise<void> {
   return invoke<void>('projekt_datei_zeigen', { root, pfad });
 }
 
-/** Pfad aus Ordner und relativem Teil – mit dem Trenner, den der Ordner schon verwendet */
-export function verbinde(root: string, rel: string): string {
-  const sep = root.includes('\\') ? '\\' : '/';
-  return `${root.replace(/[\\/]+$/, '')}${sep}${rel.split('/').join(sep)}`;
-}
-
 /** letzter Teil eines Pfads */
 export const ordnerName = (pfad: string) =>
   pfad
@@ -132,12 +129,9 @@ export async function projektdateiLaden(fs: ProjektordnerZugriff, root: string, 
   if (!datei) return null;
   const r = await fs.liesMitStand(root, datei.pfad);
   if (!r) return null;
-  const kandidaten = eintraege.filter((e) => !e.ordner && /\.oap$/i.test(e.pfad)).map((e) => e.pfad);
+  const kandidaten = projektdateien(eintraege).map((e) => e.pfad);
   return { pfad: datei.pfad, projekt: readProjectFile(r.daten), stand: r.stand, kandidaten };
 }
-
-/** Fehler beim Ersetzen, weil die Datei seit dem Lesen geändert wurde */
-const istGeaendert = (e: unknown) => /inzwischen geändert/.test(e instanceof Error ? e.message : String(e));
 
 /**
  * Projektdatei gezielt ändern: unmittelbar vorher frisch einlesen, `aendern` auf `projekt.json` (Rohdaten, alle
@@ -212,9 +206,10 @@ export interface ProjektordnerEintrag {
 
 /**
  * Name eines Sammelordners für abgeschlossene bzw. Akquise-Projekte: das Stichwort am Anfang, höchstens nach einer
- * Sortiernummer („_Archiv“, „99 Abgeschlossen“, „Archiv 2024“, „00_Akquise“) – nicht „2026-014 Stadtarchiv“.
+ * Sortiernummer („_Archiv“, „99 Abgeschlossen“, „Archiv 2024“, „00_Akquise“) – nicht „2026-014 Stadtarchiv“. Das
+ * Stichwort steht für sich („Abgeschlossene Projekte“, „Archivprojekte“), „Archivneubau Musterstadt“ ist ein Projekt.
  */
-export const ARCHIV_NAME = /^(?:\d{1,3}[ _.-]*|[_.\-\s]+)?(?:archiv|abgeschlossen|erledigt|beendet|storniert|ruhend)/i;
+export const ARCHIV_NAME = /^(?:\d{1,3}[ _.-]*|[_.\-\s]+)?(?:archiv(?:e|projekte|ordner|iert(?:e[nrs]?)?)?|(?:abgeschlossen|erledigt|beendet|storniert|ruhend)(?:e[nrs]?)?)(?![a-zäöüß])/i;
 export const AKQUISE_NAME = /^(?:\d{1,3}[ _.-]*|[_.\-\s]+)?(?:akquise|akquisition)/i;
 
 /** Stand eines Projekts aus seinem Sammelordner – gilt, solange die Projektdatei keinen Status nennt */
@@ -235,16 +230,19 @@ type Kinder = { ordner: string[]; dateien: string[] };
 
 /**
  * Ist ein Ordner ein Projekt oder ein Sammelordner (Gruppe, Akquise, Archiv)? Aus seinem Namen und seinen direkten
- * Einträgen: Akquise-/Archivnamen sammeln; eine Projektdatei, mehrere nummerierte Unterordner oder ein alter
+ * Einträgen: Akquise-/Archivnamen sammeln (außer mit eigener Projektdatei ohne Projektordner darin); eine Projektdatei, mehrere nummerierte Unterordner oder ein alter
  * projekt.json machen ein Projekt; sonst sammelt er, wenn darin Ordner mit Projektnamen liegen. Im Zweifel: Projekt
  * (wie bisher).
  */
 export function istSammelordner(name: string, k: Kinder): boolean {
-  if (ARCHIV_NAME.test(name) || AKQUISE_NAME.test(name)) return true;
-  if (k.dateien.some((d) => /\.oap$/i.test(d) || d.toLowerCase() === 'projekt.json')) return false;
-  if (k.ordner.filter((o) => NUMMERIERT.test(o)).length >= 2) return false;
   // „00 Projekt“ ist ein Unterordner eines Projekts, kein Projekt
-  return k.ordner.some((o) => PROJEKTNAME.test(o) && !NUMMERIERT.test(o));
+  const mitProjekten = k.ordner.some((o) => PROJEKTNAME.test(o) && !NUMMERIERT.test(o));
+  const projektdatei = k.dateien.some((d) => /\.oap$/i.test(d) && !/^(?:~\$|\.)/.test(d));
+  // eine Projektdatei direkt im „Archiv …“ macht ihn zum Projekt – außer es liegen dort auch ganze Projektordner
+  if (ARCHIV_NAME.test(name) || AKQUISE_NAME.test(name)) return mitProjekten || !projektdatei;
+  if (projektdatei || k.dateien.some((d) => d.toLowerCase() === 'projekt.json')) return false;
+  if (k.ordner.filter((o) => NUMMERIERT.test(o)).length >= 2) return false;
+  return mitProjekten;
 }
 
 /** so tief werden Sammelordner durchsucht (Archiv/2024/Projekt = 2) */

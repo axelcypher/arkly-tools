@@ -35,6 +35,15 @@ describe('Tastaturkürzel und Eingaben', () => {
     expect(dialogOffen()).toBe(true);
   });
 
+  it('Projektwahl, Rückfragen und Menüs zählen als offen', () => {
+    for (const html of ['<div class="pw-ebene"></div>', '<div role="dialog"></div>', '<div role="alertdialog"></div>', '<div class="menue" role="menu"></div>']) {
+      document.body.innerHTML = html;
+      expect(dialogOffen(), html).toBe(true);
+    }
+    document.body.innerHTML = '<div role="tree"></div>';
+    expect(dialogOffen()).toBe(false);
+  });
+
   it('ausgeblendete Zeichenfläche (3D-Ansicht im Vordergrund) reagiert nicht', () => {
     document.body.innerHTML = '<div class="view-pane hidden"><svg></svg></div><div class="view-pane"><svg id="b"></svg></div>';
     const [a, b] = [...document.querySelectorAll('svg')];

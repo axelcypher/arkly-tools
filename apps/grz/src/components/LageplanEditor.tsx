@@ -1,29 +1,36 @@
+import { fmt2, parseNum } from '@core/format';
+import { Massstabsleiste } from '@core/ui/Massstabsleiste';
 import { zeichenKuerzelErlaubt } from '@core/platform/eingabe';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Hilfslinie } from '@core/fang';
 import { achsBeschraenkt, achsRechteck, achsRichtungen, eckpunktHilfslinien, gebaeudeAchse, hilfslinienFang, zeichenHilfslinien } from '@core/fang';
 import type { KantenFang } from '@core/kantenFang';
 import { kantenFang, polarPunkt } from '@core/kantenFang';
-import { fmt2, parseNum } from '@core/format';
 import type { Point } from '@core/geometry';
 import { bounds, pointInPolygon, polygonArea } from '@core/geometry';
-import { LAGEPLAN_NUTZUNGEN, nutzungLabel, versiegelungInfo } from '@core/lageplan';
+import { nutzungLabel, versiegelungInfo } from '@core/lageplan';
 import type { Nachweis } from '../massNutzung';
 import { aktiveVariante } from '../massNutzung';
 import { ablageLeer, addFlaeche, auswahlVerschieben, flaechenDuplizieren, flaechenEinfuegen, flaechenKopieren, mapFlaeche, neueFlaeche, removeFlaeche, useGrz } from '../store';
 import type { MenuePunkt } from '@core/ui/Menue';
 import { MenueKnopf, zeigeMenue } from '@core/ui/Menue';
-import type { SymbolName } from '@core/ui/Symbol';
 import { Symbol } from '@core/ui/Symbol';
-import { beschriftungsPunkt, massstabLaenge } from '../beschriftung';
+import { beschriftungsPunkt, massstabLaenge, zuEng } from '../beschriftung';
 import { unterlageKalibrieren, unterlageVerschieben } from '@core/kalibrierung';
+import { EinpassenKnopf } from '@core/ui/Ansicht3D';
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
+import { KuerzelKnopf } from '@core/ui/KuerzelHilfe';
+import { ZeichenFussInhalt } from '@core/ui/Karte';
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { Chip } from '@core/ui/Marke';
 import { frageText, meldung } from '@core/ui/Rueckfrage';
+import { ANLAGE_FUELLUNG, GEBAEUDE_RAND } from '../planFarben';
 import { newId } from '@core/model';
-import type { LageplanNutzung, Project, RasterBackground } from '@core/model';
+import type { Project, RasterBackground } from '@core/model';
 import { unterlageLesen, UnterlageZuGross } from '../unterlage';
 import { planFuellungDunkel } from '@core/planFarbe';
 import { useZeichenflaecheGefiltert } from '@core/platform/theme';
-import type { Werkzeug } from '../store';
+import { KUERZEL, WERKZEUGE } from './Werkzeuge';
 
 export interface Ausschnitt {
   x: number;
@@ -36,66 +43,6 @@ export interface Ausschnitt {
 const FANG_PX = 10;
 /** Mindestweg in Pixeln, ab dem ein Ziehen beginnt (sonst Klick) */
 const ZIEH_PX = 3;
-
-/**
- * Werkzeuge und Tasten wie in QUADRIO. kurz: die zwei, drei wichtigsten Kürzel für die Hilfezeile; alle:
- * vollständige Übersicht hinter „?“
- */
-const WERKZEUGE: { id: Werkzeug; label: string; symbol: SymbolName; taste: string; kurz: string[]; alle: string[]; titel: string }[] = [
-  {
-    id: 'auswahl',
-    label: 'Auswahl',
-    symbol: 'auswahl',
-    taste: 'V',
-    titel: 'Flächen auswählen, verschieben und ändern',
-    kurz: ['Klicken: auswählen', 'Ziehen: verschieben', 'Entf: löschen'],
-    alle: [
-      'Klicken: auswählen · Umschalt+Klick oder Umschalt+Rahmen: mehrere · Strg+A: alle',
-      'Tab: nächste Fläche · Pfeiltasten: verschieben (1 cm, Umschalt: 10 cm)',
-      'Strg+C / Strg+V / Strg+D: kopieren / einfügen / duplizieren',
-      'Ziehen: verschieben · Punkt ziehen: ändern (Umschalt: entlang der Gebäudeachse)',
-      '◇ ziehen: Punkt einfügen · Rechtsklick: Menü (Punkt löschen, Kopieren, Einfügen …) · Entf: Fläche löschen',
-    ],
-  },
-  {
-    id: 'polygon',
-    label: 'Polygon',
-    symbol: 'polygon',
-    taste: 'P',
-    titel: 'Fläche Punkt für Punkt zeichnen',
-    kurz: ['Klicken: Punkt', 'Zahl: Länge eingeben', 'Enter: schließen'],
-    alle: [
-      'Klicken: nächster Punkt · Enter, Doppelklick oder Startpunkt: schließen',
-      'Zahl tippen: Länge und Winkel eingeben',
-      'Umschalt: entlang der Gebäudeachse · Rücktaste: letzten Punkt löschen · Esc: abbrechen',
-    ],
-  },
-  {
-    id: 'rechteck',
-    label: 'Rechteck',
-    symbol: 'rechteck',
-    taste: 'R',
-    titel: 'Rechteck an der Gebäudeachse zeichnen',
-    kurz: ['Klicken: erste Ecke', 'Zahl: Breite × Tiefe', 'Klicken: Gegenecke'],
-    alle: ['Erste Ecke setzen, dann Gegenecke klicken – ausgerichtet an der Gebäudeachse', 'Zahl tippen: Breite und Tiefe eingeben'],
-  },
-  {
-    id: 'grenze',
-    label: 'Grenze',
-    symbol: 'grenze',
-    taste: 'G',
-    titel: 'Grundstücksgrenze (Flurstück) als Polygon zeichnen',
-    kurz: ['Klicken: Punkt', 'Enter: schließen', 'Esc: abbrechen'],
-    alle: [
-      'Grundstücksgrenze wie ein Polygon zeichnen; mehrere Flurstücke nacheinander',
-      'Ändern im Werkzeug „Auswahl“: Kante anklicken, Punkte ziehen, ◇ einfügen, Punkt per Rechtsklick-Menü löschen · Entf: Flurstück löschen',
-      'Die Fläche wird mit der eingetragenen Grundstücksfläche abgeglichen',
-    ],
-  },
-];
-
-/** allgemeine Kürzel (Übersicht hinter „?“) */
-const ALLGEMEIN = ['Mausrad: zoomen · mittlere Maustaste oder Leertaste + Ziehen: verschieben', 'F: einpassen · Alt: Fang aus', 'Esc: Zeichnen abbrechen bzw. zur Auswahl'];
 
 /** Knopf, Kästchen, Link oder Aufklapper: Leertaste und Enter gehören dem Element */
 function bedienelement(t: EventTarget | null): boolean {
@@ -139,7 +86,7 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
   // dunkle, gefilterte Zeichenfläche: Füllungen so vorrechnen, dass sie nach dem Filter im Ton der Legende erscheinen
   const gefiltert = useZeichenflaecheGefiltert();
   const fuellung = (farbe: string, deckung: number) => (gefiltert ? planFuellungDunkel(farbe, deckung) : { farbe, deckung });
-  const anlageFuellung = fuellung('#8a8f99', 0.45);
+  const anlageFuellung = fuellung(ANLAGE_FUELLUNG, 0.45);
   const werkzeug = useGrz((s) => s.werkzeug);
   const nutzungVorlage = useGrz((s) => s.nutzungVorlage);
   const st = useGrz.getState();
@@ -162,7 +109,6 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
   const [beschriften, setBeschriften] = useState(true);
   const [raster, setRaster] = useState(false);
   const dateiRef = useRef<HTMLInputElement>(null);
-  const tastenRef = useRef<HTMLDetailsElement>(null);
   // gewähltes Flurstück der Grundstücksgrenze (Punkte ziehen, einfügen, löschen wie bei Flächen)
   const [grenzeSel, setGrenzeSel] = useState<string | null>(null);
   // Kalibrieren: zweiter Punkt, solange die wahre Länge erfragt wird
@@ -470,7 +416,7 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
       hinweis: leer ? 'Nichts kopiert' : undefined,
       tasten: leer ? undefined : 'Strg+V',
       deaktiviert: leer,
-      titel: leer ? 'Zuerst Flächen kopieren (Strg+C)' : undefined,
+      titel: leer ? 'Erst Flächen kopieren (Strg+C)' : undefined,
       aktion: () => void flaechenEinfuegen(),
     };
   };
@@ -678,14 +624,17 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
     }
   };
 
-  // Tastenübersicht: Klick außerhalb schließt sie
+  // Größe des Plans geändert (Fenster, ziehbare Seitenkarten): Strichstärken, Schrift und Fang neu bemessen
+  const [, setGroesse] = useState('');
   useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const t = tastenRef.current;
-      if (t?.open && e.target instanceof Node && !t.contains(e.target)) t.open = false;
-    };
-    document.addEventListener('pointerdown', onDown);
-    return () => document.removeEventListener('pointerdown', onDown);
+    const el = svgRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const beobachter = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      setGroesse(`${Math.round(r.width)}×${Math.round(r.height)}`);
+    });
+    beobachter.observe(el);
+    return () => beobachter.disconnect();
   }, []);
 
   // Tastatur wie in QUADRIO
@@ -743,8 +692,7 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
           e.preventDefault();
           break;
         case 'Escape':
-          if (tastenRef.current?.open) tastenRef.current.open = false;
-          else if (grenzeSel) setGrenzeSel(null);
+          if (grenzeSel) setGrenzeSel(null);
           else if (draft.length) setDraft([]);
           else if (werkzeug !== 'auswahl') st.setWerkzeug('auswahl');
           else st.select(null);
@@ -764,6 +712,12 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
           break;
         case 'f':
         case 'F':
+          setVb(passend);
+          break;
+        case 'Home':
+          // Pos1 gehört in Listen der Zeilenwahl
+          if (e.target instanceof Element && e.target !== document.body && e.target !== svgRef.current) return;
+          e.preventDefault();
           setVb(passend);
           break;
         default: {
@@ -801,9 +755,10 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
         .map(({ l, nr }) => {
           const f = flaechen.find((x) => x.id === l.id);
           const umriss = f?.points ?? l.polygone?.[0] ?? [];
-          return { id: l.id, p: beschriftungsPunkt(l.eindeutig, umriss), text: `${nr} · ${nutzungLabel(l.nutzung)} · ${fmt2(l.flaecheEindeutig)} m²` };
+          return { id: l.id, nr, p: beschriftungsPunkt(l.eindeutig, umriss), text: `${nr} · ${nutzungLabel(l.nutzung)} · ${fmt2(l.flaecheEindeutig)} m²` };
         })
     : [];
+  const nurNummer = zuEng(beschriftungen, k * 11);
   const rw = rasterWeite(k);
   const ml = massstabLaenge(vb.w);
   const werkzeugInfo = WERKZEUGE.find((w) => w.id === werkzeug);
@@ -826,6 +781,14 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
     return `Segment ${fmt2(Math.hypot(cursor.x - l.x, cursor.y - l.y))} m${entwurf.length >= 3 ? ` · Fläche ${fmt2(polygonArea(entwurf))} m²` : ''}`;
   })();
 
+  /** Bedienhinweis in der Fußzeile */
+  const hinweis =
+    werkzeug === 'kalibrieren'
+      ? 'Zwei Punkte einer bekannten Strecke auf der Unterlage klicken'
+      : werkzeug === 'ausrichten'
+        ? 'Punkt auf der Unterlage, dann den Zielpunkt im Plan klicken'
+        : [...werkzeugInfo!.kurz, ...(werkzeug === 'polygon' || werkzeug === 'rechteck' ? [`neue Fläche: ${nutzungLabel(nutzungVorlage)}`] : [])].join(' · ');
+  const eingabeGesperrt = !zeichnet ? 'Erst Polygon, Rechteck oder Grenze wählen' : !draft.length ? 'Erst einen Punkt im Plan setzen' : undefined;
   const unterlageWerkzeug = werkzeug === 'kalibrieren' ? 'Kalibrieren' : werkzeug === 'ausrichten' ? 'Ausrichten' : null;
   /** Menü „Unterlage“: Schalter, dann Befehle, Entfernen als Gefahr am Ende */
   const unterlagePunkte = (): MenuePunkt[] => {
@@ -850,192 +813,125 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
   return (
     <div className="lp-editor">
       <div className="lp-tools">
-        <div className="lp-gruppe" role="group" aria-label="Werkzeug">
-          {WERKZEUGE.map((w) => (
-            <button key={w.id} className={werkzeug === w.id ? 'small active' : 'small'} aria-pressed={werkzeug === w.id} title={`${w.titel} (${w.taste})`} onClick={() => st.setWerkzeug(w.id)}>
-              <Symbol name={w.symbol} /> {w.label}
+        <div className="lp-gruppe lp-unterlage" role="group" aria-label="Unterlage">
+          {/* vor dem Menüknopf „Unterlage“ doppelt – nur vor „Bild/PDF laden …“ */}
+          {!unterlage && <span className="muted small-text">Unterlage:</span>}
+          <input
+            ref={dateiRef}
+            type="file"
+            accept="image/png,image/jpeg,application/pdf,.pdf"
+            hidden
+            onChange={(e) => {
+              void unterlageWaehlen(e.target.files?.[0]);
+              // dieselbe Datei später erneut wählbar (nach „Entfernen“)
+              e.target.value = '';
+            }}
+          />
+          {unterlage ? (
+            <>
+              {/* seltene Befehle der Unterlage im Menü; der Knopf zeigt, wenn Kalibrieren bzw. Ausrichten läuft */}
+              <MenueKnopf
+                className={unterlageWerkzeug ? 'active' : undefined}
+                punkte={unterlagePunkte}
+                ariaLabel={unterlageWerkzeug ? `Unterlage: ${unterlageWerkzeug}` : 'Unterlage'}
+                title={unterlageWerkzeug ? `Unterlage: ${unterlageWerkzeug} läuft (Esc bricht ab)` : 'Unterlage: anzeigen, kalibrieren, ausrichten, ersetzen, entfernen'}
+              >
+                <Symbol name="bild" /> Unterlage
+              </MenueKnopf>
+              <label className="small-text lp-deckkraft">
+                Deckkraft
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={unterlage.opacity}
+                  aria-label="Deckkraft der Unterlage"
+                  onChange={(e) => setUnterlage({ ...(unterlage as RasterBackground), opacity: Number(e.target.value) }, 'deckkraft', 'Deckkraft ändern')}
+                />
+              </label>
+            </>
+          ) : (
+            <button title="Amtlicher Lageplan als Bild (PNG, JPG) oder PDF zum Nachzeichnen" onClick={() => dateiRef.current?.click()}>
+              <Symbol name="bild" /> Bild/PDF laden …
             </button>
-          ))}
+          )}
         </div>
-        <label
-          className="lp-nutzung lp-gruppe lp-mit-trenner small-text"
-          title={werkzeug === 'polygon' || werkzeug === 'rechteck' ? 'Nutzung neuer Flächen (Versiegelung passend vorbelegt)' : 'Nutzung neuer Flächen – gilt für Polygon und Rechteck'}
-        >
-          Nutzung
-          <select
-            aria-label="Nutzung neuer Flächen"
-            value={nutzungVorlage}
-            disabled={werkzeug !== 'polygon' && werkzeug !== 'rechteck'}
-            onChange={(e) => st.setNutzungVorlage(e.target.value as LageplanNutzung)}
-          >
-            {LAGEPLAN_NUTZUNGEN.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <span className="muted small-text lp-hint">
-          {werkzeug === 'kalibrieren'
-            ? 'Zwei Punkte einer bekannten Strecke auf der Unterlage klicken'
-            : werkzeug === 'ausrichten'
-              ? 'Punkt auf der Unterlage, dann den Zielpunkt im Plan klicken'
-              : werkzeugInfo!.kurz.join(' · ')}
-          {(werkzeug === 'polygon' || werkzeug === 'rechteck') && ` · neue Fläche: ${nutzungLabel(nutzungVorlage)}`}
-        </span>
-      </div>
-      <div className="lp-tools lp-unterlage">
-        {/* vor dem Menüknopf „Unterlage“ doppelt – nur vor „Bild/PDF laden …“ */}
-        {!unterlage && <span className="muted small-text">Unterlage:</span>}
-        <input
-          ref={dateiRef}
-          type="file"
-          accept="image/png,image/jpeg,application/pdf,.pdf"
-          hidden
-          onChange={(e) => {
-            void unterlageWaehlen(e.target.files?.[0]);
-            // dieselbe Datei später erneut wählbar (nach „Entfernen“)
-            e.target.value = '';
-          }}
-        />
-        {unterlage ? (
-          <>
-            {/* seltene Befehle der Unterlage im Menü; der Knopf zeigt, wenn Kalibrieren bzw. Ausrichten läuft */}
-            <MenueKnopf
-              className={unterlageWerkzeug ? 'small active' : 'small'}
-              punkte={unterlagePunkte}
-              ariaLabel={unterlageWerkzeug ? `Unterlage: ${unterlageWerkzeug}` : 'Unterlage'}
-              title={unterlageWerkzeug ? `Unterlage: ${unterlageWerkzeug} läuft (Esc bricht ab)` : 'Unterlage: anzeigen, kalibrieren, ausrichten, ersetzen, entfernen'}
-            >
-              <Symbol name="bild" /> Unterlage
-            </MenueKnopf>
-            <label className="small-text lp-deckkraft">
-              Deckkraft
-              <input
-                type="range"
-                min={0.1}
-                max={1}
-                step={0.05}
-                value={unterlage.opacity}
-                aria-label="Deckkraft der Unterlage"
-                onChange={(e) => setUnterlage({ ...(unterlage as RasterBackground), opacity: Number(e.target.value) }, 'deckkraft', 'Deckkraft ändern')}
-              />
-            </label>
-          </>
-        ) : (
-          <button className="small" title="Amtlicher Lageplan als Bild (PNG, JPG) oder PDF zum Nachzeichnen" onClick={() => dateiRef.current?.click()}>
-            <Symbol name="bild" /> Bild/PDF laden …
-          </button>
-        )}
+        {/* Eingabe in jedem Werkzeug (außerhalb des Zeichnens gesperrt): der Plan bleibt beim Werkzeugwechsel an seiner Stelle */}
+        <div className="lp-gruppe lp-eingabe" role="group" aria-label="Genaue Maße" title={eingabeGesperrt}>
+          <label className="small-text">
+            {werkzeug === 'rechteck' ? 'Breite [m]' : 'Länge [m]'}{' '}
+            <input
+              ref={eingabeA}
+              className="lp-eingabe-feld"
+              inputMode="decimal"
+              disabled={!zeichnet || !draft.length}
+              value={eingabe.a}
+              onChange={(e) => setEingabe({ ...eingabe, a: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  eingabeUebernehmen();
+                } else if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setEingabe({ a: '', b: '' });
+                  svgRef.current?.focus();
+                }
+              }}
+            />
+          </label>
+          <label className="small-text">
+            {werkzeug === 'rechteck' ? 'Tiefe [m]' : 'Winkel [°]'}{' '}
+            <input
+              className="lp-eingabe-feld"
+              inputMode="decimal"
+              disabled={!zeichnet || !draft.length}
+              value={eingabe.b}
+              placeholder={werkzeug === 'rechteck' ? '' : 'Maus'}
+              title={werkzeug === 'rechteck' ? undefined : 'gegen die Gebäudeachse, gegen den Uhrzeigersinn; leer: in Richtung des Mauszeigers'}
+              onChange={(e) => setEingabe({ ...eingabe, b: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  eingabeUebernehmen();
+                }
+              }}
+            />
+          </label>
+        </div>
       </div>
       {/* immer, sobald es Flurstücke gibt – der Plan springt beim Wählen einer Grenze nicht */}
       {grenzen.length > 0 && (
-        <div className="lp-tools lp-grenzen" role="group" aria-label="Flurstücke der Grundstücksgrenze">
+        <div className="lp-tools" role="group" aria-label="Flurstücke der Grundstücksgrenze">
           <span className="muted small-text">Grenze:</span>
           {grenzen.map((g) => (
-            <span key={g.id} className={grenzeSel === g.id ? 'lp-chip active' : 'lp-chip'}>
-              <button
-                className="link"
+            <span key={g.id} className="lp-gruppe">
+              <Chip
+                an={grenzeSel === g.id}
                 title="Flurstück wählen – Punkte ziehen, ◇ einfügen, Punkt per Rechtsklick-Menü löschen"
-                onClick={() => {
+                onChange={(an) => {
                   st.setWerkzeug('auswahl');
                   st.select(null);
-                  setGrenzeSel(g.id);
+                  setGrenzeSel(an ? g.id : null);
                 }}
               >
                 {g.name} · {fmt2(polygonArea(g.points))} m²
-              </button>
-              <button className="icon small" aria-label={`${g.name} löschen`} title={`${g.name} löschen (rückgängig mit Strg+Z)`} onClick={() => grenzeLoeschen(g.id)}>
-                <Symbol name="schliessen" />
-              </button>
+              </Chip>
+              <EntfernenKnopf was={g.name} aktion={() => grenzeLoeschen(g.id)} />
             </span>
           ))}
         </div>
       )}
-      {/* Eingabezeile in jedem Werkzeug (außerhalb des Zeichnens gesperrt): der Plan bleibt beim Werkzeugwechsel an seiner Stelle */}
-      <div className="lp-tools lp-eingabe">
-        <label className="small-text">
-          {werkzeug === 'rechteck' ? 'Breite [m]' : 'Länge [m]'}{' '}
-          <input
-            ref={eingabeA}
-            className="lp-eingabe-feld"
-            inputMode="decimal"
-            disabled={!zeichnet || !draft.length}
-            value={eingabe.a}
-            onChange={(e) => setEingabe({ ...eingabe, a: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                eingabeUebernehmen();
-              } else if (e.key === 'Escape') {
-                e.stopPropagation();
-                setEingabe({ a: '', b: '' });
-                svgRef.current?.focus();
-              }
-            }}
-          />
-        </label>
-        <label className="small-text">
-          {werkzeug === 'rechteck' ? 'Tiefe [m]' : 'Winkel [°]'}{' '}
-          <input
-            className="lp-eingabe-feld"
-            inputMode="decimal"
-            disabled={!zeichnet || !draft.length}
-            value={eingabe.b}
-            placeholder={werkzeug === 'rechteck' ? '' : 'Maus'}
-            title={werkzeug === 'rechteck' ? undefined : 'gegen die Gebäudeachse, gegen den Uhrzeigersinn; leer: in Richtung des Mauszeigers'}
-            onChange={(e) => setEingabe({ ...eingabe, b: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                eingabeUebernehmen();
-              }
-            }}
-          />
-        </label>
-        <span className="small-text lp-mass">
-          {!zeichnet ? 'Polygon oder Rechteck wählen, dann Maße tippen' : draft.length ? masstext || 'Mauszeiger in den Plan bewegen' : 'erst einen Punkt im Plan setzen, dann Maße tippen'}
-        </span>
-      </div>
       <div className="lp-plan">
         <div className="canvas-controls lp-plan-steuerung" role="group" aria-label="Ansicht">
-          <button className="small" title="Ansicht auf Gebäude, Flächen und Grenze einpassen (F)" onClick={() => setVb(passend)}>
-            <Symbol name="einpassen" /> Einpassen
-          </button>
+          <EinpassenKnopf onClick={() => setVb(passend)} />
           <MenueKnopf className="small" punkte={ansichtPunkte} title="Ansicht: Beschriftung und Raster">
             Ansicht
           </MenueKnopf>
-          <details className="lp-tasten" ref={tastenRef}>
-            <summary className="lp-tasten-knopf" title="Tastenübersicht" aria-label="Tastenübersicht">
-              <Symbol name="info" />
-            </summary>
-            <div className="lp-tasten-liste">
-              {WERKZEUGE.map((w) => (
-                <div key={w.id}>
-                  <strong>
-                    {w.label} ({w.taste})
-                  </strong>
-                  <ul>
-                    {w.alle.map((t) => (
-                      <li key={t}>{t}</li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-              <div>
-                <strong>Allgemein</strong>
-                <ul>
-                  {ALLGEMEIN.map((t) => (
-                    <li key={t}>{t}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </details>
         </div>
         <svg
           ref={svgRef}
-          className={`canvas grz-skizze lp-${werkzeug}`}
+          className="canvas grz-skizze"
           style={{ cursor: cursorStil }}
           viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
           preserveAspectRatio="xMidYMid meet"
@@ -1104,14 +1000,23 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
               </path>
             );
           })}
-          {n.hauptanlagePolygone.map((pts, i) => (
-            <path key={`h${i}`} d={d(pts)} fill="url(#grz-hatch)" stroke="#1d3f96" strokeWidth={k * 2} fillRule="evenodd" pointerEvents="none" />
-          ))}
-          {n.anlagenPolygone.map((pts, i) => (
-            <path key={`a${i}`} d={d(pts)} fill={anlageFuellung.farbe} fillOpacity={anlageFuellung.deckung} stroke="#1d3f96" strokeWidth={k * 1.5} pointerEvents="none">
+          {/* alle Ringe in einem Pfad (evenodd): Löcher wie ein Innenhof bleiben frei */}
+          {n.hauptanlagePolygone.length > 0 && (
+            <path d={n.hauptanlagePolygone.map((p) => d(p)).join('')} fill="url(#grz-hatch)" stroke={GEBAEUDE_RAND} strokeWidth={k * 2} fillRule="evenodd" pointerEvents="none" />
+          )}
+          {n.anlagenPolygone.length > 0 && (
+            <path
+              d={n.anlagenPolygone.map((p) => d(p)).join('')}
+              fill={anlageFuellung.farbe}
+              fillOpacity={anlageFuellung.deckung}
+              stroke={GEBAEUDE_RAND}
+              strokeWidth={k * 1.5}
+              fillRule="evenodd"
+              pointerEvents="none"
+            >
               <title>Gebäudeteil als Garage/Nebenanlage</title>
             </path>
-          ))}
+          )}
           {n.grundstueckPolygone.map((pts, i) => (
             <path key={`g${i}`} d={d(pts)} fill="none" stroke="var(--text)" strokeWidth={k * 2.5} strokeDasharray={`${k * 10} ${k * 3} ${k * 2} ${k * 3}`} pointerEvents="none" />
           ))}
@@ -1124,18 +1029,11 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
           {grenzeAuswahl && <path d={d(punkteVon(grenzeAuswahl.id, grenzeAuswahl.points))} fill="none" stroke="var(--sel)" strokeWidth={k * 3} pointerEvents="none" />}
           {beschriftungen.map((b) => (
             <text key={`b${b.id}`} x={b.p.x} y={b.p.y} fontSize={k * 11} className="lp-beschriftung" textAnchor="middle" dominantBaseline="middle" pointerEvents="none">
-              {b.text}
+              {nurNummer.has(b.id) ? b.nr : b.text}
             </text>
           ))}
-          <g className="lp-massstab" pointerEvents="none" data-laenge={ml}>
-            <rect x={vb.x + k * 12} y={vb.y + vb.h - k * 16} width={ml / 2} height={k * 5} fill="#1f2328" />
-            <rect x={vb.x + k * 12 + ml / 2} y={vb.y + vb.h - k * 16} width={ml / 2} height={k * 5} fill="#fff" stroke="#1f2328" strokeWidth={k} />
-            <text x={vb.x + k * 12 + ml} y={vb.y + vb.h - k * 20} fontSize={k * 10} className="lp-beschriftung" textAnchor="middle">
-              {ml.toLocaleString('de-DE')} m
-            </text>
-          </g>
           <g className="lp-nordpfeil" pointerEvents="none" transform={`translate(${vb.x + vb.w - k * 20} ${vb.y + k * 10})`}>
-            <path d={`M0 0 L${k * 6} ${k * 18} L0 ${k * 14} L${-k * 6} ${k * 18} Z`} fill="#1f2328" />
+            <path d={`M0 0 L${k * 6} ${k * 18} L0 ${k * 14} L${-k * 6} ${k * 18} Z`} fill="var(--text)" />
             <text x={0} y={k * 30} fontSize={k * 10} className="lp-beschriftung" textAnchor="middle">
               N
             </text>
@@ -1237,27 +1135,43 @@ export function LageplanEditor({ n }: { n: Nachweis }) {
           )}
         </svg>
         {!flaechen.length && !grenzen.length && !draft.length && werkzeug === 'auswahl' && (
-          <div className="lp-leer" role="note">
-            <p>Noch keine Lageplan-Flächen. Zufahrten, Stellplätze, Terrassen und Grünflächen hier einzeichnen – beim IFC-Import kommen sie aus dem Geschoss „Lageplan“.</p>
-            <div className="button-row">
-              <button className="small" onClick={() => st.setWerkzeug('rechteck')}>
-                Rechteck zeichnen
-              </button>
-              <button className="small" onClick={() => st.setWerkzeug('polygon')}>
-                Polygon zeichnen
-              </button>
-              <button className="small" onClick={() => dateiRef.current?.click()}>
-                Unterlage laden …
-              </button>
-            </div>
-          </div>
+          <Leerzustand
+            aufFlaeche
+            titel="Noch keine Lageplan-Flächen"
+            knoepfe={
+              <>
+                <button className="small" onClick={() => st.setWerkzeug('rechteck')}>
+                  Rechteck zeichnen
+                </button>
+                <button className="small" onClick={() => st.setWerkzeug('polygon')}>
+                  Polygon zeichnen
+                </button>
+                <button className="small" onClick={() => dateiRef.current?.click()}>
+                  Unterlage laden …
+                </button>
+              </>
+            }
+          >
+            Zufahrten, Stellplätze, Terrassen und Grünflächen hier einzeichnen – beim IFC-Import kommen sie aus dem Geschoss „Lageplan“.
+          </Leerzustand>
         )}
       </div>
-      {n.grundstueckPolygone.length > 0 && (
-        <p className="muted small-text lp-legende">
-          Strichpunktiert: {n.grenzeGezeichnet ? 'Grundstücksgrenze' : 'Umriss der erfassten Flächen (keine Grundstücksgrenze gezeichnet – Werkzeug „Grenze“)'}
-        </p>
-      )}
+      {/* Fußzeile der Karte, dauerhaft eingehängt: Bedienhinweis bzw. laufende Maße, direkt danach „?“ (alle Kürzel), rechts Bedeutung der Grenzlinie und Maßstab */}
+      <ZeichenFussInhalt>
+        <div className="lp-hinweis-zeile">
+          <span className="grow-text lp-hint" title={hinweis}>
+            {hinweis}
+          </span>
+          <KuerzelKnopf kuerzel={KUERZEL} titel="Tastenkürzel des Lageplans" />
+        </div>
+        {masstext && <span className="num lp-mass">{masstext}</span>}
+        {n.grundstueckPolygone.length > 0 && (
+          <span className="kuerzen lp-legende" title={n.grenzeGezeichnet ? undefined : 'Keine Grundstücksgrenze gezeichnet – Werkzeug „Grenze“'}>
+            Strichpunktiert: {n.grenzeGezeichnet ? 'Grundstücksgrenze' : 'Umriss der erfassten Flächen'}
+          </span>
+        )}
+        <Massstabsleiste laenge={ml} breite={ml / k} />
+      </ZeichenFussInhalt>
     </div>
   );
 }

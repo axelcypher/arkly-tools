@@ -7,12 +7,15 @@
 import type { PDFFont, PDFPage } from 'pdf-lib';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { APP_NAMEN } from '@core/appNamen';
+import { pdfText } from '../abrechnung/pdfText';
 
 const A4: [number, number] = [595.28, 841.89];
 const MM = 72 / 25.4;
 const RAND = 18 * MM;
 const BREITE = A4[0] - 2 * RAND;
 const UNTEN = 22 * MM;
+/** Höhe, die auf einer neuen Seite sicher Platz hat; Höheres läuft über mehrere Seiten */
+const SEITE = A4[1] - 45 * MM - UNTEN;
 const GRAU = rgb(0.4, 0.4, 0.4);
 const LINIE = rgb(0.75, 0.75, 0.75);
 
@@ -23,22 +26,8 @@ export interface TabellenSpalte {
   rechts?: boolean;
 }
 
-const ZEILENTRENNER = new RegExp('[\\u2028\\u2029\\u00a0]', 'g');
-
-/** Zeichen, die die Standardschrift nicht kennt, durch Ähnliches ersetzen */
-function sauber(t: string, font: PDFFont): string {
-  const s = t.replace(ZEILENTRENNER, ' ').replace(/[‘’]/g, "'").replace(/[“”„]/g, '"').replace(/\t/g, '    ');
-  let out = '';
-  for (const c of s) {
-    try {
-      font.encodeText(c);
-      out += c;
-    } catch {
-      out += '?';
-    }
-  }
-  return out;
-}
+/** Zeichen, die die Standardschrift nicht kennt, durch Ähnliches ersetzen; an geschützten Leerzeichen darf umbrochen werden */
+const sauber = (t: string, font: PDFFont): string => pdfText(t.replace(/\u00a0/g, ' '), font);
 
 export class PdfDokument {
   private doc!: PDFDocument;
@@ -78,7 +67,9 @@ export class PdfDokument {
 
   umbrechen(text: string, size: number, breite: number, f = this.font): string[] {
     const out: string[] = [];
-    for (const absatz of sauber(text, f).split('\n')) {
+    // erst an den Zeilenwechseln teilen – die Schrift kennt sie nicht
+    for (const roh of text.replace(/\r\n?/g, '\n').split('\n')) {
+      const absatz = sauber(roh, f);
       let zeile = '';
       for (const wort of absatz.split(/ +/)) {
         const probe = zeile ? `${zeile} ${wort}` : wort;
@@ -124,10 +115,14 @@ export class PdfDokument {
     for (const [k, v] of liste) {
       if (!v) continue;
       const zeilen = this.umbrechen(v, 9.5, BREITE - 40 * MM);
-      this.platz(zeilen.length * 4.6 * MM);
+      this.platz(Math.min(zeilen.length * 4.6 * MM, SEITE));
       this.seite.drawText(sauber(k, this.font), { x: RAND, y: this.y, size: 9.5, font: this.font, color: GRAU });
-      zeilen.forEach((z, i) => this.seite.drawText(z, { x: RAND + 40 * MM, y: this.y - i * 4.6 * MM, size: 9.5, font: this.font }));
-      this.y -= zeilen.length * 4.6 * MM + 1;
+      for (const z of zeilen) {
+        this.platz(0);
+        this.seite.drawText(z, { x: RAND + 40 * MM, y: this.y, size: 9.5, font: this.font });
+        this.y -= 4.6 * MM;
+      }
+      this.y -= 1;
     }
     this.y -= 2 * MM;
   }
@@ -165,18 +160,28 @@ export class PdfDokument {
         const t = typeof z === 'string' ? { text: z } : z;
         return { ...t, zeilen: this.umbrechen(t.text, size, b[i] - 4, t.fett ? this.fett : this.font) };
       });
-      const h = Math.max(1, ...zellen.map((z) => z.zeilen.length)) * zh;
-      if (this.y - h < UNTEN) {
+      const anzahl = Math.max(1, ...zellen.map((z) => z.zeilen.length));
+      const h = anzahl * zh;
+      // passt auf eine Seite: zusammenhalten; Höheres beginnt hier, wenn wenigstens drei Zeilen Platz haben
+      if (this.y - (h <= SEITE ? h : 3 * zh) < UNTEN) {
         this.neueSeite();
         kopf();
       }
-      let x = RAND;
-      zellen.forEach((z, i) => {
-        const f = z.fett ? this.fett : this.font;
-        z.zeilen.forEach((t, k) => this.seite.drawText(t, { x: spalten[i].rechts ? x + b[i] - 2 - f.widthOfTextAtSize(t, size) : x + 1, y: this.y - k * zh, size, font: f }));
-        x += b[i];
-      });
-      this.y -= h - zh + 1.5 * MM;
+      let teil = 0;
+      for (let ab = 0; ab < anzahl; ab += teil) {
+        if (ab) {
+          this.neueSeite();
+          kopf();
+        }
+        teil = Math.min(anzahl - ab, Math.max(1, Math.floor((this.y - UNTEN) / zh)));
+        let x = RAND;
+        zellen.forEach((z, i) => {
+          const f = z.fett ? this.fett : this.font;
+          z.zeilen.slice(ab, ab + teil).forEach((t, k) => this.seite.drawText(t, { x: spalten[i].rechts ? x + b[i] - 2 - f.widthOfTextAtSize(t, size) : x + 1, y: this.y - k * zh, size, font: f }));
+          x += b[i];
+        });
+      }
+      this.y -= (teil - 1) * zh + 1.5 * MM;
       this.seite.drawLine({ start: { x: RAND, y: this.y + zh - 1.2 * MM }, end: { x: A4[0] - RAND, y: this.y + zh - 1.2 * MM }, thickness: 0.3, color: LINIE });
       this.y -= zh - 1.5 * MM + 1;
     }

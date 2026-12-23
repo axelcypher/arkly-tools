@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { lokalLesen, lokalLoeschen, lokalSchreiben } from '../platform/lokal';
 
 /** Ein verfügbares Feld im Katalog */
 export interface FeldDef {
@@ -226,22 +227,13 @@ const ANSICHT_EREIGNIS = 'arch-tools:ansicht';
 
 /** Gemerkte Ansicht lesen (ohne Hook, z. B. für Verknüpfungen beim Eintragen) */
 export function ansichtLesen(schluessel: string): Ansicht | null {
-  try {
-    const roh = localStorage.getItem(schluessel);
-    return roh ? ansichtAus(JSON.parse(roh)) : null;
-  } catch {
-    return null;
-  }
+  return lokalLesen(schluessel, (roh) => (roh ? ansichtAus(roh) : null));
 }
 
 /** Ansicht merken; null entfernt sie (dann gilt die Vorgabe der App) */
 export function ansichtSpeichern(schluessel: string, a: Ansicht | null) {
-  try {
-    if (a) localStorage.setItem(schluessel, JSON.stringify(a));
-    else localStorage.removeItem(schluessel);
-  } catch {
-    // nur für diese Sitzung
-  }
+  if (a) lokalSchreiben(schluessel, a);
+  else lokalLoeschen(schluessel);
   window.dispatchEvent(new CustomEvent(ANSICHT_EREIGNIS, { detail: { schluessel, ansicht: a } }));
 }
 

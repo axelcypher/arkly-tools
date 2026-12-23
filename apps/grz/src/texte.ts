@@ -1,7 +1,8 @@
-import type { Anrechnung, GelaendeQuelle, Kennzahl, Nachweis, Status } from './massNutzung';
+import type { Anrechnung, GelaendeQuelle, Kennzahl, Nachweis, Status, VollgeschossPruefung } from './massNutzung';
+import { einstufungOffen } from './massNutzung';
 import type { BauNVOFassung, LageplanNutzung } from '@core/model';
 import { nutzungLabel } from '@core/lageplan';
-import { fmt2 } from '@core/format';
+import { fmt2, zahlText } from '@core/format';
 
 /** Bezeichnungen für Ansicht, Druck und Excel */
 
@@ -35,6 +36,10 @@ export const GRUNDSTUECK_QUELLE = { projektdaten: 'Projektdaten (Kataster)', gre
 
 export const AUFENTHALT = { ja: 'Aufenthaltsraum', nein: 'kein Aufenthaltsraum', treppe: 'Treppenraum' } as const;
 
+/** Einstufung eines geprüften Raums; „prüfen“: zählt nur im oberen Wert der Spanne */
+export const raumEinstufung = (r: { ergebnis: keyof typeof AUFENTHALT; zuPruefen: boolean; ohneEinfluss?: boolean }): string =>
+  r.zuPruefen ? `prüfen – ${r.ohneEinfluss ? 'ohne Einfluss auf das Ergebnis' : 'nur im oberen Wert der Spanne'}` : AUFENTHALT[r.ergebnis];
+
 /** kurz für die schmale Tabelle der App (Langfassung im Tooltip) */
 export const GF_ART_KURZ: Record<Nachweis['gfJeGeschoss'][number]['art'], string> = {
   vollgeschoss: 'Vollgeschoss',
@@ -65,10 +70,8 @@ export function roemisch(n: number): string {
   return n >= 0 && n <= 10 ? r[n] || '0' : String(n);
 }
 
-const fix = (v: number, d: number) => v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
-
 /** Festsetzung (GRZ/GFZ zulässig) wie eingetragen: mindestens zwei, höchstens vier Nachkommastellen */
-export const zahl = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+export const zahl = (v: number) => zahlText(v, 4, 2);
 
 /**
  * Nachkommastellen einer Kennzahl: mindestens drei; liegt sie näher als 0,005 am Grenzwert, vier – und so viele mehr,
@@ -77,12 +80,12 @@ export const zahl = (v: number) => v.toLocaleString('de-DE', { minimumFractionDi
 export function kennzahlStellen(v: number, grenze?: number): number {
   if (grenze === undefined || Math.abs(v - grenze) < 1e-12) return 3;
   let d = Math.abs(v - grenze) < 0.005 ? 4 : 3;
-  while (d < 8 && fix(v, d) === fix(grenze, d)) d++;
+  while (d < 8 && zahlText(v, d) === zahlText(grenze, d)) d++;
   return d;
 }
 
 /** Kennzahl (GRZ/GFZ) mit den Stellen nach kennzahlStellen – gleich in Kachel, Druck und Excel */
-export const kennzahlText = (v: number, grenze?: number) => fix(v, kennzahlStellen(v, grenze));
+export const kennzahlText = (v: number, grenze?: number) => zahlText(v, kennzahlStellen(v, grenze));
 
 /** Stellen für Wert und Spanne einer Kennzahl gemeinsam (beide gegen den zulässigen Wert) */
 export function kennzahlStellenVon(k: Kennzahl): number {
@@ -91,24 +94,74 @@ export function kennzahlStellenVon(k: Kennzahl): number {
 }
 
 /** Wert einer Kennzahl als Text, „–“ ohne Grundstücksfläche */
-export const kennzahlWert = (k: Kennzahl, v: number | undefined = k.wert) => (v === undefined ? '–' : fix(v, kennzahlStellenVon(k)));
+export const kennzahlWert = (k: Kennzahl, v: number | undefined = k.wert) => (v === undefined ? '–' : zahlText(v, kennzahlStellenVon(k)));
 
-const m2 = (v: number) => `${fix(v, 2)} m²`;
+/** Einheit der Fläche einer Kennzahl und was in ihrer Spanne offen ist („mit …“) – Vorgabe: Fläche, „ungeklärten Flächen („prüfen“)“ */
+export interface KennzahlArt {
+  einheit?: 'm²' | 'm³';
+  offen?: string;
+}
+
+/** Baumassenzahl: Baumasse in m³ (§ 21 BauNVO); offen sind Aufenthaltsräume bzw. Geschosse, nicht Flächen */
+export const bmzArt = (n: SpannenTeile): KennzahlArt => ({ einheit: 'm³', offen: `zu prüfenden ${bmzOffenWas(n)}` });
+
+/** Wozu Aufenthaltsräume in Nicht-Vollgeschossen zählen: Geschossfläche, Baumasse oder beides (nach „zählen zur“) */
+export const raeumeZaehlenZur = (n: Pick<Nachweis, 'aufenthaltZaehlt' | 'bmz'>): string =>
+  n.aufenthaltZaehlt ? (n.bmz ? 'Geschossfläche und zur Baumasse' : 'Geschossfläche') : 'Baumasse, nicht zur Geschossfläche';
+
+/** Geschossflächenzahl: offen sind Aufenthaltsräume bzw. Geschosse */
+export const gfzArt = (n: SpannenTeile & Pick<Nachweis, 'aufenthaltZaehlt'>): KennzahlArt => ({ offen: `zu prüfenden ${gfOffenWas(n)}` });
 
 /**
- * Begründung der Ampel in m², z. B. „GF 307,28 m² > 306,25 m² zulässig“ – die Flächen sind ehrlicher als gerundete
+ * Begründung der Ampel in m² (BMZ: m³), z. B. „GF 307,28 m² > 306,25 m² zulässig“ – die Flächen sind ehrlicher als gerundete
  * Kennzahlen. kurz: GR, GR II bzw. GF
  */
-export function flaechenVergleich(kurz: string, k: Kennzahl): string | undefined {
+export function flaechenVergleich(kurz: string, k: Kennzahl, { einheit = 'm²', offen = 'ungeklärten Flächen („prüfen“)' }: KennzahlArt = {}): string | undefined {
   if (k.zulaessigFlaeche === undefined) return undefined;
   const z = k.zulaessigFlaeche;
+  const mass = (v: number, stellen = 2) => `${zahlText(v, stellen)} ${einheit}`;
   const op = (a: number) => (a > z + 1e-9 ? '>' : a < z - 1e-9 ? '<' : '=');
-  const zl = `${m2(z)} zulässig`;
-  let t = `${kurz} ${m2(k.flaeche)} ${op(k.flaeche)} ${zl}`;
-  if (fix(k.flaeche, 2) === fix(z, 2) && k.flaeche !== z) t = `${kurz} ${fix(k.flaeche, 4)} m² ${op(k.flaeche)} ${fix(z, 4)} m² zulässig`;
-  if (k.flaecheMitOffenen !== undefined) t += `; mit ungeklärten Flächen („prüfen“) ${m2(k.flaecheMitOffenen)}`;
+  const zl = `${mass(z)} zulässig`;
+  let t = `${kurz} ${mass(k.flaeche)} ${op(k.flaeche)} ${zl}`;
+  if (zahlText(k.flaeche, 2) === zahlText(z, 2) && k.flaeche !== z) t = `${kurz} ${mass(k.flaeche, 4)} ${op(k.flaeche)} ${mass(z, 4)} zulässig`;
+  if (k.flaecheMitOffenen !== undefined) t += `; mit ${offen} ${mass(k.flaecheMitOffenen)}`;
   return t;
 }
+
+/** „Aufenthaltsräumen, Geschossen und Garagen“ (für „mit zu prüfenden …“) */
+const aufzaehlung = (t: string[]): string => (t.length > 1 ? `${t.slice(0, -1).join(', ')} und ${t[t.length - 1]}` : (t[0] ?? 'Geschossen'));
+
+type SpannenTeile = Pick<Nachweis, 'raeume' | 'geschosse' | 'anlagenOffen'>;
+
+/**
+ * Was in der GF-Spanne offen ist: Räume mit Aufenthaltsnutzung ohne geforderte lichte Höhe, Geschosse mit offener Einstufung
+ * (unklare Höhe bzw. Bezugsfläche) und Anlagen, deren Anrechnung offen ist
+ */
+export function gfOffenWas(n: SpannenTeile & Pick<Nachweis, 'aufenthaltZaehlt'>): string {
+  const raeume = n.aufenthaltZaehlt && n.raeume.some((r) => r.zuPruefen);
+  return aufzaehlung([...(raeume ? ['Aufenthaltsräumen'] : []), ...(n.geschosse.some(einstufungOffen) ? ['Geschossen'] : []), ...n.anlagenOffen]);
+}
+
+/** Was in der Spanne der Baumasse offen ist: wie bei der GF (Räume in jeder Fassung), dazu die Höhe von Geschossen */
+export function bmzOffenWas(n: SpannenTeile): string {
+  const raeume = n.raeume.some((r) => r.zuPruefen && !r.ohneEinfluss);
+  const geschosse = n.geschosse.some((g) => einstufungOffen(g) || g.baumasseHoeheOffen);
+  return aufzaehlung([...(raeume ? ['Aufenthaltsräumen'] : []), ...(geschosse ? ['Geschossen'] : []), ...n.anlagenOffen]);
+}
+
+/** Was in der Spanne der GRZ I (BauNVO 1990) offen ist: Terrassen und Wege und/oder Geschosse, deren Decke nur vielleicht über Gelände liegt */
+export function grz1OffenWas(n: Pick<Nachweis, 'lageplan' | 'geschosse'>): string {
+  const flaechen = n.lageplan.some((l) => !l.nachbar && l.anrechnung === 'pruefen' && (l.nutzung === 'terrasse' || l.nutzung === 'weg') && l.flaecheEindeutig > 0.005);
+  const geschosse = n.geschosse.filter((g) => g.hauptanlageOffen).map((g) => g.name);
+  return [flaechen && 'Terrassen, Wege', ...geschosse].filter(Boolean).join(', ') || 'Terrassen, Wege';
+}
+
+/** Anrechnung des Kellergeschosses außerhalb der Hauptanlage; ist die Lage seiner Decke offen (BauNVO 1990), steht es auch in der Spanne der GRZ I */
+export const unterirdischAnrechnung = (n: Pick<Nachweis, 'unterirdisch' | 'geschosse' | 'grz2'>): string =>
+  n.unterirdisch ? `${ANRECHNUNG[n.unterirdisch.anrechnung]}${n.grz2 && n.geschosse.some((g) => g.hauptanlageOffen) ? ', GRZ I prüfen' : ''}` : '';
+
+/** Ergebnis der Vollgeschossprüfung in Worten – eine offene Einstufung heißt überall „prüfen“ */
+export const einstufungText = (g: VollgeschossPruefung): string => (einstufungOffen(g) ? 'Vollgeschoss prüfen' : g.vollgeschoss ? 'Vollgeschoss' : 'kein Vollgeschoss');
 
 export const HAFTUNG = 'TERRIO rechnet nach und zeigt die angewandte Fassung; die Verantwortung für den Nachweis bleibt bei der Entwurfsverfasserin bzw. dem Entwurfsverfasser.';
 

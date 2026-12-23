@@ -1,10 +1,12 @@
+import { Leerzustand } from '@core/ui/Leerzustand';
+import { anzahl } from '@core/format';
 import { useState } from 'react';
 import type { Abschnitt, Hinweis, Lv, LvElement, Position, PositionsArt } from '../../lv/modell';
 import { aendereElement, finde, POSITIONSARTEN } from '../../lv/modell';
 import { summen } from '../../lv/rechnen';
-import { euro } from '../../abrechnung/pruefung';
+import { euro } from '../../anzeige';
 import { useAva } from '../../store';
-import { Feld, TextEingabe, ZahlEingabe } from '../eingaben';
+import { Field, NumberField, TextField } from '@core/ui/fields';
 import { EINHEITEN } from './einheiten';
 import { Langtext } from './Langtext';
 import { AlsVorlageSpeichern, Textbibliothek } from './Textbibliothek';
@@ -34,7 +36,7 @@ export function ElementPanel({ onZurueck }: { onZurueck?: () => void } = {}) {
   const ozFest = fest || (el?.art === 'abschnitt' && enthaeltGesperrte(el.kinder, gesperrt));
   const setze = <T extends LvElement>(patch: Partial<T>) => {
     if (!el) return false;
-    return useAva.getState().lvAendern((l) => ({ ...l, elemente: aendereElement(l.elemente, el.id, (e) => ({ ...e, ...patch }) as LvElement) }));
+    return useAva.getState().lvAendern((l) => ({ ...l, elemente: aendereElement(l.elemente, el.id, (e) => ({ ...e, ...patch }) as LvElement) }), el.art === 'position' ? 'Position geändert' : el.art === 'abschnitt' ? 'Abschnitt geändert' : 'Hinweis geändert');
   };
   const nurAslv = offen.format === 'aslv';
 
@@ -49,7 +51,7 @@ export function ElementPanel({ onZurueck }: { onZurueck?: () => void } = {}) {
   if (!el) {
     return (
       <div className="ava-panel">
-        <p className="muted">Ein Element in der Tabelle wählen, um Kurz- und Langtext, Menge, Einheit und Art zu bearbeiten.</p>
+        <Leerzustand klein>Ein Element in der Tabelle wählen, um Kurz- und Langtext, Menge, Einheit und Art zu bearbeiten.</Leerzustand>
         <p className="muted small-text">Tastatur in der Tabelle: ↑/↓ wählen, Enter bearbeiten (Esc zurück), Einfg neue Position, Strg+D duplizieren, Entf entfernen, Strg+Z rückgängig, Strg+S speichern.</p>
       </div>
     );
@@ -68,13 +70,13 @@ export function ElementPanel({ onZurueck }: { onZurueck?: () => void } = {}) {
         </p>
       )}
       {el.art !== 'hinweis' && (
-        <Feld label="OZ" hinweis={el.art === 'position' ? `Stellen nach der Maske: ${lv.ozMaske.position.stellen}` : undefined}>
-          <TextEingabe wert={el.oz} nurLesen={ozFest} beschreibung={fest ? 'ava-panel-fest' : undefined} title={ozFest && !fest ? 'Der Abschnitt enthält beauftragte Positionen – seine OZ gehört zu ihren' : undefined} onChange={(oz) => setze<Position | Abschnitt>({ oz })} className="ava-oz-eingabe" />
-        </Feld>
+        <Field label="OZ" hint={el.art === 'position' ? `Stellen nach der Maske: ${lv.ozMaske.position.stellen}` : undefined}>
+          <TextField value={el.oz} nurLesen={ozFest} beschreibung={fest ? 'ava-panel-fest' : undefined} title={ozFest && !fest ? 'Der Abschnitt enthält beauftragte Positionen – seine OZ gehört zu ihren' : undefined} onChange={(oz) => setze<Position | Abschnitt>({ oz })} className="ava-oz-eingabe" />
+        </Field>
       )}
-      <Feld label={el.art === 'position' ? 'Kurztext' : el.art === 'abschnitt' ? 'Bezeichnung' : 'Überschrift'}>
-        <TextEingabe wert={el.kurztext} nurLesen={fest} beschreibung={fest ? 'ava-panel-fest' : undefined} onChange={(kurztext) => setze({ kurztext })} feld="kurztext" />
-      </Feld>
+      <Field label={el.art === 'position' ? 'Kurztext' : el.art === 'abschnitt' ? 'Bezeichnung' : 'Überschrift'}>
+        <TextField value={el.kurztext} nurLesen={fest} beschreibung={fest ? 'ava-panel-fest' : undefined} onChange={(kurztext) => setze({ kurztext })} feld="kurztext" />
+      </Field>
       {el.art === 'position' && <PositionFelder pos={el} setze={setze} nurAslv={nurAslv} fest={fest} />}
       {el.art === 'hinweis' && (
         <label className="toggle">
@@ -126,23 +128,23 @@ function PositionFelder({ pos, setze, nurAslv, fest }: { pos: Position; setze: (
   return (
     <>
       <div className="feldraster buendig fuellend ava-feld-reihe">
-        <Feld label="Menge">
-          <ZahlEingabe wert={pos.menge} nurLesen={fest} beschreibung={fest ? 'ava-panel-fest' : undefined} onChange={(menge) => setze({ menge })} />
-        </Feld>
-        <Feld label="Einheit">
-          <TextEingabe wert={pos.einheit} nurLesen={fest} beschreibung={fest ? 'ava-panel-fest' : undefined} onChange={(einheit) => setze(einheitPatch(einheit))} liste="ava-einheiten" />
+        <Field label="Menge">
+          <NumberField allowEmpty digits="frei" value={pos.menge ?? undefined} nurLesen={fest} beschreibung={fest ? 'ava-panel-fest' : undefined} onChange={(menge) => setze({ menge: menge ?? null })} />
+        </Field>
+        <Field label="Einheit">
+          <TextField value={pos.einheit} nurLesen={fest} beschreibung={fest ? 'ava-panel-fest' : undefined} onChange={(einheit) => setze(einheitPatch(einheit))} list="ava-einheiten" />
           <datalist id="ava-einheiten">
             {EINHEITEN.map((e) => (
               <option key={e} value={e} />
             ))}
           </datalist>
-        </Feld>
-        <Feld label={pos.nachtrag && offen.lv.auftrag ? 'EP geprüft (Nachtrag)' : 'EP Kostenansatz'}>
-          <ZahlEingabe wert={pos.preise['0']?.ep ?? null} stellen={2} onChange={(ep) => setze({ preise: { ...pos.preise, '0': { ...pos.preise['0'], ep } } })} />
-        </Feld>
+        </Field>
+        <Field label={pos.nachtrag && offen.lv.auftrag ? 'EP geprüft (Nachtrag)' : 'EP Kostenansatz'}>
+          <NumberField allowEmpty value={pos.preise['0']?.ep ?? undefined} digits={2} onChange={(ep) => setze({ preise: { ...pos.preise, '0': { ...pos.preise['0'], ep: ep ?? null } } })} />
+        </Field>
       </div>
       <div className="feldraster buendig fuellend ava-feld-reihe">
-        <Feld label="Art der Position" hinweis={POSITIONSARTEN.find((a) => a.id === pos.positionsart)?.text}>
+        <Field label="Art der Position" hint={POSITIONSARTEN.find((a) => a.id === pos.positionsart)?.text}>
           <select value={pos.positionsart} disabled={fest} title={fest ? 'Beauftragte Position – Änderungen über einen Nachtrag' : undefined} onChange={(e) => setze({ positionsart: e.target.value as PositionsArt })}>
             {POSITIONSARTEN.map((a) => (
               <option key={a.id} value={a.id} disabled={nurAslv && a.nurEigen && a.id !== pos.positionsart} title={nurAslv && a.nurEigen ? 'Nur im eigenen LV-Format – die LV-Datei kennt nur Normal- und Bedarfspositionen' : a.text}>
@@ -151,18 +153,18 @@ function PositionFelder({ pos, setze, nurAslv, fest }: { pos: Position; setze: (
               </option>
             ))}
           </select>
-        </Feld>
-        <Feld label="Kostengruppe (DIN 276)">
-          <TextEingabe wert={pos.kostengruppe} onChange={(kostengruppe) => setze({ kostengruppe: kostengruppe.trim() || undefined })} liste="ava-kg" />
+        </Field>
+        <Field label="Kostengruppe (DIN 276)">
+          <TextField value={pos.kostengruppe ?? ''} onChange={(kostengruppe) => setze({ kostengruppe: kostengruppe.trim() || undefined })} list="ava-kg" />
           <datalist id="ava-kg">
             {kgs.map((k) => (
               <option key={k} value={k} />
             ))}
           </datalist>
-        </Feld>
-        <Feld label="Nachtrag" hinweis="0 = Hauptauftrag">
-          <ZahlEingabe wert={pos.nachtrag ?? 0} nurLesen={fest} beschreibung={fest ? 'ava-panel-fest' : undefined} onChange={(n) => setze({ nachtrag: n ? Math.round(n) : undefined })} />
-        </Feld>
+        </Field>
+        <Field label="Nachtrag" hint="0 = Hauptauftrag">
+          <NumberField allowEmpty digits="frei" value={pos.nachtrag ?? 0} nurLesen={fest} beschreibung={fest ? 'ava-panel-fest' : undefined} onChange={(n) => setze({ nachtrag: n ? Math.round(n) : undefined })} />
+        </Field>
       </div>
       <div className="ava-panel-summe">
         Gesamtbetrag Kostenansatz: <strong>{gb !== undefined ? euro(gb) : '—'}</strong>
@@ -182,12 +184,12 @@ function collectKg(el: LvElement[]): string[] {
 function AbschnittInfo({ a }: { a: Abschnitt }) {
   const offen = useAva((s) => s.lv)!;
   const s = summen(offen.lv).abschnitte.get(a.id);
-  const anzahl = (function zaehle(el: LvElement[]): number {
+  const anzahlPositionen = (function zaehle(el: LvElement[]): number {
     return el.reduce((n, e) => n + (e.art === 'position' ? 1 : e.art === 'abschnitt' ? zaehle(e.kinder) : 0), 0);
   })(a.kinder);
   return (
     <div className="ava-panel-summe">
-      {anzahl} Position(en) · Summe Kostenansatz: <strong>{euro(s?.get(0) ?? 0)}</strong>
+      {anzahl(anzahlPositionen, 'Position', 'Positionen')} · Summe Kostenansatz: <strong>{euro(s?.get(0) ?? 0)}</strong>
     </div>
   );
 }
@@ -202,10 +204,10 @@ function MehrfachPanel({ ids, lv, nurAslv }: { ids: string[]; lv: Lv; nurAslv: b
   const kgs = new Set(pos.map((p) => p.kostengruppe ?? ''));
   const arten = new Set(pos.map((p) => p.positionsart));
   const fuerAlle = (patch: Partial<Position>) =>
-    useAva.getState().lvAendern((l) => ({ ...l, elemente: pos.reduce((liste, p) => aendereElement(liste, p.id, (e) => ({ ...(e as Position), ...patch })), l.elemente) }));
+    useAva.getState().lvAendern((l) => ({ ...l, elemente: pos.reduce((liste, p) => aendereElement(liste, p.id, (e) => ({ ...(e as Position), ...patch })), l.elemente) }), `${pos.length} Positionen geändert`);
   const abschnitte = elemente.filter((e) => e.art === 'abschnitt').length;
   const sonst = elemente.length - pos.length - abschnitte;
-  const teile = [pos.length && `${pos.length} Position${pos.length === 1 ? '' : 'en'}`, abschnitte && `${abschnitte} Abschnitt${abschnitte === 1 ? '' : 'e'}`, sonst && `${sonst} Hinweis${sonst === 1 ? '' : 'e'}`].filter(Boolean);
+  const teile = [pos.length && anzahl(pos.length, 'Position', 'Positionen'), abschnitte && anzahl(abschnitte, 'Abschnitt', 'Abschnitte'), sonst && anzahl(sonst, 'Hinweis', 'Hinweise')].filter(Boolean);
   return (
     <div className="ava-panel">
       <div className="ava-panel-kopf">
@@ -214,10 +216,10 @@ function MehrfachPanel({ ids, lv, nurAslv }: { ids: string[]; lv: Lv; nurAslv: b
       </div>
       {pos.length > 0 ? (
         <>
-          <Feld label="Kostengruppe (DIN 276)" hinweis={kgs.size > 1 ? 'verschieden – eine Eingabe gilt für alle gewählten Positionen' : 'gilt für alle gewählten Positionen'}>
-            <TextEingabe wert={kgs.size === 1 ? [...kgs][0] : ''} placeholder={kgs.size > 1 ? 'verschieden' : undefined} onChange={(kg) => fuerAlle({ kostengruppe: kg.trim() || undefined })} />
-          </Feld>
-          <Feld label="Art der Position" hinweis={arten.size > 1 ? 'verschieden' : undefined}>
+          <Field label="Kostengruppe (DIN 276)" hint={kgs.size > 1 ? 'verschieden – eine Eingabe gilt für alle gewählten Positionen' : 'gilt für alle gewählten Positionen'}>
+            <TextField value={kgs.size === 1 ? [...kgs][0] : ''} placeholder={kgs.size > 1 ? 'verschieden' : undefined} onChange={(kg) => fuerAlle({ kostengruppe: kg.trim() || undefined })} />
+          </Field>
+          <Field label="Art der Position" hint={arten.size > 1 ? 'verschieden' : undefined}>
             <select value={arten.size === 1 ? [...arten][0] : ''} onChange={(e) => e.target.value && fuerAlle({ positionsart: e.target.value as PositionsArt })}>
               {arten.size > 1 && <option value="">verschieden</option>}
               {POSITIONSARTEN.map((a) => (
@@ -227,7 +229,7 @@ function MehrfachPanel({ ids, lv, nurAslv }: { ids: string[]; lv: Lv; nurAslv: b
                 </option>
               ))}
             </select>
-          </Feld>
+          </Field>
         </>
       ) : (
         <p className="muted">Keine Position gewählt – Kostengruppe und Art gelten nur für Positionen.</p>

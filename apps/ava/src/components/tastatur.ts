@@ -1,25 +1,17 @@
 import type { KeyboardEvent } from 'react';
 
 /**
- * Auswahlliste per Tastatur (eine Funktion für alle Listen der App): ↑/↓ wechseln, Pos1/Ende springen an Anfang und
- * Ende, Enter/Leertaste wählen. Der Fokus folgt dem gewählten Eintrag (`role="option"` in der Liste, sonst Geschwister).
+ * Auswahlliste aus `ListenEintrag` per Tastatur (am `<ul className="list">`): ↑/↓ wechseln, Pos1/Ende springen an Anfang
+ * und Ende; der Eintrag wird dabei gewählt. Enter und Leertaste bedient der Knopf selbst.
  */
-export function listenTaste<T>(e: KeyboardEvent<HTMLElement>, liste: T[], index: number, waehlen: (x: T) => void) {
-  if (!liste.length) return;
-  let j = -1;
-  if (e.key === 'ArrowDown') j = Math.min(liste.length - 1, index + 1);
-  else if (e.key === 'ArrowUp') j = Math.max(0, index - 1);
-  else if (e.key === 'Home') j = 0;
-  else if (e.key === 'End') j = liste.length - 1;
-  else if ((e.key === 'Enter' || e.key === ' ') && index >= 0) {
-    e.preventDefault();
-    waehlen(liste[index]);
-    return;
-  }
-  if (j < 0) return;
+export function listenTasten(e: KeyboardEvent<HTMLElement>) {
+  const eintraege = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('.list-btn')];
+  const i = eintraege.indexOf(e.target as HTMLButtonElement);
+  if (i < 0) return;
+  const j = { ArrowDown: Math.min(eintraege.length - 1, i + 1), ArrowUp: Math.max(0, i - 1), Home: 0, End: eintraege.length - 1 }[e.key];
+  if (j === undefined) return;
   e.preventDefault();
-  waehlen(liste[j]);
-  const behaelter = e.currentTarget.closest('[role="listbox"]');
-  const eintraege = behaelter ? behaelter.querySelectorAll<HTMLElement>('[role="option"]') : ((e.currentTarget.parentElement?.children ?? []) as HTMLCollectionOf<HTMLElement>);
-  eintraege[j]?.focus();
+  if (j === i) return;
+  eintraege[j].focus();
+  eintraege[j].click();
 }

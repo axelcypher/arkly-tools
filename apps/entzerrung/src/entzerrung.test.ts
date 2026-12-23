@@ -2,14 +2,16 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { abbrechen, abschliessen, auswahlLoeschen, klick, punktVerschieben } from './aktionen';
 import { entpacken, fotoPfad, packen } from './datei';
-import { leistenBreite, leistenFeld, pdfPlan, passenderMassstab, pixelZuEbene, plankopfLayout } from './export/export';
+import { leistenBreite, leistenFeld, pdfMessungen, pdfPlan, passenderMassstab, pixelZuEbene, plankopfLayout } from './export/export';
 import { abbilden } from './geo/mat';
 import { ausgabe } from './geo/messen';
-import { pdfErzeugen, winAnsi } from './export/pdf';
+import { pdfErzeugen, textBreite } from './export/pdf';
+import type { PdfLinie, PdfText } from './export/pdf';
 import { crc32, jpegDichte, jpegMitMassstab, pngDichte, pngMitMassstab } from './export/png';
 import { entzerrung } from './geo/ebene';
 import { neuesFoto } from './model';
-import { aktuell, ebeneHinzufuegen, useEntz } from './store';
+import { aktuell, ebeneHinzufuegen, mitEbene, useEntz, rueckgaengigName } from './store';
+import { verfuegbareWerkzeuge, WERKZEUGE, werkzeugPerTaste } from './werkzeuge';
 
 const bytes = (n: number, v = 7) => new Uint8Array(n).fill(v);
 
@@ -19,6 +21,15 @@ beforeEach(() => {
 
 function mitFoto() {
   useEntz.getState().fotoHinzufuegen('f1', 'Fassade Süd', 'image/jpeg', 4000, 3000, bytes(10));
+  return useEntz.getState();
+}
+
+/** gültige Referenz: Rechteck 40 × 20 m, 100 Fotopixel = 1 m, y nach oben */
+function mitReferenz() {
+  const s = mitFoto();
+  const { foto, ebene } = aktuell(s);
+  const ecken = [{ x: 0, y: 2000 }, { x: 4000, y: 2000 }, { x: 4000, y: 0 }, { x: 0, y: 0 }];
+  s.aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, rechteck: { ecken, breite: 40, hoehe: 20 } })));
   return useEntz.getState();
 }
 
@@ -172,8 +183,45 @@ describe('PDF', () => {
     expect(text).toContain('/MediaBox [0 0 595.276 841.89]');
   });
 
-  it('WinAnsi', () => {
-    expect(winAnsi('ä–€✓')).toEqual([0xe4, 0x96, 0x80, 0x3f]);
+  it('Titel außerhalb von ASCII als UTF-16 mit BOM (sonst liest der Betrachter Umlaute und Gedankenstrich falsch)', () => {
+    const titel = (t: string) => /\/Title (.*) \/Producer/.exec(new TextDecoder('latin1').decode(pdfErzeugen({ breite: 10, hoehe: 10, linien: [], texte: [], titel: t })))![1];
+    expect(titel('Süd – 1')).toBe('<FEFF005300FC00640020201300200031>');
+    expect(titel('Hof (1)')).toBe('(Hof \\(1\\))');
+  });
+
+  it('Ausschnitt: Messungen werden auf das Bild beschnitten, Texte außerhalb entfallen', () => {
+    const s = mitReferenz();
+    const { foto, ebene } = aktuell(s);
+    const r = entzerrung(foto!, ebene!);
+    if (!r.ok) throw new Error(r.fehler);
+    const messungen = [
+      // ganz im Ausschnitt (5…15 m, 5…15 m)
+      { id: 'a', art: 'strecke' as const, name: 'innen', punkte: [{ x: 600, y: 1000 }, { x: 1400, y: 1000 }] },
+      // Mitte weit rechts außerhalb: Linie beschnitten, kein Text
+      { id: 'b', art: 'strecke' as const, name: 'quer', punkte: [{ x: 1000, y: 800 }, { x: 3900, y: 800 }] },
+      { id: 'c', art: 'flaeche' as const, name: 'außen', punkte: [{ x: 2500, y: 1500 }, { x: 3500, y: 1500 }, { x: 3500, y: 700 }, { x: 2500, y: 700 }] },
+    ];
+    const linien: PdfLinie[] = [];
+    const texte: PdfText[] = [];
+    pdfMessungen(linien, texte, r.e, { ...ebene!, messungen }, { x0: 5, y0: 5, x1: 15, y1: 15 }, 10);
+    expect(texte.map((t) => t.text)).toEqual(['8,00']);
+    expect(linien).toHaveLength(3);
+    for (const l of linien) expect(l.klipp).toEqual({ x: 10, y: 10, breite: 100, hoehe: 100 });
+    // im PDF: Beschnitt je Linie, danach wieder aufgehoben
+    const pdf = new TextDecoder('latin1').decode(pdfErzeugen({ breite: 120, hoehe: 120, linien: [linien[1]], texte: [] }));
+    expect(pdf).toMatch(/q 28\.346 28\.346 283\.465 283\.465 re W n\n[^Q]* S\nQ/);
+  });
+
+  it('WinAnsi: Unbekanntes wird zu „?“, zusammengesetzte Umlaute (Dateinamen vom Mac) bleiben lesbar', () => {
+    const text = (t: string) => /Tm (\(.*\)) Tj/.exec(new TextDecoder('latin1').decode(pdfErzeugen({ breite: 10, hoehe: 10, linien: [], texte: [{ x: 1, y: 1, text: t, groesse: 8 }] })))![1];
+    expect(text('ä–€✓')).toBe('(\\344\\226\\200?)');
+    expect(text('Su\u0308d')).toBe('(S\\374d)');
+  });
+
+  it('Textbreite nach den Maßen der Schrift: rechtsbündiger Text endet am Rand', () => {
+    // Helvetica: „1“ und „2“ je 556/1000 der Schriftgröße, Komma 278
+    expect(textBreite('1,2', 10)).toBeCloseTo((1.39 * 10 * 25.4) / 72, 6);
+    expect(textBreite('Su\u0308d', 10)).toBeCloseTo(textBreite('Süd', 10), 9);
   });
 
   it('wählt Maßstab und Papier', () => {
@@ -255,7 +303,7 @@ describe('Bearbeiten', () => {
   });
 
   it('Linienzug mit Enter abschließen, Rückgängig und Wiederholen', () => {
-    const s = mitFoto();
+    const s = mitReferenz();
     s.setze({ werkzeug: 'linienzug' });
     klick({ x: 1, y: 1 });
     abschliessen(); // ein Punkt reicht nicht
@@ -275,7 +323,7 @@ describe('Bearbeiten', () => {
   });
 
   it('Punkt ziehen ergibt einen Rückgängig-Schritt, Entf löscht Punkt bzw. Messung', () => {
-    const s = mitFoto();
+    const s = mitReferenz();
     s.setze({ werkzeug: 'flaeche' });
     for (const p of [
       { x: 0, y: 0 },
@@ -286,11 +334,11 @@ describe('Bearbeiten', () => {
       klick(p);
     abschliessen();
     const id = aktuell(useEntz.getState()).ebene!.messungen[0].id;
-    const vorher = useEntz.getState().vergangenheit.length;
+    const vorher = useEntz.getState().past.length;
     useEntz.getState().merken();
     punktVerschieben({ art: 'messung', id, index: 2 }, { x: 11, y: 11 });
     punktVerschieben({ art: 'messung', id, index: 2 }, { x: 12, y: 12 });
-    expect(useEntz.getState().vergangenheit.length).toBe(vorher + 1);
+    expect(useEntz.getState().past.length).toBe(vorher + 1);
     expect(aktuell(useEntz.getState()).ebene!.messungen[0].punkte[2]).toEqual({ x: 12, y: 12 });
 
     useEntz.getState().setze({ auswahl: { art: 'messung', id, index: 1 } });
@@ -299,6 +347,26 @@ describe('Bearbeiten', () => {
     useEntz.getState().setze({ auswahl: { art: 'messung', id, index: 1 } });
     auswahlLoeschen(); // Fläche braucht drei Punkte → ganze Messung weg
     expect(aktuell(useEntz.getState()).ebene!.messungen).toHaveLength(0);
+  });
+
+  it('Messwerkzeug ohne gültige Referenz: Ebenenwechsel stellt auf Auswahl, ein Klick setzt keine unsichtbare Messung', () => {
+    const s = mitReferenz();
+    const erste = aktuell(s).ebene!.id;
+    ebeneHinzufuegen(s.fotoId!);
+    const zweite = aktuell(useEntz.getState()).ebene!.id;
+    useEntz.getState().waehleEbene(erste);
+    useEntz.getState().setze({ ansicht: 'entzerrt', werkzeug: 'strecke' });
+    // Gegenprobe: dieselbe gültige Ebene behält das Werkzeug
+    useEntz.getState().waehleEbene(erste);
+    expect(useEntz.getState().werkzeug).toBe('strecke');
+    useEntz.getState().waehleEbene(zweite);
+    expect(useEntz.getState().werkzeug).toBe('auswahl');
+    // Werkzeug trotzdem aktiv (z. B. Referenz nach Rückgängig ungültig)
+    useEntz.getState().setze({ werkzeug: 'strecke' });
+    klick({ x: 2, y: 2 });
+    klick({ x: 300, y: 3 });
+    expect(aktuell(useEntz.getState()).ebene!.messungen).toHaveLength(0);
+    expect(useEntz.getState()).toMatchObject({ werkzeug: 'auswahl', entwurf: [] });
   });
 
   it('Entf auf einer Ecke löscht nichts; „Ecken neu setzen“ bleibt der Weg', () => {
@@ -311,9 +379,12 @@ describe('Bearbeiten', () => {
     expect(useEntz.getState().doc).toBe(vorher);
     expect(aktuell(useEntz.getState()).ebene!.rechteck.ecken).toHaveLength(4);
     // Gegenprobe: eine Messung wird gelöscht
+    const { foto, ebene } = aktuell(useEntz.getState());
+    useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, rechteck: { ...e.rechteck, breite: 8, hoehe: 8 } })));
     useEntz.getState().setze({ werkzeug: 'strecke' });
     klick({ x: 2, y: 2 });
     klick({ x: 3, y: 3 });
+    expect(aktuell(useEntz.getState()).ebene!.messungen).toHaveLength(1);
     auswahlLoeschen();
     expect(aktuell(useEntz.getState()).ebene!.messungen).toHaveLength(0);
   });
@@ -343,5 +414,79 @@ describe('Bearbeiten', () => {
     useEntz.getState().fotoHinzufuegen('f2', 'Nord', 'image/jpeg', 100, 100, bytes(3));
     useEntz.getState().waehleFoto('f1');
     expect(useEntz.getState().ebeneId).toBe(f.ebenen[0].id);
+  });
+
+  it('Rückgängig nimmt beim Zeichnen zuerst den letzten Punkt, fertige Schritte bleiben; erst danach der Schritt', () => {
+    mitReferenz().setze({ werkzeug: 'linienzug' });
+    const schritte = useEntz.getState().past.length;
+    expect(rueckgaengigName(useEntz.getState())).not.toBe('letzter Punkt');
+    klick({ x: 1, y: 1 });
+    klick({ x: 5, y: 1 });
+    expect(rueckgaengigName(useEntz.getState())).toBe('letzter Punkt');
+    useEntz.getState().rueckgaengig();
+    expect(useEntz.getState().entwurf).toEqual([{ x: 1, y: 1 }]);
+    useEntz.getState().rueckgaengig();
+    expect(useEntz.getState().entwurf).toEqual([]);
+    expect(useEntz.getState().past).toHaveLength(schritte);
+    useEntz.getState().rueckgaengig();
+    expect(useEntz.getState().past).toHaveLength(schritte - 1);
+  });
+
+  it('Wiederholen auf derselben Ebene lässt den Entwurf stehen, ein anderes Foto verwirft ihn', () => {
+    const s = mitReferenz();
+    useEntz.getState().rueckgaengig();
+    s.setze({ werkzeug: 'hilfslinie', entwurf: [{ x: 1, y: 1 }] });
+    useEntz.getState().wiederholen();
+    expect(useEntz.getState().entwurf).toHaveLength(1);
+    useEntz.getState().fotoHinzufuegen('f2', 'Nord', 'image/jpeg', 100, 100, bytes(3));
+    useEntz.setState({ entwurf: [] });
+    useEntz.getState().rueckgaengig();
+    s.setze({ entwurf: [{ x: 1, y: 1 }] });
+    useEntz.setState({ fotoId: 'weg' });
+    useEntz.getState().wiederholen();
+    expect(useEntz.getState().entwurf).toEqual([]);
+  });
+
+  it('dieselbe Art der Referenz noch einmal gewählt: weder ein Schritt noch „ungespeichert“', () => {
+    const s = mitReferenz();
+    s.gespeichert('/büro/Haus.entz', s.doc);
+    const { foto, ebene } = aktuell(useEntz.getState());
+    const schritte = useEntz.getState().past.length;
+    useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, methode: e.methode })), { aktion: 'Art der Referenz' });
+    expect([useEntz.getState().past.length, useEntz.getState().dirty]).toEqual([schritte, false]);
+  });
+
+  it('Tasten wählen nur Werkzeuge, deren Knopf gerade zu sehen ist', () => {
+    const { foto, ebene } = aktuell(mitFoto());
+    const werkzeug = (taste: string) => (werkzeugPerTaste(taste), useEntz.getState().werkzeug);
+    useEntz.getState().setze({ werkzeug: 'auswahl' });
+    expect(werkzeugPerTaste('p')).toBe(false); // Art „Rechteck“: keine Passpunkte
+    expect(werkzeugPerTaste('m')).toBe(false); // Strecke nur in der entzerrten Ansicht
+    expect(werkzeug('r')).toBe('ecken');
+    expect(werkzeug('r')).toBe('ecken'); // die Taste schaltet nicht wieder aus
+    expect(werkzeug('v')).toBe('auswahl');
+    useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, methode: 'fluchtlinien' })));
+    expect(['w', 's', 'k', 'h'].map(werkzeug)).toEqual(['waagerecht', 'senkrecht', 'mass', 'hilfslinie']);
+    useEntz.getState().laden({ fotos: [] }, {}, null);
+    mitReferenz().setze({ ansicht: 'entzerrt' });
+    expect(['m', 'l', 'p', 'a'].map(werkzeug)).toEqual(['strecke', 'linienzug', 'flaeche', 'ausschnitt']);
+  });
+
+  it('je Ansicht und Art der Referenz ist jede Taste eindeutig', () => {
+    mitFoto();
+    const pruefen = () => {
+      const tasten = verfuegbareWerkzeuge().map((w) => WERKZEUGE[w].taste);
+      expect(new Set(tasten).size).toBe(tasten.length);
+      expect(tasten.some((t) => t === 'E' || t === 'F')).toBe(false); // Ansicht wechseln, Einpassen
+    };
+    const { foto, ebene } = aktuell(useEntz.getState());
+    for (const methode of ['rechteck', 'passpunkte', 'fluchtlinien'] as const) {
+      useEntz.getState().aendern(mitEbene(foto!.id, ebene!.id, (e) => ({ ...e, methode })));
+      pruefen();
+    }
+    useEntz.getState().laden({ fotos: [] }, {}, null);
+    mitReferenz().setze({ ansicht: 'entzerrt' });
+    expect(verfuegbareWerkzeuge()).toContain('strecke');
+    pruefen();
   });
 });

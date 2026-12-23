@@ -207,6 +207,8 @@ type Knoten =
   | { k: 'bin'; op: string; l: Knoten; r: Knoten }
   | { k: 'prozent'; x: Knoten };
 
+/** Das Vorzeichen bindet in Excel stärker als „^“: −2^2 = 4 */
+const VORZEICHEN = 6;
 const RANG: Record<string, number> = { '=': 1, '<>': 1, '<': 1, '>': 1, '<=': 1, '>=': 1, '&': 2, '+': 3, '-': 3, '*': 4, '/': 4, '^': 5 };
 
 function parsen(toks: Tok[]): Knoten {
@@ -222,7 +224,8 @@ function parsen(toks: Tok[]): Knoten {
       const args: Knoten[] = [];
       if (!ist(')')) {
         for (;;) {
-          if (ist(',')) args.push({ k: 'wert', v: null });
+          // ausgelassenes Argument („IF(A1,,2)“, „IF(A1,)“)
+          if (ist(',') || (args.length > 0 && ist(')'))) args.push({ k: 'wert', v: null });
           else args.push(ausdruck(0));
           if (ist(',')) {
             p++;
@@ -241,7 +244,7 @@ function parsen(toks: Tok[]): Knoten {
       p++;
       return x;
     }
-    if (t.t === 'op' && (t.v === '-' || t.v === '+')) return { k: 'un', op: t.v, x: ausdruck(5) };
+    if (t.t === 'op' && (t.v === '-' || t.v === '+')) return { k: 'un', op: t.v, x: ausdruck(VORZEICHEN) };
     throw new RechenFehler('Unerwartetes Zeichen in der Formel');
   };
   const ausdruck = (min: number): Knoten => {
@@ -256,7 +259,7 @@ function parsen(toks: Tok[]): Knoten {
       const r = RANG[t.v];
       if (r < min) break;
       p++;
-      const rechts = ausdruck(t.v === '^' ? r : r + 1);
+      const rechts = ausdruck(r + 1); // auch „^“ rechnet Excel von links: 2^3^2 = 64
       l = { k: 'bin', op: t.v, l, r: rechts };
     }
     return l;
@@ -275,7 +278,8 @@ export interface ZellQuelle {
   zeilenVon(blatt: string, spalte: number): number[];
   /** Blatt dieses Namens vorhanden? */
   hatBlatt(blatt: string): boolean;
-  heute: Date;
+  /** für TODAY und NOW; null = nicht berechnen */
+  heute: Date | null;
 }
 
 type Ergebnis = Wert | Wert[];
@@ -288,36 +292,96 @@ const zahl = (v: Wert): number => {
   if (Number.isFinite(n) && v.trim() !== '') return n;
   throw new RechenFehler('#WERT!');
 };
-const text = (v: Wert): string => (v === null ? '' : typeof v === 'boolean' ? (v ? 'WAHR' : 'FALSCH') : String(v));
-const wahr = (v: Wert): boolean => (typeof v === 'boolean' ? v : typeof v === 'number' ? v !== 0 : typeof v === 'string' ? v.toUpperCase() === 'TRUE' : false);
+/** Zahl mit 15 gültigen Stellen, wie Excel rechnet und anzeigt – ohne die Reste der Binärdarstellung (1,005 × 100) */
+const stellen15 = (x: number) => Number(x.toPrecision(15));
+const text = (v: Wert): string => (v === null ? '' : typeof v === 'boolean' ? (v ? 'WAHR' : 'FALSCH') : typeof v === 'number' ? String(stellen15(v)).replace('.', ',') : v);
+const wahr = (v: Wert): boolean => {
+  if (typeof v !== 'string') return !!v;
+  if (/^(TRUE|WAHR)$/i.test(v)) return true;
+  if (/^(FALSE|FALSCH)$/i.test(v)) return false;
+  throw new RechenFehler('#WERT!');
+};
 
+/** Vergleich wie Excel: Zahlen < Texte < Wahrheitswerte (die Zahl 5 ist nicht der Text „5“); leere Zellen passen sich an */
 function vergleiche(a: Wert, b: Wert): number {
-  if (typeof a === 'number' && typeof b === 'number') return a - b;
-  if ((a === null || typeof a === 'number') && (b === null || typeof b === 'number')) return (a ?? 0) - (b ?? 0);
-  return text(a).toLowerCase().localeCompare(text(b).toLowerCase());
+  const leer = (andere: Wert): Wert => (typeof andere === 'string' ? '' : typeof andere === 'boolean' ? false : 0);
+  const x = a ?? leer(b);
+  const y = b ?? leer(a);
+  const art = (v: Wert) => (typeof v === 'number' ? 0 : typeof v === 'string' ? 1 : 2);
+  if (art(x) !== art(y)) return art(x) - art(y);
+  return typeof x === 'string' ? x.toLowerCase().localeCompare((y as string).toLowerCase(), 'de') : Number(x) - Number(y);
 }
 
 function rund(x: number, stellen: number, art: 'rund' | 'auf' | 'ab'): number {
-  const f = 10 ** stellen;
-  const y = x * f;
-  const r = art === 'rund' ? Math.sign(y) * Math.round(Math.abs(y) + 1e-9) : art === 'auf' ? Math.sign(y) * Math.ceil(Math.abs(y) - 1e-9) : Math.sign(y) * Math.floor(Math.abs(y) + 1e-9);
-  return r / f;
+  const f = 10 ** Math.trunc(stellen);
+  const y = stellen15(Math.abs(x) * f);
+  const r = art === 'rund' ? Math.round(y) : art === 'auf' ? Math.ceil(y) : Math.floor(y);
+  return (Math.sign(x) * r) / f + 0;
 }
 
 /** Excel-Seriennummer des Tages (1900er System) */
 export const excelDatum = (d: Date) => Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(1899, 11, 30)) / 86400000);
 
+/** Kriterium von SUMIF: „>100“, „<>x“, „Rohbau*“ (Platzhalter * und ?, mit ~ als Zeichen gemeint) */
 function bedingung(krit: Wert): (v: Wert) => boolean {
-  const s = text(krit);
-  const m = /^(<>|<=|>=|=|<|>)?(.*)$/.exec(s)!;
+  const m = /^(<>|<=|>=|=|<|>)?([\s\S]*)$/.exec(text(krit))!;
   const op = m[1] ?? '=';
-  const sollText = m[2];
-  const sollZahl = Number(sollText.replace(',', '.'));
-  const istZahl = sollText.trim() !== '' && Number.isFinite(sollZahl);
+  const soll = m[2];
+  const sollZahl = Number(soll.replace(',', '.'));
+  if (soll.trim() !== '' && Number.isFinite(sollZahl)) {
+    // Zahlen treffen nur Zahlen, bei „=“ auch als Text geschriebene; Texte sind nie größer oder kleiner
+    const gleich = (v: Wert) => v === sollZahl || (typeof v === 'string' && v.trim() !== '' && Number(v.replace(',', '.')) === sollZahl);
+    if (op === '=') return gleich;
+    if (op === '<>') return (v) => !gleich(v);
+    return (v) => typeof v === 'number' && (op === '<' ? v < sollZahl : op === '>' ? v > sollZahl : op === '<=' ? v <= sollZahl : v >= sollZahl);
+  }
+  if (op === '=' || op === '<>') {
+    const muster = soll.replace(/~([*?~])|([*?])|([.+^${}()|[\]\\])/g, (_, fest?: string, platz?: string, sonder?: string) =>
+      platz ? (platz === '*' ? '[\\s\\S]*' : '[\\s\\S]') : `\\${fest ?? sonder}`,
+    );
+    const re = new RegExp(`^${muster}$`, 'iu');
+    return (v) => re.test(text(v)) === (op === '=');
+  }
   return (v) => {
-    const d = istZahl && typeof v === 'number' ? v - sollZahl : text(v).toLowerCase().localeCompare(sollText.toLowerCase());
-    return op === '=' ? d === 0 : op === '<>' ? d !== 0 : op === '<' ? d < 0 : op === '>' ? d > 0 : op === '<=' ? d <= 0 : d >= 0;
+    if (typeof v !== 'string') return false;
+    const d = v.toLowerCase().localeCompare(soll.toLowerCase(), 'de');
+    return op === '<' ? d < 0 : op === '>' ? d > 0 : op === '<=' ? d <= 0 : d >= 0;
   };
+}
+
+type BezugKnoten = Extract<Knoten, { k: 'bezug' }>;
+interface Bereich {
+  blatt: string;
+  s1: number;
+  s2: number;
+  z1: number;
+  /** null = ganze Spalten */
+  z2: number | null;
+}
+
+/** größter Bereich, der Zelle für Zelle gerechnet wird */
+const MAX_ZELLEN = 200_000;
+
+function bereichVon(n: BezugKnoten, blatt: string, q: ZellQuelle): Bereich {
+  const b = n.blatt ?? blatt;
+  if (!q.hatBlatt(b)) throw new RechenFehler('#BEZUG!');
+  const ecke = (x: string) => /^([A-Z]+)(\d+)?$/.exec(x.replace(/\$/g, '').toUpperCase());
+  const ma = ecke(n.a);
+  const me = ecke(n.b ?? n.a);
+  if (!ma || !me) throw new RechenFehler('#BEZUG!');
+  const [s1, s2] = [spalteZahl(ma[1]), spalteZahl(me[1])].sort((x, y) => x - y);
+  if (!ma[2] || !me[2]) return { blatt: b, s1, s2, z1: 1, z2: null };
+  const [z1, z2] = [Number(ma[2]), Number(me[2])].sort((x, y) => x - y);
+  if ((s2 - s1 + 1) * (z2 - z1 + 1) > MAX_ZELLEN) throw new RechenFehler('Bereich zu groß');
+  return { blatt: b, s1, s2, z1, z2 };
+}
+
+/** Zellen eines Bereichs; bei ganzen Spalten nur die belegten Zeilen */
+function* zellenVon(r: Bereich, q: ZellQuelle): Generator<{ z: number; s: number }> {
+  for (let s = r.s1; s <= r.s2; s++) {
+    if (r.z2 === null) for (const z of q.zeilenVon(r.blatt, s)) yield { z, s };
+    else for (let z = r.z1; z <= r.z2; z++) yield { z, s };
+  }
 }
 
 function auswerten(n: Knoten, blatt: string, q: ZellQuelle): Ergebnis {
@@ -325,30 +389,9 @@ function auswerten(n: Knoten, blatt: string, q: ZellQuelle): Ergebnis {
     case 'wert':
       return n.v;
     case 'bezug': {
-      const b = n.blatt ?? blatt;
-      if (!q.hatBlatt(b)) throw new RechenFehler('#BEZUG!');
-      const a = n.a.replace(/\$/g, '');
-      if (n.b === null) {
-        const m = /^([A-Z]+)(\d+)$/.exec(a)!;
-        return q.wert(b, Number(m[2]), spalteZahl(m[1]));
-      }
-      const e = n.b.replace(/\$/g, '');
-      const ma = /^([A-Z]+)(\d+)?$/.exec(a.toUpperCase());
-      const me = /^([A-Z]+)(\d+)?$/.exec(e.toUpperCase());
-      if (!ma || !me) throw new RechenFehler('#BEZUG!');
-      const s1 = spalteZahl(ma[1]);
-      const s2 = spalteZahl(me[1]);
-      const out: Wert[] = [];
-      for (let s = Math.min(s1, s2); s <= Math.max(s1, s2); s++) {
-        if (!ma[2] || !me[2]) {
-          for (const z of q.zeilenVon(b, s)) out.push(q.wert(b, z, s));
-        } else {
-          const z1 = Number(ma[2]);
-          const z2 = Number(me[2]);
-          for (let z = Math.min(z1, z2); z <= Math.max(z1, z2); z++) out.push(q.wert(b, z, s));
-        }
-      }
-      return out;
+      const r = bereichVon(n, blatt, q);
+      if (n.b === null) return q.wert(r.blatt, r.z1, r.s1);
+      return [...zellenVon(r, q)].map(({ z, s }) => q.wert(r.blatt, z, s));
     }
     case 'un': {
       const x = einzeln(auswerten(n.x, blatt, q));
@@ -395,20 +438,30 @@ function auswerten(n: Knoten, blatt: string, q: ZellQuelle): Ergebnis {
   }
 }
 
-const einzeln = (e: Ergebnis): Wert => (Array.isArray(e) ? (e.length === 1 ? e[0] : (() => {
-  throw new RechenFehler('#WERT!');
-})()) : e);
+const einzeln = (e: Ergebnis): Wert =>
+  Array.isArray(e)
+    ? e.length === 1
+      ? e[0]
+      : (() => {
+          throw new RechenFehler('#WERT!');
+        })()
+    : e;
 
-/** Werte der Argumente, Bereiche flach; Texte und leere Zellen in Bereichen zählen nicht als Zahl */
+/** Werte der Argumente, Bereiche flach; Texte, Wahrheitswerte und leere Zellen in Bezügen (auch einer einzelnen Zelle) zählen nicht als Zahl */
 function zahlenAus(args: Knoten[], blatt: string, q: ZellQuelle): number[] {
   const out: number[] = [];
   for (const a of args) {
     const e = auswerten(a, blatt, q);
-    if (Array.isArray(e)) {
-      for (const v of e) if (typeof v === 'number') out.push(v);
+    if (Array.isArray(e) || a.k === 'bezug') {
+      for (const v of Array.isArray(e) ? e : [e]) if (typeof v === 'number') out.push(v);
     } else if (e !== null) out.push(zahl(e));
   }
   return out;
+}
+
+function heuteVon(q: ZellQuelle): Date {
+  if (!q.heute) throw new RechenFehler('ohne Datum nicht berechenbar');
+  return q.heute;
 }
 
 function funktion(name: string, args: Knoten[], blatt: string, q: ZellQuelle): Ergebnis {
@@ -418,11 +471,11 @@ function funktion(name: string, args: Knoten[], blatt: string, q: ZellQuelle): E
       return zahlenAus(args, blatt, q).reduce((s, x) => s + x, 0);
     case 'MIN': {
       const z = zahlenAus(args, blatt, q);
-      return z.length ? Math.min(...z) : 0;
+      return z.length ? z.reduce((x, y) => Math.min(x, y)) : 0;
     }
     case 'MAX': {
       const z = zahlenAus(args, blatt, q);
-      return z.length ? Math.max(...z) : 0;
+      return z.length ? z.reduce((x, y) => Math.max(x, y)) : 0;
     }
     case 'AVERAGE': {
       const z = zahlenAus(args, blatt, q);
@@ -474,32 +527,35 @@ function funktion(name: string, args: Knoten[], blatt: string, q: ZellQuelle): E
     case 'NOT':
       return !wahr(arg(0));
     case 'TODAY':
-      return excelDatum(q.heute);
+      return excelDatum(heuteVon(q));
     case 'NOW': {
-      const d = q.heute;
+      const d = heuteVon(q);
       return excelDatum(d) + (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()) / 86400;
     }
     case 'CONCATENATE':
       return args.map((_, i) => text(arg(i))).join('');
     case 'SUMIF': {
-      const bereich = auswerten(args[0], blatt, q);
+      const [a, , c] = args;
+      if (a?.k !== 'bezug' || (c && c.k !== 'bezug')) throw new RechenFehler('#WERT!');
       const krit = bedingung(arg(1));
-      const summe = args[2] ? auswerten(args[2], blatt, q) : bereich;
-      const b = Array.isArray(bereich) ? bereich : [bereich];
-      const s = Array.isArray(summe) ? summe : [summe];
+      const pruef = bereichVon(a, blatt, q);
+      // der Summenbereich gilt ab seiner linken oberen Ecke in der Form des Prüfbereichs
+      const summe = c ? bereichVon(c, blatt, q) : pruef;
       let out = 0;
-      b.forEach((v, i) => {
-        if (krit(v) && typeof s[i] === 'number') out += s[i] as number;
-      });
+      for (const { z, s } of zellenVon(pruef, q)) {
+        if (!krit(q.wert(pruef.blatt, z, s))) continue;
+        const v = q.wert(summe.blatt, summe.z1 + z - pruef.z1, summe.s1 + s - pruef.s1);
+        if (typeof v === 'number') out += v;
+      }
       return out;
     }
   }
   throw new RechenFehler(`Funktion ${name} wird nicht berechnet`);
 }
 
-/** Formel (ohne „=“) auf einem Blatt berechnen */
+/** Formel (ohne „=“) auf einem Blatt berechnen; ein leeres Ergebnis (Bezug auf eine leere Zelle) ist wie in Excel 0 */
 export function formelBerechnen(formel: string, blatt: string, q: ZellQuelle): Wert {
-  return einzeln(auswerten(parsen(zerlegen(formel)), blatt, q));
+  return einzeln(auswerten(parsen(zerlegen(formel)), blatt, q)) ?? 0;
 }
 
 /* ---------- ganze Mappe ---------- */
@@ -518,11 +574,11 @@ const schl = (z: number, s: number) => `${z}:${s}`;
 
 /**
  * Alle Formeln der Mappe berechnen. Liefert die neuen Ergebnisse je Blatt und Zelle; Formeln, die sich nicht
- * berechnen lassen, fehlen im Ergebnis (ihr bisheriger Wert bleibt). Kreisbezüge brechen ab, ohne Ergebnis.
+ * berechnen lassen, fehlen im Ergebnis (ihr bisheriger Wert bleibt); `heute` null lässt TODAY und NOW offen. Kreisbezüge brechen ab, ohne Ergebnis.
  */
-export function mappeBerechnen(mappe: RechenMappe, heute = new Date()): Map<string, Map<string, Wert>> {
+export function mappeBerechnen(mappe: RechenMappe, heute: Date | null = new Date()): Map<string, Map<string, Wert>> {
   const ergebnis = new Map<string, Map<string, Wert>>();
-  const fehlgeschlagen = new Set<string>();
+  const fehlgeschlagen = new Map<string, unknown>();
   const laeuft = new Set<string>();
   const blattNamen = new Map([...mappe.keys()].map((n) => [n.toLowerCase(), n]));
   const name = (b: string) => blattNamen.get(b.toLowerCase()) ?? b;
@@ -552,7 +608,8 @@ export function mappeBerechnen(mappe: RechenMappe, heute = new Date()): Map<stri
       const k = `${b}|${z}:${s}`;
       const fertig = ergebnis.get(b)?.get(schl(z, s));
       if (fertig !== undefined) return fertig;
-      if (fehlgeschlagen.has(k)) throw new RechenFehler('nicht berechenbar');
+      // derselbe Fehler wie beim ersten Mal – IFERROR fängt ihn sonst nur beim ersten Bezug
+      if (fehlgeschlagen.has(k)) throw fehlgeschlagen.get(k);
       if (laeuft.has(k)) throw new RechenFehler('Kreisbezug');
       laeuft.add(k);
       try {
@@ -561,7 +618,7 @@ export function mappeBerechnen(mappe: RechenMappe, heute = new Date()): Map<stri
         ergebnis.get(b)!.set(schl(z, s), v);
         return v;
       } catch (e) {
-        fehlgeschlagen.add(k);
+        fehlgeschlagen.set(k, e);
         throw e;
       } finally {
         laeuft.delete(k);

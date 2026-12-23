@@ -5,7 +5,8 @@ import { addDatei } from '@core/model';
 import { berechne, standAus } from '../kosten';
 import { setKosten } from '../store';
 import { projekt, projektMitKosten } from '../testdaten';
-import { buildSampleTemplate, exportDefault, exportWithTemplate } from './excel';
+import { excel } from './anbindung';
+import { buildSampleTemplate, exportDefault } from './excel';
 import { buildKostenContext } from './exportData';
 
 async function lesen(data: Uint8Array) {
@@ -36,12 +37,20 @@ function zeileMit(ws: ExcelJS.Worksheet, text: string): number {
 const formel = (c: ExcelJS.Cell) => c.value as { formula: string; result: number };
 
 describe('Kosten-Excel', () => {
+  it('Umsatzsteuer: Zahlenformat ohne loses Trennzeichen bei ganzen Zahlen', async () => {
+    const wb = await lesen(await exportDefault(projektMitKosten()));
+    const formate: string[] = [];
+    wb.eachSheet((ws) => ws.eachRow((row) => row.eachCell((c) => void (c.numFmt?.includes('%') && formate.push(c.numFmt)))));
+    expect(formate).toContain('General "%"');
+    expect(formate.filter((f) => /\.#+(?!0)/.test(f))).toEqual([]);
+  });
+
   it('Kontext: Einzelwerte, Kostengruppen, Positionen, Mengen und Filter', () => {
     const p = setKosten(projektMitKosten(), { katalog: { name: 'Büro', quelle: 'eigene Projekte', stand: '1/2026' } });
     const ctx = buildKostenContext(p, new Date(2026, 9, 1));
     expect(ctx.scalars.stufe).toBe('Kostenschätzung');
     expect(ctx.scalars['stufe.lph']).toBe('LPh 2');
-    expect(ctx.scalars.preisstand).toBe('1.7.2026');
+    expect(ctx.scalars.preisstand).toBe('01.07.2026');
     expect(ctx.scalars.katalog).toBe('Büro (eigene Projekte), Stand 1/2026');
     expect(ctx.scalars['gesamt.netto']).toBe(1642500);
     expect(ctx.scalars['gesamt.brutto.von']).toBe(Math.round(1425420 * 1.19));
@@ -107,7 +116,7 @@ describe('Kosten-Excel', () => {
     const ws = (await lesen(await exportDefault(p))).getWorksheet('Kosten')!;
     expect(texte(ws)).not.toContain('Carport');
     const st = zeileMit(ws, 'Bemerkung');
-    expect([2, 3, 4, 7].map((c) => ws.getCell(st + 1, c).value)).toEqual(['Kostenrahmen', '2.5.2026', 'erste Annahme', Math.round(1642500 * 1.19)]);
+    expect([2, 3, 4, 7].map((c) => ws.getCell(st + 1, c).value)).toEqual(['Kostenrahmen', '02.05.2026', 'erste Annahme', Math.round(1642500 * 1.19)]);
   });
 
   it('Projekt ohne Positionen: Export ohne stehengebliebene Platzhalter', async () => {
@@ -120,7 +129,7 @@ describe('Kosten-Excel', () => {
   it('Muster-Vorlage mit Hilfeblatt; eigene Vorlage mit Block je Kostengruppe, Filter und Nachschlagen', async () => {
     const muster = await lesen(await buildSampleTemplate());
     expect(muster.worksheets.map((w) => w.name)).toEqual(['Kosten', 'Platzhalter']);
-    expect(texte(muster.getWorksheet('Kosten')!)).toContain('{{kg.mittel}}');
+    expect(texte(muster.getWorksheet('Kosten')!)).toContain('{{kg.mittel_genau}}');
 
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Eigen');
@@ -130,7 +139,7 @@ describe('Kosten-Excel', () => {
     ws.getCell('C3').value = '{{position[aktiv].kosten}}';
     ws.getCell('A4').value = '{{/kg}}';
     ws.getCell('A5').value = '{{position[kg=540].bezeichnung}}';
-    const out = await lesen(await exportWithTemplate(new Uint8Array(await wb.xlsx.writeBuffer()), projektMitKosten()));
+    const out = await lesen(await excel.exportWithTemplate(new Uint8Array(await wb.xlsx.writeBuffer()), projektMitKosten()));
     const e = out.getWorksheet('Eigen')!;
     expect(e.getCell('A1').value).toBe('Kostenschätzung: 1.954.575 € brutto, Bauwerk 972.000 + 324.000 €');
     const spalteA = texte(e).filter((x) => /^\d{3} /.test(x));
@@ -183,5 +192,26 @@ describe('Kosten-Excel', () => {
     expect(Number(bereich[1])).toBeLessThan(rr);
     expect(Number(bereich[2])).toBe(rr);
     expect(ws.getCell(`G${rr}`).value).toBe(64800);
+  });
+
+  it('Kostenfeststellung: auch Bauwerkskennwerte, Positionen und Stände ohne Bandbreite', () => {
+    let p = setKosten(projektMitKosten(), { stufe: 'feststellung' });
+    p = setKosten(p, { staende: [standAus(berechne(p), 'feststellung', '', '2026-05-02'), standAus(berechne(p), 'schaetzung', '', '2026-05-02')] });
+    const c = buildKostenContext(p);
+    expect([c.scalars['kennwert.bgf.von'], c.scalars['kennwert.bgf.bis']]).toEqual([2856, 2856]);
+    expect(c.collections.position[0]).toMatchObject({ kennwert_von: 1800, kennwert: 1800, kennwert_bis: 1800 });
+    expect(c.collections.stand[0].brutto_von).toBe(c.collections.stand[0].brutto);
+    // Gegenprobe: Stand einer Schätzung und Ermittlung als Schätzung behalten die Bandbreite
+    expect(c.collections.stand[1].brutto_von).toBeLessThan(Number(c.collections.stand[1].brutto));
+    expect(buildKostenContext(setKosten(p, { stufe: 'schaetzung' })).scalars['kennwert.bgf.von']).toBeLessThan(2856);
+  });
+
+  it('Summenformeln: keine Abweichung durch gerundete Zeilen', async () => {
+    const p = setKosten(projekt(), { positionen: ['300', '400', '500', '600', '700'].map((kg) => ({ id: kg, kg, bezeichnung: kg, bezug: 'pauschal', mittel: 100.4 })) });
+    const ws = (await lesen(await exportDefault(p))).getWorksheet('Kosten')!;
+    expect(formel(ws.getCell(zeileMit(ws, 'Gesamt netto'), 7)).result).toBeCloseTo(berechne(p).gesamtNetto[1], 6);
+    expect(formel(ws.getCell(zeileMit(ws, 'Summe'), 7)).result).toBeCloseTo(502, 6);
+    // eigene Vorlagen bekommen über die bisherigen Platzhalter weiter ganze Euro
+    expect(buildKostenContext(p).collections.kg[0].mittel).toBe(100);
   });
 });

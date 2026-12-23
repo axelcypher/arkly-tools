@@ -1,3 +1,4 @@
+import { anzahl } from '@core/format';
 import { wirksamesNamensschema } from '@core/namensschema';
 import { phaseMarke, planphaseVon } from '@core/planphase';
 import { useMemo } from 'react';
@@ -6,7 +7,7 @@ import { ProjektUebersicht as Uebersicht, quellenName, wann } from '@core/ui/Pro
 import type { ProjektStatus } from '../antrag';
 import { STATUS_TEXT, schlimmsterStatus, statusGesamt } from '../antrag';
 import { useAntrag } from '../antragStore';
-import { oeffnePfad, verbinde } from '../dateisystem';
+import { oeffnePfad } from '../dateisystem';
 import type { Projekt } from '../projekte';
 import { projektSchluessel } from '../projekte';
 import { ablageVon, projektHatEntwuerfe, useFormulare } from '../store';
@@ -14,6 +15,7 @@ import type { MenuePunkt } from '@core/ui/Menue';
 import { zeigeMenue } from '@core/ui/Menue';
 import { ProjektEinstieg } from '@core/ui/ProjektWahl';
 import { projektAnlegenMoeglich, projektAnlegenStarten } from '@core/platform/rahmen';
+import { verbinde } from '@core/platform/pfade';
 
 export { useAufgeklappt } from '@core/ui/ProjektUebersicht';
 
@@ -51,7 +53,7 @@ export function ProjektUebersicht({ onEinstellungen }: { onEinstellungen: () => 
         gruppe: p.root,
         kuerzel: p.ordner,
         titel: p.titel,
-        info: p.info ? `${p.info.formulare} ${p.info.formulare === 1 ? 'Formular' : 'Formulare'}` : undefined,
+        info: p.info ? anzahl(p.info.formulare, 'Formular', 'Formulare') : undefined,
         geaendert: p.info?.geaendert,
         ...(projektStatus[projektSchluessel(p)]?.antrag ? { antrag: projektStatus[projektSchluessel(p)].antrag } : {}),
       })),
@@ -85,7 +87,7 @@ export function ProjektUebersicht({ onEinstellungen }: { onEinstellungen: () => 
     const m: UebersichtMarke[] = [];
     if (p.info?.gesperrt) m.push({ text: `${p.info.gesperrt} geöffnet`, art: 'warnung', symbol: 'schloss', titel: 'Formulare mit Sperrdatei – hier oder in einem anderen Programm geöffnet' });
     if (projektHatEntwuerfe(p)) m.push({ text: 'ungespeichert', art: 'hinweis', symbol: 'stift', titel: 'Hier eingegeben, aber noch nicht in die Formulardatei gespeichert' });
-    if (ablageGesucht && !ablageVon({ ablage, ordnerWahl }, p)) m.push({ text: 'kein Projektordner', symbol: 'ordner', titel: 'Kein Projektordner mit diesem Kürzel gefunden' });
+    if (ablageGesucht && !ablageVon({ ablage, ordnerWahl }, p)) m.push({ text: 'Kein Projektordner', symbol: 'ordner', titel: 'Kein Projektordner mit diesem Kürzel gefunden' });
     // neutrale Marke zuletzt – Warnungen stehen vorn
     const phase = planphaseVon(projektStatus[e.schluessel]?.planphase, wirksamesNamensschema(undefined, namensschemaBuero));
     if (phase) m.push(phaseMarke(phase));
@@ -102,7 +104,7 @@ export function ProjektUebersicht({ onEinstellungen }: { onEinstellungen: () => 
         text: 'Projektordner öffnen',
         symbol: 'ordnerOffen',
         deaktiviert: !a,
-        ...(a ? {} : { hinweis: 'kein Projektordner' }),
+        ...(a ? {} : { hinweis: 'Erst im Projekt einen Projektordner zuordnen' }),
         aktion: () => a && void oeffnePfad(verbinde(a.root, a.pfad)).catch(() => undefined),
       },
       { text: 'Pfad kopieren', symbol: 'kopie', aktion: () => void navigator.clipboard?.writeText(verbinde(p.root, p.ordner)) },

@@ -12,7 +12,7 @@ import { App } from './App';
 import { useAntrag } from './antragStore';
 import { felderDerSeite } from './forma/felder';
 import { parseFormular } from './forma/formular';
-import { useDateiMerkmale } from './merkmalWerte';
+import { useDateiMerkmale } from './dateiMerkmale';
 import { useFeldFilter } from './pruefen';
 import { mitAenderungen, useFormulare, wertVon } from './store';
 

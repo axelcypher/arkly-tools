@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { act, createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readProjectFile, writeArchive } from '@core/archive';
 import { createProject, leereMeta } from '@core/model';
 import { RueckfrageHost } from '@core/ui/Rueckfrage';
@@ -16,6 +16,23 @@ import { KatasterDialog } from './components/KatasterDialog';
 import { KatasterEinstellungen } from './components/KatasterEinstellungen';
 import { SpeicherProjektordner } from '@core/platform/projektordner';
 import { SpeicherQgis } from './kataster/qgis';
+
+/** Schreiben bzw. Lesen der Einstellungen scheitern lassen (sonst unverändert) */
+const konfigMock = vi.hoisted(() => ({ scheitert: false, lesenScheitert: false }));
+vi.mock('@core/platform/konfig', async (original) => {
+  const echt = await original<typeof import('@core/platform/konfig')>();
+  return {
+    ...echt,
+    konfigLesen: async (...a: Parameters<typeof echt.konfigLesen>) => {
+      if (konfigMock.lesenScheitert) throw new Error('Datei gesperrt');
+      return echt.konfigLesen(...a);
+    },
+    konfigAendern: async (...a: Parameters<typeof echt.konfigAendern>) => {
+      if (konfigMock.scheitert) throw new Error('Netzlaufwerk getrennt');
+      return echt.konfigAendern(...a);
+    },
+  };
+});
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -206,6 +223,26 @@ describe('Ablage im Ordner des aktiven Antrags', () => {
     expect(antragsordner('C:\\Anträge')).toBe('Anträge');
   });
 
+  it('beachtet den abweichenden Antragsordner des Projekts (Abschnitt „ablage“ der Projektdatei, gepflegt in PERMIO)', async () => {
+    const p = readProjectFile(fs.eintraege.get(OAP)!);
+    p.meta.antrag = { name: 'BAUA 2' };
+    await useKataster.getState().aendern({ ziel: 'antrag' });
+    const ziel = async (ablage: unknown) => {
+      fs.setze(OAP, writeArchive({ ...p, erweiterungen: { ...p.erweiterungen, ablage } } as typeof p));
+      await useKataster.getState().projektWaehlen(ORDNER, 'BS9');
+      return useKataster.getState().zielOrdner();
+    };
+    await pfadSpeichern('ablage.permio.antragsordner', 'Anträge');
+    try {
+      expect(await ziel({ antragsordner: 'Behörden\\Bauamt' })).toBe('Behörden/Bauamt/BAUA 2');
+      // ohne bzw. mit unbrauchbarer Abweichung gilt die Einstellung des Büros
+      expect(await ziel({ namensvorlage: '{Name}' })).toBe('Anträge/BAUA 2');
+      expect(await ziel({ antragsordner: '..' })).toBe('Anträge/BAUA 2');
+    } finally {
+      await pfadSpeichern('ablage.permio.antragsordner', undefined);
+    }
+  });
+
   it('säubert den Antragsnamen aus der Projektdatei: kein „/“ oder „..“ führt aus dem Antragsordner', async () => {
     const p = readProjectFile(fs.eintraege.get(OAP)!);
     await useKataster.getState().aendern({ ziel: 'antrag' });
@@ -251,7 +288,7 @@ describe('Einstellungen der Katasterpläne', () => {
     await warte();
     expect(host.textContent).toContain('Kartenthema „Luftbild“ gibt es in der Vorlage nicht.');
     // Entfernen erst nach Rückfrage (die Pläne gelten für das ganze Büro)
-    await klick(host.querySelector<HTMLButtonElement>('button[aria-label="Katasterplan entfernen"]')!);
+    await klick(host.querySelector<HTMLButtonElement>('button.entfernen-knopf[aria-label="Katasterplan entfernen"]')!);
     expect(document.body.textContent).toContain('„Katasterplan“ entfernen?');
     await klick(knopf(document.body.querySelector('.rueckfrage, [role="alertdialog"], .modal')!, 'Abbrechen'));
     expect(useKataster.getState().einstellungen.plaene).toHaveLength(4);
@@ -289,7 +326,7 @@ describe('Einstellungen der Katasterpläne', () => {
     expect(beschriftung(karten[2])).toBeNull();
     expect(host.querySelector('input[type="checkbox"][aria-label="Schwarzplan im Export vorwählen"]')).toBeTruthy();
     // Ordner und Dateiname: angezeigt, eingestellt in den Einstellungen aller Apps (Pfade und Benennung)
-    expect(host.querySelector('.ex-ziel')!.textContent).toContain('Kataster');
+    expect(host.querySelector('.auswahlkarte')!.textContent).toContain('Kataster');
     expect(host.querySelector('.ka-ziel-platzhalter')).toBeNull();
     expect(knopf(host, 'Pfade und Benennung …')).toBeTruthy();
     expect(host.textContent).toContain('kein amtlicher Auszug aus dem Liegenschaftskataster');
@@ -419,5 +456,99 @@ describe('Projekt wählen: späte Ergebnisse', () => {
     auf();
     for (let i = 0; i < 4; i++) await warte();
     expect(useKataster.getState().projekt).toBeNull();
+  });
+});
+
+describe('Einstellungen: nur Geändertes schreiben, Fehler sichtbar', () => {
+  const KEY = 'arch-tools:konfig:kataster';
+  const datei = () => JSON.parse(localStorage.getItem(KEY)!) as { vorlage: string; dateiname: string; plaene: { id: string; massstab: number; name: string }[] };
+
+  it('Änderungen eines anderen Rechners bleiben: andere Felder und andere Pläne', async () => {
+    const fremd = datei();
+    fremd.vorlage = 'N:/Neu.qgz';
+    fremd.plaene.find((p) => p.id === 'a3')!.massstab = 250;
+    localStorage.setItem(KEY, JSON.stringify(fremd));
+    await useKataster.getState().aendern({ dateiname: '{Name}' });
+    await useKataster.getState().planAendern('a4', { massstab: 2000 });
+    expect(datei()).toMatchObject({ vorlage: 'N:/Neu.qgz', dateiname: '{Name}' });
+    expect(datei().plaene.find((p) => p.id === 'a3')!.massstab).toBe(250);
+    expect(datei().plaene.find((p) => p.id === 'a4')!.massstab).toBe(2000);
+    // die Anzeige zeigt den zusammengeführten Stand
+    expect(useKataster.getState().einstellungen.vorlage).toBe('N:/Neu.qgz');
+  });
+
+  it('bedient, bevor die Einstellungen gelesen sind: die Vorgaben überschreiben den gespeicherten Stand nicht', async () => {
+    const fremd = datei();
+    fremd.vorlage = 'N:/Neu.qgz';
+    localStorage.setItem(KEY, JSON.stringify(fremd));
+    useKataster.setState({ geladen: false, einstellungen: structuredClone(VORGABE_KATASTER) });
+    await useKataster.getState().planEntfernen('a4');
+    expect(datei().vorlage).toBe('N:/Neu.qgz');
+    expect(datei().plaene.map((p) => p.id)).not.toContain('a4');
+  });
+
+  it('Schreiben gescheitert: Meldung in den Einstellungen, angezeigt wird wieder der gespeicherte Stand; das nächste Speichern räumt sie ab', async () => {
+    const host = await zeige(createElement(KatasterEinstellungen));
+    const vorher = useKataster.getState().einstellungen.dateiname;
+    konfigMock.scheitert = true;
+    await act(async () => void (await useKataster.getState().aendern({ dateiname: 'X {Name}' })));
+    konfigMock.scheitert = false;
+    expect(useKataster.getState().einstellungen.dateiname).toBe(vorher);
+    const fehler = () => [...host.querySelectorAll('.meldung.fehler[role="alert"]')].map((m) => m.textContent).join();
+    expect(fehler()).toContain('Änderung nicht gespeichert');
+    await act(async () => void (await useKataster.getState().aendern({ dateiname: 'X {Name}' })));
+    expect(fehler()).not.toContain('Änderung nicht gespeichert');
+    expect(datei().dateiname).toBe('X {Name}');
+  });
+
+  it('frühere Einstellungen aus PERMIO gelten auch, wenn sie sich gerade nicht übernehmen lassen (Notbetrieb)', async () => {
+    localStorage.removeItem(KEY);
+    localStorage.setItem('arch-tools:konfig:formulare', JSON.stringify({ kataster: { vorlage: 'N:/Permio.qgz' } }));
+    konfigMock.scheitert = true;
+    try {
+      await useKataster.getState().laden();
+    } finally {
+      konfigMock.scheitert = false;
+    }
+    expect(useKataster.getState().einstellungen.vorlage).toBe('N:/Permio.qgz');
+    expect(useKataster.getState().ladeFehler).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('Einstellungen nicht lesbar: Meldung statt eines Exports mit den Vorgaben', async () => {
+    await useKataster.getState().projektWaehlen(ORDNER, 'BS9');
+    useKataster.setState({ geladen: false });
+    konfigMock.lesenScheitert = true;
+    try {
+      expect(await useKataster.getState().exportieren(['a4'])).toEqual([]);
+    } finally {
+      konfigMock.lesenScheitert = false;
+    }
+    expect(useKataster.getState().ausgang?.meldung).toContain('Einstellungen nicht lesbar: Datei gesperrt');
+    expect(qgis.aufrufe).toHaveLength(0);
+  });
+
+  it('Projektordner nicht erreichbar: Meldung, QGIS startet nicht', async () => {
+    await useKataster.getState().projektWaehlen(ORDNER, 'BS9');
+    await useKataster.getState().projektVorlageAktualisieren();
+    fs.liste = async () => {
+      throw new Error('Der Netzwerkpfad wurde nicht gefunden');
+    };
+    expect(await useKataster.getState().exportieren(['a4'])).toEqual([]);
+    expect(useKataster.getState().ausgang?.meldung).toContain('Der Projektordner ließ sich nicht prüfen: Der Netzwerkpfad');
+    expect(qgis.aufrufe).toHaveLength(0);
+  });
+
+  it('{PHASE} und {LPH} im Dateinamen kommen aus der Projektdatei', async () => {
+    const p = readProjectFile(oap());
+    p.meta.planphase = 'EP';
+    fs.setze(OAP, writeArchive(p));
+    await useKataster.getState().aendern({ dateiname: '{PHASE} {LPH} {Name}' });
+    await useKataster.getState().projektWaehlen(ORDNER, 'BS9');
+    const teile = useKataster.getState().namensteile();
+    expect(teile.phase).toBeTruthy();
+    await useKataster.getState().exportieren(['a4']);
+    const ausgabe = (qgis.aufrufe[0].auftrag as { plaene: { ausgabe: string }[] }).plaene[0].ausgabe.split('/').pop();
+    expect(ausgabe).toBe('EP 3 Katasterplan A4.pdf');
   });
 });

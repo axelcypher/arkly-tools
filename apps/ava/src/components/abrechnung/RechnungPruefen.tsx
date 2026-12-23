@@ -1,6 +1,9 @@
+import { EntfernenKnopf } from '@core/ui/EntfernenKnopf';
+import { anzahl } from '@core/format';
 import { useMemo, useState } from 'react';
 import { Modal } from '@core/ui/Dialog';
 import { bestaetigen, meldung } from '@core/ui/Rueckfrage';
+import { umsatzsteuerVorgabe } from '@core/platform/konfig';
 import { logger } from '@core/platform/log';
 import { Symbol } from '@core/ui/Symbol';
 import type { Erfassung, KkStand } from '../../abrechnung/ablauf';
@@ -11,13 +14,14 @@ import type { ArtTyp } from '../../abrechnung/benennung';
 import { artTyp } from '../../abrechnung/benennung';
 import { gewerkZweistellig } from '../../abrechnung/gewerk';
 import type { Pruefung, VorigeZahlung } from '../../abrechnung/pruefung';
-import { datumDE, euro, neuePruefung, pruefen, pruefVorschlag } from '../../abrechnung/pruefung';
+import { neuePruefung, pruefen, pruefVorschlag } from '../../abrechnung/pruefung';
+import { datumDE, euro, zahlDE } from '../../anzeige';
 import type { AvaProjekt, RechnungsDatensatz } from '../../avaDaten';
-import { heuteIso } from '../../lv/modell';
+import { heuteIso } from '@core/datum';
 import type { PruefVorschlag } from '../../abrechnung/aufmass';
 import { aufmassVon, pruefVorschlagAusAufmass } from '../../abrechnung/aufmass';
 import { gewerkOrdner, useAva, schreibend } from '../../store';
-import { DatumEingabe, Feld, TextEingabe, zahlDE, ZahlEingabe } from '../eingaben';
+import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
 
 const log = logger('pruefung');
 
@@ -32,7 +36,7 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
   const kk = projekt.kk?.kk ?? null;
   const gewerke = useMemo(() => alleGewerke(kk, projekt.struktur?.gewerke ?? [], projekt.ava.rechnungen), [kk, projekt.struktur, projekt.ava.rechnungen]);
   const [gewerk, setGewerk] = useState(vorgabeGewerk ?? gewerke[0] ?? 'G1');
-  const abrechnung = useMemo(() => gewerkAbrechnung(gewerk, kk, gewerkOrdner(projekt, gewerk), projekt.ava.rechnungen), [gewerk, kk, projekt]);
+  const abrechnung = useMemo(() => gewerkAbrechnung(gewerk, kk, gewerkOrdner(projekt, gewerk), projekt.ava.rechnungen, e.rechnungen.arten), [gewerk, kk, projekt, e.rechnungen.arten]);
   const firmaVorgabe = projekt.ava.gewerke[gewerk]?.firma || abrechnung.firma || '';
   const [firma, setFirma] = useState(firmaVorgabe);
   const [art, setArt] = useState(e.rechnungen.arten[0]?.kuerzel ?? 'AB');
@@ -57,8 +61,8 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
     );
   };
   const [vorschlag, setVorschlag] = useState(() => vorschlagFuer(art, lfd, abrechnung, gewerk));
-  const [pruefung, setPruefung] = useState<Pruefung>(() => neuePruefung(e.pruefung, { vorschlag }));
-  const [betrag, setBetrag] = useState<number | null>(null);
+  const [pruefung, setPruefung] = useState<Pruefung>(() => neuePruefung({ ...e.pruefung, mwstProzent: umsatzsteuerVorgabe() }, { vorschlag }));
+  const [betrag, setBetrag] = useState<number>();
   const [bemerkung, setBemerkung] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const [versucht, setVersucht] = useState(false);
@@ -77,7 +81,7 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
   const gewerkWechseln = (g: string) => {
     setGeaendert(true);
     setGewerk(g);
-    const a = gewerkAbrechnung(g, kk, gewerkOrdner(projekt, g), projekt.ava.rechnungen);
+    const a = gewerkAbrechnung(g, kk, gewerkOrdner(projekt, g), projekt.ava.rechnungen, e.rechnungen.arten);
     setFirma(projekt.ava.gewerke[g]?.firma || a.firma || '');
     const n = naechsteLfd(a, art);
     setLfd(n);
@@ -144,8 +148,12 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
       uebernehmen(ergebnis);
       setErfasst({ d: ergebnis.datensatz, beschreibung: ergebnis.beschreibung });
       onErfasst?.(ergebnis.datensatz);
-      // Firma für das nächste Mal merken
-      if (!projekt.ava.gewerke[gewerk]?.firma && er.firma) await useAva.getState().avaAendern((a) => ({ ...a, gewerke: { ...a.gewerke, [gewerk]: { ...a.gewerke[gewerk], firma: er.firma } } }));
+      // Firma für das nächste Mal merken; die Rechnung ist schon erfasst – scheitert nur das, ist es kein Fehler beim Erfassen
+      if (!ergebnis.ava.gewerke[gewerk]?.firma && er.firma)
+        await useAva
+          .getState()
+          .avaAendern((a) => (a.gewerke[gewerk]?.firma ? a : { ...a, gewerke: { ...a.gewerke, [gewerk]: { ...a.gewerke[gewerk], firma: er.firma } } }), projekt)
+          .catch((x) => log.warn('Firma des Gewerks nicht gemerkt', x));
     } catch (x) {
       log.error('Erfassen fehlgeschlagen', x);
       if (x instanceof TeilweiseErfasst) {
@@ -201,11 +209,12 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
           <button onClick={() => void deckblatt(teilweise.datensatz)} disabled={laeuft}>
             Deckblatt öffnen / drucken
           </button>
-          <button className="primary" onClick={() => void nachtragen(teilweise)} disabled={laeuft}>
-            {laeuft ? 'Wird gespeichert …' : 'Projektdatei erneut speichern'}
-          </button>
+          <span className="tb-spacer" />
           <button onClick={onClose} disabled={laeuft}>
             Schließen
+          </button>
+          <button className="primary" onClick={() => void nachtragen(teilweise)} disabled={laeuft}>
+            {laeuft ? 'Wird gespeichert …' : 'Projektdatei erneut speichern'}
           </button>
         </div>
       </Modal>
@@ -229,6 +238,8 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
         <p className="muted small-text">Jetzt die Rechnung mit dieser Nummer stempeln und unterschreiben, mit dem Deckblatt einscannen und im Rechnungseingang zuordnen.</p>
         <div className="dialog-buttons">
           <button onClick={() => void deckblatt(erfasst.d)}>Deckblatt öffnen / drucken</button>
+          <span className="tb-spacer" />
+          <button onClick={onClose}>Schließen</button>
           <button
             className="primary"
             onClick={() => {
@@ -238,7 +249,6 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
           >
             Zum Rechnungseingang
           </button>
-          <button onClick={onClose}>Schließen</button>
         </div>
       </Modal>
     );
@@ -246,180 +256,192 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
 
   return (
     <Modal kopf titel="Neue Rechnung prüfen" onClose={laeuft ? undefined : () => void schliessen()} breit klickDaneben={false} className="ava-pruefen">
-      <div className="feldraster">
-        <Feld label="Gewerk">
-          <select value={gewerk} onChange={(x) => gewerkWechseln(x.target.value)}>
-            {gewerke.map((g) => (
-              <option key={g} value={g}>
-                {gewerkZweistellig(g)} {gewerkAbrechnung(g, kk, null, []).bezeichnung}
-              </option>
-            ))}
-          </select>
-        </Feld>
-        <Feld label="Firma *">
-          <TextEingabe wert={firma} onChange={mit(setFirma)} className={versucht && !firma.trim() ? 'feld-fehler' : ''} />
-        </Feld>
-        <Feld label="Rechnungsart">
-          <select value={art} onChange={(x) => artWechseln(x.target.value)}>
-            {e.rechnungen.arten.map((a) => (
-              <option key={a.kuerzel} value={a.kuerzel}>
-                {a.kuerzel} – {a.name}
-              </option>
-            ))}
-          </select>
-        </Feld>
-        <Feld label="lfd. Nr." hinweis={`${art} ${lfd ?? ''}`.trim()}>
-          <ZahlEingabe wert={lfd} onChange={(n) => lfdWechseln(n ? Math.round(n) : null)} title="laufende Nummer der Art (AB 1, AB 2 …)" />
-        </Feld>
-        <Feld label="Rechnungsnummer der Firma">
-          <TextEingabe wert={rechnungsnummer} onChange={mit(setRechnungsnummer)} />
-        </Feld>
-        <Feld label="Rechnungsdatum *">
-          <DatumEingabe wert={rechnungsdatum} onChange={mit(setRechnungsdatum)} />
-        </Feld>
-        <Feld label="Eingang (Zugang)" hinweis={faelligText(typ, eingang)}>
-          <DatumEingabe wert={eingang} onChange={mit(setEingang)} />
-        </Feld>
-        <Feld label="Freigabedatum">
-          <DatumEingabe wert={freigabe} onChange={mit(setFreigabe)} />
-        </Feld>
-        <label className="toggle feldraster-breit">
-          <input type="checkbox" checked={mitKorrektur} onChange={(x) => mit(setMitKorrektur)(x.target.checked)} /> Rechnungskorrektur mit Deckblatt (Nachlass, Umlage, Einbehalt, Skonto, bisher freigegeben)
-        </label>
-      </div>
-      {mitKorrektur ? (
-        <div className="ava-korrektur">
-          {ausAufmass && (
-            <AufmassVorschlag v={ausAufmass} pruefung={pruefung} onUebernehmen={() => p({ freigabeNetto: ausAufmass.netto, ...(ausAufmass.nachlassProzent !== undefined ? { nachlassProzent: ausAufmass.nachlassProzent } : {}) })} />
-          )}
-          <div className="feldraster">
-            <Feld label="Netto-Forderung laut Rechnung" hinweis={artInfo?.abschlag ? 'bei Abschlagsrechnungen kumuliert' : undefined}>
-              <ZahlEingabe wert={pruefung.forderungNetto} stellen={2} onChange={(n) => p({ forderungNetto: n, ...(pruefung.freigabeNetto === (pruefung.forderungNetto ?? 0) ? { freigabeNetto: n ?? 0 } : {}) })} />
-            </Feld>
-            <Feld label="Netto-Freigabesumme (geprüft) *">
-              <ZahlEingabe wert={pruefung.freigabeNetto} stellen={2} leerErlaubt={false} onChange={(n) => p({ freigabeNetto: n ?? 0 })} className={versucht && !pruefung.freigabeNetto ? 'feld-fehler' : ''} />
-            </Feld>
-            <Feld label="Nachlass %">
-              <ZahlEingabe wert={pruefung.nachlassProzent} onChange={(n) => p({ nachlassProzent: n ?? 0 })} />
-            </Feld>
-            <Feld label="USt %">
-              <ZahlEingabe wert={pruefung.mwstProzent} onChange={(n) => p({ mwstProzent: n ?? 0 })} />
-            </Feld>
-            <Feld label="Gemeinkostenumlage %">
-              <ZahlEingabe wert={pruefung.umlageProzent} onChange={(n) => p({ umlageProzent: n ?? 0 })} />
-            </Feld>
-            <Feld label={typ === 'schluss' || typ === 'teilschluss' ? 'Sicherheit für Mängelansprüche %' : 'Sicherheitseinbehalt %'} hinweis={typ === 'schluss' || typ === 'teilschluss' ? '§ 17 VOB/B, laut Vertrag' : pruefung.einbehaltText}>
-              <ZahlEingabe
-                wert={pruefung.einbehaltProzent}
-                onChange={(n) => {
-                  setVorschlag((v) => ({ ...v, einbehaltUnklar: false }));
-                  p({ einbehaltProzent: n ?? 0 });
-                }}
-              />
-            </Feld>
-            <Feld label="Skonto %">
-              <ZahlEingabe wert={pruefung.skontoProzent} onChange={(n) => p({ skontoProzent: n ?? 0 })} />
-            </Feld>
-            {pruefung.skontoProzent ? (
-              <Feld label="Skontofrist (Tage)" hinweis="steht auf dem Deckblatt">
-                <ZahlEingabe wert={pruefung.skontoTage} onChange={(n) => p({ skontoTage: n ? Math.round(n) : undefined })} />
-              </Feld>
-            ) : null}
-            {vorschlag.einbehaltUnklar && (
-              <p className="warning-text feldraster-breit">
-                Für die Sicherheit für Mängelansprüche ist kein Satz hinterlegt (weder im LV noch in den Einstellungen). Bitte den vertraglich vereinbarten Satz eintragen – 0 % heißt: keine Sicherheit.
-              </p>
-            )}
-            {typ === 'teilschluss' && (
-              <p className="muted small-text feldraster-breit">Teilschlussrechnung (§ 16 Abs. 4 VOB/B): bisherige Zahlungen nur übernehmen, wenn sie zu diesem abgeschlossenen Teil gehören.</p>
-            )}
-            <Feld label="Anmerkung zur Prüfung" breit>
-              <TextEingabe mehrzeilig zeilen={2} wert={pruefung.anmerkung} onChange={(anmerkung) => p({ anmerkung: anmerkung || undefined })} />
-            </Feld>
-          </div>
-          <div className="ava-korrektur-rechnung">
-            <table className="summary-table text ava-rechnung-tabelle">
-              <tbody>
-                <tr>
-                  <td>Netto-Freigabesumme</td>
-                  <td className="num">{euro(r.freigabeNetto)}</td>
-                </tr>
-                {r.kuerzungNetto ? (
-                  <tr className="muted">
-                    <td>Kürzung gegenüber der Forderung</td>
-                    <td className="num">{euro(-r.kuerzungNetto)}</td>
-                  </tr>
-                ) : null}
-                <tr>
-                  <td>− Nachlass {zahlDE(pruefung.nachlassProzent)} %</td>
-                  <td className="num">{euro(r.nachlass)}</td>
-                </tr>
-                <tr>
-                  <td>+ USt {zahlDE(pruefung.mwstProzent)} %</td>
-                  <td className="num">{euro(r.mwst)}</td>
-                </tr>
-                <tr className="summe">
-                  <td>Brutto-Freigabesumme</td>
-                  <td className="num">{euro(r.brutto)}</td>
-                </tr>
-                <tr>
-                  <td>− Umlage {zahlDE(pruefung.umlageProzent)} %</td>
-                  <td className="num">{euro(r.umlage)}</td>
-                </tr>
-                <tr>
-                  <td>
-                    − {typ === 'schluss' || typ === 'teilschluss' ? 'Sicherheit' : 'Einbehalt'} {zahlDE(pruefung.einbehaltProzent)} %
-                  </td>
-                  <td className="num">{euro(r.einbehalt)}</td>
-                </tr>
-                <tr>
-                  <td>− Skonto {zahlDE(pruefung.skontoProzent)} %</td>
-                  <td className="num">{euro(r.skonto)}</td>
-                </tr>
-                <tr className="summe">
-                  <td>Endsumme</td>
-                  <td className="num">{euro(r.endsumme)}</td>
-                </tr>
-                <tr>
-                  <td>− bisher freigegeben</td>
-                  <td className="num">{euro(r.bereits)}</td>
-                </tr>
-                <tr className="ava-zahlung">
-                  <td>Zahlungsfreigabe</td>
-                  <td className="num">{euro(r.zahlung)}</td>
-                </tr>
-              </tbody>
-            </table>
-            <BereitsErhalten liste={pruefung.bereits} onChange={(bereits) => p({ bereits })} vorschlag={vorigeZahlungen(abrechnung, undefined, einzelArten)} />
-          </div>
-        </div>
-      ) : (
+      <form
+        onSubmit={(x) => {
+          x.preventDefault();
+          if (!laeuft) void erfassen();
+        }}
+      >
         <div className="feldraster">
-          <Feld label="Zahlungsfreigabe brutto *">
-            <ZahlEingabe wert={betrag} stellen={2} onChange={mit(setBetrag)} className={versucht && !betrag ? 'feld-fehler' : ''} />
-          </Feld>
+          <Field label="Gewerk">
+            <select value={gewerk} onChange={(x) => gewerkWechseln(x.target.value)}>
+              {gewerke.map((g) => (
+                <option key={g} value={g}>
+                  {gewerkZweistellig(g)} {gewerkAbrechnung(g, kk, null, []).bezeichnung}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Firma *">
+            <TextField value={firma} onChange={mit(setFirma)} ungueltig={versucht && !firma.trim()} />
+          </Field>
+          <Field label="Rechnungsart">
+            <select value={art} onChange={(x) => artWechseln(x.target.value)}>
+              {e.rechnungen.arten.map((a) => (
+                <option key={a.kuerzel} value={a.kuerzel}>
+                  {a.kuerzel} – {a.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="lfd. Nr." hint={`${art} ${lfd ?? ''}`.trim()}>
+            <NumberField allowEmpty digits="frei" value={lfd ?? undefined} onChange={(n) => lfdWechseln(n ? Math.round(n) : null)} title="laufende Nummer der Art (AB 1, AB 2 …)" />
+          </Field>
+          <Field label="Rechnungsnummer der Firma">
+            <TextField value={rechnungsnummer} onChange={mit(setRechnungsnummer)} />
+          </Field>
+          <Field label="Rechnungsdatum *">
+            <DatumField value={rechnungsdatum} onChange={mit(setRechnungsdatum)} />
+          </Field>
+          <Field label="Eingang (Zugang)" hint={faelligText(typ, eingang)}>
+            <DatumField value={eingang} onChange={mit(setEingang)} />
+          </Field>
+          <Field label="Freigabedatum">
+            <DatumField value={freigabe} onChange={mit(setFreigabe)} />
+          </Field>
+          <label className="toggle feldraster-breit">
+            <input type="checkbox" checked={mitKorrektur} onChange={(x) => mit(setMitKorrektur)(x.target.checked)} /> Rechnungskorrektur mit Deckblatt (Nachlass, Umlage, Einbehalt, Skonto, bisher freigegeben)
+          </label>
         </div>
-      )}
-      <div className="feldraster">
-        <Feld label="Bemerkung (Rechnungsliste)" breit>
-          <TextEingabe wert={bemerkung} onChange={mit(setBemerkung)} />
-        </Feld>
-      </div>
-      <div className="ava-vorschau-zeile">
-        <span>
-          Nächste freie Nr.: <strong>{naechsteNr ?? '— (keine Rechnungsliste)'}</strong>
-        </span>
-        <span className="muted small-text">Ablage: {vorschauName}</span>
-      </div>
-      <div className="dialog-buttons">
-        {fehlt.length > 0 && <span className={versucht ? 'ava-fehlt fehler' : 'ava-fehlt'}>Noch eintragen: {fehlt.join(', ')}</span>}
-        <button onClick={() => void schliessen()} disabled={laeuft}>
-          Abbrechen
-        </button>
-        <button className="primary" disabled={laeuft} aria-disabled={fehlt.length > 0} onClick={() => void erfassen()} title={fehlt.length ? `Noch eintragen: ${fehlt.join(', ')}` : 'In die Kostenkontrolle eintragen, Nummer vergeben, Prüfung in der Projektdatei speichern'}>
-          {laeuft ? 'Wird eingetragen …' : `Erfassen & Nr. ${naechsteNr ?? ''} vergeben`}
-        </button>
-      </div>
+        {mitKorrektur ? (
+          <div className="ava-korrektur">
+            {ausAufmass && (
+              <AufmassVorschlag v={ausAufmass} pruefung={pruefung} onUebernehmen={() => p({ freigabeNetto: ausAufmass.netto, ...(ausAufmass.nachlassProzent !== undefined ? { nachlassProzent: ausAufmass.nachlassProzent } : {}) })} />
+            )}
+            <div className="feldraster">
+              <Field label="Netto-Forderung laut Rechnung" hint={artInfo?.abschlag ? 'bei Abschlagsrechnungen kumuliert' : undefined}>
+                <NumberField allowEmpty value={pruefung.forderungNetto ?? undefined} digits={2} onChange={(n) => p({ forderungNetto: n, ...(pruefung.freigabeNetto === (pruefung.forderungNetto ?? 0) ? { freigabeNetto: n ?? 0 } : {}) })} />
+              </Field>
+              <Field label="Netto-Freigabesumme (geprüft) *">
+                <NumberField value={pruefung.freigabeNetto} digits={2} onChange={(n) => p({ freigabeNetto: n ?? 0 })} ungueltig={versucht && !pruefung.freigabeNetto} />
+              </Field>
+              <Field label="Nachlass [%]">
+                <NumberField allowEmpty digits="frei" value={pruefung.nachlassProzent} onChange={(n) => p({ nachlassProzent: n ?? 0 })} />
+              </Field>
+              <Field label="USt [%]">
+                <NumberField allowEmpty digits="frei" value={pruefung.mwstProzent} onChange={(n) => p({ mwstProzent: n ?? 0 })} />
+              </Field>
+              <Field label="Gemeinkostenumlage [%]">
+                <NumberField allowEmpty digits="frei" value={pruefung.umlageProzent} onChange={(n) => p({ umlageProzent: n ?? 0 })} />
+              </Field>
+              <Field
+                label={typ === 'schluss' || typ === 'teilschluss' ? 'Sicherheit für Mängelansprüche [%]' : 'Sicherheitseinbehalt [%]'}
+                hint={typ === 'schluss' || typ === 'teilschluss' ? '§ 17 VOB/B, laut Vertrag' : pruefung.einbehaltText}
+              >
+                <NumberField
+                  allowEmpty
+                  digits="frei"
+                  value={pruefung.einbehaltProzent}
+                  onChange={(n) => {
+                    setVorschlag((v) => ({ ...v, einbehaltUnklar: false }));
+                    p({ einbehaltProzent: n ?? 0 });
+                  }}
+                />
+              </Field>
+              <Field label="Skonto [%]">
+                <NumberField allowEmpty digits="frei" value={pruefung.skontoProzent} onChange={(n) => p({ skontoProzent: n ?? 0 })} />
+              </Field>
+              {pruefung.skontoProzent ? (
+                <Field label="Skontofrist [Tage]" hint="steht auf dem Deckblatt">
+                  <NumberField allowEmpty digits="frei" value={pruefung.skontoTage} onChange={(n) => p({ skontoTage: n ? Math.round(n) : undefined })} />
+                </Field>
+              ) : null}
+              {vorschlag.einbehaltUnklar && (
+                <p className="warning-text feldraster-breit">
+                  Für die Sicherheit für Mängelansprüche ist kein Satz hinterlegt (weder im LV noch in den Einstellungen). Bitte den vertraglich vereinbarten Satz eintragen – 0 % heißt: keine Sicherheit.
+                </p>
+              )}
+              {typ === 'teilschluss' && (
+                <p className="muted small-text feldraster-breit">Teilschlussrechnung (§ 16 Abs. 4 VOB/B): bisherige Zahlungen nur übernehmen, wenn sie zu diesem abgeschlossenen Teil gehören.</p>
+              )}
+              <Field label="Anmerkung zur Prüfung" breite="breit">
+                <TextField mehrzeilig zeilen={2} value={pruefung.anmerkung ?? ''} onChange={(anmerkung) => p({ anmerkung: anmerkung || undefined })} />
+              </Field>
+            </div>
+            <div className="ava-korrektur-rechnung">
+              <table className="summary-table text ava-rechnung-tabelle">
+                <tbody>
+                  <tr>
+                    <td>Netto-Freigabesumme</td>
+                    <td className="num">{euro(r.freigabeNetto)}</td>
+                  </tr>
+                  {r.kuerzungNetto ? (
+                    <tr className="muted">
+                      <td>Kürzung gegenüber der Forderung</td>
+                      <td className="num">{euro(-r.kuerzungNetto)}</td>
+                    </tr>
+                  ) : null}
+                  <tr>
+                    <td>− Nachlass {zahlDE(pruefung.nachlassProzent)} %</td>
+                    <td className="num">{euro(r.nachlass)}</td>
+                  </tr>
+                  <tr>
+                    <td>+ USt {zahlDE(pruefung.mwstProzent)} %</td>
+                    <td className="num">{euro(r.mwst)}</td>
+                  </tr>
+                  <tr className="summe">
+                    <td>Brutto-Freigabesumme</td>
+                    <td className="num">{euro(r.brutto)}</td>
+                  </tr>
+                  <tr>
+                    <td>− Umlage {zahlDE(pruefung.umlageProzent)} %</td>
+                    <td className="num">{euro(r.umlage)}</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      − {typ === 'schluss' || typ === 'teilschluss' ? 'Sicherheit' : 'Einbehalt'} {zahlDE(pruefung.einbehaltProzent)} %
+                    </td>
+                    <td className="num">{euro(r.einbehalt)}</td>
+                  </tr>
+                  <tr>
+                    <td>− Skonto {zahlDE(pruefung.skontoProzent)} %</td>
+                    <td className="num">{euro(r.skonto)}</td>
+                  </tr>
+                  <tr className="summe">
+                    <td>Endsumme</td>
+                    <td className="num">{euro(r.endsumme)}</td>
+                  </tr>
+                  <tr>
+                    <td>− bisher freigegeben</td>
+                    <td className="num">{euro(r.bereits)}</td>
+                  </tr>
+                  <tr className="ava-zahlung">
+                    <td>Zahlungsfreigabe</td>
+                    <td className="num">{euro(r.zahlung)}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <BereitsErhalten liste={pruefung.bereits} onChange={(bereits) => p({ bereits })} vorschlag={vorigeZahlungen(abrechnung, undefined, einzelArten)} />
+            </div>
+          </div>
+        ) : (
+          <div className="feldraster">
+            <Field label="Zahlungsfreigabe brutto *">
+              <NumberField allowEmpty value={betrag} digits={2} onChange={mit(setBetrag)} ungueltig={versucht && !betrag} />
+            </Field>
+          </div>
+        )}
+        <div className="feldraster">
+          <Field label="Bemerkung (Rechnungsliste)" breite="breit">
+            <TextField value={bemerkung} onChange={mit(setBemerkung)} />
+          </Field>
+        </div>
+        <div className="ava-vorschau-zeile">
+          <span>
+            Nächste freie Nr.: <strong>{naechsteNr ?? '— (keine Rechnungsliste)'}</strong>
+          </span>
+          <span className="muted small-text">Ablage: {vorschauName}</span>
+        </div>
+        <div className="dialog-buttons">
+          {fehlt.length > 0 && <span className={versucht ? 'ava-fehlt fehler' : 'ava-fehlt'}>Noch eintragen: {fehlt.join(', ')}</span>}
+          <button type="button" onClick={() => void schliessen()} disabled={laeuft}>
+            Abbrechen
+          </button>
+          <button type="submit" className="primary" disabled={laeuft} aria-disabled={fehlt.length > 0} title={fehlt.length ? `Noch eintragen: ${fehlt.join(', ')}` : 'In die Kostenkontrolle eintragen, Nummer vergeben, Prüfung in der Projektdatei speichern'}>
+            {laeuft ? 'Wird eingetragen …' : `Erfassen und Nr. ${naechsteNr ?? ''} vergeben`}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }
@@ -429,21 +451,29 @@ function BereitsErhalten({ liste, onChange, vorschlag }: { liste: VorigeZahlung[
     <div className="ava-bereits">
       <div className="ava-bereits-kopf">
         <strong>Davon bisher freigegeben</strong>
-        <button className="small" onClick={() => onChange(vorschlag)} disabled={!vorschlag.length} title="Alle bisherigen Abschlags- und Schlusszahlungen dieses Gewerks aus der Kostenkontrolle (Freigabebeträge – bitte mit den tatsächlichen Zahlungen vergleichen)">
+        <button
+          type="button"
+          className="small"
+          onClick={() => onChange(vorschlag)}
+          disabled={!vorschlag.length}
+          title={
+            vorschlag.length
+              ? 'Alle bisherigen Abschlags- und Schlusszahlungen dieses Gewerks aus der Kostenkontrolle (Freigabebeträge – bitte mit den tatsächlichen Zahlungen vergleichen)'
+              : 'Erst Zahlungen dieses Gewerks in der Kostenkontrolle erfassen'
+          }
+        >
           aus der Kostenkontrolle
         </button>
-        <button className="small" onClick={() => onChange([...liste, { text: '', betrag: 0 }])} title="Zahlung hinzufügen" aria-label="Zahlung hinzufügen">
-          <Symbol name="plus" /> Zahlung
+        <button type="button" className="small" onClick={() => onChange([...liste, { text: '', betrag: 0 }])}>
+          <Symbol name="plus" /> Zahlung hinzufügen
         </button>
       </div>
       {liste.map((z, i) => (
         <div key={i} className="ava-reihe">
           <input value={z.text} placeholder="AB 1" aria-label={`Bezeichnung Zahlung ${i + 1}`} onChange={(x) => onChange(liste.map((y, j) => (j === i ? { ...y, text: x.target.value } : y)))} />
-          <DatumEingabe wert={z.datum} label={`Datum Zahlung ${i + 1}`} onChange={(datum) => onChange(liste.map((y, j) => (j === i ? { ...y, datum } : y)))} />
-          <ZahlEingabe wert={z.betrag} stellen={2} label={`Betrag Zahlung ${i + 1}`} onChange={(n) => onChange(liste.map((y, j) => (j === i ? { ...y, betrag: n ?? 0 } : y)))} />
-          <button className="small icon" onClick={() => onChange(liste.filter((_, j) => j !== i))} title="Zahlung entfernen" aria-label={`Zahlung ${i + 1} entfernen`}>
-            <Symbol name="schliessen" />
-          </button>
+          <DatumField value={z.datum} label={`Datum Zahlung ${i + 1}`} onChange={(datum) => onChange(liste.map((y, j) => (j === i ? { ...y, datum } : y)))} />
+          <NumberField allowEmpty value={z.betrag} digits={2} label={`Betrag Zahlung ${i + 1}`} onChange={(n) => onChange(liste.map((y, j) => (j === i ? { ...y, betrag: n ?? 0 } : y)))} />
+          <EntfernenKnopf was={`Zahlung ${i + 1}`} aktion={() => onChange(liste.filter((_, j) => j !== i))} />
         </div>
       ))}
       {!liste.length && <div className="muted small-text">keine (z. B. erste Abschlagsrechnung)</div>}
@@ -464,12 +494,11 @@ function faelligText(typ: ArtTyp, eingang: string | undefined): string | undefin
 /** Vorschlag der Netto-Freigabesumme aus dem Aufmaß – mit dem, was darin steckt bzw. fehlt */
 function AufmassVorschlag({ v, pruefung, onUebernehmen }: { v: PruefVorschlag; pruefung: Pruefung; onUebernehmen: () => void }) {
   const uebernommen = pruefung.freigabeNetto === v.netto && (v.nachlassProzent === undefined || pruefung.nachlassProzent === v.nachlassProzent);
-  const n = (x: number, eins: string, mehr: string) => `${x} ${x === 1 ? eins : mehr}`;
   const hinweise = [
-    v.summe.bedarfOderWahl && `enthält ${n(v.summe.bedarfOderWahl, 'Bedarfs- oder Wahlposition', 'Bedarfs- oder Wahlpositionen')} (nur, wenn angeordnet bzw. gewählt)`,
-    v.summe.ohnePreis && `${n(v.summe.ohnePreis, 'Position', 'Positionen')} ohne Preis (nicht in der Summe)`,
-    v.summe.ueberSchwelle && `${n(v.summe.ueberSchwelle, 'Position', 'Positionen')} über 10 % Mengenabweichung`,
-    v.summe.pauschalen && `${n(v.summe.pauschalen, 'Pauschale', 'Pauschalen')} prüfen`,
+    v.summe.bedarfOderWahl && `enthält ${anzahl(v.summe.bedarfOderWahl, 'Bedarfs- oder Wahlposition', 'Bedarfs- oder Wahlpositionen')} (nur, wenn angeordnet bzw. gewählt)`,
+    v.summe.ohnePreis && `${anzahl(v.summe.ohnePreis, 'Position', 'Positionen')} ohne Preis (nicht in der Summe)`,
+    v.summe.ueberSchwelle && `${anzahl(v.summe.ueberSchwelle, 'Position', 'Positionen')} über 10 % Mengenabweichung`,
+    v.summe.pauschalen && `${anzahl(v.summe.pauschalen, 'Pauschale', 'Pauschalen')} prüfen`,
     v.teilschluss && 'die Summe umfasst alle Positionen – auf den abgeschlossenen Teil beschränken',
     v.schlussOhneKennzeichen && 'der Stand ist nicht als Schlussrechnung gekennzeichnet – Mindermengen sind nicht markiert',
   ].filter(Boolean) as string[];

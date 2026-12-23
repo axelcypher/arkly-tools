@@ -1,10 +1,14 @@
 // @vitest-environment happy-dom
 import type { ReactElement } from 'react';
-import { act, createElement } from 'react';
+import { act, createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { strToU8 } from 'fflate';
+import { testMsg } from '@core/__fixtures__/msg';
+import { readProjectFile } from '@core/archive';
 import { VORGABE_ALLGEMEIN } from '@core/platform/konfig';
+import { getEntries as logEintraege } from '@core/platform/log';
+import { RueckfrageHost } from '@core/ui/Rueckfrage';
 import { App } from './App';
 import { AssistentView } from './components/AssistentView';
 import { SchemaFeld } from './components/SchemaFeld';
@@ -13,7 +17,7 @@ import { PLATZHALTER_PROJEKT } from './nummer';
 import { ausfuehren, planen } from './plan';
 import { leereStammdaten } from './stammdaten';
 import { NICHT_GESPEICHERT, useOrdner } from './store';
-import { ordnerAlsText, STANDARD } from './struktur';
+import { ordnerAlsText, STANDARD, strukturAlsJson } from './struktur';
 
 /**
  * Assistent (Runde 1 des Gesamt-Reviews): Ansichtswechsel, Fokusführung, Schrittleiste, Anlegen in der Navigation,
@@ -28,8 +32,12 @@ vi.mock('./dateisystem', async (original) => {
   return { ...echt, hatDateisystem: () => mock.desktop, tauriDateisystem };
 });
 
+/** Antwort des Dialogs „Datei öffnen“ */
+const dateiMock = vi.hoisted(() => ({ text: null as { name: string; text: string } | null }));
+vi.mock('@core/platform/files', async (original) => ({ ...(await original<typeof import('@core/platform/files')>()), openTextFile: async () => dateiMock.text }));
+
 /** Sicherungen der Struktur scheitern lassen (sonst unverändert) */
-const konfigMock = vi.hoisted(() => ({ sicherungScheitert: false, schreibenScheitert: false, allgemeinScheitert: false }));
+const konfigMock = vi.hoisted(() => ({ sicherungScheitert: false, schreibenScheitert: false, allgemeinScheitert: false, anheftenScheitert: false }));
 vi.mock('@core/platform/konfig', async (original) => {
   const echt = await original<typeof import('@core/platform/konfig')>();
   return {
@@ -41,6 +49,10 @@ vi.mock('@core/platform/konfig', async (original) => {
     konfigSchreibenWennUnveraendert: async (...a: Parameters<typeof echt.konfigSchreibenWennUnveraendert>) => {
       if (konfigMock.schreibenScheitert) throw new Error('Netzlaufwerk getrennt');
       return echt.konfigSchreibenWennUnveraendert(...a);
+    },
+    anheftenUmschalten: async (...a: Parameters<typeof echt.anheftenUmschalten>) => {
+      if (konfigMock.anheftenScheitert) throw new Error('Datei gesperrt');
+      return echt.anheftenUmschalten(...a);
     },
     allgemeinAendern: async (...a: Parameters<typeof echt.allgemeinAendern>) => {
       if (konfigMock.allgemeinScheitert) throw new Error('Allgemein nicht schreibbar');
@@ -397,7 +409,7 @@ describe('Hinweis bei nicht lesbarer Bürostruktur', () => {
     expect(host.textContent).not.toContain('Bürostruktur ist nicht lesbar');
     // die Ansichten in der Werkzeugleiste sind Umschalter (ohne Menüknöpfe wie „Datei“): auf der Startseite ist keiner
     // gedrückt, danach genau einer
-    const ansichten = () => [...host.querySelectorAll('.toolbar button:not([aria-haspopup])')];
+    const ansichten = () => [...host.querySelectorAll('.toolbar button:not([aria-haspopup])')].filter((b) => !b.closest('[data-eintrag="speichern"]'));
     expect(ansichten().every((b) => b.hasAttribute('aria-pressed'))).toBe(true);
     expect(ansichten().filter((b) => b.getAttribute('aria-pressed') === 'true')).toHaveLength(0);
     act(() => knopf(host, 'Neues Projekt').click());
@@ -687,6 +699,25 @@ describe('Rahmen-App Arkly: ungespeicherte Änderungen melden und auf Anfrage sp
     expect(satz()).toBeUndefined();
   });
 
+  it('Knopf „Speichern“ in der Leiste: hervorgehoben bei Ungespeichertem, nie gesperrt; schreibt und meldet es', async () => {
+    const host = render();
+    await warten();
+    const speichern = () => host.querySelector<HTMLButtonElement>('[data-eintrag="speichern"] button')!;
+    expect(speichern().disabled).toBe(false);
+    expect(speichern().className).not.toContain('ungespeichert');
+    konfigMock.schreibenScheitert = true;
+    act(() => useOrdner.getState().setStruktur({ ...STANDARD, name: 'Über den Knopf' }));
+    await act(() => useOrdner.getState().speichernJetzt());
+    expect(speichern().className).toContain('ungespeichert');
+    expect(speichern().title).toContain('Ordnerstruktur speichern (Strg+S)');
+    konfigMock.schreibenScheitert = false;
+    act(() => speichern().click());
+    await warten();
+    expect(localStorage.getItem('arch-tools:konfig:projektordner')).toContain('Über den Knopf');
+    expect(speichern().className).not.toContain('ungespeichert');
+    expect(document.querySelector('.hinweise')?.textContent).toContain('Gespeichert');
+  });
+
   it('gescheiterte allgemeine Einstellungen: Meldung wie bisher, aber nicht „ungespeichert“ und keine Struktur-Meldung', async () => {
     render();
     await warten();
@@ -711,6 +742,25 @@ describe('Rahmen-App Arkly: ungespeicherte Änderungen melden und auf Anfrage sp
     expect(meldungText()).toContain('Meine Fassung trotzdem speichern');
     act(() => useOrdner.setState({ konflikt: null }));
     expect(dirty()).toBe(false);
+  });
+
+  it('Mails: Bereitgestelltes meldet „ungespeichert“; Speichern legt nichts still ab', async () => {
+    await desktopMitProjekt();
+    const host = render();
+    await projektKarte(host, 'Kita');
+    act(() => knopf(host, 'Mails').click());
+    for (let i = 0; i < 8; i++) await warten();
+    expect(dirty()).toBe(false);
+    const daten = testMsg({ betreff: 'Fenster', vonName: 'Muster, Max', vonMail: 'max.muster@statik-muster.example', an: [], gesendet: new Date('2026-11-12T11:00:00Z') });
+    const fallen = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(fallen, 'dataTransfer', { value: { dropEffect: 'copy', files: [new File([daten], 'Fenster.msg')] } });
+    await act(async () => void host.querySelector('.po-ablage')!.dispatchEvent(fallen));
+    for (let i = 0; i < 8; i++) await warten();
+    expect(dirty()).toBe(true);
+    expect(satz()).toBe('Die Mails haben ungespeicherte Änderungen.');
+    expect(await speichernAnfragen()).toBe(false);
+    expect(meldungText()).toContain('1 Mail zum Ablegen');
+    expect([...mock.fs.eintraege.keys()].some((k) => k.endsWith('.msg'))).toBe(false);
   });
 
   it('Abgleich: geänderte Stammdaten melden „ungespeichert“, Speichern legt nichts an – der Entwurf eines neuen Projekts nicht', async () => {
@@ -746,6 +796,207 @@ describe('Rahmen-App Arkly: ungespeicherte Änderungen melden und auf Anfrage sp
   });
 });
 
+describe('Abgleich: nicht gespeicherte Angaben bleiben stehen', () => {
+  const VORHABEN = 'Bezeichnung des Vorhabens';
+  const abgleichen = async (host: Element) => {
+    await act(async () => [...abgleich(host).querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Abgleichen')!.click());
+    for (let i = 0; i < 8; i++) await warten();
+  };
+  const bereit = async (vorher?: () => Promise<void>) => {
+    await desktopMitProjekt();
+    await vorher?.();
+    const host = render();
+    await zumAbgleich(host);
+    act(() => knopf(abgleich(host), 'Stammdaten').click());
+    eingabe(feld(abgleich(host), VORHABEN), 'Neubau Kita am Park');
+    act(() => knopf(abgleich(host), 'Übersicht').click());
+    return host;
+  };
+  const vorhaben = (host: Element) => {
+    act(() => knopf(abgleich(host), 'Stammdaten').click());
+    return feld(abgleich(host), VORHABEN).value;
+  };
+  const HINWEIS = 'Die geänderten Angaben stehen noch nicht in der Projektdatei';
+
+  it('Schreiben der Projektdatei gescheitert: die Eingaben bleiben, ein zweiter Abgleich speichert sie', async () => {
+    const host = await bereit();
+    const echt = mock.fs.projektdateiErsetzen.bind(mock.fs);
+    mock.fs.projektdateiErsetzen = async () => {
+      throw new Error('Netzlaufwerk getrennt');
+    };
+    await abgleichen(host);
+    expect(abgleich(host).textContent).toContain('Netzlaufwerk getrennt');
+    expect(abgleich(host).textContent).toContain(HINWEIS);
+    expect(vorhaben(host)).toBe('Neubau Kita am Park');
+    mock.fs.projektdateiErsetzen = echt;
+    act(() => knopf(abgleich(host), 'Übersicht').click());
+    await abgleichen(host);
+    // Gegenprobe: gespeichert – kein Hinweis mehr, der Wert kommt aus der Projektdatei
+    expect(abgleich(host).textContent).not.toContain(HINWEIS);
+    expect(vorhaben(host)).toBe('Neubau Kita am Park');
+    const basis = 'P:/Projekte/2025-007 Kita';
+    const oap = [...mock.fs.eintraege.keys()].find((k) => k.startsWith(basis) && k.endsWith('.oap'))!;
+    expect(readProjectFile(mock.fs.eintraege.get(oap)!).meta.vorhaben).toBe('Neubau Kita am Park');
+  });
+
+  it('Projektdatei abgewählt: die Eingaben bleiben stehen', async () => {
+    const host = await bereit(async () => {
+      // ein fehlender Ordner, damit ohne die Projektdatei noch etwas abzugleichen ist
+      for (const k of [...mock.fs.eintraege.keys()]) if (k.startsWith('P:/Projekte/2025-007 Kita/05 Protokolle')) mock.fs.eintraege.delete(k);
+    });
+    const haken = [...abgleich(host).querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((c) => c.closest('label, li, tr')?.textContent?.includes('.oap'));
+    expect(haken).toBeTruthy();
+    act(() => haken!.click());
+    await abgleichen(host);
+    expect(mock.fs.eintraege.has('P:/Projekte/2025-007 Kita/05 Protokolle')).toBe(true);
+    expect(abgleich(host).textContent).toContain(HINWEIS);
+    expect(vorhaben(host)).toBe('Neubau Kita am Park');
+  });
+});
+
+describe('Startseite: Anheften', () => {
+  it('scheitert das Speichern, nennt eine Meldung den Grund', async () => {
+    await desktopMitProjekt();
+    const host = render();
+    for (let i = 0; i < 10 && !karte(host, 'Kita'); i++) await warten();
+    act(() => karte(host, 'Kita')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 })));
+    konfigMock.anheftenScheitert = true;
+    try {
+      await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.menue [role="menuitem"]')].find((b) => b.textContent === 'Anheften')!.click());
+      await warten();
+    } finally {
+      konfigMock.anheftenScheitert = false;
+    }
+    expect(document.querySelector('.modal.rf')?.textContent).toContain('Anheften nicht gespeichert');
+    expect(document.querySelector('.modal.rf')?.textContent).toContain('Datei gesperrt');
+    await act(async () => knopf(document.querySelector('.modal.rf')!, 'OK').click());
+  });
+});
+
+describe('Struktur laden', () => {
+  it('im Protokoll steht „Struktur geladen“ nur, wenn sie ersetzt wurde – nicht nach „Abbrechen“', async () => {
+    const host = render();
+    einrichtung(host, 'Struktur');
+    dateiMock.text = { name: 'Neu.json', text: strukturAlsJson({ ...STANDARD, name: 'Andere', ordner: [{ pfad: 'A' }] }) };
+    const geladen = () => logEintraege().filter((e) => e.message.startsWith('Struktur geladen: Andere')).length;
+    const laden = async (antwort: string) => {
+      await act(async () => knopf(host, 'Struktur laden').click());
+      await warten();
+      await act(async () => knopf(document.querySelector('.modal.rf')!, antwort).click());
+      for (let i = 0; i < 4; i++) await warten();
+    };
+    await laden('Abbrechen');
+    expect(geladen()).toBe(0);
+    await laden('Ersetzen');
+    expect(geladen()).toBe(1);
+  });
+});
+
+describe('Assistent: Projektnummer', () => {
+  const anlegen = async (host: Element) => {
+    act(() => knopf(host, '7Anlegen').click());
+    await act(async () => knopf(host, 'Projektordner anlegen').click());
+    for (let i = 0; i < 6; i++) await warten();
+  };
+  const bereit = async (stamm: { nummer: string; kurzname: string }) => {
+    mock.desktop = true;
+    useOrdner.setState({ stammordner: 'P:/Projekte', allgemein: { ...VORGABE_ALLGEMEIN, projekte: ['P:/Projekte'] }, stamm: { ...leereStammdaten(), ...stamm } });
+    const host = render(createElement(Fragment, null, createElement(AssistentView, { auftrag: { von: null } }), createElement(RueckfrageHost)));
+    for (let i = 0; i < 4; i++) await warten();
+    return host;
+  };
+
+  it('„Nächstes Projekt“ schlägt die nächste Nummer vor, nicht die eben vergebene', async () => {
+    const jahr = new Date().getFullYear();
+    await mock.fs.ordnerAnlegen('P:/Projekte', `${jahr}-006 Altbau`);
+    const host = await bereit({ nummer: `${jahr}-007`, kurzname: 'Kita' });
+    await anlegen(host);
+    expect(host.querySelector('.po-assistent .karte-kopf h2')?.textContent).toBe('Projekt angelegt');
+    act(() => knopf(host, 'Nächstes Projekt').click());
+    for (let i = 0; i < 4; i++) await warten();
+    expect(feld(host, 'Projektnummer').value).toBe(`${jahr}-008`);
+  });
+
+  it('ein Kollege hat dieselbe Nummer mit anderem Kurznamen vergeben: Rückfrage vor dem Anlegen', async () => {
+    const host = await bereit({ nummer: '2026-014', kurzname: 'EFH' });
+    await mock.fs.ordnerAnlegen('P:/Projekte', '2026-014 Schule');
+    await anlegen(host);
+    const frage = () => document.querySelector('.modal.rf');
+    expect(frage()?.querySelector('h3')?.textContent).toBe('Projektnummer 2026-014 trotzdem verwenden?');
+    expect(frage()?.textContent).toContain('„2026-014 Schule“');
+    await act(async () => knopf(frage()!, 'Abbrechen').click());
+    await warten();
+    expect(mock.fs.eintraege.has('P:/Projekte/2026-014 EFH')).toBe(false);
+    await act(async () => knopf(host, 'Projektordner anlegen').click());
+    for (let i = 0; i < 4; i++) await warten();
+    await act(async () => knopf(frage()!, 'Trotzdem anlegen').click());
+    for (let i = 0; i < 6; i++) await warten();
+    expect(mock.fs.eintraege.has('P:/Projekte/2026-014 EFH')).toBe(true);
+  });
+});
+
+describe('Mails: bleiben beim Wechsel der Ansicht', () => {
+  const mail = () =>
+    testMsg({
+      betreff: 'Fenster',
+      vonName: 'Muster, Max',
+      vonMail: 'max.muster@statik-muster.example',
+      an: [],
+      gesendet: new Date('2026-11-12T11:00:00Z'),
+      empfangen: new Date('2026-11-12T11:00:00Z'),
+    });
+  const mails = (host: Element) => host.querySelector<HTMLElement>('[data-ansicht="mails"]');
+  const bereitstellen = async (host: Element) => {
+    act(() => knopf(host, 'Mails').click());
+    for (let i = 0; i < 8; i++) await warten();
+    const fallen = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(fallen, 'dataTransfer', { value: { dropEffect: 'copy', files: [new File([mail()], 'Fenster.msg')] } });
+    await act(async () => void mails(host)!.querySelector('.po-ablage')!.dispatchEvent(fallen));
+    for (let i = 0; i < 8; i++) await warten();
+  };
+
+  it('hineingezogene Mails überstehen Ansichtswechsel und „Neu einlesen“; ein anderes Projekt fragt', async () => {
+    await desktopMitProjekt();
+    const host = render();
+    await projektKarte(host, 'Kita');
+    // vor dem ersten Öffnen liest „Mails“ nichts
+    expect(mails(host)).toBeNull();
+    await bereitstellen(host);
+    expect(mails(host)!.textContent).toContain('1 Mail zum Ablegen');
+    act(() => knopf(host, 'Abgleich').click());
+    await warten();
+    expect(mails(host)!.hidden).toBe(true);
+    act(() => knopf(host, 'Mails').click());
+    await warten();
+    expect(mails(host)!.hidden).toBe(false);
+    expect(mails(host)!.textContent).toContain('1 Mail zum Ablegen');
+    await act(async () => knopf(mails(host)!, 'Neu einlesen').click());
+    for (let i = 0; i < 8; i++) await warten();
+    expect(mails(host)!.textContent).toContain('1 Mail zum Ablegen');
+    // anderes Projekt: Rückfrage; Abbrechen behält, Verwerfen wechselt
+    const wechseln = async () => {
+      act(() => host.querySelector<HTMLButtonElement>('.titlebar-projekte')!.click());
+      await warten();
+      await act(async () => karte(host, '2024-001')!.click());
+      await warten();
+    };
+    await wechseln();
+    const frage = () => document.querySelector('.modal.rf')!;
+    expect(frage().querySelector('h3')?.textContent).toBe('Mails verwerfen?');
+    expect(frage().textContent).toContain('1 Mail zum Ablegen');
+    await act(async () => knopf(frage(), 'Abbrechen').click());
+    await warten();
+    expect(mails(host)!.textContent).toContain('1 Mail zum Ablegen');
+    await wechseln();
+    await act(async () => knopf(frage(), 'Verwerfen').click());
+    for (let i = 0; i < 8; i++) await warten();
+    // das andere Projekt beginnt ohne die verworfenen Mails und ohne Rückfrage
+    act(() => knopf(host, 'Mails').click());
+    for (let i = 0; i < 8; i++) await warten();
+    expect(mails(host)!.textContent).not.toContain('zum Ablegen');
+  });
+});
+
 describe('Datei → Exportieren', () => {
   it('ohne Bericht gesperrt mit Grund; nach „Alle Projekte prüfen“ frei mit „CSV …“', async () => {
     await desktopMitProjekt();
@@ -757,11 +1008,11 @@ describe('Datei → Exportieren', () => {
     act(() => datei().click());
     const gesperrt = punkte().find((p) => p.textContent?.startsWith('Exportieren'))!;
     expect(gesperrt.getAttribute('aria-disabled')).toBe('true');
-    expect(gesperrt.textContent).toContain('Erst einen Ordner prüfen');
+    expect(gesperrt.textContent).toContain('Erst Ordner prüfen');
     schliessen();
     // ohne aktives Projekt ist „Ordner prüfen“ gesperrt – mit Grund
     expect(knopf(host, 'Ordner prüfen').getAttribute('aria-disabled')).toBe('true');
-    expect(knopf(host, 'Ordner prüfen').title).toBe('Ordner prüfen: erst ein Projekt öffnen');
+    expect(knopf(host, 'Ordner prüfen').title).toBe('Ordner prüfen: Erst Projekt öffnen');
     await projektKarte(host, 'Kita');
     act(() => knopf(host, 'Ordner prüfen').click());
     await warten();
@@ -774,5 +1025,47 @@ describe('Datei → Exportieren', () => {
     const csv = punkte().find((p) => p.textContent?.trim() === 'CSV …')!;
     expect(csv.title).toBe('Übersicht aller Projekte als CSV-Datei speichern');
     schliessen();
+  });
+});
+
+describe('Kopfleiste wie in allen Apps', () => {
+  const taste = (key: string) => {
+    const e = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => void document.body.dispatchEvent(e));
+    return e;
+  };
+
+  it('Datei-Menü mit den festen Punkten; Strg+N öffnet den Assistenten, Strg+O die Projektübersicht', async () => {
+    await desktopMitProjekt();
+    const host = render();
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')].find((b) => b.textContent?.trim() === 'Datei')!.click());
+    const punkte = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')].map((p) => p.textContent);
+    expect(punkte.map((p) => p?.replace(/Strg.*|Erst.*/, ''))).toEqual(['Neu', 'Öffnen …', 'Anderen Ordner öffnen …', 'Exportieren', 'Einstellungen …']);
+    act(() => void document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(taste('n').defaultPrevented).toBe(true);
+    expect(host.querySelector<HTMLElement>('[data-ansicht="start"]')!.hidden).toBe(true);
+    expect(document.title).toContain('Neues Projekt – ATLAS');
+    taste('o');
+    expect(host.querySelector<HTMLElement>('[data-ansicht="start"]')!.hidden).toBe(false);
+    expect(document.title).toBe('ATLAS');
+  });
+
+  it('ungespeicherter Text der Ordnerliste: Punkt im Fenstertitel, Rückfrage beim Verlassen, Strg+S übernimmt ihn', async () => {
+    const host = render();
+    const verlassen = () => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(verlassen()).toBe(false);
+    const alt = ordnerAlsText(useOrdner.getState().struktur.ordner);
+    act(() => useOrdner.getState().setOrdnerEntwurf({ text: `${alt}\n98_Kürzel`, basis: alt }));
+    expect(document.title).toBe('• ATLAS');
+    expect(verlassen()).toBe(true);
+    expect(taste('s').defaultPrevented).toBe(true);
+    for (let i = 0; i < 5; i++) await warten();
+    expect(useOrdner.getState().struktur.ordner.at(-1)?.pfad).toBe('98_Kürzel');
+    expect(document.title).toBe('ATLAS');
+    expect(host.isConnected).toBe(true);
   });
 });

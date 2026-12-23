@@ -85,13 +85,14 @@ const positionWaehlen = () => {
 const mehr = (l: HTMLElement) => l.querySelector<HTMLButtonElement>('.werkzeugleiste-mehr button[aria-label="Mehr"]')!;
 
 describe('Werkzeugleisten nach design.md „Kopf- und Werkzeugleisten“', () => {
-  it('LV-Editor: sichtbar Position, Hinzufügen, Gliederung, Rückgängig, Suche; Abschnitt im Menü „Hinzufügen“, Duplizieren und Entfernen in „Mehr“', async () => {
+  it('LV-Editor: sichtbar Position, Hinzufügen, Gliederung, Suche (Rückgängig steht in der Kopfleiste); Abschnitt im Menü „Hinzufügen“, Duplizieren und Entfernen in „Mehr“', async () => {
     await zeige(createElement(GewerkAnsicht, { gewerk: 'G8', tab: 'lv' }));
     await warte(() => useAva.getState().lv && host.querySelector('.ava-lv-zeilen'));
     const l = leiste('Werkzeuge Leistungsverzeichnis');
     const sichtbar = knoepfe(l);
-    expect(sichtbar).toEqual(expect.arrayContaining(['Position', 'Hinzufügen', 'Rückgängig', 'Wiederholen', 'Mehr']));
+    expect(sichtbar).toEqual(expect.arrayContaining(['Position', 'Hinzufügen', 'Mehr']));
     // Gegenprobe: was ins Menü gewandert ist, steht nicht mehr als Knopf in der Leiste
+    expect(sichtbar).not.toContain('Rückgängig');
     expect(sichtbar).not.toContain('Duplizieren');
     expect(sichtbar).not.toContain('Entfernen');
     expect(sichtbar).not.toContain('Abschnitt');
@@ -99,7 +100,7 @@ describe('Werkzeugleisten nach design.md „Kopf- und Werkzeugleisten“', () =>
     const hinzufuegen = [...l.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')].find((b) => b.textContent?.trim() === 'Hinzufügen')!;
     expect(await menue(hinzufuegen)).toEqual(['Abschnitt', 'Unterabschnitt', 'Hinweis', 'Vorbemerkung', 'Aus Vorlage …']);
     // Gefahr-Punkt am Ende hinter einem Trenner
-    expect(await menue(mehr(l))).toEqual(['Suchen & Ersetzen …', 'LV prüfen …', '—', 'Ausschneiden', '—', 'Entfernen']);
+    expect(await menue(mehr(l))).toEqual(['Suchen und Ersetzen …', 'LV prüfen …', '—', 'Ausschneiden', '—', 'Entfernen']);
   });
 
   it('Gewerk-Kopf: ein Menü „LV“ statt „Neues LV“ und „LV“', async () => {
@@ -211,8 +212,8 @@ describe('Werkzeugleisten nach design.md „Kopf- und Werkzeugleisten“', () =>
     expect(elementzahl()).toBe(vorher + 1);
   });
 
-  it('Überlauf der LV-Leiste: erst „Hinzufügen“, dann OZ, Ablage, Gliederung, zuletzt Rückgängig/Wiederholen – mit ihren Punkten in „Mehr“', async () => {
-    const breiten: Record<string, number> = { position: 90, hinzufuegen: 120, oz: 60, ablage: 100, gliederung: 130, verlauf: 60, suche: 240 };
+  it('Überlauf der LV-Leiste: erst „Hinzufügen“, dann OZ, Ablage, zuletzt Gliederung – mit ihren Punkten in „Mehr“', async () => {
+    const breiten: Record<string, number> = { position: 90, hinzufuegen: 120, oz: 60, ablage: 100, gliederung: 130, suche: 240 };
     let verfuegbar = 1000;
     const alt = leistenMessung.breite;
     leistenMessung.breite = (el: Element) => {
@@ -231,13 +232,13 @@ describe('Werkzeugleisten nach design.md „Kopf- und Werkzeugleisten“', () =>
       };
       await breite(1000);
       expect(weg()).toEqual([]);
-      await breite(760);
-      expect(weg()).toEqual(['hinzufuegen']);
       await breite(700);
+      expect(weg()).toEqual(['hinzufuegen']);
+      await breite(640);
       expect(weg()).toEqual(['hinzufuegen', 'oz']);
-      await breite(600);
+      await breite(540);
       expect(weg()).toEqual(['hinzufuegen', 'ablage', 'oz']);
-      await breite(480);
+      await breite(420);
       expect(weg()).toEqual(['hinzufuegen', 'gliederung', 'ablage', 'oz']);
       expect((await menue(mehr(l))).slice(0, 14)).toEqual([
         'Hinzufügen',
@@ -253,10 +254,8 @@ describe('Werkzeugleisten nach design.md „Kopf- und Werkzeugleisten“', () =>
         '—',
         'OZ',
         '—',
-        'Suchen & Ersetzen …',
+        'Suchen und Ersetzen …',
       ]);
-      await breite(380);
-      expect(weg()).toEqual(['hinzufuegen', 'gliederung', 'ablage', 'oz', 'verlauf']);
       // Gegenprobe: wieder breit → alles zurück in der Leiste
       await breite(1000);
       expect(weg()).toEqual([]);

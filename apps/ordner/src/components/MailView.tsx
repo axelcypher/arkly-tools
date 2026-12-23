@@ -1,3 +1,5 @@
+import { anzahl } from '@core/format';
+import { datumZeit, jjmmtt } from '@core/datum';
 import { PfadeVerweis } from '@core/ui/Einstellungen';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MsgKopf } from '@core/mail/msg';
@@ -38,6 +40,8 @@ interface Zeile {
   vorschlag?: MailVorschlag;
   /** die Teile des neuen Namens – vorgeschlagen, von Hand änderbar */
   teile?: MailTeile;
+  /** ohne Eingriff geltende Teile (aus Nachricht und bisherigem Namen) – weicht `teile` davon ab, ist die Zeile `bearbeitet` */
+  vorgabe?: MailTeile;
   bearbeitet: boolean;
   gewaehlt: boolean;
   offen: boolean;
@@ -65,17 +69,21 @@ interface NeueMail {
 
 const name = (pfad: string) => pfad.split('/').pop() ?? pfad;
 const ordnerVon = (pfad: string) => pfad.split('/').slice(0, -1).join('/');
+/**
+ * von Hand geändert? Nur, wenn sich der Name wirklich von der Vorgabe unterscheidet – wer etwas tippt und zurückstellt, hat
+ * nichts Offenes. Der Projektcode zählt nicht (er gilt für alle Zeilen); ohne Vorgabe (noch nicht gelesen) gilt es als geändert
+ */
+const vonHandAnders = (teile: MailTeile, vorgabe: MailTeile | undefined) => !vorgabe || (['richtung', 'name', 'datum', 'thema'] as const).some((k) => teile[k] !== vorgabe[k]);
+/** neu gelesene Zeile einsetzen: Was inzwischen von Hand geändert ist, bleibt */
+const mitHandarbeit = (alt: Zeile, neu: Zeile): Zeile => {
+  const teile = alt.bearbeitet && alt.teile ? alt.teile : neu.teile;
+  return { ...neu, teile, bearbeitet: !!teile && alt.bearbeitet && vonHandAnders(teile, neu.vorgabe), offen: alt.offen };
+};
 const istFalsch = (z: Zeile) => !z.befund.ok || z.inhalt.length > 0;
 /** dieselbe Nachricht? Betreff und Versandzeit gleich – ohne Versandzeit (Entwurf) nie */
 const gleicheMail = (a: MsgKopf, b: MsgKopf) => !!a.gesendet && !!b.gesendet && a.gesendet.getTime() === b.gesendet.getTime() && a.betreff === b.betreff;
 /** JJMMTT eines Tages und der Nachbartage – zum Vorfiltern der Mails, deren Kopf für den Abgleich gelesen wird */
-const tageUm = (d?: Date) =>
-  d
-    ? [-1, 0, 1].map((v) => {
-        const x = new Date(d.getTime() + v * 86400000);
-        return `${String(x.getFullYear() % 100).padStart(2, '0')}${String(x.getMonth() + 1).padStart(2, '0')}${String(x.getDate()).padStart(2, '0')}`;
-      })
-    : [];
+const tageUm = (d?: Date) => (d ? [-1, 0, 1].map((v) => jjmmtt(d.getTime() + v * 86400000)) : []);
 /** Klartext statt der technischen Meldung des Lesers (die steht im Tooltip und im Protokoll) */
 const LESEFEHLER = 'Die Datei ist keine lesbare Outlook-Mail.';
 let naechsteId = 1;
@@ -90,7 +98,7 @@ const zuLangText = (fs: Dateisystem | null, basis: string, pfad: string): string
   const voll = verbinde(basis, pfad);
   return pfadZuLang(voll) ? `Pfad zu lang (${voll.length} Zeichen, Windows erlaubt höchstens ${pfadGrenze(false) - 1}) – Thema oder Name kürzen` : null;
 };
-const tag = (d?: Date) => (d ? d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–');
+const tag = (d?: Date) => (d ? datumZeit(d) : '–');
 
 /**
  * Abweichung eines korrekt benannten Namens von der Nachricht: Datum, Richtung, Absender (der Name nennt die interne
@@ -214,7 +222,7 @@ function UrsprungAuswahl({ u, mail, onWahl }: { u: Ursprung; mail: string; onWah
         )}
         {offen && (
           <span className="po-mail-ursprung-knoepfe">
-            <button className="small primary" disabled={!bereit} onClick={uebernehmen}>
+            <button className="small primary" disabled={!bereit} title={bereit ? undefined : 'Erst Name oder Adresse eintragen'} onClick={uebernehmen}>
               Übernehmen
             </button>
             <button className="small" onClick={zurueck}>
@@ -275,10 +283,16 @@ const herkunftText = (v: MailVorschlag) => (mitAuswahl(v.ursprung) ? weiterleitu
 export function MailView({
   fs: fsVorgabe,
   projekt: aktiv,
+  sichtbar: ansichtSichtbar = true,
   onGeaendert,
+  onOffen,
 }: {
   fs?: Dateisystem;
   projekt: GeladenerOrdner;
+  /** ausgeblendet (andere Ansicht der App): bleibt eingehängt, damit bereite Mails und Namen von Hand erhalten bleiben */
+  sichtbar?: boolean;
+  /** meldet, was hier noch nicht abgelegt bzw. umbenannt ist und verloren ginge (z. B. „2 Mails zum Ablegen“), sonst null */
+  onOffen?: (was: string | null) => void;
   /** nach Umbenennen bzw. Ablegen: ATLAS liest das aktive Projekt neu ein (die Ansicht hier behält ihren Stand) */
   onGeaendert?: () => void;
 }) {
@@ -302,6 +316,25 @@ export function MailView({
   zeilenRef.current = zeilen;
   const neueRef = useRef<NeueMail[]>([]);
   neueRef.current = neue;
+  /** Stand des Projektordners, der zuletzt ausgewertet wurde – ATLAS kann ihn inzwischen neu eingelesen haben */
+  const ausgewertet = useRef<GeladenerOrdner | null>(null);
+  /** von Hand gesetzter Projektcode – bleibt beim Neueinlesen desselben Projekts */
+  const codeVonHand = useRef<string | null>(null);
+
+  // Was ginge beim Wechsel des Projekts bzw. beim Beenden verloren? (Lesefehler nicht: solche Mails lassen sich ohnehin nur verwerfen)
+  const zumAblegen = neue.filter((m) => m.teile).length;
+  const vonHand = zeilen.filter((z) => z.bearbeitet).length;
+  const offenText =
+    [...(zumAblegen ? [`${anzahl(zumAblegen, 'Mail', 'Mails')} zum Ablegen`] : []), ...(vonHand ? [`${vonHand} von Hand ${vonHand === 1 ? 'geänderter Name' : 'geänderte Namen'}`] : [])].join(
+      ' und ',
+    ) || null;
+  const onOffenRef = useRef(onOffen);
+  onOffenRef.current = onOffen;
+  useEffect(() => {
+    onOffenRef.current?.(offenText);
+  }, [offenText]);
+  // abgebaut (anderes Projekt): nichts mehr offen
+  useEffect(() => () => onOffenRef.current?.(null), []);
 
   useEffect(() => {
     if (!einstellungenGeladen) void useMails.getState().laden();
@@ -310,14 +343,24 @@ export function MailView({
   // das aktive Projekt gleich prüfen – es ist schon eingelesen. Nur bei einem anderen Projekt von vorn: liest ATLAS
   // dasselbe neu ein (etwa nach dem Umbenennen hier), bleiben Zeilen, Eingaben und Rückmeldungen stehen
   useEffect(() => {
+    codeVonHand.current = null;
+    setNeue([]);
+    einlesenAktiv(false);
+  }, [aktiv.pfad, aktiv.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  // wieder sichtbar und ATLAS hat den Ordner inzwischen neu gelesen: mit dem neuen Stand prüfen – Bereitgestelltes und Namen
+  // von Hand bleiben. Läuft hier noch etwas (Lesen, Umbenennen), nicht dazwischenfahren.
+  useEffect(() => {
+    if (ansichtSichtbar && !laeuft && ausgewertet.current && ausgewertet.current !== aktiv) einlesenAktiv(true);
+  }, [ansichtSichtbar]); // eslint-disable-line react-hooks/exhaustive-deps
+  const einlesenAktiv = (behalten: boolean) => {
     const kennung = ++lauf.current;
     setFehler(null);
-    auswerten(aktiv, kennung).catch((e) => {
+    auswerten(aktiv, kennung, behalten).catch((e) => {
       if (kennung !== lauf.current) return;
       setFehler(e instanceof Error ? e.message : String(e));
       setLaeuft(null);
     });
-  }, [aktiv.pfad, aktiv.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  };
 
   /* ---------- Einlesen ---------- */
 
@@ -355,7 +398,7 @@ export function MailView({
             ...(inhalt.some((x) => x.art === 'richtung' || x.art === 'absender') ? { richtung: vorschlag.teile.richtung, name: vorschlag.teile.name } : {}),
           }
         : vorschlag.teile;
-      return { ...z, kopf, vorschlag, inhalt, teile: z.bearbeitet && z.teile ? z.teile : teile, gewaehlt: z.gewaehlt || !z.befund.ok || inhalt.length > 0 };
+      return { ...z, kopf, vorschlag, inhalt, vorgabe: teile, teile: z.bearbeitet && z.teile ? z.teile : teile, gewaehlt: z.gewaehlt || !z.befund.ok || inhalt.length > 0 };
     } catch (e) {
       return { ...z, lesefehler: e instanceof Error ? e.message : String(e), gewaehlt: false };
     }
@@ -371,26 +414,36 @@ export function MailView({
       setLaeuft(`Mails werden gelesen … ${++i} / ${offen.length}`);
       const neu = await lesen(o, z);
       if (kennung !== lauf.current) return;
-      setZeilen((alt) => alt.map((x) => (x.pfad === z.pfad ? { ...neu, gewaehlt: neu.gewaehlt, offen: x.offen } : x)));
+      setZeilen((alt) => alt.map((x) => (x.pfad === z.pfad ? mitHandarbeit(x, neu) : x)));
     }
     setLaeuft(null);
   };
 
-  const auswerten = async (o: GeladenerOrdner, kennung = ++lauf.current) => {
+  /** Projektordner auswerten; `behalten` (dasselbe Projekt neu eingelesen): Namen und Projektcode von Hand bleiben */
+  const auswerten = async (o: GeladenerOrdner, kennung: number, behalten: boolean) => {
+    ausgewertet.current = o;
     const g = await projektEinlesen(o);
     if (kennung !== lauf.current) return;
-    const code = g.angaben?.nummer || ausOrdnername(struktur.ordnername, o.name).nummer || o.name.split(' ')[0];
+    const code = (behalten && codeVonHand.current) || g.angaben?.nummer || ausOrdnername(struktur.ordnername, o.name).nummer || o.name.split(' ')[0];
     const p = { ...o, code };
     const liste: Zeile[] = o.eintraege
       .filter((e) => !e.ordner && /\.msg$/i.test(e.pfad) && !/^~\$/.test(name(e.pfad)))
       .map((e) => {
         const befund = mailNamePruefen(name(e.pfad), code);
-        return { pfad: e.pfad, ordner: ordnerVon(e.pfad), datei: name(e.pfad), befund, inhalt: [], bearbeitet: false, gewaehlt: !befund.ok, offen: false };
+        const alt = behalten ? zeilenRef.current.find((z) => z.pfad === e.pfad && z.bearbeitet && z.teile) : undefined;
+        return {
+          pfad: e.pfad,
+          ordner: ordnerVon(e.pfad),
+          datei: name(e.pfad),
+          befund,
+          inhalt: [],
+          ...(alt ? { teile: alt.teile, bearbeitet: true, gewaehlt: alt.gewaehlt } : { bearbeitet: false, gewaehlt: !befund.ok }),
+          offen: false,
+        };
       });
     log.info(`Mails eingelesen: ${o.name}`, { mails: liste.length, falsch: liste.filter((z) => !z.befund.ok).length });
     setProjekt(p);
     setZeilen(liste);
-    setNeue([]);
     setAbsenderMeldung(null);
     await allesLesen(p, liste, false, kennung);
     // ohne eigene Domain: ein paar korrekt benannte Mails lesen, um sie zu erraten (nur den Kopf, ohne sie zu bewerten)
@@ -414,7 +467,7 @@ export function MailView({
     setLaeuft('Projektordner wird gelesen …');
     try {
       const o = await ladeProjektordner(pfad, fs);
-      if (kennung === lauf.current) await auswerten(o, kennung);
+      if (kennung === lauf.current) await auswerten(o, kennung, true);
     } catch (e) {
       if (kennung !== lauf.current) return;
       setFehler(e instanceof Error ? e.message : String(e));
@@ -425,7 +478,13 @@ export function MailView({
   /* ---------- Bearbeiten und Umbenennen ---------- */
 
   const aendern = (pfad: string, patch: Partial<MailTeile>) =>
-    setZeilen((alt) => alt.map((z) => (z.pfad === pfad && z.teile ? { ...z, teile: { ...z.teile, ...patch }, bearbeitet: true, status: undefined } : z)));
+    setZeilen((alt) =>
+      alt.map((z) => {
+        if (z.pfad !== pfad || !z.teile) return z;
+        const teile = { ...z.teile, ...patch };
+        return { ...z, teile, bearbeitet: vonHandAnders(teile, z.vorgabe), status: undefined };
+      }),
+    );
   const umschalten = (pfad: string, patch: Partial<Zeile>) => setZeilen((alt) => alt.map((z) => (z.pfad === pfad ? { ...z, ...patch } : z)));
 
   /** neuer Name einer Zeile und ob er taugt */
@@ -490,7 +549,9 @@ export function MailView({
         const befund = mailNamePruefen(t.name, projekt.code);
         setZeilen((alt) =>
           alt.map((x) =>
-            x.pfad === z.pfad ? { ...x, pfad: t.pfad, datei: t.name, befund, inhalt: [], gewaehlt: false, bearbeitet: false, status: { art: 'ok', text: `umbenannt (vorher: ${z.datei})` } } : x,
+            x.pfad === z.pfad
+              ? { ...x, pfad: t.pfad, datei: t.name, befund, inhalt: [], gewaehlt: false, vorgabe: x.teile, bearbeitet: false, status: { art: 'ok', text: `umbenannt (vorher: ${z.datei})` } }
+              : x,
           ),
         );
         setProjekt((p) => (p ? { ...p, eintraege: p.eintraege.map((e) => (e.pfad === z.pfad ? { ...e, pfad: t.pfad } : e)) } : p));
@@ -509,6 +570,7 @@ export function MailView({
   const codeSetzen = (code: string) => {
     if (!projekt) return;
     const c = code.trim();
+    codeVonHand.current = c;
     setProjekt({ ...projekt, code: c });
     setZeilen((alt) =>
       alt.map((z) => {
@@ -542,7 +604,7 @@ export function MailView({
       alt.map((x) => {
         const n = nachPfad.get(x.pfad);
         if (!n) return x;
-        return { ...n, teile: x.bearbeitet && x.teile ? x.teile : n.teile, bearbeitet: x.bearbeitet, offen: x.offen, status: x.status, gewaehlt: x.gewaehlt || n.gewaehlt };
+        return { ...mitHandarbeit(x, n), status: x.status, gewaehlt: x.gewaehlt || n.gewaehlt };
       }),
     );
   };
@@ -563,8 +625,8 @@ export function MailView({
       alt.map((x) => {
         const n = nachPfad.get(x.pfad);
         if (!n?.teile) return x;
-        const teile = x.bearbeitet && x.teile ? { ...x.teile, richtung: n.teile.richtung, name: n.teile.name } : n.teile;
-        return { ...n, teile, bearbeitet: x.bearbeitet, offen: x.offen, status: undefined, gewaehlt: x.gewaehlt || n.gewaehlt };
+        const vonHand = x.teile && { ...x, teile: { ...x.teile, richtung: n.teile.richtung, name: n.teile.name } };
+        return { ...mitHandarbeit(vonHand ?? x, n), status: undefined, gewaehlt: x.gewaehlt || n.gewaehlt };
       }),
     );
     const opt = optionen();
@@ -596,9 +658,9 @@ export function MailView({
     setNurFalsche(true);
     const teile = [
       falsch.length
-        ? `${falsch.length} ${falsch.length === 1 ? 'Mail nennt' : 'Mails nennen'} eine interne Weiterleitung als Absender – gewählt. Vor dem Umbenennen zeigt die App die neuen Namen und fragt nach.`
+        ? `${anzahl(falsch.length, 'Mail nennt', 'Mails nennen')} eine interne Weiterleitung als Absender – gewählt. Vor dem Umbenennen zeigt die App die neuen Namen und fragt nach.`
         : 'Keine Mail nennt eine interne Weiterleitung als Absender.',
-      ...(unklar.length ? [`Bei ${unklar.length} ${unklar.length === 1 ? 'Mail' : 'Mails'} ist der ursprüngliche Absender unklar – dort bitte wählen.`] : []),
+      ...(unklar.length ? [`Bei ${anzahl(unklar.length, 'Mail', 'Mails')} ist der ursprüngliche Absender unklar – dort bitte wählen.`] : []),
     ];
     setAbsenderMeldung(teile.join(' '));
     log.info('Absender neu bestimmt', { projekt: projekt.name, falsch: falsch.length, unklar: unklar.length });
@@ -740,6 +802,7 @@ export function MailView({
           kopf: m.kopf,
           vorschlag: m.vorschlag,
           teile: m.teile,
+          vorgabe: m.teile,
           bearbeitet: false,
           gewaehlt: false,
           offen: false,
@@ -826,7 +889,7 @@ export function MailView({
         className="po-mails"
         aktionen={
           projekt && (
-            <label className="po-mails-code">
+            <label className="field po-mails-code">
               <span className="field-label">Projektcode</span>
               <input
                 defaultValue={projekt.code}
@@ -881,8 +944,13 @@ export function MailView({
                   <button className="small" onClick={() => setZeilen((alt) => alt.map((z) => ({ ...z, gewaehlt: false })))}>
                     Keine
                   </button>
-                  <button className="primary small" disabled={!auswahl.length || !!laeuft || !fs?.umbenennen} onClick={() => void umbenennen(auswahl)}>
-                    {auswahl.length ? `${auswahl.length} ${auswahl.length === 1 ? 'Mail' : 'Mails'} umbenennen` : 'Umbenennen'}
+                  <button
+                    className="primary small"
+                    disabled={!auswahl.length || !!laeuft || !fs?.umbenennen}
+                    title={!fs?.umbenennen ? 'Nur in der Desktop-App' : laeuft ? 'Vorgang läuft' : auswahl.length ? undefined : 'Erst eine Mail wählen'}
+                    onClick={() => void umbenennen(auswahl)}
+                  >
+                    {auswahl.length ? `${anzahl(auswahl.length, 'Mail', 'Mails')} umbenennen` : 'Umbenennen'}
                   </button>
                 </div>
               )}
@@ -928,14 +996,17 @@ export function MailView({
             {neue.length > 0 && (
               <div className="po-neue">
                 <div className="po-mails-kopf">
-                  <h3>
-                    {neue.length} {neue.length === 1 ? 'Mail' : 'Mails'} zum Ablegen
-                  </h3>
+                  <h3>{anzahl(neue.length, 'Mail', 'Mails')} zum Ablegen</h3>
                   <div className="button-row">
                     <button className="small" title={neue.length > 1 ? 'Alle nicht ablegen (mit Rückfrage)' : 'Nicht ablegen'} onClick={() => void alleVerwerfen()}>
                       Verwerfen
                     </button>
-                    <button className="primary small" disabled={!fs || !neue.some((m) => neuZiel(m) && !neuZiel(m)!.problem)} onClick={() => void ablegen(neue)}>
+                    <button
+                      className="primary small"
+                      disabled={!fs || !neue.some((m) => neuZiel(m) && !neuZiel(m)!.problem)}
+                      title={!fs ? 'Nur in der Desktop-App' : neue.some((m) => neuZiel(m) && !neuZiel(m)!.problem) ? undefined : 'Erst die Namen vervollständigen'}
+                      onClick={() => void ablegen(neue)}
+                    >
                       Alle ablegen
                     </button>
                   </div>
@@ -986,7 +1057,7 @@ export function MailView({
                               {/* Thema und Knopf brechen gemeinsam um – der Knopf steht nie allein in einer Zeile */}
                               <span className="po-mail-thema-knopf">
                                 <input className="po-mail-thema" value={m.teile.thema} aria-label="Thema" list="po-mail-themen" onChange={(e) => neuAendern(m.id, { thema: e.target.value })} />
-                                <button className="small" disabled={!fs || !!t?.problem} title={t?.problem ?? `→ ${t?.pfad}`} onClick={() => void ablegen([m])}>
+                                <button className="small" disabled={!fs || !!t?.problem} title={!fs ? 'Nur in der Desktop-App' : (t?.problem ?? `→ ${t?.pfad}`)} onClick={() => void ablegen([m])}>
                                   Ablegen
                                 </button>
                               </span>
@@ -1019,10 +1090,7 @@ export function MailView({
                 <div className="po-mail-gruppe-kopf">
                   <h3 id={`${gruppeId}-${gi}`} title={ordner ? verbinde(projekt.pfad || projekt.name, ordner) : projekt.pfad || projekt.name}>
                     <Symbol name="ordner" /> {ordner ? ordner.split('/').join(' › ') : 'Projektordner (oberste Ebene)'}
-                    <span className="muted small-text">
-                      {' '}
-                      – {liste.length} {liste.length === 1 ? 'Mail' : 'Mails'}
-                    </span>
+                    <span className="muted small-text"> – {anzahl(liste.length, 'Mail', 'Mails')}</span>
                   </h3>
                   {desktop && !fsVorgabe && projekt.pfad && (
                     <button
@@ -1090,7 +1158,12 @@ export function MailView({
                                   list="po-mail-themen"
                                   onChange={(e) => aendern(z.pfad, { thema: e.target.value })}
                                 />
-                                <button className="small" disabled={!!t?.problem || !!laeuft || !fs?.umbenennen} title={t?.problem ?? `→ ${t?.name}`} onClick={() => void umbenennen([z])}>
+                                <button
+                                  className="small"
+                                  disabled={!!t?.problem || !!laeuft || !fs?.umbenennen}
+                                  title={!fs?.umbenennen ? 'Nur in der Desktop-App' : (t?.problem ?? `→ ${t?.name}`)}
+                                  onClick={() => void umbenennen([z])}
+                                >
                                   Umbenennen
                                 </button>
                               </span>

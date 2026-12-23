@@ -12,7 +12,7 @@
  *   Rechtsgrundlage sich geändert hat).
  */
 
-import type { Bedingung, Quelle } from '../bedingung';
+import type { Bedingung, Quelle } from '@core/bedingung';
 import { ist, q, wenn } from './hilfen';
 
 export interface Pruefregeln {

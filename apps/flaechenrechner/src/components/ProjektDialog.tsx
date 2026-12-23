@@ -49,7 +49,7 @@ export function ProjektInfo() {
         )}
         {!m.projektcode && !adresse(m.adresse).length && !hatBauherr && <div className="muted small-text">Noch keine Projektdaten erfasst.</div>}
       </div>
-      <StammdatenKnopf kurz={false} project={project} onAendern={(meta, name) => useEditor.getState().update((p) => ({ ...p, name, meta }))} />
+      <StammdatenKnopf kurz={false} project={project} onAendern={(meta, name) => useEditor.getState().update((p) => ({ ...p, name, meta }), 'Projektdaten ändern')} />
     </>
   );
 }

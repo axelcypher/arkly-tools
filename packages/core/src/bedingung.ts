@@ -61,7 +61,7 @@ export const MERKMAL_ERKLAERUNG: Record<string, { text: string; quelle?: Quelle;
     text: 'Gebäudeklasse (§ 2 Abs. 3 BauO NRW 2018)',
     quelle: { gesetz: 'bauo-nrw', paragraf: '2', absatz: 3 },
     werte: {
-      '1': 'freistehend, Höhe bis 7 m, höchstens zwei Nutzungseinheiten mit zusammen bis 400 m²; land- oder forstwirtschaftlich genutzte Gebäude',
+      '1': 'freistehend, Höhe bis 7 m, höchstens zwei Nutzungseinheiten mit zusammen bis 400 m²; land- oder forstwirtschaftlich genutzte Gebäude und Gebäude vergleichbarer Nutzung',
       '2': 'Höhe bis 7 m, höchstens zwei Nutzungseinheiten mit zusammen bis 400 m²',
       '3': 'sonstige Gebäude mit einer Höhe bis 7 m',
       '4': 'Höhe bis 13 m, Nutzungseinheiten mit je bis 400 m² in einem Geschoss',

@@ -9,6 +9,8 @@ import { useAva } from './store';
 import type { Vorlagetext } from './lv/textbibliothek';
 import { vorlagenAendern, vorlagenLaden } from './lv/textbibliothek';
 import { GewerkAnsicht } from './components/GewerkAnsicht';
+import { lvDialog } from './lvBefehle';
+import { LvDialoge } from './components/lv/LvDialoge';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -64,7 +66,7 @@ beforeEach(async () => {
   await vorlagenAendern(() => structuredClone(VORLAGEN));
   await act(() => {
     root = createRoot(host);
-    root.render(createElement('div', null, createElement(GewerkAnsicht, { gewerk: 'G8', tab: 'lv' }), createElement(MenueHost), createElement(RueckfrageHost)));
+    root.render(createElement('div', null, createElement(GewerkAnsicht, { gewerk: 'G8', tab: 'lv' }), createElement(LvDialoge), createElement(MenueHost), createElement(RueckfrageHost)));
   });
   await warte(() => useAva.getState().lv && host.querySelector('.ava-lv-zeilen'));
 });
@@ -72,6 +74,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root?.unmount());
   root = null;
+  lvDialog(null);
   document.body.innerHTML = '';
 });
 
@@ -94,9 +97,9 @@ describe('Vorlagen-Editor', () => {
     await blur(kurz);
     const felder = [...bib().querySelectorAll<HTMLElement>('.ava-bib-editor .field')];
     const feld = (label: string) => felder.find((f) => f.querySelector('.field-label')?.textContent === label)!.querySelector<HTMLInputElement>('input')!;
-    act(() => feld('Richtpreis (EP netto, €)').focus());
-    act(() => tippe(feld('Richtpreis (EP netto, €)'), '45,50'));
-    await blur(feld('Richtpreis (EP netto, €)'));
+    act(() => feld('Richtpreis, EP netto [€]').focus());
+    act(() => tippe(feld('Richtpreis, EP netto [€]'), '45,50'));
+    await blur(feld('Richtpreis, EP netto [€]'));
     let l = await gespeichert((x) => x.find((v) => v.id === 't1')?.richtpreis === 45.5);
     expect(l.find((v) => v.id === 't1')).toMatchObject({ kurztext: 'Innenwand KS 17,5 cm', richtpreis: 45.5, einheit: 'm²' });
     // Gruppe: neue Gruppe im Editor anlegen
@@ -127,7 +130,7 @@ describe('Vorlagen-Editor', () => {
     await warte(() => eintrag(kopie.id)?.getAttribute('aria-selected') === 'true');
     // Strg+Klick: zweite dazu
     await act(async () => void eintrag('t1')!.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })));
-    expect(bib().querySelector('.ava-bib-mehrere h3')!.textContent).toBe('2 Vorlagen gewählt');
+    expect(bib().querySelector('.ava-bib-mehrere h4')!.textContent).toBe('2 Vorlagen gewählt');
     await act(async () => bibKnopf('Verschieben nach …')!.click());
     await warte(() => document.querySelector('.ava-gruppe-dialog select'));
     await waehle(document.querySelector<HTMLSelectElement>('.ava-gruppe-dialog select')!, '\u0000neu');
