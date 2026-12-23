@@ -1,7 +1,7 @@
 {
   "name": "projektordner",
   "private": true,
-  "version": "0.44.1",
+  "version": "0.45.0",
   "type": "module",
   "description": "App „Projekt“: Projekte mit einem Assistenten anlegen und fortschreiben – Projektdatei (.oap) mit allen Stammdaten, Ordner nach der Bürostruktur (Klick-Editor mit Bausteinen), Vorlagen-Presets; Ordner prüfen; Katasterpläne",
   "scripts": {

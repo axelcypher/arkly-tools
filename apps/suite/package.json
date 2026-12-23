@@ -1,7 +1,7 @@
 {
   "name": "arch-tools-suite",
   "private": true,
-  "version": "0.77.1",
+  "version": "0.78.0",
   "type": "module",
   "description": "Rahmen-App: alle arch-tools in einem Fenster – Tabs, herauslösbare Fenster",
   "scripts": {

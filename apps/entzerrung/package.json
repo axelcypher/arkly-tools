@@ -1,7 +1,7 @@
 {
   "name": "entzerrung",
   "private": true,
-  "version": "0.36.15",
+  "version": "0.37.0",
   "type": "module",
   "description": "Fotos perspektivisch entzerren und darin messen: Rechteck, Passpunkte oder Fluchtlinien als Referenz, Objektivverzeichnung über Hilfslinien",
   "scripts": {

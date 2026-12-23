@@ -1,6 +1,6 @@
 [package]
 name = "kostenermittlung"
-version = "0.45.1"
+version = "0.46.0"
 description = "Massen- und Kostenermittlung nach DIN 276"
 authors = ["Tobias Pendzialek"]
 license = "MIT"

@@ -1,6 +1,6 @@
 [package]
 name = "entzerrung"
-version = "0.36.15"
+version = "0.37.0"
 description = "Fotos perspektivisch entzerren und darin messen"
 authors = ["Tobias Pendzialek"]
 license = "MIT"

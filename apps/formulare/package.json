@@ -1,7 +1,7 @@
 {
   "name": "formulare",
   "private": true,
-  "version": "0.67.1",
+  "version": "0.68.0",
   "type": "module",
   "description": "Bauantragsformulare bequem ausfüllen – die Dateien bleiben im Originalformat lesbar",
   "scripts": {
