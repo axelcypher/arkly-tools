@@ -1,3 +1,0 @@
-{
-  "ava": { "stufe": "patch", "notiz": "Mengenermittlung und Aufmaß bleiben bei ihrer Position, wenn sich im LV die Ordnungszahlen ändern (Einfügen, Verschieben, Entfernen, neu nummerieren)." }
-}
