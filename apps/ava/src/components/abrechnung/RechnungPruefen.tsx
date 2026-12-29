@@ -19,8 +19,8 @@ import { datumDE, euro, zahlDE } from '../../anzeige';
 import type { AvaProjekt, RechnungsDatensatz } from '../../avaDaten';
 import { heuteIso } from '@core/datum';
 import type { PruefVorschlag } from '../../abrechnung/aufmass';
-import { aufmassVon, pruefVorschlagAusAufmass } from '../../abrechnung/aufmass';
-import { gewerkOrdner, useAva, schreibend } from '../../store';
+import { pruefVorschlagAusAufmass } from '../../abrechnung/aufmass';
+import { aufmassOffen, gewerkOrdner, useAva, schreibend } from '../../store';
 import { DatumField, Field, NumberField, TextField } from '@core/ui/fields';
 
 const log = logger('pruefung');
@@ -110,7 +110,7 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
   // Netto-Freigabesumme aus dem Aufmaß des geöffneten LV dieses Gewerks (der Stand passend zu Art und Nummer der Rechnung, kumuliert)
   const offenesLv = useAva((s) => s.lv);
   const ausAufmass = useMemo(
-    () => (offenesLv?.gewerk === gewerk ? pruefVorschlagAusAufmass(offenesLv.lv, aufmassVon(projekt.ava.aufmasse, gewerk, offenesLv.datei.pfad), { typ, lfd }) : null),
+    () => (offenesLv?.gewerk === gewerk ? pruefVorschlagAusAufmass(offenesLv.lv, aufmassOffen(projekt.ava.aufmasse, offenesLv), { typ, lfd }) : null),
     [offenesLv, gewerk, projekt.ava.aufmasse, typ, lfd],
   );
   const p = (patch: Partial<Pruefung>) => {
@@ -305,6 +305,9 @@ export function RechnungPruefen({ gewerk: vorgabeGewerk, onClose, onErfasst }: {
         </div>
         {mitKorrektur ? (
           <div className="ava-korrektur">
+            {offenesLv?.gewerk === gewerk && offenesLv.fremdGeaendert && (
+              <p className="muted small-text">Kein Vorschlag aus dem Aufmaß: Das LV wurde an einem anderen Rechner geändert und muss erst neu geöffnet werden.</p>
+            )}
             {ausAufmass && (
               <AufmassVorschlag v={ausAufmass} pruefung={pruefung} onUebernehmen={() => p({ freigabeNetto: ausAufmass.netto, ...(ausAufmass.nachlassProzent !== undefined ? { nachlassProzent: ausAufmass.nachlassProzent } : {}) })} />
             )}
