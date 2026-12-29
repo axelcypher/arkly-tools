@@ -3,8 +3,9 @@
  * bleibt die LV-Datei (.aslv) unverändert lesbar für das Originalprogramm, und das Aufmaß gilt für beide LV-Formate.
  *
  * Zeilen gehören über die Ordnungszahl zu ihrer Position (wie im Aufmaßblatt nach REB 23.003). Die OZ sind fest,
- * sobald Bieter, Angebote oder ein Auftrag da sind (`ozFestGrund`); vorher ändert „Neu nummerieren“ sie – dann
- * erscheinen die Zeilen als „ohne Position“ und lassen sich neu zuordnen.
+ * sobald Bieter, Angebote oder ein Auftrag da sind (`ozFestGrund`). Ändern sie sich vorher, gehen die Zeilen mit ihrer
+ * Position mit (aufmassMitfuehren.ts); nur die Zeilen entfernter Positionen erscheinen als „ohne Position“ und lassen
+ * sich neu zuordnen.
  *
  * Stände: 0 = Mengenermittlung fürs LV (vor der Vergabe; Ergebnis lässt sich als LV-Menge übernehmen),
  * ab 1 die Abrechnungsstände (Abschlags-, Schlussrechnung). Mengen und Beträge der Abrechnung sind kumuliert:
@@ -15,6 +16,7 @@ import type { Abschnitt, Lv, Position, PositionsArt } from '../lv/modell';
 import { ozVoll, positionen, zaehltInSumme } from '../lv/modell';
 import { rechenausdruck } from '@core/ui/rechenausdruck';
 import { rund2 } from '../lv/rechnen';
+import type { OzVermerk } from './aufmassMitfuehren';
 
 export interface AufmassZeile {
   id: string;
@@ -44,6 +46,8 @@ export interface Aufmass {
   lv: string;
   staende: AufmassStand[];
   zeilen: AufmassZeile[];
+  /** begonnenes Speichern neuer OZ (aufmassMitfuehren.ts) */
+  ozVermerk?: OzVermerk;
 }
 
 /** Bezeichnung des Stands 0 */
@@ -276,7 +280,7 @@ export function abrechnungsSumme(zeilen: AbrechnungsZeile[]): AbrechnungsSumme {
   return { gesamt: rund2(gesamt), bisher: rund2(bisher), dieser: rund2(gesamt - bisher), ohnePreis, ueberSchwelle, bedarfOderWahl, pauschalen };
 }
 
-/** Zeilen, deren OZ zu keiner Position des LV passt (z. B. nach „Neu nummerieren“) */
+/** Zeilen, deren OZ zu keiner Position des LV passt (z. B. weil sie entfernt wurde) */
 export function zeilenOhnePosition(lv: Lv, a: Aufmass): AufmassZeile[] {
   const da = new Set(positionen(lv).map(({ pos, pfad }) => ozSchluessel(ozVoll(pfad, pos))));
   return a.zeilen.filter((z) => !da.has(ozSchluessel(z.oz)));

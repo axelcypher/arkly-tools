@@ -12,7 +12,7 @@ import type { ProjektordnerZugriff } from '@core/platform/projektordner';
 import { projektdateiFinden, projektdateiKopf, tauriProjektordner } from '@core/platform/projektordner';
 import { gespeichertMelden } from '@core/ui/gespeichertMelden';
 import { useEntwurf } from '@core/ui/entwurf';
-import { aenderungenSpeichern, bestaetigen, frageText, meldung } from '@core/ui/Rueckfrage';
+import { aenderungenSpeichern, aenderungenVerwerfen, bestaetigen, frageText, meldung } from '@core/ui/Rueckfrage';
 import { gewerkZweistellig } from './abrechnung/gewerk';
 import { gaebWaehlen, phasenName } from './components/lv/Gaeb';
 import { vollerPfad } from './dateien';
@@ -102,6 +102,29 @@ export async function lvWechseln(gewerk: string, d: LvDatei, tab: GewerkTab = 'l
     return { art: 'geoeffnet' };
   } catch (e) {
     return { art: 'fehler', text: `${d.name}: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/**
+ * Das offene LV noch einmal aus der Datei lesen, nachdem ein anderer Rechner sie geändert hat. Eine .oalv lässt sich dann
+ * nicht mehr speichern, ungespeicherte Änderungen gehen nach Rückfrage verloren; eine .aslv wird vorher auf Wunsch gespeichert.
+ */
+export async function lvNeuOeffnen(): Promise<void> {
+  eingabeAbschliessen();
+  await lvSpeichernAbwarten();
+  const o = useAva.getState().lv;
+  if (!o) return;
+  const weiter =
+    o.format === 'aslv'
+      ? await lvWeiter()
+      : !lvGeaendert(o) || (await aenderungenVerwerfen(o.datei.name, `${LV_UNGESPEICHERT} Sie gehen verloren, weil die Datei an einem anderen Rechner geändert wurde.`, 'neu öffnen'));
+  // während der Rückfrage kann ein anderes LV geöffnet worden sein
+  if (!weiter || useAva.getState().lv?.datei.pfad !== o.datei.pfad) return;
+  try {
+    await useAva.getState().lvOeffnen(o.gewerk, o.datei);
+  } catch (e) {
+    log.error('LV neu öffnen fehlgeschlagen', e);
+    await meldung('LV nicht neu geöffnet', `${o.datei.name} ließ sich nicht lesen. Das LV bleibt geöffnet, wie es ist.`, e);
   }
 }
 

@@ -7,14 +7,13 @@ import { projektdateiRoh } from '@core/projektdatei';
 import { Karte } from '@core/ui/Karte';
 import { Werkzeugleiste } from '@core/ui/Werkzeugleiste';
 import { euro, datumDE } from '../anzeige';
-import { aufmassVon } from '../abrechnung/aufmass';
 import type { KgZeile, LvQuelle } from '../abrechnung/kostengruppen';
 import { kbStaende, kostenVerfolgung } from '../abrechnung/kostengruppen';
 import { gewerkZweistellig } from '../abrechnung/gewerk';
 import { aslvLesen } from '../format/aslv';
 import { eigenLesen } from '../format/eigen';
 import { aktuelleLvs } from '../projekt';
-import { useAva } from '../store';
+import { aufmassOffen, aufmassZurLvDatei, avaAuffrischen, useAva } from '../store';
 
 type Ebene = 1 | 2 | 3;
 
@@ -40,24 +39,32 @@ export function Kostengruppen() {
     let aktiv = true;
     void (async () => {
       const { fs } = useAva.getState();
-      const quellen: LvQuelle[] = [];
+      const gelesen: (Omit<LvQuelle, 'aufmass'> & { aufmass: (aufmasse: unknown) => LvQuelle['aufmass'] })[] = [];
       const fehler: string[] = [];
       for (const g of projekt.struktur?.gewerke ?? []) {
         for (const d of aktuelleLvs(g)) {
           try {
             let lv;
-            if (offen && offen.gewerk === g.kennung && offen.datei.pfad === d.pfad) lv = offen.lv;
-            else {
+            let aufmass: (aufmasse: unknown) => LvQuelle['aufmass'];
+            if (offen && offen.gewerk === g.kennung && offen.datei.pfad === d.pfad) {
+              lv = offen.lv;
+              aufmass = (x) => aufmassOffen(x, offen);
+              if (offen.fremdGeaendert) fehler.push(`${d.pfad}: an einem anderen Rechner geändert – ohne Aufmaß, bis das LV neu geöffnet ist`);
+            } else {
               const r = await fs.lies(projekt.ordner, d.pfad);
               if (!r) throw new Error('nicht gefunden');
               lv = d.format === 'aslv' ? aslvLesen(r.daten).lv : eigenLesen(r.daten).lv;
+              aufmass = (x) => aufmassZurLvDatei(x, g.kennung, d.pfad, r.daten);
             }
-            quellen.push({ gewerk: g.kennung, name: d.pfad, lv, aufmass: aufmassVon(projekt.ava.aufmasse, g.kennung, d.pfad), gewerkKg: projekt.ava.gewerke[g.kennung]?.kostengruppe });
+            gelesen.push({ gewerk: g.kennung, name: d.pfad, lv, aufmass, gewerkKg: projekt.ava.gewerke[g.kennung]?.kostengruppe });
           } catch (e) {
             fehler.push(`${d.pfad}: ${e instanceof Error ? e.message : String(e)}`);
           }
         }
       }
+      // Projektdatei nach den LV-Dateien frisch lesen, sonst passt ihr Aufmaß nicht zu einem inzwischen umnummerierten LV
+      const { aufmasse } = await avaAuffrischen(projekt);
+      const quellen = gelesen.map((q) => ({ ...q, aufmass: q.aufmass(aufmasse) }));
       let staende: KostenStand[] = [];
       try {
         const oap = await fs.lies(projekt.ordner, projekt.oap);

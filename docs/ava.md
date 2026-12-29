@@ -422,9 +422,14 @@ entfallen? § 8 Abs. 1, § 2 Abs. 4 VOB/B). Stundenlohnpositionen sind gekennzei
 abgerechnet (§ 15 VOB/B). „Ermittelte Mengen ins LV
 übernehmen …“ trägt das Ergebnis der Mengenermittlung als LV-Menge ein (ein Schritt im Verlauf), solange das LV nicht
 verschickt ist (dieselben Gründe wie bei festen OZ: Bieter, Angebote, Auftrag, Nachträge). Gespeichert wird in der Projektdatei (Abschnitt `ava`, `aufmasse`), nicht in
-der LV-Datei – die bleibt für das Originalprogramm unverändert; die Zeilen hängen an der vollen OZ. Passt eine OZ zu
-keiner Position mehr (etwa nach „Neu nummerieren“ vor der Vergabe), stehen die Zeilen ohne gewählte Position rechts
-und lassen sich mit der richtigen OZ wieder zuordnen. Das Aufmaß hängt am Pfad der LV-Datei: Wird sie umbenannt oder
+der LV-Datei – die bleibt für das Originalprogramm unverändert; die Zeilen hängen an der vollen OZ. Ändern sich die OZ
+(Nachführen, „Neu nummerieren“, Verschieben, von Hand), gehen die Zeilen mit ihrer Position mit: im offenen LV sofort, in
+der Projektdatei beim Speichern des LV. Deshalb fragt FABRIO vor einer neuen Aufmaßzeile „LV zuerst speichern?“, solange
+neue, entfernte oder umnummerierte Positionen ungespeichert sind. Wird eine Position entfernt (auch durch Ausschneiden und Einfügen:
+die eingefügte ist eine neue Position), stehen ihre Zeilen ohne gewählte Position rechts, die OZ mit dem Zusatz „(ohne
+Position)“, und lassen sich mit der richtigen OZ wieder zuordnen. Hat ein anderer Rechner die Datei des offenen LV geändert, zeigt der
+Tab das an und blendet die Aufmaßzeilen aus, bis das LV neu geöffnet ist (Knopf „LV neu öffnen“ im Hinweis) – sie könnten zu anderen OZ gehören. „Stand löschen …“ ist
+so lange gesperrt. Das Aufmaß hängt am Pfad der LV-Datei: Wird sie umbenannt oder
 verschoben, meldet der Tab das Aufmaß der verschwundenen Datei und bietet „Diesem LV zuordnen“ an (solange das offene LV
 noch keins hat). In der Rechnungsprüfung schlägt FABRIO die kumulierte Summe des passenden Abrechnungsstands als
 Netto-Freigabesumme vor (Abschlagsrechnung Nr. n → Stand n, Schlussrechnung → der als Schlussrechnung gekennzeichnete,

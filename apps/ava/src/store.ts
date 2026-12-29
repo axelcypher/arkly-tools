@@ -14,6 +14,10 @@ import type { ZellAenderungen } from '@core/dokumente/xlsx';
 import { xlsxAendern } from '@core/dokumente/xlsx';
 import type { Kontext, KkStand } from './abrechnung/ablauf';
 import { kkLaden, kkNachSchreiben } from './abrechnung/ablauf';
+import type { Aufmass } from './abrechnung/aufmass';
+import { aufmassSetzen, aufmassVon } from './abrechnung/aufmass';
+import type { GeloesteZeilen } from './abrechnung/aufmassMitfuehren';
+import { aufmassAendernZurDatei, aufmassFuerSpeichern, aufmassMitfuehren, aufmassZurDatei, gleicheOz } from './abrechnung/aufmassMitfuehren';
 import type { AvaProjekt } from './avaDaten';
 import { avaAendern, avaAus, leeresAvaProjekt } from './avaDaten';
 import type { AvaDateien, DateiStand } from './dateien';
@@ -94,6 +98,10 @@ export interface OffenesLv extends VerlaufStand<Lv> {
   basis: Lv;
   /** .aslv: Nachträge der Projektdatei, auf denen die des LV aufbauen – weicht nach einem gescheiterten Speichern von `basis` ab */
   nachtraegeBasis?: Nachtrag[];
+  /** Ein anderer Rechner hat die LV-Datei seit dem Öffnen geändert: Das Aufmaß der Projektdatei passt nicht mehr sicher dazu */
+  fremdGeaendert?: boolean;
+  /** Aufmaßzeilen von Positionen, die beim Speichern entfernt waren (für Rückgängig danach) */
+  aufmassGeloest?: GeloesteZeilen;
   roh?: Record<string, unknown>;
   programmVersion?: string;
 }
@@ -138,6 +146,10 @@ interface AvaZustand {
    */
   lvAendern(f: (lv: Lv) => Lv, aktion?: string): boolean;
   setVertragFrei(frei: boolean): void;
+  /** Hat ein anderer Rechner die Datei des offenen LV geändert? Vermerkt es am LV (`fremdGeaendert`). */
+  lvFremdPruefen(): Promise<boolean>;
+  /** Aufmaßzeilen des offenen LV ändern, die dabei eine OZ bekommen – nur auf dem gespeicherten Stand (sonst `AufmassVeraltet`) */
+  aufmassOzSchreiben(f: (a: Aufmass) => Aufmass): Promise<void>;
   /** angebotenen Zwischenstand ins LV übernehmen (ungespeichert, Rückgängig führt zum Stand der Datei) bzw. verwerfen */
   zwischenstandUebernehmen(): void;
   zwischenstandVerwerfen(): void;
@@ -191,7 +203,7 @@ function nachgefuehrt(o: OffenesLv, frisch: Nachtrag[]): { lv: OffenesLv; konfli
  * Abschnitt „ava“ frisch aus der Projektdatei lesen und am offenen Projekt übernehmen; nicht lesbar: der zuletzt gelesene
  * Stand. Während des Lesens selbst geschrieben: Der geschriebene Stand ist der jüngere.
  */
-async function avaAuffrischen(projekt: OffenesProjekt): Promise<AvaProjekt> {
+export async function avaAuffrischen(projekt: OffenesProjekt): Promise<AvaProjekt> {
   const offen = () => {
     const p = useAva.getState().projekt;
     return p?.ordner === projekt.ordner ? p : null;
@@ -204,6 +216,8 @@ async function avaAuffrischen(projekt: OffenesProjekt): Promise<AvaProjekt> {
     const p = offen();
     if (!p) return ava;
     if (p.ava !== vorher) return p.ava;
+    // unverändert dasselbe Objekt behalten: Ansichten, die am Aufmaß hängen, lesen sonst endlos neu
+    if (JSON.stringify(ava) === JSON.stringify(p.ava)) return p.ava;
     useAva.setState({ projekt: { ...p, ava } });
     return ava;
   } catch (e) {
@@ -227,6 +241,35 @@ export class LvNichtGeoeffnet extends Error {
     this.name = 'LvNichtGeoeffnet';
   }
 }
+
+const kennzeichen = new WeakMap<Uint8Array, string>();
+/** `inhaltKennzeichen`, je gelesener Datei nur einmal gerechnet */
+const dateiKennzeichen = (daten: Uint8Array) => {
+  let k = kennzeichen.get(daten);
+  if (k === undefined) kennzeichen.set(daten, (k = inhaltKennzeichen(daten)));
+  return k;
+};
+
+/** Aufmaß eines LV aus der Projektdatei, wie es zum Inhalt der LV-Datei gehört */
+export const aufmassZurLvDatei = (aufmasse: unknown, gewerk: string, pfad: string, daten: Uint8Array): Aufmass => aufmassZurDatei(aufmassVon(aufmasse, gewerk, pfad), dateiKennzeichen(daten));
+
+/**
+ * Aufmaß des offenen LV mit den OZ, die seine Positionen gerade haben (auch ungespeichert). Hat ein anderer Rechner die
+ * LV-Datei geändert, ohne Zeilen: Sie könnten zu anderen Positionen gehören als hier zu sehen.
+ */
+export function aufmassOffen(aufmasse: unknown, o: OffenesLv): Aufmass {
+  const a = aufmassZurLvDatei(aufmasse, o.gewerk, o.datei.pfad, o.bytes);
+  return o.fremdGeaendert ? { ...a, zeilen: [] } : aufmassMitfuehren(a, o.basis, o.lv, o.aufmassGeloest).aufmass;
+}
+
+/** Hat die gespeicherte LV-Datei dieselben Positionen und OZ wie das offene LV? Sonst erst speichern, bevor eine Zeile eine OZ bekommt. */
+export const lvOzGespeichert = (o: OffenesLv) => gleicheOz(o.basis, o.lv);
+
+/** Steht in der Datei noch das LV, das offen ist? (.aslv: Was die App nicht führt, darf sich geändert haben) */
+const gleicheLvDatei = (format: LvFormat, a: Uint8Array, b: Uint8Array) => gleicheBytes(a, b) || (format === 'aslv' && gleicherLvInhalt(a, b));
+
+/** Die Zeile bekäme eine OZ, die nicht zur gespeicherten LV-Datei passt */
+export class AufmassVeraltet extends Error {}
 
 /** Die Projektdatei hat sich zwischen Lesen und Schreiben geändert: neu abgleichen */
 class NachtraegeVeraltet extends Error {}
@@ -390,11 +433,13 @@ export const useAva = create<AvaZustand>((set, get) => ({
       const r = await fs.lies(projekt.ordner, datei.pfad);
       if (ueberholt()) return;
       if (!r) throw new Error(`${datei.pfad}: nicht gefunden`);
+      // Projektdatei frisch, und zwar nach der LV-Datei: Ein Kollege kann das LV umnummeriert haben – das Speichern schreibt
+      // erst die neuen OZ des Aufmaßes, dann das LV. So passt das Aufmaß (über den Vermerk) immer zum gelesenen LV.
+      const ava = await avaAuffrischen(projekt);
+      if (ueberholt()) return;
       if (datei.format === 'aslv') {
         const g = aslvLesen(r.daten);
-        // Nachträge kann die .aslv nicht halten: sie stehen in der Projektdatei (frisch – ein Kollege kann sie geändert haben)
-        const ava = await avaAuffrischen(projekt);
-        if (ueberholt()) return;
+        // Nachträge kann die .aslv nicht halten: sie stehen in der Projektdatei
         const nachtraege = nachtraegeVon(ava.nachtraege, gewerk, datei.pfad);
         const lv = nachtraege.length ? { ...g.lv, nachtraege } : g.lv;
         set({
@@ -517,16 +562,53 @@ export const useAva = create<AvaZustand>((set, get) => ({
           return null;
         });
 
+      /** Aufmaß in der Projektdatei ändern; unverändert (dasselbe Objekt) wird nichts geschrieben */
+      const aufmassSchreiben = (f: (a: Aufmass) => Aufmass) =>
+        get().avaAendern((ava) => {
+          const vorher = aufmassVon(ava.aufmasse, gewerk, pfad);
+          const neu = f(vorher);
+          return neu === vorher ? ava : { ...ava, aufmasse: aufmassSetzen(ava.aufmasse, neu) };
+        }, projekt!);
+      const vermerk = async () => !!aufmassVon((await avaAuffrischen(projekt!)).aufmasse, gewerk, pfad).ozVermerk;
+
+      /**
+       * LV-Datei schreiben. Haben sich OZ geändert, bekommen zuerst die Aufmaßzeilen in der Projektdatei die neuen –
+       * scheitert das, bleibt alles, wie es war. Scheitert danach die LV-Datei, gelten über den Vermerk weiter die alten.
+       */
+      const dateiSchreiben = async (daten: Uint8Array, stand: DateiStand): Promise<GeloesteZeilen | undefined> => {
+        const { bytes, lv: neu, basis, aufmassGeloest } = lv!;
+        let geloest = aufmassGeloest;
+        if (!gleicheOz(basis, neu) || (await vermerk())) {
+          let mitZeilen = aufmassVon(projekt!.ava.aufmasse, gewerk, pfad).zeilen.length > 0;
+          try {
+            await aufmassSchreiben((a) => {
+              mitZeilen ||= a.zeilen.length > 0;
+              const r = aufmassFuerSpeichern(a, basis, neu, aufmassGeloest, dateiKennzeichen(bytes), dateiKennzeichen(daten));
+              geloest = r.geloest;
+              return r.aufmass;
+            });
+          } catch (e) {
+            // ohne Aufmaß hat das LV mit der Projektdatei nichts zu tun
+            if (mitZeilen) throw e;
+            log.warn('Projektdatei nicht lesbar – LV ohne Aufmaß gespeichert', e);
+          }
+        }
+        await fs.ersetzen(ordner, pfad, daten, stand);
+        return geloest;
+      };
+
       if (lv.format !== 'aslv') {
         const daten = eigenSchreiben(lv.lv, lv.roh);
         // derselbe Inhalt mit anderem Zeitstempel (etwa nach eigenem Schreiben, das sich nicht zurücklesen ließ) ist kein fremder Stand
         const jetzt = await fs.lies(ordner, pfad).catch(() => null);
-        await fs.ersetzen(ordner, pfad, daten, jetzt && gleicheBytes(jetzt.daten, lv.bytes) ? jetzt.stand : lv.stand);
+        // steht schon fest, dass jemand anderes geschrieben hat: abbrechen, bevor das Aufmaß in der Projektdatei neue OZ bekommt
+        if (jetzt && !gleicheBytes(jetzt.daten, lv.bytes)) throw new Error(`${pfad}: wurde inzwischen geändert – bitte neu einlesen und erneut versuchen`);
+        const aufmassGeloest = await dateiSchreiben(daten, jetzt ? jetzt.stand : lv.stand);
         const r = await geschriebenLesen(ordner, pfad);
         zuletztGespeichert = [lv.lv];
         const basis = lv.lv;
         // schon wieder von jemand anderem geschrieben: den alten Stand behalten – das nächste Speichern meldet es
-        fuehren((o) => ({ ...o, bytes: daten, ...(r && gleicheBytes(r.daten, daten) ? { stand: r.stand } : {}), basis }));
+        fuehren((o) => ({ ...o, bytes: daten, ...(r && gleicheBytes(r.daten, daten) ? { stand: r.stand } : {}), basis, aufmassGeloest, fremdGeaendert: undefined }));
         log.info('LV gespeichert', pfad);
         return true;
       }
@@ -538,6 +620,9 @@ export const useAva = create<AvaZustand>((set, get) => ({
       let fremdGeaendert = !gleicherStand(jetzt.stand, lv.stand);
       if (fremdGeaendert && (gleicheBytes(jetzt.daten, lv.bytes) || gleicherLvInhalt(jetzt.daten, lv.bytes))) {
         fremdGeaendert = false;
+        // ein Vermerk zum bisherigen Inhalt (gescheitertes Speichern) gälte für den neuen nicht mehr
+        const { bytes } = lv;
+        if (await vermerk()) await aufmassSchreiben((a) => aufmassZurDatei(a, dateiKennzeichen(bytes)));
         lv = fuehren((o) => ({ ...o, bytes: jetzt.daten, stand: jetzt.stand }));
       }
 
@@ -591,7 +676,7 @@ export const useAva = create<AvaZustand>((set, get) => ({
         }
         const gespeichert = lv.lv;
         const alterStand = lv.stand;
-        if (dateiNeu) await fs.ersetzen(ordner, pfad, daten, alterStand);
+        const aufmassGeloest = dateiNeu ? await dateiSchreiben(daten, alterStand) : lv.aufmassGeloest;
         // Bleibt der Vermerk hier stehen, erkennt ihn das nächste Öffnen am Inhalt der Datei als erledigt
         if (vermerk)
           await get()
@@ -611,7 +696,7 @@ export const useAva = create<AvaZustand>((set, get) => ({
           const lvNeu = o.lv === gespeichert ? basis : xmlIdsUebernehmen(o.lv, gespeichert, gelesen);
           // schon wieder von jemand anderem geschrieben: den alten Stand behalten – das nächste Speichern gleicht ab oder meldet es
           const stand = r && gleicheBytes(r.daten, daten) ? r.stand : alterStand;
-          return { ...o, bytes: daten, stand, basis, lv: lvNeu, ...verlaufAbbilden(o, (v) => xmlIdsUebernehmen(v, gespeichert, gelesen)) };
+          return { ...o, bytes: daten, stand, basis, aufmassGeloest, fremdGeaendert: undefined, lv: lvNeu, ...verlaufAbbilden(o, (v) => xmlIdsUebernehmen(v, gespeichert, gelesen)) };
         });
         break;
       }
@@ -626,6 +711,38 @@ export const useAva = create<AvaZustand>((set, get) => ({
         lvSchreibt = false;
         nachtraegeNachfuehren();
       }
+    });
+    speicherKette = ergebnis.catch(() => undefined);
+    return schreibend(ergebnis);
+  },
+  lvFremdPruefen() {
+    const o = get().lv;
+    const ordner = get().projekt?.ordner;
+    // ein laufendes Speichern prüft selbst
+    if (!o || !ordner || lvSchreibt) return Promise.resolve(false);
+    return get()
+      .fs.lies(ordner, o.datei.pfad)
+      .then((r) => {
+        const jetzt = get().lv;
+        if (!r || lvSchreibt || !jetzt || jetzt.datei.pfad !== o.datei.pfad || jetzt.bytes !== o.bytes) return !!jetzt?.fremdGeaendert;
+        const fremd = !gleicheLvDatei(o.format, r.daten, o.bytes);
+        if (fremd !== !!jetzt.fremdGeaendert) set({ lv: { ...jetzt, fremdGeaendert: fremd || undefined } });
+        return fremd;
+      })
+      .catch((e) => {
+        log.warn('LV-Datei nicht lesbar – Stand nicht geprüft', e);
+        return !!get().lv?.fremdGeaendert;
+      });
+  },
+  aufmassOzSchreiben(f) {
+    // nach einem laufenden Speichern und vor dem nächsten: Dazwischen gälten in der Projektdatei schon andere OZ als im LV
+    const ergebnis = speicherKette.then(async () => {
+      if (await get().lvFremdPruefen()) throw new AufmassVeraltet('Die LV-Datei wurde an einem anderen Rechner geändert');
+      const o = get().lv;
+      const projekt = get().projekt;
+      if (!o || !projekt || !lvOzGespeichert(o)) throw new AufmassVeraltet('Das LV hat ungespeicherte Ordnungszahlen');
+      const { gewerk, datei, bytes } = o;
+      await get().avaAendern((ava) => ({ ...ava, aufmasse: aufmassSetzen(ava.aufmasse, aufmassAendernZurDatei(aufmassVon(ava.aufmasse, gewerk, datei.pfad), dateiKennzeichen(bytes), f)) }), projekt);
     });
     speicherKette = ergebnis.catch(() => undefined);
     return schreibend(ergebnis);
@@ -683,7 +800,13 @@ function nachtraegeNachfuehren(): void {
   if (neu !== lv) useAva.setState({ lv: neu });
 }
 useAva.subscribe((s, vorher) => {
-  if (s.projekt?.ava !== vorher.projekt?.ava && s.projekt?.ordner === vorher.projekt?.ordner) nachtraegeNachfuehren();
+  if (s.projekt?.ava === vorher.projekt?.ava || s.projekt?.ordner !== vorher.projekt?.ordner) return;
+  nachtraegeNachfuehren();
+  // neues Aufmaß von einem anderen Rechner: Dort kann auch das LV neue OZ bekommen haben
+  const o = s.lv;
+  if (!o) return;
+  const von = (ava: AvaProjekt | undefined) => JSON.stringify(aufmassVon(ava?.aufmasse, o.gewerk, o.datei.pfad));
+  if (von(s.projekt?.ava) !== von(vorher.projekt?.ava)) void s.lvFremdPruefen();
 });
 
 /** Gewerkordner zu einer Kennung */

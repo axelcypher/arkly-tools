@@ -30,7 +30,9 @@ import {
   zeilenMenge,
   zeilenOhnePosition,
 } from '../../abrechnung/aufmass';
-import { gewerkOrdner, useAva } from '../../store';
+import { OHNE_POSITION } from '../../abrechnung/aufmassMitfuehren';
+import { lvNeuOeffnen, lvSpeichernMitMeldung } from '../../lvBefehle';
+import { aufmassOffen, AufmassVeraltet, gewerkOrdner, lvOzGespeichert, lvSpeichernAbwarten, useAva } from '../../store';
 import { vollerPfad } from '../../dateien';
 import { aufmassAusGaeb, gaebAufmassLesen, x31Schreiben } from '../../format/gaebAufmass';
 import { ozBreite } from '../lv/LvEditor';
@@ -41,6 +43,7 @@ import { DatumField, TextField } from '@core/ui/fields';
 const log = logger('aufmass');
 /** Grund für gesperrte Befehle zu einem Abrechnungsstand */
 const STAND_HINWEIS = 'Erst einen Abrechnungsstand wählen';
+const FREMD_HINWEIS = 'Erst das LV neu öffnen – es wurde an einem anderen Rechner geändert';
 
 /** Abweichung Rechnung gegen Aufmaß in Worten (Richtung nicht nur am Vorzeichen) */
 const abweichungText = (d: number) => (Math.abs(d) < 0.005 ? 'Keine Abweichung' : `Abweichung: Rechnung liegt ${euro(Math.abs(d))} ${d > 0 ? 'über' : 'unter'} dem Aufmaß`);
@@ -75,7 +78,7 @@ export function AufmassAnsicht() {
   const lv = offen.lv;
   const gewerk = offen.gewerk;
   const pfad = offen.datei.pfad;
-  const a = useMemo(() => aufmassVon(projekt.ava.aufmasse, gewerk, pfad), [projekt.ava.aufmasse, gewerk, pfad]);
+  const a = useMemo(() => aufmassOffen(projekt.ava.aufmasse, offen), [projekt.ava.aufmasse, offen]);
   const staende = useMemo(() => [...a.staende].sort((x, y) => x.nr - y.nr), [a.staende]);
   const [standWahl, setStandWahl] = useState<number | null>(null);
   // ohne Wahl: der letzte Abrechnungsstand, sonst die Mengenermittlung
@@ -104,7 +107,50 @@ export function AufmassAnsicht() {
       .then(() => true)
       .catch((e) => meldung('Nicht gespeichert', 'Die Projektdatei ließ sich nicht schreiben.', e).then(() => false));
 
-  const zeileAendern = (id: string, patch: Partial<AufmassZeile>) => void schreiben((x) => ({ ...x, zeilen: x.zeilen.map((z) => (z.id === id ? { ...z, ...patch } : z)) }));
+  const fremdMelden = async () => {
+    if (await bestaetigen('LV inzwischen geändert', 'Die LV-Datei wurde an einem anderen Rechner geändert. Erst mit dem neu geöffneten LV lässt sich das Aufmaß sicher zuordnen.', 'LV neu öffnen'))
+      await lvNeuOeffnen();
+  };
+  /**
+   * Bevor eine Zeile eine OZ bekommt: Die OZ in der Projektdatei sind die des gespeicherten LV. Hat das offene andere
+   * oder neue Positionen, muss es erst gespeichert sein – sonst landete die Zeile bei der falschen Position.
+   */
+  const ozBereit = async () => {
+    await lvSpeichernAbwarten();
+    if (await useAva.getState().lvFremdPruefen()) {
+      await fremdMelden();
+      return false;
+    }
+    const passt = () => {
+      const o = useAva.getState().lv;
+      return !!o && o.datei.pfad === pfad && lvOzGespeichert(o);
+    };
+    if (passt()) return true;
+    if (
+      !(await bestaetigen(
+        'LV zuerst speichern?',
+        'Im LV sind neue, entfernte oder umnummerierte Positionen noch nicht gespeichert. Das Aufmaß braucht den gespeicherten Stand des LV.',
+        'LV speichern',
+      ))
+    )
+      return false;
+    return (await lvSpeichernMitMeldung()) && passt();
+  };
+  /** Zeilen schreiben, die eine OZ bekommen; vorher `ozBereit` */
+  const ozSchreiben = (f: (x: Aufmass) => Aufmass) =>
+    useAva
+      .getState()
+      .aufmassOzSchreiben(f)
+      .then(() => true)
+      .catch((e) =>
+        (e instanceof AufmassVeraltet ? meldung('Nicht gespeichert', `${e.message}. Bitte noch einmal versuchen.`) : meldung('Nicht gespeichert', 'Die Projektdatei ließ sich nicht schreiben.', e)).then(() => false),
+      );
+
+  const zeileAendern = (id: string, patch: Partial<Omit<AufmassZeile, 'oz'>>) => void schreiben((x) => ({ ...x, zeilen: x.zeilen.map((z) => (z.id === id ? { ...z, ...patch } : z)) }));
+  /** Zeile einer (anderen) Position zuordnen */
+  const zeileZuordnen = async (id: string, oz: string) => {
+    if (await ozBereit()) await ozSchreiben((x) => ({ ...x, zeilen: x.zeilen.map((z) => (z.id === id ? { ...z, oz } : z)) }));
+  };
   /** Zeile löschen – mit Rückfrage, wenn schon ein Ansatz darin steht (in der Projektdatei gibt es kein Rückgängig) */
   const zeileLoeschen = async (z: AufmassZeile) => {
     if (
@@ -119,10 +165,11 @@ export function AufmassAnsicht() {
       return;
     void schreiben((x) => ({ ...x, zeilen: x.zeilen.filter((y) => y.id !== z.id) }));
   };
-  const zeileNeu = (oz: string) => {
+  const zeileNeu = async (oz: string) => {
+    if (!(await ozBereit())) return;
     const id = neueId('m');
     setNeueZeile(id);
-    void schreiben((x) => ({ ...x, zeilen: [...x.zeilen, { id, oz, stand, ansatz: '' }] }));
+    await ozSchreiben((x) => ({ ...x, zeilen: [...x.zeilen, { id, oz, stand, ansatz: '' }] }));
   };
 
   /** neuer Stand – die Nummer kommt aus dem frischen Dateistand (ein Kollege könnte inzwischen einen angelegt haben) */
@@ -152,6 +199,8 @@ export function AufmassAnsicht() {
     if (t?.trim()) standAendern({ bezeichnung: t.trim() });
   };
   const standLoeschen = async () => {
+    // sonst fehlten in der Rückfrage die ausgeblendeten Aufmaßzeilen
+    if (await useAva.getState().lvFremdPruefen()) return void (await fremdMelden());
     const n = a.zeilen.filter((z) => z.stand === stand).length;
     if (
       !(await bestaetigen(
@@ -170,6 +219,7 @@ export function AufmassAnsicht() {
       await meldung('Auftrags-LV festgeschrieben', 'Nach der Vergabe bleiben die LV-Mengen (Vordersätze) wie beauftragt; abgerechnet wird die ermittelte Menge über das Aufmaß (§ 2 Abs. 3 VOB/B).');
       return;
     }
+    if (await useAva.getState().lvFremdPruefen()) return void (await fremdMelden());
     const r = mengenUebernehmen(lv, a);
     if (!r.anzahl) {
       await meldung('Nichts übernommen', 'Die ermittelten Mengen stimmen schon mit den LV-Mengen überein (oder es gibt keine Mengenermittlung).');
@@ -221,6 +271,7 @@ export function AufmassAnsicht() {
   /** Aufmaß (X31) bzw. Rechnung (X89) des Auftragnehmers als neuen Stand einlesen */
   const gaebEinlesen = async () => {
     try {
+      if (!(await ozBereit())) return;
       const d = await openFileWithPath({ filterName: 'GAEB-Aufmaß bzw. -Rechnung (X31, X89)', extensions: ['x31', 'x89', 'xml'], defaultDir: ordner() });
       if (!d) return;
       const g = gaebAufmassLesen(d.bytes);
@@ -265,7 +316,7 @@ export function AufmassAnsicht() {
       let nr = 0;
       let ergebnis: ReturnType<typeof aufmassAusGaeb> | null = null;
       const bezeichnung = rechnung?.nr ? `Rechnung ${rechnung.nr}` : g.dp === 89 ? 'Rechnung (GAEB)' : `Aufmaß ${ohneEndung(d.name)}`;
-      const ok = await schreiben((x) => {
+      const ok = await ozSchreiben((x) => {
         nr = ziel === 'ermittlung' ? 0 : Math.max(0, ...x.staende.map((s) => s.nr)) + 1;
         const mitStand = nr ? { ...x, staende: [...x.staende, { nr, bezeichnung, datum: rechnung?.datum ?? g.datum ?? heuteIso() }] } : x;
         ergebnis = aufmassAusGaeb(lv, mitStand, g, nr, { kumuliert, quelle: rechnung?.nr ? `laut Rechnung ${rechnung.nr}` : undefined });
@@ -320,7 +371,7 @@ export function AufmassAnsicht() {
       text: 'Als GAEB X31 exportieren …',
       symbol: 'export',
       deaktiviert: !zeilenImStand,
-      hinweis: zeilenImStand ? undefined : 'Erst Aufmaßzeilen erfassen',
+      hinweis: offen.fremdGeaendert ? FREMD_HINWEIS : zeilenImStand ? undefined : 'Erst Aufmaßzeilen erfassen',
       titel: `Aufmaßzeilen von „${standName}“ als GAEB-Mengenermittlung (X31), z. B. für das gemeinsame Aufmaß mit dem Auftragnehmer`,
       aktion: () => void x31Export(),
     },
@@ -330,7 +381,7 @@ export function AufmassAnsicht() {
       aktion: () => void gaebEinlesen(),
     },
     { trenner: true },
-    { text: 'Stand löschen …', symbol: 'muell', gefahr: true, deaktiviert: !abrechnen, hinweis: abrechnen ? undefined : STAND_HINWEIS, aktion: () => void standLoeschen() },
+    { text: 'Stand löschen …', symbol: 'muell', gefahr: true, deaktiviert: !abrechnen || !!offen.fremdGeaendert, hinweis: !abrechnen ? STAND_HINWEIS : offen.fremdGeaendert ? FREMD_HINWEIS : undefined, aktion: () => void standLoeschen() },
   ];
 
   const werkzeuge = (
@@ -407,7 +458,9 @@ export function AufmassAnsicht() {
         leiste={werkzeuge}
         fuss={
           <div className="ava-lv-fuss" role="status">
-            {abrechnen ? (
+            {offen.fremdGeaendert ? (
+              <span>Aufmaßzeilen ausgeblendet</span>
+            ) : abrechnen ? (
               <>
                 <span title="Leistung bis zum Stand davor, netto ohne Nachlass">bisher {euro(summe.bisher)}</span>
                 <span title="Leistung dieses Stands, netto ohne Nachlass">dieser Stand {euro(summe.dieser)}</span>
@@ -446,6 +499,14 @@ export function AufmassAnsicht() {
           </div>
         }
       >
+        {offen.fremdGeaendert && (
+          <div className="meldung warnung ava-aufmass-meldung ava-aufmass-vorschlag" role="status">
+            <span>Die LV-Datei wurde an einem anderen Rechner geändert. Die Aufmaßzeilen sind ausgeblendet, bis das LV neu geöffnet ist.</span>
+            <button type="button" className="small" onClick={() => void lvNeuOeffnen()}>
+              LV neu öffnen
+            </button>
+          </div>
+        )}
         {abrechnen && !lv.auftrag && <div className="meldung warnung ava-aufmass-meldung">Noch kein Auftrag vermerkt – gerechnet wird mit den Preisen des Kostenansatzes.</div>}
         {verwaist.map((v) => (
           <VerwaistHinweis
@@ -564,9 +625,9 @@ export function AufmassAnsicht() {
       <BreitenLeiste schluessel="ava:breite:aufmass" vorgabe={380} min={280} seite="rechts" titel="Breite des Aufmaßes">
         <Karte als="aside" titel={auswahl ? `Aufmaß ${auswahl.oz}` : 'Aufmaß'} className="ava-panel-karte">
           {auswahl ? (
-            <ZeilenPanel z={auswahl} a={a} stand={stand} neueZeile={neueZeile} onNeu={() => zeileNeu(auswahl.oz)} onAendern={zeileAendern} onLoeschen={zeileLoeschen} />
+            <ZeilenPanel z={auswahl} a={a} ausgeblendet={!!offen.fremdGeaendert} stand={stand} neueZeile={neueZeile} onNeu={() => void zeileNeu(auswahl.oz)} onAendern={zeileAendern} onLoeschen={zeileLoeschen} />
           ) : (
-            <OhnePositionPanel zeilen={ohnePosition} onAendern={zeileAendern} onLoeschen={zeileLoeschen} />
+            <OhnePositionPanel zeilen={ohnePosition} onZuordnen={(id, oz) => void zeileZuordnen(id, oz)} onLoeschen={zeileLoeschen} />
           )}
         </Karte>
       </BreitenLeiste>
@@ -578,6 +639,7 @@ export function AufmassAnsicht() {
 function ZeilenPanel({
   z,
   a,
+  ausgeblendet,
   stand,
   neueZeile,
   onNeu,
@@ -586,10 +648,12 @@ function ZeilenPanel({
 }: {
   z: AbrechnungsZeile;
   a: Aufmass;
+  /** LV an einem anderen Rechner geändert: `a` ist leer, obwohl es Zeilen geben kann */
+  ausgeblendet: boolean;
   stand: number;
   neueZeile: string | null;
   onNeu: () => void;
-  onAendern: (id: string, patch: Partial<AufmassZeile>) => void;
+  onAendern: (id: string, patch: Partial<Omit<AufmassZeile, 'oz'>>) => void;
   onLoeschen: (z: AufmassZeile) => void;
 }) {
   const k = ozSchluessel(z.oz);
@@ -649,7 +713,7 @@ function ZeilenPanel({
           {!eigene.length && (
             <tr className="leer">
               <td colSpan={4} className="muted">
-                Noch keine Zeile in diesem Stand.
+                {ausgeblendet ? 'Aufmaßzeilen ausgeblendet – erst das LV neu öffnen.' : 'Noch keine Zeile in diesem Stand.'}
               </td>
             </tr>
           )}
@@ -686,7 +750,7 @@ function AnsatzFeld({
   fehler: boolean;
   autoFocus: boolean;
   nr: number;
-  onAendern: (id: string, patch: Partial<AufmassZeile>) => void;
+  onAendern: (id: string, patch: Partial<Omit<AufmassZeile, 'oz'>>) => void;
 }) {
   return (
     <span title={fehler ? 'Keine gültige Rechnung – erlaubt sind Zahlen, + − × * / : und Klammern' : undefined}>
@@ -702,14 +766,14 @@ function AnsatzFeld({
 }
 
 /** ohne gewählte Position: Hinweis und Zeilen, deren OZ zu keiner Position passt (OZ ändern ordnet sie neu zu) */
-function OhnePositionPanel({ zeilen, onAendern, onLoeschen }: { zeilen: AufmassZeile[]; onAendern: (id: string, patch: Partial<AufmassZeile>) => void; onLoeschen: (z: AufmassZeile) => void }) {
+function OhnePositionPanel({ zeilen, onZuordnen, onLoeschen }: { zeilen: AufmassZeile[]; onZuordnen: (id: string, oz: string) => void; onLoeschen: (z: AufmassZeile) => void }) {
   return (
     <div className="ava-panel ava-aufmass-panel">
       <Leerzustand klein>Links eine Position wählen – hier stehen dann ihre Aufmaßzeilen.</Leerzustand>
       {zeilen.length > 0 && (
         <>
           <div className="meldung warnung">
-            {zeilen.length === 1 ? '1 Aufmaßzeile passt' : `${zeilen.length} Aufmaßzeilen passen`} zu keiner Position (z. B. nach „Neu nummerieren“). Mit der richtigen OZ ordnen sie sich wieder zu.
+            {zeilen.length === 1 ? '1 Aufmaßzeile passt' : `${zeilen.length} Aufmaßzeilen passen`} zu keiner Position (z. B. weil die Position entfernt wurde). Mit der richtigen OZ ordnen sie sich wieder zu.
           </div>
           <table className="summary-table text felder">
             <thead>
@@ -725,7 +789,18 @@ function OhnePositionPanel({ zeilen, onAendern, onLoeschen }: { zeilen: AufmassZ
               {zeilen.map((x, i) => (
                 <tr key={x.id}>
                   <td>
-                    <TextField value={x.oz} onChange={(t) => t.trim() && onAendern(x.id, { oz: t.trim() })} label={`OZ der Zeile ${i + 1}`} />
+                    <TextField
+                      value={x.oz}
+                      title={x.oz}
+                      onChange={(t) => {
+                        // wer nur die Nummer berichtigt, lässt den Zusatz stehen
+                        const oz = t.replace(OHNE_POSITION, '').trim();
+                        if (oz) onZuordnen(x.id, oz);
+                        // das Feld zeigt den gespeicherten Wert, bis die neue OZ geschrieben ist (Rückfrage „LV zuerst speichern?“)
+                        return false;
+                      }}
+                      label={`OZ der Zeile ${i + 1}`}
+                    />
                   </td>
                   <td title={x.text}>{x.ansatz}</td>
                   <td>
